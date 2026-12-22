@@ -171,7 +171,8 @@ public class McpToolResultsCoverageTests
             if (otherClientShowsDetail)
             {
                 var otherDetail = otherText.Split(detailSeparator, 2, StringSplitOptions.None)[1];
-                StringAssert.Contains(otherDetail, defaultEscaping);
+                StringAssert.Contains(otherDetail, shortEscaping);
+                Assert.IsFalse(otherDetail.Contains(defaultEscaping, StringComparison.Ordinal));
             }
             else
                 Assert.IsFalse(otherText.Contains(detailSeparator, StringComparison.Ordinal));

@@ -231,12 +231,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     records.Add(record);
                 }
 
+                // Deduplicate identical per-record warnings (e.g. empty picklist repeated across 500 records)
+                if (warnings.Count > preGenWarningCount)
+                {
+                    var seen = new HashSet<string>(warnings.Take(preGenWarningCount), StringComparer.Ordinal);
+                    var deduped = warnings.Take(preGenWarningCount).ToList();
+                    for (var i = preGenWarningCount; i < warnings.Count; i++)
+                    {
+                        if (seen.Add(warnings[i]))
+                            deduped.Add(warnings[i]);
+                    }
+                    warnings = deduped;
+                }
+
                 var dryRunFieldNames = selectedAttrs.Select(a => a.LogicalName).ToList();
                 if (!dryRunFieldNames.Contains("overriddencreatedon"))
                     dryRunFieldNames.Insert(0, "overriddencreatedon");
 
                 if (_options.DryRun)
                 {
+                    const int dryRunPreviewLimit = 5;
+                    var previewRecords = records.Count > dryRunPreviewLimit
+                        ? records.Take(dryRunPreviewLimit).ToList()
+                        : records;
                     var dryRunStructured = new GenerateDemoDataResult
                     {
                         Entity = entityName,
@@ -246,15 +263,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         FieldsGenerated = dryRunFieldNames.Count,
                         FieldList = dryRunFieldNames.Count > 0 ? dryRunFieldNames : null,
                         Seed = actualSeed,
-                        Records = records,
+                        Records = previewRecords,
                         OverridesApplied = overrides.Count > 0
                             ? overrides.Select(o => $"{o.LogicalName} ({o.Operator})").ToList()
                             : null,
                         LookupsSampled = lookupsSampled.Count > 0 ? lookupsSampled : null,
                         Warnings = warnings.Count > 0 ? warnings : null
                     };
+                    var previewSuffix = records.Count > dryRunPreviewLimit
+                        ? $"showing first {previewRecords.Count} preview record(s) inline"
+                        : "payload returned inline";
                     return DryRun(
-                        $"Would generate {records.Count} '{entityName}' record(s) — payload returned inline, no file written.",
+                        $"Would generate {records.Count} '{entityName}' record(s) — {previewSuffix}, no file written.",
                         dryRunStructured);
                 }
 
@@ -310,10 +330,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? $"Generated {records.Count}/{count} '{entityName}' records with {warnings.Count} warning(s) — payload written (see filePath)."
                     : $"Generated {records.Count} '{entityName}' records — payload written (see filePath).";
 
+                var pipelineHint = McpFileOffloadHint.PassToBulkUpsert(filePath);
                 if (warnings.Count > 0 && generationWarnings > 0)
-                    return Partial(summary, structured);
+                    return Partial($"{summary} {pipelineHint}", structured);
 
-                return Success(summary, structured);
+                return Success(summary, structured, hint: pipelineHint);
             }
             catch (Exception ex)
             {

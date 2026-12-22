@@ -45,6 +45,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, string> Fields { get; set; }
 
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FilePath { get; set; }
+
+        [JsonPropertyName("truncatedFields")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> TruncatedFields { get; set; }
+
         [JsonPropertyName("solutions")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<SolutionInfoEntry> Solutions { get; set; }

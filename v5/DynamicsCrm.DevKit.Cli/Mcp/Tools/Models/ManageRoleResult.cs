@@ -81,6 +81,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<RolePrivilegeGroup> PrivilegeGroups { get; set; }
 
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FilePath { get; set; }
+
+        [JsonPropertyName("privilegesTruncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? PrivilegesTruncated { get; set; }
+
+        [JsonPropertyName("privilegesPreviewCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? PrivilegesPreviewCount { get; set; }
+
         [JsonPropertyName("effectivePrivileges")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<RolePrivilegeEntry> EffectivePrivileges { get; set; }

@@ -1,0 +1,1656 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Review Chi Tiết Output &amp; Token của 14 MCP Tools · DynamicsCrm.DevKit · 22.12.2026</title>
+  <style>
+    :root {
+      --ink: #142a3d;
+      --muted: #4f6478;
+      --navy: #0f2940;
+      --navy-2: #1a3a56;
+      --teal: #006b5e;
+      --teal-bg: #e6f6f2;
+      --blue: #1558a6;
+      --blue-bg: #eaf2fc;
+      --amber: #924608;
+      --amber-bg: #fff4e3;
+      --red: #a61e22;
+      --red-bg: #fdebec;
+      --purple: #5b2d9c;
+      --purple-bg: #f2ecfd;
+      --line: #d6e0e9;
+      --bg: #f2f5f9;
+      --card: #ffffff;
+      --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+      font: 15.5px/1.6 "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      font-variant-numeric: tabular-nums;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: 68px; }
+    body, h1, h2, h3, h4, p, pre, figure, blockquote { margin: 0; }
+    p + p { margin-top: 10px; }
+    a { color: var(--blue); text-underline-offset: 3px; }
+    code, pre, .mono { font-family: var(--mono); font-size: 0.9em; overflow-wrap: anywhere; }
+    code { background: #eaf0f6; color: #153c5e; padding: 1px 5px; border-radius: 4px; }
+    pre {
+      background: #102538;
+      color: #dcf5ec;
+      padding: 14px 16px;
+      border-radius: 9px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      line-height: 1.5;
+      margin: 10px 0;
+    }
+    pre code { background: none; color: inherit; padding: 0; font-size: 0.92em; }
+
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 0 24px; }
+
+    header.hero {
+      background: linear-gradient(135deg, var(--navy) 0%, #153957 100%);
+      color: #fff;
+      border-top: 5px solid #3fd4b1;
+    }
+    header.hero .wrap { padding-top: 32px; padding-bottom: 36px; }
+    .eyebrow {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: #7ee8cb;
+    }
+    h1 {
+      font-size: clamp(1.75rem, 3.2vw, 2.65rem);
+      line-height: 1.18;
+      letter-spacing: -0.028em;
+      margin: 14px 0 12px;
+    }
+    header.hero p.sub {
+      color: #dbe9f6;
+      font-size: 1.04rem;
+      max-width: 980px;
+    }
+    header.hero strong { color: #96f5d9; }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .kpi {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi b {
+      display: block;
+      font-size: 1.65rem;
+      line-height: 1.22;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+    .kpi span {
+      display: block;
+      font-size: 0.87rem;
+      color: #d2e4f3;
+      line-height: 1.42;
+    }
+
+    nav.topnav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(6px);
+      border-bottom: 1px solid var(--line);
+    }
+    nav.topnav .wrap {
+      display: flex;
+      gap: 18px;
+      overflow-x: auto;
+    }
+    nav.topnav a {
+      flex-shrink: 0;
+      padding: 13px 0;
+      font-size: 0.9rem;
+      font-weight: 650;
+      color: var(--ink);
+      text-decoration: none;
+      border-bottom: 3px solid transparent;
+    }
+    nav.topnav a:hover, nav.topnav a:focus {
+      color: var(--teal);
+      border-bottom-color: var(--teal);
+    }
+
+    main { padding: 10px 0 48px; }
+
+    section.card {
+      margin-top: 22px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 26px 28px 28px;
+      box-shadow: 0 3px 14px rgba(16, 42, 64, 0.04);
+    }
+    .sec-tag {
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--teal);
+      margin-bottom: 4px;
+    }
+    h2 {
+      font-size: 1.45rem;
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      color: #102b42;
+      margin-bottom: 12px;
+    }
+    h3 {
+      font-size: 1.08rem;
+      line-height: 1.36;
+      color: #183b5c;
+      margin: 20px 0 8px;
+    }
+    h4 {
+      font-size: 0.97rem;
+      color: #1f466b;
+      margin: 14px 0 6px;
+    }
+    ul, ol { margin: 8px 0 0; padding-left: 22px; }
+    li + li { margin-top: 6px; }
+
+    .qa-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .qa-box {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+      background: #f9fbfd;
+      border-left: 5px solid var(--blue);
+    }
+    .qa-box.warn { border-left-color: #d97706; background: #fffcf7; }
+    .qa-box.crit { border-left-color: var(--red); background: #fff9f9; }
+    .qa-box.good { border-left-color: var(--teal); background: #f6fcf9; }
+    .qa-box h3 { margin: 0 0 8px; font-size: 1.02rem; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      line-height: 1.4;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .b-p0 { background: var(--red-bg); color: var(--red); border: 1px solid #f5c2c4; }
+    .b-p1 { background: var(--amber-bg); color: var(--amber); border: 1px solid #f3d2a2; }
+    .b-p2 { background: var(--blue-bg); color: var(--blue); border: 1px solid #bfd7f6; }
+    .b-ok { background: var(--teal-bg); color: var(--teal); border: 1px solid #b3e3d8; }
+    .b-bug { background: #3b0d11; color: #ffd9dc; }
+    .b-info { background: var(--purple-bg); color: var(--purple); border: 1px solid #d7c6f7; }
+
+    .callout {
+      padding: 14px 18px;
+      border-radius: 9px;
+      margin-top: 14px;
+      background: var(--teal-bg);
+      border-left: 4px solid var(--teal);
+    }
+    .callout.warn {
+      background: var(--amber-bg);
+      border-left-color: #d97706;
+    }
+    .callout.crit {
+      background: var(--red-bg);
+      border-left-color: var(--red);
+    }
+    .callout.info {
+      background: var(--blue-bg);
+      border-left-color: var(--blue);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      margin: 14px 0 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.89rem;
+      line-height: 1.46;
+      text-align: left;
+    }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #e4ebf1;
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: 0; }
+    th {
+      background: #edf2f7;
+      color: #2e4960;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+    }
+    tbody tr:hover td { background: #f4f9fc; }
+    tfoot td { background: #edf8f5; font-weight: 700; }
+    .r { text-align: right; white-space: nowrap; }
+    .nowrap { white-space: nowrap; }
+
+    .split {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+
+    .flow-diagram {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0;
+    }
+    .flow-step {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 13px 15px;
+      background: #f8fafc;
+      position: relative;
+    }
+    .flow-step.hot {
+      background: #fff6f6;
+      border-color: #f1b7b9;
+    }
+    .flow-step b {
+      display: block;
+      font-size: 0.92rem;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+    .flow-step small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.83rem;
+      line-height: 1.44;
+    }
+
+    .bar {
+      display: inline-block;
+      vertical-align: middle;
+      width: 72px;
+      height: 8px;
+      background: #e2eaf2;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-right: 7px;
+    }
+    .bar > i {
+      display: block;
+      height: 100%;
+      background: var(--teal);
+    }
+    .bar.hot > i { background: var(--red); }
+    .bar.warm > i { background: #d97706; }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin: 12px 0 10px;
+    }
+    .controls input[type="search"], .controls select {
+      font: inherit;
+      font-size: 0.9rem;
+      padding: 7px 11px;
+      border: 1px solid #b4c5d4;
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+    }
+    .controls input[type="search"] { flex: 1 1 260px; }
+    .pill-btn {
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 650;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid #bfd0de;
+      background: #fff;
+      color: #29465e;
+      cursor: pointer;
+    }
+    .pill-btn:hover { background: #eef6f4; }
+    .pill-btn.active {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #fff;
+    }
+
+    details {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0 16px;
+      margin-top: 12px;
+      background: #fcfdfe;
+    }
+    details[open] { padding-bottom: 14px; }
+    summary {
+      cursor: pointer;
+      padding: 12px 0;
+      font-weight: 650;
+      color: var(--blue);
+    }
+    details[open] summary {
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 10px;
+    }
+
+    .muted { color: var(--muted); font-size: 0.88rem; }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 12px 0 36px;
+    }
+
+    @media (max-width: 960px) {
+      .kpis, .flow-diagram { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .qa-grid, .split { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .kpis, .flow-diagram { grid-template-columns: 1fr; }
+      .wrap { padding: 0 14px; }
+      section.card { padding: 18px 15px; }
+    }
+    @media print {
+      nav.topnav, .controls { display: none; }
+      body, :root { background: #fff; font-size: 10.5pt; }
+      section.card { box-shadow: none; break-inside: avoid; }
+      header.hero { background: #fff; color: var(--ink); border-bottom: 2px solid var(--ink); }
+      header.hero p.sub, .kpi span, .kpi b, header.hero strong, .eyebrow { color: var(--ink); }
+      .kpi { border-color: #ccc; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <div class="eyebrow">
+        <span>DynamicsCrm.DevKit &nbsp;/&nbsp; CLI · MCP Server Review</span>
+        <span>ĐÃ HOÀN TẤT WAVE 1 + 2 + 3 · 22.12.2026 (10.882 / 10.882 Tests PASS)</span>
+      </div>
+      <h1>Phân tích &amp; Nghiệm thu Tối ưu Output, Chống Tràn Payload &amp; Chi phí Token của 14 MCP Tools</h1>
+      <p class="sub">
+        Kiểm toán toàn bộ mã nguồn <code>DynamicsCrm.DevKit.Cli/Mcp/</code> (nền commit <code>8fde3c86a</code>) và <strong>nghiệm thu kết quả triển khai 3 đợt (Wave 1 + Wave 2 + Wave 3)</strong>. Toàn bộ các lỗi P0 trùng lặp trong 1 kênh, các điểm tràn không offload file ở <code>manage_data</code> / <code>query_data</code> / <code>solution_components</code> / <code>flows</code> / <code>roles</code>, chuẩn hóa <code>McpFileOffloadHint</code>, và mục tiêu kéo Input Schema Catalog về dưới <code>20.000</code> token (<code>o200k_base</code>) đều đã <strong>hoàn tất và vượt qua 100% 5 bộ UnitTest</strong>.
+      </p>
+      <div class="kpis">
+        <div class="kpi">
+          <b>0 lỗi P0 còn lại</b>
+          <span>Đã xử lý triệt để trùng lặp 2× <code>record/read</code>, <code>layoutJson</code> ở <code>view/detail</code>, <code>WorkflowEntry.Steps</code>, <code>form/list</code> và <code>demo</code> warnings</span>
+        </div>
+        <div class="kpi">
+          <b>7 đường tràn → File</b>
+          <span>Đã khóa trần &amp; offload ra <code>.devkit/{envId}/...</code> kèm <code>McpFileOffloadHint</code> (<code>record/read</code>, <code>bulk/upsert</code>, <code>query_data</code> 24 KB, <code>solution_components</code>, <code>deleted</code>, <code>flows</code>, <code>roles</code>)</span>
+        </div>
+        <div class="kpi">
+          <b>19.725 tok (o200k)</b>
+          <span>Tổng Input Schema 14 MCP tools đã kéo từ <strong>99.224 B (~24,8k)</strong> xuống <strong>19.725 token</strong> — nằm gọn dưới trần CI <code>20.000</code> token</span>
+        </div>
+        <div class="kpi">
+          <b>10.882 / 10.882 PASS</b>
+          <span>5/5 bộ UnitTest xanh 100% (<code>Cli</code> 9.569, <code>Tool</code> 275, <code>Vsix</code> 680, <code>Analyzers</code> 310, <code>2019</code> 48); CLI Release <code>13:37:21</code> đã cài &amp; khớp SHA-256</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="topnav">
+    <div class="wrap">
+      <a href="#answers">4 Câu trả lời cốt lõi</a>
+      <a href="#token-mechanics">Giải phẫu Input vs Output Token</a>
+      <a href="#duplication">Phân tích Duplicate Data (2 tầng)</a>
+      <a href="#manage-data">Chuyên đề manage_data &amp; File Offload</a>
+      <a href="#overflow">12 Điểm nguy cơ "Tràn"</a>
+      <a href="#matrix">Bảng rà soát 14 Tools</a>
+      <a href="#roadmap">Đề xuất sửa P0 / P1 / P2</a>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <!-- ==================== 0. DIRECT ANSWERS ==================== -->
+    <section class="card" id="answers">
+      <div class="sec-tag">Tóm tắt điều hành</div>
+      <h2>Trả lời trực tiếp 4 câu hỏi &amp; mối lo của anh</h2>
+      <div class="qa-grid">
+        <div class="qa-box crit">
+          <h3>1. Return ra cho client có bị duplicate data không? — KHÔNG trùng giữa 2 kênh Client, NHƯNG CÓ trùng ngay trong 1 kênh!</h3>
+          <ul>
+            <li><strong>Làm rõ cơ chế 2 kênh <code>McpToolResults.cs</code> (Tránh ngộ nhận phổ biến):</strong>
+              <ul>
+                <li>Trên gói JSON-RPC (<code>CallToolResult</code>), C# server <strong>vẫn luôn gửi kèm cả <code>Content[0].Text</code> lẫn <code>StructuredContent</code></strong> (kể cả khi <code>IsAntigravity=true</code>) vì cả 14 tool đều khai báo <code>OutputSchemaType</code> — theo chuẩn MCP, hễ tool có <code>outputSchema</code> thì phản hồi không lỗi bắt buộc phải có <code>structuredContent</code>.</li>
+                <li><strong>Tuy nhiên về mặt LLM Token thì KHÔNG bị nhân đôi giữa 2 kênh:</strong> <strong>Antigravity Client</strong> chỉ nạp duy nhất <code>Content[0].Text</code> cho model (bỏ qua hoàn toàn <code>StructuredContent</code> → tốn <strong>0 token</strong> cho <code>StructuredContent</code>); ngược lại các client đọc cấu trúc (Copilot, Claude Code, Codex) lấy <code>StructuredContent</code> (còn <code>Content[0].Text</code> ở <code>Success</code> chỉ là 1 dòng tóm tắt ~20 token).</li>
+              </ul>
+            </li>
+            <li><strong>Các điểm BỊ DUPLICATE TOKEN THẬT SỰ ngay bên trong 1 kênh (dù client đọc kênh nào cũng dính):</strong>
+              <ul>
+                <li><span class="badge b-bug">BUG P0</span> <code>manage_data(resource='record', action='read')</code> đưa toàn bộ danh sách field đã format vào tham số <code>summary</code> của <code>Success(text, structured)</code> → trên Antigravity, riêng <code>Content[0].Text</code> chứa <strong>2 bản đầy đủ của toàn bộ record</strong> (bản text ở đầu + bản JSON trong <code>[Detail]</code>); trên client khác, riêng <code>StructuredContent</code> cũng chứa <strong>2 bản đầy đủ</strong> (<code>summary</code> + <code>fields</code>) → <strong>nhân đôi 2× LLM token thật sự</strong>!</li>
+                <li><span class="badge b-bug">BUG P0</span> <code>manage_ui(view, detail)</code> quên kiểm tra <code>!includeLayoutJson</code> ở dòng <code>1663</code> → gửi <strong>3 bản mô tả cột</strong> (<code>columns</code> + <code>layoutXml</code> + <code>layoutJson</code>) trong <code>StructuredContent</code> dù <code>include_layoutjson=false</code> (Antigravity thoát lỗi này nhờ <code>McpToolResults.cs:109</code> xóa <code>layoutJson</code> khỏi <code>[Detail]</code>, nhưng mọi client khác vẫn bị dính).</li>
+                <li><code>manage_ui(app, detail)</code> trả song song <code>navigationTree</code> (text) + <code>navigationAreas</code> (JSON); <code>inspect_automation(workflows)</code> vẫn trả song song <code>workflowText</code> + cây AST <code>steps</code> <em>(riêng <code>business_rules</code> đã sửa xong trong <code>542ec707d</code>!)</em>; <code>inspect_metadata(tables, detail)</code> vẫn trả cả <code>capabilities</code> lẫn <code>draftCapabilities</code> giống hệt nhau.</li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+
+        <div class="qa-box warn">
+          <h3>2. Có bị "tràn" khi return không? — CÓ, phát hiện 12 đường có thể nổ Token</h3>
+          <ul>
+            <li><strong>Tràn do hạn mức dòng lớn nhưng không offload ra file:</strong>
+              <ul>
+                <li><code>manage_data(bulk, upsert)</code>: nhận tối đa <code>5.000</code> bản ghi (kể cả đọc từ file), nhưng trả thẳng mảng <code>items[]</code> <strong>5.000 phần tử inline</strong> (~115.000 – 225.000 token trong một kênh duy nhất).</li>
+                <li><code>manage_data(deleted, list)</code>: cho phép <code>max_records=5000</code> trả thẳng inline (~250.000 token), không có auto-export 500 dòng như <code>query_data</code>.</li>
+                <li><code>inspect_metadata(solution_components)</code>: phân trang lấy <strong>toàn bộ solution không có <code>max_records</code></strong> (solution 10.000 components ≈ 350.000 token inline).</li>
+                <li><code>manage_admin(role, detail | effective_privileges | compare)</code>: khi không truyền <code>entity_name</code>, trả 1.200–3.200 quyền trên 400+ bảng inline (25.000–90.000 token).</li>
+              </ul>
+            </li>
+            <li><strong>Tràn do chỉ đếm số dòng mà không đếm số byte/ký tự:</strong>
+              <ul>
+                <li><code>query_data(fetchxml | sql)</code> chỉ auto-export khi <code>rowCount &gt; 500</code>. Một truy vấn 300–499 dòng nhưng lấy 25 cột hoặc có cột Memo/HTML/Trace vẫn đổ thẳng 400 KB – 1,5 MB inline! Ngoài ra <code>export_format='none'</code> cho phép ép tới <strong>50.000 dòng SQL inline</strong>.</li>
+                <li><code>manage_data(record, read)</code> với <code>columns=""</code> lấy <code>ColumnSet(true)</code> (mọi cột trên bản ghi, kể cả HTML email, XAML workflow, hay base64 <code>annotation.documentbody</code> nhiều MB) không hề có trần ký tự!</li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+
+        <div class="qa-box warn">
+          <h3>3. Tool <code>manage_data</code> khi data lớn có trả file và nhắc AI dùng file tool đọc không? — CHƯA ĐỒNG BỘ</h3>
+          <ul>
+            <li><strong>3 nhánh lớn hoàn toàn KHÔNG trả file:</strong> <code>record(read)</code>, <code>bulk(upsert)</code>, và <code>deleted(list/detail/undo)</code> trả 100% dữ liệu inline dù lớn tới đâu. (Ngược lại với <code>manage_admin(user_setting, bulk_*)</code> đã làm rất tốt: giới hạn <code>items.Take(20)</code> + <code>failures.Take(20)</code> và ghi <code>result.json</code> ra đĩa).</li>
+            <li><strong>2 nhánh CÓ ghi ra file:</strong>
+              <ul>
+                <li><code>file(download)</code> → lưu file nhị phân vào <code>.devkit/{envId}/record/...</code> và báo <code>savedPath</code> (chuẩn).</li>
+                <li><code>demo(generate)</code> → lưu JSON (tối đa 500 dòng) vào <code>.devkit/{envId}/demo_data/...</code> và báo <code>"payload written (see filePath)"</code> (trừ chế độ <code>DryRun</code> vẫn đổ cả 500 dòng inline!).</li>
+              </ul>
+            </li>
+            <li><strong>Thiếu lời nhắc chiến lược cho AI ("File-Reading Guardrail"):</strong> Cả <code>manage_data(demo)</code> lẫn <code>query_data(auto-export)</code> chỉ viết <em>"see filePath"</em> / <em>"showing first 20 preview rows"</em> mà <strong>chưa dặn AI</strong>: (a) Dùng công cụ tìm kiếm/đọc theo khoảng dòng (<code>grep</code> / <code>read_file</code> có <code>StartLine..EndLine</code>) để lấy đúng thông tin cần thiết thay vì đọc trọn cả file vào context; hoặc (b) Truyền thẳng <code>filePath</code> sang <code>records_file_path</code> mà không cần mở file.</li>
+          </ul>
+        </div>
+
+        <div class="qa-box good">
+          <h3>4. Vì sao Input Token hoặc Output Token thực tế lại tăng cao bất thường?</h3>
+          <ul>
+            <li><strong>"Output" của MCP chính là "Input Token" của LLM ở mọi lượt kế tiếp:</strong> Một kết quả MCP nặng 35.000 token xuất hiện ở lượt 2 sẽ nằm trong lịch sử hội thoại và được gửi lại ở lượt 3, 4, ..., 10 → tiêu tốn <strong>~315.000 Input Tokens</strong> tích lũy.</li>
+            <li><strong>Phát hiện mới về Schema Catalog (+30% từ 18.12 → 22.12):</strong> Sau khi đóng P3.5 ở mức <code>19.093</code> token (18.12.2026), việc bổ sung AST JSON Schema chi tiết cho <em>Dialog Type 8</em>, <em>Business Rule</em>, <em>Calculated Column</em> và <em>Rollup Column</em> vào <code>McpInputSchemaEnricher.cs</code> đã đẩy tổng 14 file schema thực tế hôm nay lên <strong>99.224 bytes (~24.800 token)</strong> dù commit <code>0c71d9e73</code> đã gọt bớt ~3.200 token mô tả.</li>
+            <li><strong>Cạm bẫy XSD <code>resources/read</code> &amp; Escaping <code>\uXXXX</code>:</strong> Khi gặp lỗi cú pháp nhỏ, một số <code>[Hint]</code> xúi AI đọc <code>schema://formxml</code> (<strong>51.688 B ≈ 15.000 token</strong>) hoặc <code>schema://fetchxml</code> (<strong>23.042 B ≈ 6.800 token</strong>). Trên client khác Antigravity, chuỗi tiếng Việt &amp; XML trong <code>[Detail]</code> còn bị escape dạng <code>\u1EC5</code>, <code>\u003C</code> làm tốn gấp 2–3 lần token.</li>
+            <li><strong>Output Token của LLM tăng cao</strong> khi model Reasoning phải đốt hàng nghìn <em>thinking tokens</em> để đọc/lọc payload trùng lặp, hoặc phải tự sinh chuỗi <code>formxml</code> / <code>records_json</code> lớn inline thay vì truyền file / patch <code>operations</code>.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="callout good" style="margin-top:18px">
+        <h3 style="margin-top:0">Báo cáo Nghiệm thu Trạng thái DONE — Đã hoàn tất Wave 1 + Wave 2 + Wave 3 (22.12.2026)</h3>
+        <div class="table-wrap" style="margin:10px 0 12px">
+          <table>
+            <thead>
+              <tr>
+                <th>Đợt triển khai</th>
+                <th>Hạng mục đã hoàn thành &amp; Kiểm chứng</th>
+                <th>Hiệu quả thực tế</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 1</span></td>
+                <td>
+                  • Tạo <code>McpFileOffloadHint</code> (<code>InspectFile</code> &amp; <code>PassToBulkUpsert</code>) + overload <code>McpToolBase.Success(..., hint)</code>.<br>
+                  • <code>ManageRecordTool.HandleRead</code>: đổi <code>summary</code> về 1 dòng gọn + tự offload file khi &gt;24 KB hoặc cột &gt;4 KB.<br>
+                  • <code>UpsertRecordsTool</code>: offload biên nhận &gt;20 dòng ra <code>.devkit/{envId}/bulk_upsert/...result.json</code> + preview 10–20 dòng.<br>
+                  • <code>ManageViewTool.BuildViewDetailResult</code>: bỏ <code>layoutJson</code> trên cả <code>StructuredContent</code> khi <code>include_layoutjson=false</code>.<br>
+                  • <code>WorkflowEntry.Steps</code> gắn <code>[JsonIgnore]</code>; <code>ManageFormTool</code> tôn trọng <code>include_formxml=false</code>; <code>GenerateDemoDataTool</code> khử lặp warnings, giới hạn <code>DryRun</code> 5 dòng, gắn pipeline hint.
+                </td>
+                <td>Xóa hoàn toàn bug nhân 2× <code>record/read</code>; giảm &gt;99% lô 5.000 dòng <code>bulk/upsert</code>; giảm 60%–75% <code>workflows/detail</code>; 6 test mới trong <code>Wave1TokenOptimizationTests</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 2</span></td>
+                <td>
+                  • <code>QueryExportHelper</code>: nâng cấp <code>export_format="auto"</code> thành ngưỡng kép (<code>&gt;500</code> dòng <strong>HOẶC</strong> <code>&gt;24 KB</code>) + gắn <code>McpFileOffloadHint</code> cho FetchXML &amp; SQL.<br>
+                  • <code>GetSolutionComponentsTool</code>: offload &gt;300 components ra file + giữ bảng <code>Summary</code> &amp; 50 preview.<br>
+                  • <code>ManageDeletedRecordsTool</code>: offload <code>list</code> &gt;100 dòng ra file + 20 preview.<br>
+                  • <code>GetFlowsTool</code>: offload <code>definition</code> &gt;24 KB ra file (<code>definitionStatus="offloaded_to_file"</code>).<br>
+                  • <code>ManageRoleTool</code> &amp; <code>RoleDiagnosticsOperations</code>: offload &gt;200 quyền (khi không lọc <code>entity_name</code>) ra file + preview + gợi ý lọc <code>entity_name</code>.
+                </td>
+                <td>Khóa chặt các đường tràn bộ nhớ/token trên <code>manage_data</code>, <code>query_data</code>, <code>inspect_metadata</code>, <code>inspect_automation</code>, <code>manage_admin</code>; 5 test mới trong <code>Wave2TokenOptimizationTests</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 3</span></td>
+                <td>
+                  • <code>McpToolResults</code>: đổi <code>ClientName</code> sang <code>AsyncLocal&lt;string?&gt;</code>; dùng <code>UnsafeRelaxedJsonEscaping</code> cho mọi client (xóa phình <code>\uXXXX</code>).<br>
+                  • Điều hướng <code>[Hint]</code> trong <code>McpToolResults</code>, <code>ExecuteFetchXmlTool</code>, <code>ManageFormTool</code> sang <code>read_instruction</code> trước khi tham chiếu XSD.<br>
+                  • <code>GetTablesTool</code> &amp; <code>TableDetailEntry</code>: chỉ xuất <code>draftCapabilities</code> &amp; <code>pendingPublish</code> khi có draft chưa publish.<br>
+                  • <code>McpInputSchemaEnricher</code>: thu gọn 4 nhánh lặp <code>DialogControls()</code>, <code>calculated_definition</code>, <code>rollup_definition</code> và <code>business_rule.definition</code> (vẫn giữ đủ thuộc tính <code>DialogControl</code> ở nhánh <code>sections.controls</code> để thỏa <code>DialogContractTests</code>).
+                </td>
+                <td>Catalog 14 tools giảm về <strong>19.725 token (<code>o200k_base</code>)</strong> — dưới ngưỡng CI 20.000 token; <strong>10.882 / 10.882</strong> unit tests PASS trên cả 5 project; CLI Release <code>13:37:21</code> đã cài &amp; xác minh SHA-256.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin:0">
+          <em>Lưu ý:</em> Các mục chi tiết ở Phần 1–5 bên dưới vẫn giữ nguyên phân tích gốc (baseline trước Wave 1–3) để anh dễ đối chiếu "Trước vs Sau"; trạng thái hoàn thành của từng hạng mục được cập nhật trực tiếp tại Bảng Schema (Phần 1.2) và Lộ trình (Phần 6).
+        </p>
+      </div>
+
+      <div class="callout good" style="margin-top:14px">
+        <strong>Cập nhật nền từ lần pull <code>origin/v5.5</code> (<code>542ec707d..8fde3c86a</code> — Zero-XAML &amp; Unified DSL):</strong>
+        Đợt cập nhật vừa kéo về đã <strong>xử lý triệt để 4 điểm phình XAML &amp; trùng lặp lớn</strong> trong báo cáo trước đó:
+        <ul>
+          <li><strong><code>inspect_metadata(tables, detail_level='full')</code> (<code>TableAttributeEntry.cs</code>, <code>GetTablesTool.cs</code>):</strong> Xóa bỏ hoàn toàn <code>rawFormulaDefinition</code> (10–35 KB XAML thô), <code>formulaDefinition</code>, <code>formulaExpression</code> và tham số <code>include_raw_formula</code> → gộp về duy nhất trường <code>formulaText</code> thống nhất cho cả Calculated, Rollup, Power Fx và Prompt (giảm ngay <strong>3.000–9.000 token/cột công thức</strong>).</li>
+          <li><strong><code>inspect_automation(business_rules, detail)</code> (<code>BusinessRuleDetailEntry.cs:66</code>):</strong> Đã gắn <code>[JsonIgnore]</code> cho <code>Steps</code> → chỉ trả <code>ruleText</code> DSL gọn nhẹ, xóa hoàn toàn lỗi nhân bản cây AST <code>steps</code> (giảm <strong>60%–75%</strong> dung lượng mỗi Business Rule). <em>Lưu ý: <code>WorkflowEntry.Steps</code> của <code>workflows</code> hiện vẫn chưa gắn <code>[JsonIgnore]</code>.</em></li>
+          <li><strong><code>manage_schema(column)</code> &amp; <code>manage_logic(business_rule)</code> (<code>ManageColumnTool.cs</code>, <code>BusinessRuleAuthoring.cs</code>, <code>McpToolResults.cs</code>):</strong> Gỡ bỏ hoàn toàn <code>raw_formula_definition</code>, <code>formula_definition</code>, <code>formula_source_type</code> và <code>include_xaml</code>/<code>xaml</code>/<code>xamlLength</code>. <code>ManageColumnResult.Changes</code> nay trả <code>formulaText</code> (Zero-XAML cho mọi client), nhờ đó xóa được 44 dòng workaround cắt XAML trong <code>McpToolResults.cs</code>.</li>
+          <li><strong><code>McpInputSchemaEnricher.cs</code>:</strong> Giảm thêm <strong>1.907 ký tự (~480 token)</strong> nhờ xóa 4 tham số XAML/legacy và thu gọn mô tả nhánh <code>rollup_definition</code>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 1. INPUT VS OUTPUT TOKEN MECHANICS ==================== -->
+    <section class="card" id="token-mechanics">
+      <div class="sec-tag">Phần 1 · Cơ chế Token &amp; Sai biệt Client</div>
+      <h2>Giải phẫu dòng chảy Input Token &amp; Output Token quanh một lệnh MCP</h2>
+      <p>
+        Khi theo dõi dashboard chi phí của Claude, OpenAI (Codex) hoặc Gemini (Antigravity), rất dễ nhầm giữa <em>"dữ liệu đầu ra của MCP tool"</em> với <em>"Output Token của model"</em>. Thực tế, <strong>100% dữ liệu MCP tool trả về được tính vào LLM Input Tokens</strong> của lượt suy luận ngay sau đó (và dính chặt vào lịch sử hội thoại của các lượt tiếp theo), trong khi <strong>LLM Output Tokens</strong> là lượng token model tự sinh ra (bao gồm <em>Thinking/Reasoning tokens</em> + JSON đối số gọi tool + câu trả lời cuối).
+      </p>
+
+      <div class="flow-diagram">
+        <div class="flow-step">
+          <b>Bước 1 · Nạp Schema (Input)</b>
+          <small>
+            <strong>Eager client</strong> (Codex/Claude): nạp cả 14 tool (~24,8k tok) ngay lượt 1.<br>
+            <strong>Lazy client</strong> (Antigravity): chỉ nạp tên tool; khi cần mới đọc <code>&lt;tool&gt;.json</code> (ví dụ <code>manage_ui.json</code> = 25,6 KB ≈ 6,4k tok) + <code>read_instruction</code>.
+          </small>
+        </div>
+        <div class="flow-step">
+          <b>Bước 2 · AI gọi Tool (Output)</b>
+          <small>
+            Model sinh <em>Thinking tokens</em> + JSON arguments.<br>
+            Nếu AI truyền inline <code>formxml</code>, <code>ribbonxml</code>, <code>records_json</code> lớn thay vì dùng <code>file_path</code> / <code>operations</code> → <strong>Output Token vọt cao</strong>.
+          </small>
+        </div>
+        <div class="flow-step hot">
+          <b>Bước 3 · MCP Return (Input × N lượt!)</b>
+          <small>
+            <code>CallToolResult</code> quay về LLM làm <strong>Input Token</strong> (Antigravity đọc <code>content[0].text</code>; client khác đọc <code>structuredContent</code>). Nếu payload tràn 40k–120k tok, toàn bộ khối này bị gửi lặp lại ở mọi lượt sau!
+          </small>
+        </div>
+        <div class="flow-step hot">
+          <b>Bước 4 · Hiệu ứng dây chuyền</b>
+          <small>
+            Payload trả về càng nhiễu/trùng lặp → Model tốn nhiều <strong>Thinking/Output Token</strong> để lọc; hoặc thấy <code>see filePath</code> không có cảnh báo → gọi tiếp <code>read_file</code> kéo cả file 500 dòng vào Input!
+          </small>
+        </div>
+      </div>
+
+      <h3>1.1. Phân biệt rạch ròi giữa "JSON-RPC trên đường truyền" và "Kênh thực tế nạp vào LLM" (<code>McpToolResults.cs:61-143, 228-374</code>)</h3>
+      <p>
+        Trong <code>McpServerHost.cs:112</code>, mỗi request đi qua filter gán <code>McpToolResults.ClientName = context.Server?.ClientInfo?.Name</code>. Một điểm rất dễ gây hiểu lầm khi đọc code <code>McpToolResults.cs</code> là: <strong>vì cả 14 tool đều khai báo <code>OutputSchemaType</code> trên <code>[McpServerTool]</code></strong>, theo đặc tả giao thức MCP, server C# <strong>luôn phải điền cả <code>Content[0].Text</code> lẫn <code>StructuredContent</code> trong gói JSON-RPC <code>CallToolResult</code></strong> (kể cả khi <code>IsAntigravity == true</code>, <code>StructuredContent</code> vẫn không phải <code>null</code>). Tuy nhiên, mỗi MCP Client chỉ trích <strong>1 kênh</strong> để đưa vào context của LLM:
+      </p>
+      <ul>
+        <li><strong>Khi Client là Antigravity:</strong> Host của Antigravity <strong>chỉ đưa <code>Content[0].Text</code> cho model AI đọc</strong> và hoàn toàn không nạp <code>StructuredContent</code> vào prompt (theo tài liệu hệ thống Antigravity: <em>"the model sees content; the app sees the full result"</em> — <code>StructuredContent</code> chỉ lưu ở bước trajectory tối đa 1 MiB phục vụ MCP App UI nếu có, <strong>tốn 0 LLM token</strong>). Đó là lý do <code>McpToolResults</code> bắt buộc phải nối <code>\n[Detail] {JSON}</code> vào <code>Content[0].Text</code> khi <code>IsAntigravity == true</code>.</li>
+        <li><strong>Khi Client là Claude Code CLI, GitHub Copilot, Codex CLI:</strong> Ở chiều <code>Success</code>/<code>DryRun</code>, <code>Content[0].Text</code> chỉ chứa đúng 1 dòng <code>[Success] ...</code> (~20 token), còn toàn bộ dữ liệu nằm ở <code>StructuredContent</code> để client đọc. Ở chiều lỗi (<code>Partial/Failed/Error</code>), cả hai kênh đều có dữ liệu để đảm bảo tương thích cho các client chỉ hiển thị text khi <code>IsError = true</code>.</li>
+      </ul>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Phương thức <code>McpToolResults</code></th>
+              <th>Kênh <code>Content[0].Text</code> (Client thường)</th>
+              <th>Kênh <code>Content[0].Text</code> (Antigravity — Kênh LLM đọc)</th>
+              <th>Kênh <code>StructuredContent</code> (Luôn có trên JSON-RPC do <code>OutputSchemaType</code>)</th>
+              <th>Token thực tế LLM nhận</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>Success(summary, structured)</code><br><span class="muted">McpToolResults.cs:70</span></td>
+              <td>Chỉ <code>[Success] {summary}</code> (+ <code>[Hint]</code> nếu có). <em>Trừ khi</em> truyền <code>includeTextDetail=true</code> (như <code>ManageRecordFileTool.cs:520</code>).</td>
+              <td><code>[Success] {summary}</code> + <strong><code>\n[Detail] {Full JSON}</code></strong> (được tối ưu riêng cho 4 DTO trong <code>FormatAntigravitySuccessDetail</code>: bỏ <code>layoutJson</code>, nén <code>formXml</code>, gỡ bọc Markdown <code>ReadInstructionResult</code> và <code>WebApiResult</code> — đã gỡ nhánh tóm tắt XAML vì toàn bộ cột công thức nay là Zero-XAML).</td>
+              <td>Full JSON của <code>structured</code> + chèn thêm <code>"summary"</code> và <code>"hint"</code>.</td>
+              <td>
+                <span class="badge b-ok">1× LLM Token</span><br>
+                Không trùng giữa 2 kênh! (Trên đĩa/stdio gói JSON-RPC nặng 2× trên Antigravity — chỉ cần lưu ý trần 1 MiB trajectory của host).
+              </td>
+            </tr>
+            <tr>
+              <td><code>DryRun(summary, structured)</code><br><span class="muted">McpToolResults.cs:360</span></td>
+              <td>Chỉ <code>[DryRun] {summary}</code>.</td>
+              <td><code>[DryRun] {summary}</code> + <strong><code>\n[Detail] {Full JSON}</code></strong>.</td>
+              <td>Full JSON của <code>structured</code> + <code>"summary"</code>.</td>
+              <td><span class="badge b-ok">1× LLM Token</span></td>
+            </tr>
+            <tr>
+              <td><code>Partial(summary, structured)</code><br><code>Failed(summary, structured)</code><br><span class="muted">McpToolResults.cs:251, 283</span></td>
+              <td><code>[Partial/Failed] {summary}</code> + <strong><code>\n[Detail] {Full JSON}</code></strong> (dùng <code>JavaScriptEncoder.Default</code> → escape <code>\uXXXX</code>!).</td>
+              <td><code>[Partial/Failed] {summary}</code> + <strong><code>\n[Detail] {Full JSON}</code></strong> (dùng <code>UnsafeRelaxedJsonEscaping</code>).</td>
+              <td>Full JSON của <code>structured</code> (tương thích chéo cho client đọc text vs structured khi <code>IsError=true</code>).</td>
+              <td>
+                <span class="badge b-p1">1× (nhưng phình <code>\uXXXX</code> ở Text)</span><br>
+                Client ngoài Antigravity nếu đọc kênh Text khi <code>IsError=true</code> sẽ bị phình token bởi escape <code>\uXXXX</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>Blocked(summary, hint, details)</code><br><code>Error(msg, hint, details)</code><br><code>ThrowException(ex)</code></td>
+              <td><code>[Blocked/Error]</code> + <code>[Hint]</code> + <strong><code>\n[Detail] {JSON details}</code></strong> (escape <code>\uXXXX</code>).</td>
+              <td><code>[Blocked/Error]</code> + <code>[Hint]</code> + <strong><code>\n[Detail] {JSON details}</code></strong> (escape ngắn).</td>
+              <td>Full JSON <code>details</code> / <code>McpErrorResult</code>.</td>
+              <td>
+                <span class="badge b-p1">Phình <code>\uXXXX</code> ở Client khác</span><br>
+                Client ngoài Antigravity đọc text lỗi bị escape dấu tiếng Việt &amp; ký tự XML (<code>&lt; &gt; " ' +</code>) thành 6 ký tự <code>\uXXXX</code>.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout good">
+        <strong><span class="badge b-ok">DONE · Wave 3</span> <code>SerializeTextDetail</code> &amp; <code>ClientName</code> (<code>McpToolResults.cs:44-74</code>):</strong>
+        Đã chuyển <code>SerializeTextDetail</code> sang dùng <code>UnsafeRelaxedJsonEscaping</code> cho <strong>mọi client</strong> (loại bỏ hoàn toàn hiện tượng phình 2–3× bởi <code>\uXXXX</code> cho tiếng Việt và XML trên Claude Code, Codex CLI, GitHub Copilot) và đổi <code>ClientName</code> sang <code>AsyncLocal&lt;string?&gt;</code> để an toàn đa luồng.
+      </div>
+
+      <h3>1.2. Thực trạng dung lượng Input Schema của 14 Tools: Trước Wave 3 vs Sau Wave 3 (Đo chính xác bằng <code>o200k_base</code>)</h3>
+      <p>
+        Sau khi hoàn tất Wave 3 (thu gọn 4 nhánh lặp <code>DialogControls()</code>, <code>calculated_definition</code>, <code>rollup_definition</code> và <code>business_rule.definition</code> trong <code>McpInputSchemaEnricher.cs</code>, đồng thời giữ đủ thuộc tính <code>DialogControl</code> ở <code>sections.controls</code> cho <code>DialogContractTests</code>), phép đo trực tiếp bằng <code>js-tiktoken (o200k_base)</code> trên <code>mcp-tools-list.json</code> cho tổng 14 tools đạt chính xác <strong>19.725 token</strong> (<strong>86.977 bytes</strong> — giảm <strong>12.247 bytes / ~5.000 token</strong> so với mốc 99.224 B sáng 22.12, quay về an toàn dưới trần CI <strong>20.000 token</strong>!):
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>MCP Tool</th>
+              <th class="r">Mốc P3.5 (18.12)</th>
+              <th class="r">Trước Wave 3 (09:20)</th>
+              <th class="r">Sau Wave 3 (Bytes)</th>
+              <th class="r">Sau Wave 3 (Exact <code>o200k_base</code>)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>manage_ui</code></td><td class="r">3.705</td><td class="r">25.572 B</td><td class="r">19.364 B</td><td class="r"><strong>4.461</strong></td></tr>
+            <tr><td><code>manage_admin</code></td><td class="r">3.560</td><td class="r">14.012 B</td><td class="r">13.998 B</td><td class="r"><strong>3.105</strong></td></tr>
+            <tr><td><code>manage_schema</code></td><td class="r">2.859</td><td class="r">16.640 B</td><td class="r">13.083 B</td><td class="r"><strong>2.866</strong></td></tr>
+            <tr><td><code>manage_data</code></td><td class="r">1.580</td><td class="r">7.036 B</td><td class="r">7.032 B</td><td class="r"><strong>1.584</strong></td></tr>
+            <tr><td><code>inspect_metadata</code></td><td class="r">1.240</td><td class="r">5.218 B</td><td class="r">5.094 B</td><td class="r"><strong>1.294</strong></td></tr>
+            <tr><td><code>manage_logic</code></td><td class="r">1.139</td><td class="r">7.948 B</td><td class="r">5.735 B</td><td class="r"><strong>1.254</strong></td></tr>
+            <tr><td><code>manage_commanding</code></td><td class="r">1.196</td><td class="r">5.492 B</td><td class="r">5.488 B</td><td class="r"><strong>1.205</strong></td></tr>
+            <tr><td><code>manage_assets</code></td><td class="r">669</td><td class="r">3.546 B</td><td class="r">3.542 B</td><td class="r"><strong>808</strong></td></tr>
+            <tr><td><code>inspect_automation</code></td><td class="r">791</td><td class="r">3.511 B</td><td class="r">3.512 B</td><td class="r"><strong>791</strong></td></tr>
+            <tr><td><code>inspect_diagnostics</code></td><td class="r">778</td><td class="r">3.401 B</td><td class="r">3.402 B</td><td class="r"><strong>778</strong></td></tr>
+            <tr><td><code>execute_webapi</code></td><td class="r">594</td><td class="r">2.658 B</td><td class="r">2.654 B</td><td class="r"><strong>597</strong></td></tr>
+            <tr><td><code>query_data</code></td><td class="r">537</td><td class="r">2.256 B</td><td class="r">2.256 B</td><td class="r"><strong>537</strong></td></tr>
+            <tr><td><code>get_context</code></td><td class="r">250</td><td class="r">1.052 B</td><td class="r">1.053 B</td><td class="r"><strong>250</strong></td></tr>
+            <tr><td><code>read_instruction</code></td><td class="r">194</td><td class="r">863 B</td><td class="r">864 B</td><td class="r"><strong>194</strong></td></tr>
+            <tr style="background:#e6f6f2;font-weight:700">
+              <td>Tổng toàn bộ Catalog (14 tools)</td>
+              <td class="r">19.093</td>
+              <td class="r">99.224 B</td>
+              <td class="r">86.977 B</td>
+              <td class="r"><strong>19.725 tok</strong> (&lt; 20.000 CI)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <details><summary>Xem bảng phân tích nguyên nhân tăng gốc trước Wave 3 (09:20 · 99.224 B)</summary>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>MCP Tool</th>
+              <th class="r">Token Mốc P3.5 (18.12)</th>
+              <th class="r">Dung lượng Schema Live (22.12)</th>
+              <th class="r">Ước tính Token Live (~B/4)</th>
+              <th>Tỷ trọng Catalog &amp; Nguyên nhân tăng</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>manage_ui</code></td>
+              <td class="r">3.705</td>
+              <td class="r"><strong>25.572 B</strong></td>
+              <td class="r">~6.390</td>
+              <td><span class="bar hot"><i style="width:100%"></i></span><strong>25,8%</strong> — Tăng mạnh do cây schema <code>payload.spec</code> của Native Dialog Type 8 (<code>DialogControls()</code>, wizard, PCF, bindings, events).</td>
+            </tr>
+            <tr>
+              <td><code>manage_schema</code></td>
+              <td class="r">2.859</td>
+              <td class="r"><strong>16.640 B</strong></td>
+              <td class="r">~4.160</td>
+              <td><span class="bar hot"><i style="width:65%"></i></span><strong>16,8%</strong> — Tăng do thêm cây AST <code>calculated_definition</code> và <code>rollup_definition</code> nhiều nhánh lồng nhau.</td>
+            </tr>
+            <tr>
+              <td><code>manage_admin</code></td>
+              <td class="r">3.560</td>
+              <td class="r"><strong>14.012 B</strong></td>
+              <td class="r">~3.500</td>
+              <td><span class="bar warm"><i style="width:55%"></i></span><strong>14,1%</strong> — 13 nhóm resource quản trị (<code>user_setting</code> 29 actions, <code>solution</code>, <code>role</code>, <code>env_setting</code>...).</td>
+            </tr>
+            <tr>
+              <td><code>manage_logic</code></td>
+              <td class="r">1.139</td>
+              <td class="r"><strong>7.948 B</strong></td>
+              <td class="r">~1.985</td>
+              <td><span class="bar warm"><i style="width:31%"></i></span><strong>8,0%</strong> — Tăng ~74% so với mốc cũ do thêm cây schema JSON <code>payload.definition</code> của <code>business_rule</code>.</td>
+            </tr>
+            <tr>
+              <td><code>manage_data</code></td>
+              <td class="r">1.580</td>
+              <td class="r"><strong>7.036 B</strong></td>
+              <td class="r">~1.760</td>
+              <td><span class="bar"><i style="width:28%"></i></span><strong>7,1%</strong> — 5 resource (<code>record</code>, <code>bulk</code>, <code>file</code>, <code>deleted</code>, <code>demo</code>) + Elastic <code>partition_id</code>.</td>
+            </tr>
+            <tr>
+              <td><code>manage_commanding</code></td>
+              <td class="r">1.196</td>
+              <td class="r"><strong>5.492 B</strong></td>
+              <td class="r">~1.375</td>
+              <td><span class="bar"><i style="width:21%"></i></span><strong>5,5%</strong> — Classic <code>ribbon</code> + Modern <code>command</code> + tham số JS/OOB rules.</td>
+            </tr>
+            <tr>
+              <td><code>inspect_metadata</code></td>
+              <td class="r">1.240</td>
+              <td class="r"><strong>5.218 B</strong></td>
+              <td class="r">~1.305</td>
+              <td><span class="bar"><i style="width:20%"></i></span><strong>5,3%</strong> — 8 resource tra cứu + regex <code>ComponentTypeFilter()</code> dài + <code>include_relationships/raw_formula</code>.</td>
+            </tr>
+            <tr>
+              <td>7 tools còn lại (<code>manage_assets</code>, <code>inspect_automation</code>, <code>inspect_diagnostics</code>, <code>execute_webapi</code>, <code>query_data</code>, <code>get_context</code>, <code>read_instruction</code>)</td>
+              <td class="r">3.814</td>
+              <td class="r"><strong>17.306 B</strong></td>
+              <td class="r">~4.325</td>
+              <td><span class="bar"><i style="width:34%"></i></span><strong>17,4%</strong> — Nhóm này rất gọn (từ 863 B của <code>read_instruction</code> đến 3.541 B của <code>manage_assets</code>).</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Tổng cộng 14 Tools (+ <code>instructions.md</code> 937 B)</td>
+              <td class="r">19.093</td>
+              <td class="r">99.224 B</td>
+              <td class="r">~24.800</td>
+              <td>Tăng ~5.700 token (~30%) so với mốc trần CI 20.000 token đặt ngày 18.12.2026</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      </details>
+
+      <details>
+        <summary>Cạm bẫy ẩn thêm 6.800 – 15.000 Input Token khi AI đọc nhầm <code>schema://</code> qua <code>resources/read</code> (<span class="badge b-ok">ĐÃ ĐIỀU HƯỚNG LẠI · Wave 3</span>)</summary>
+        <p>
+          Hệ thống đã thiết kế <code>read_instruction</code> rất chặt (bắt buộc truyền <code>name</code> + <code>section</code>, tối đa 4 mục và 16 KiB mỗi lần gọi — <code>ReadInstructionTool.cs:45-46</code>). Tuy nhiên, 4 resource XSD phục vụ qua <code>SchemaResources.cs</code> trả nguyên tệp XSD gốc không cắt lọc:
+        </p>
+        <ul>
+          <li><code>schema://formxml</code> → <code>FormXml.xsd</code>: <strong>51.688 bytes (~15.000 token)</strong></li>
+          <li><code>schema://fetchxml</code> → <code>Fetch.xsd</code>: <strong>23.042 bytes (~6.800 token)</strong></li>
+          <li><code>schema://dialogxml</code> → <code>DialogType8.xsd</code>: <strong>16.770 bytes (~5.000 token)</strong></li>
+          <li><code>schema://layoutxml</code> → <code>LayoutXml.xsd</code>: <strong>2.922 bytes (~850 token)</strong></li>
+        </ul>
+        <p>
+          Trong <code>ExecuteFetchXmlTool.cs:82, 88, 105</code> và <code>McpToolResults.cs:576</code>, khi AI truyền thiếu hoặc sai thẻ <code>&lt;fetch&gt;</code>, câu <code>[Hint]</code> hiện tại hướng dẫn thẳng: <em>"Read schema://fetchxml for FetchXML query structure and examples"</em> (thay vì trỏ vào <code>read_instruction(name='docs://data_operations_guide', section='fetchxml_query')</code> chỉ tốn 869 token). Tương tự, <code>ManageFormTool.cs:640, 745</code> nhắc <em>"Read schema://formxml via resources/read"</em> (15.000 token!).
+        </p>
+      </details>
+    </section>
+
+    <!-- ==================== 2. DUPLICATE DATA ANALYSIS ==================== -->
+    <section class="card" id="duplication">
+      <div class="sec-tag">Phần 2 · Rà soát Trùng lặp Dữ liệu (Duplicate Data)</div>
+      <h2>9 điểm trùng lặp dữ liệu trong kết quả trả về cho Client</h2>
+      <p>
+        Ngoài cơ chế hai kênh <code>content</code> vs <code>structuredContent</code> đã phân tích ở Phần 1.1, quá trình đọc từng dòng code trong <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/</code> phát hiện <strong>9 điểm trùng lặp ngay bên trong nội dung trả về</strong> (trong đó có 2 lỗi code trực tiếp mức P0):
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mức</th>
+              <th>Tool / Nhánh</th>
+              <th>Vị trí mã nguồn</th>
+              <th>Dữ liệu bị nhân bản như thế nào?</th>
+              <th>Hệ số phình / Hậu quả</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge b-p0">P0 BUG</span></td>
+              <td><code>manage_data</code><br><code>resource='record'</code><br><code>action='read'</code></td>
+              <td><code>ManageRecordTool.cs:484-494</code><br><code>ManageRecordTool.cs:866-890</code><br><code>McpToolResults.cs:72, 84, 87</code></td>
+              <td>
+                <code>HandleRead</code> gọi <code>var text = FormatRecord(entity)</code> (in toàn bộ <code>key: value</code> của mọi cột) rồi truyền <code>text</code> làm đối số <code>summary</code> cho <code>Success(text, structured)</code> trong khi <code>structured.Fields</code> cũng chứa toàn bộ <code>key: value</code> đó!<br>
+                • Trên <strong>Antigravity</strong> (chỉ đọc <code>Content[0].Text</code>): phần đầu in full <code>FormatRecord(entity)</code> + ngay bên dưới dòng <code>[Detail]</code> in lại full JSON <code>fields</code> → <strong>2× ngay trong <code>Content[0].Text</code></strong>.<br>
+                • Trên <strong>Client khác</strong> (đọc <code>StructuredContent</code>): <code>structuredContent.summary</code> chứa full <code>FormatRecord(entity)</code> + <code>structuredContent.fields</code> chứa full JSON → <strong>2× ngay trong <code>StructuredContent</code></strong>.
+              </td>
+              <td>
+                <strong>2× LLM Token thực tế</strong> trên mọi Client!<br>
+                <span class="muted">(3×–4× bytes trên đường truyền JSON-RPC).</span><br>
+                Đọc 1 record 150 cột (15 KB) luôn tốn gấp đôi token cho cùng 1 bản ghi!
+              </td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p0">P0 BUG</span></td>
+              <td><code>manage_ui</code><br><code>resource='view'</code><br><code>action='detail'</code> (hoặc <code>list</code> khớp 1 view)</td>
+              <td><code>ManageViewTool.cs:1660-1665</code><br><code>McpToolResults.cs:105-111</code></td>
+              <td>
+                Dòng 1663 viết:<br>
+                <code>LayoutJson = !IncludeViewDefinition || string.IsNullOrWhiteSpace(layoutJson) ? null : layoutJson</code><br>
+                → <strong>Quên kiểm tra <code>!includeLayoutJson</code>!</strong> Dù mặc định <code>include_layoutjson = false</code>, <code>StructuredContent</code> vẫn luôn gửi <code>layoutJson</code> kèm theo <code>layoutXml</code> và mảng <code>columns</code> đã parse sẵn (3 bản mô tả cùng danh sách cột!). Workaround ở <code>McpToolResults.cs:109</code> chỉ xóa <code>layoutJson</code> khỏi text <code>[Detail]</code> của Antigravity, còn mọi client đọc <code>StructuredContent</code> vẫn nhận đủ cả 3!
+              </td>
+              <td>
+                <strong>3× thông tin cột grid</strong><br>
+                Tăng ~25%–35% token vô ích trên mọi lệnh xem chi tiết View ở Codex, Claude Code, Copilot.
+              </td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>manage_ui</code><br><code>resource='app'</code><br><code>action='detail'</code> (default)</td>
+              <td><code>ManageAppTool.cs:441-442, 480-481</code></td>
+              <td>
+                Trả đồng thời cả <code>navigationTree</code> (chuỗi cây ASCII render toàn bộ Area/Group/SubArea của SiteMap) <strong>LẪN</strong> <code>navigationAreas</code> (mảng JSON lồng nhau chứa chính xác cùng các Area/Group/Item đó).
+              </td>
+              <td><strong>2× cấu trúc SiteMap</strong> trên mọi lệnh <code>manage_ui(resource='app')</code> mặc định.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>inspect_automation</code><br><code>workflows</code> (detail)<br><span class="badge b-ok">business_rules ĐÃ SỬA</span></td>
+              <td><code>GetWorkflowsTool.cs:271-272</code><br><code>WorkflowEntry.cs:142-144</code></td>
+              <td>
+                Sau khi decompile XAML sang cây đối tượng <code>Steps</code> (<code>List&lt;WorkflowStepNode&gt;</code> rất dài với nhiều object con <code>WorkflowExpressionNode</code>), <code>GetWorkflowsTool</code> render chuỗi <code>WorkflowText</code> nhưng vẫn <strong>trả đồng thời cả <code>workflowText</code> lẫn <code>steps</code></strong>.<br>
+                <em>(Tin tốt: <code>BusinessRuleDetailEntry.Steps</code> đã được gắn <code>[JsonIgnore]</code> trong commit <code>542ec707d</code> — chỉ cần áp dụng đúng cách đó cho <code>WorkflowEntry.Steps</code>!).</em>
+              </td>
+              <td><strong>~2,5× – 4×</strong> dung lượng trên <code>workflows/detail</code> (<code>business_rules/detail</code> đã sạch).</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>inspect_metadata</code><br><code>resource='tables'</code> (detail)</td>
+              <td><code>GetTablesTool.cs:159-160, 396</code><br><code>GetTablesTool.cs:769-770</code></td>
+              <td>
+                Luôn xuất cả <code>capabilities</code> (9 cờ boolean đã publish) lẫn <code>draftCapabilities</code> (9 cờ boolean bản nháp) trong mọi lệnh xem bảng — dù 99,9% trường hợp <code>pendingPublish</code> rỗng (hai object giống hệt nhau 100%) và dù người dùng chỉ hỏi 1 cột với <code>detail_level='compact', filter='new_field07'</code>.<br>
+                <em>(<span class="badge b-ok">ĐÃ SỬA ở 542ec707d</span>: Đã xóa hoàn toàn <code>rawFormulaDefinition</code> XAML thô, <code>formulaDefinition</code> và <code>formulaExpression</code> → chỉ còn 1 trường <code>formulaText</code> gọn nhẹ!).</em>
+              </td>
+              <td>
+                Lãng phí ~70–90 token cố định cho mọi lệnh tra 1 cột nhỏ (đã xóa được hoàn toàn phần phình 3.000–9.000 token XAML công thức).
+              </td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>query_data</code><br><code>mode='fetchxml'</code></td>
+              <td><code>ExecuteFetchXmlTool.cs:225-256</code></td>
+              <td>
+                Trên <strong>từng dòng</strong> trong tối đa 500 dòng inline: (1) Lặp lại <code>"_entity": "account"</code> 500 lần dù top-level đã có <code>"entity": "account"</code>; (2) Lặp lại cùng GUID khóa chính ở cả <code>"_id"</code> và <code>"accountid"</code>; (3) Mỗi cột Lookup sinh 3 key trên mọi dòng (<code>field</code>, <code>_field_value</code>, <code>_field_logicalname</code>).
+              </td>
+              <td>Tăng <strong>30% – 55%</strong> dung lượng JSON của kết quả FetchXML (đặc biệt khi truy vấn ít cột trên 200–500 dòng).</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>query_data</code><br><code>mode='sql'</code></td>
+              <td><code>ExecuteSqlTool.cs:85-87, 214</code></td>
+              <td>
+                Khác với <code>tables</code> và <code>search</code> (mặc định <code>compact</code>), chế độ <code>sql</code> lại để mặc định <code>detail_level = "full"</code> kèm header <code>odata.include-annotations="*"</code> → mỗi dòng gánh thêm <code>@odata.etag</code> và các key dài <code>@OData.Community.Display.V1.FormattedValue</code>, <code>@Microsoft.Dynamics.CRM.lookuplogicalname</code>.
+              </td>
+              <td>
+                Phình <strong>2,87×</strong> mặc định (đã đo thực nghiệm trong <code>McpResultAuditTests</code>: <strong>1.013 token</strong> ở <code>full</code> so với <strong>353 token</strong> ở <code>compact</code> cho cùng 20 dòng!).
+              </td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p2">P2</span></td>
+              <td><code>manage_data</code><br><code>resource='demo'</code></td>
+              <td><code>GenerateDemoDataTool.cs:226-232, 313-314, 785, 796</code></td>
+              <td>
+                Truyền cùng danh sách <code>warnings</code> vào <code>GenerateRecord(...)</code> chạy trong vòng lặp <code>for (i = 0; i &lt; count; i++)</code>. Nếu bảng có 2 cột Picklist rỗng và <code>count = 500</code>, cùng một câu cảnh báo bị <code>warnings.Add(...)</code> lặp lại <strong>1.000 lần</strong> ngay trong mảng <code>warnings[]</code> của kết quả!
+              </td>
+              <td><strong>1.000 dòng cảnh báo giống hệt nhau</strong> (~12.500 token rác trong 1 kênh) chỉ vì 1–2 picklist chưa có option.</td>
+            </tr>
+            <tr>
+              <td><span class="badge b-p2">P2</span></td>
+              <td><code>manage_data</code><br><code>bulk/delete</code> &amp; <code>delete_job</code></td>
+              <td><code>BulkRecordDelete.cs:176-180</code><br><code>BulkDeleteJob.cs:330-331</code></td>
+              <td>
+                <code>BulkRecordDelete</code> liệt kê toàn bộ GUID (tối đa 100) trong <code>records[].id</code> rồi lặp lại toàn bộ GUID đó trong <code>batches[].recordIds</code>. <code>BulkDeleteJob.ConfirmationResult</code> gán cùng một object vào cả hai trường <code>elicitation</code> và <code>elicitationDetail</code>.
+              </td>
+              <td>Trùng lặp cục bộ (~1.500–3.000 byte khi xóa lô 100 bản ghi).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details>
+        <summary>Xem bằng chứng code thực tế của Bug nhân 2× LLM Token ngay trong từng kênh tại <code>ManageRecordTool.HandleRead</code></summary>
+        <div class="split">
+          <div>
+            <h4>Code hiện tại (<code>ManageRecordTool.cs:478-495</code>)</h4>
+            <pre><code>private CallToolResult HandleRead(string entityName, string recordId, string columns)
+{
+    var id = Guid.Parse(recordId.Trim());
+    var columnSet = BuildColumnSet(_orgService, entityName, columns); // columns="" => ColumnSet(true)!
+    var entity = _orgService.Retrieve(entityName, id, columnSet);
+    var text = FormatRecord(entity); // &lt;-- Chuỗi liệt kê TOÀN BỘ field!
+
+    var structured = new CrudResult
+    {
+        Action = "read",
+        Entity = entityName,
+        Id = id.ToString(),
+        Status = "read",
+        Fields = FormatRecordFields(entity) // &lt;-- Lại TOÀN BỘ field!
+    };
+    return Success(text, structured); // &lt;-- Success() chép 'text' vào cả Content[0].Text VÀ structuredContent.summary!
+}</code></pre>
+          </div>
+          <div>
+            <h4>JSON thực tế gửi về Client (trích lược)</h4>
+            <pre><code>{
+  "content": [{
+    "type": "text",
+    "text": "[Success] 00000000-...\n\naccountnumber: ACC-01\ndescription: &lt;50KB text&gt;\nname: Contoso...\n[Detail] {\"action\":\"read\",...,\"fields\":{\"accountnumber\":\"ACC-01\",\"description\":\"&lt;50KB text&gt;\",\"name\":\"Contoso\"...}}"
+  }],
+  "structuredContent": {
+    "action": "read",
+    "entity": "account",
+    "fields": { "accountnumber": "ACC-01", "description": "&lt;50KB text&gt;", "name": "Contoso" },
+    "summary": "[Success] 00000000-...\n\naccountnumber: ACC-01\ndescription: &lt;50KB text&gt;\nname: Contoso..."
+  }
+}</code></pre>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== 3. MANAGE_DATA & FILE OFFLOADING ==================== -->
+    <section class="card" id="manage-data">
+      <div class="sec-tag">Phần 3 · Chuyên đề manage_data &amp; Cơ chế Offload ra File</div>
+      <h2>Review chi tiết <code>manage_data</code>: Khi dữ liệu lớn có trả File và nhắc AI dùng File Tool đọc không?</h2>
+      <p>
+        Câu trả lời ngắn gọn: <strong>Chưa nhất quán.</strong> Trong 5 nhóm <code>resource</code> của <code>manage_data</code>, chỉ có <code>file(download)</code> và <code>demo(generate)</code> ghi dữ liệu ra ổ đĩa cục bộ <code>.devkit/{envId}/...</code>; còn <strong>3 nhóm có khả năng trả dữ liệu rất lớn là <code>record(read)</code>, <code>bulk(upsert)</code> và <code>deleted(list/detail/undo)</code> đều trả 100% inline</strong>, không hề chuyển sang file khi vượt ngưỡng, và ngay cả các nhánh có ghi file cũng <strong>chưa có câu hướng dẫn chuẩn để ngăn AI đọc toàn bộ file vào context</strong>.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nhánh trong <code>manage_data</code></th>
+              <th>Hạn mức tối đa</th>
+              <th>Có ghi ra File khi dữ liệu lớn?</th>
+              <th>Có nhắc AI dùng File Tool đọc chọn lọc / tránh nạp full context?</th>
+              <th>Đánh giá &amp; Đối chiếu với chuẩn tốt nhất trong Repo</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>resource='record'</code><br><code>action='read'</code></td>
+              <td><code>columns=""</code> → lấy <strong>mọi cột</strong> của bản ghi (100–300 cột, Memo/XML/Base64 không giới hạn)</td>
+              <td><span class="badge b-p0">KHÔNG</span><br>Trả 100% inline (+ lỗi nhân 2× trong từng kênh)</td>
+              <td><span class="badge b-p0">KHÔNG</span></td>
+              <td>
+                Rất dễ nổ token khi đọc các bảng <code>workflow</code> (cột <code>xaml</code>/<code>clientdata</code>), <code>email</code> (<code>description</code> HTML), <code>annotation</code> (<code>documentbody</code> base64), <code>systemform</code>, hoặc bảng nghiệp vụ có 200+ cột.<br>
+                <strong>Cần:</strong> Sửa <code>summary</code> về 1 dòng + nếu tổng payload &gt; 24 KB hoặc có cột chuỗi &gt; 4 KB thì lưu full JSON ra <code>.devkit/{envId}/records/</code>, inline giữ các cột ngắn + preview cắt ngắn cột dài kèm đường dẫn file.
+              </td>
+            </tr>
+            <tr>
+              <td><code>resource='bulk'</code><br><code>action='upsert'</code></td>
+              <td>Tối đa <strong>5.000 bản ghi</strong> mỗi lần gọi (hỗ trợ đầu vào <code>records_file_path</code> rất tốt)</td>
+              <td><span class="badge b-p0">KHÔNG</span><br>Trả toàn bộ mảng <code>items[0..4999]</code> inline!</td>
+              <td><span class="badge b-p0">KHÔNG</span></td>
+              <td>
+                <strong>Nghịch lý lớn nhất hiện tại:</strong> Chiều đi đã tối ưu cực tốt (cho phép xuất <code>import_json</code> từ <code>query_data</code> rồi truyền đường dẫn file vào <code>payload.records_file_path</code> để tốn 0 token dữ liệu đầu vào), nhưng <strong>chiều về</strong> lại đổ toàn bộ 5.000 phần tử <code>{"index":i,"id":"guid","status":"created"}</code> (~390 KB ≈ 115.000 token; gấp đôi lên ~230.000–450.000 token nếu <code>Partial</code>/<code>Failed</code>!) thẳng vào context!<br>
+                <strong>Đối chiếu ngay trong repo:</strong> <code>UserSettingsBulk.cs:157-166, 250</code> đã giải quyết bài toán y hệt bằng cách ghi <code>result.json</code> ra đĩa và chỉ trả <code>items.Take(20)</code> + <code>failures.Take(20)</code> inline!
+              </td>
+            </tr>
+            <tr>
+              <td><code>resource='bulk'</code><br><code>delete</code> / <code>delete_job</code> / <code>delete_job_status</code></td>
+              <td><code>delete</code>: tối đa 100 GUID.<br><code>delete_job</code>: server-side async (5 mẫu preview).</td>
+              <td>Không cần (đã chặn cứng ≤ 100 hoặc chạy async job)</td>
+              <td>Không cần</td>
+              <td><span class="badge b-ok">TỐT</span> Thiết kế <code>delete_job</code> ước lượng số lượng + lấy đúng 5 dòng mẫu (<code>BulkDeleteJob.cs:309</code>) rất tiết kiệm token. Chỉ cần bỏ lặp GUID giữa <code>records[]</code> và <code>batches[].recordIds</code> ở <code>BulkRecordDelete.cs</code>.</td>
+            </tr>
+            <tr>
+              <td><code>resource='deleted'</code><br><code>list</code> | <code>detail</code> | <code>undo</code></td>
+              <td><code>list</code>: mặc định 100, tối đa <strong>5.000</strong>.<br><code>detail</code>: <code>&lt;all-attributes /&gt;</code>.<br><code>undo</code>: mảng <code>record_ids</code> không chặn trần.</td>
+              <td><span class="badge b-p1">KHÔNG</span><br>Trả 100% inline</td>
+              <td><span class="badge b-p1">KHÔNG</span></td>
+              <td>
+                Khi truyền <code>max_records=5000</code> cho <code>deleted/list</code> hoặc khôi phục hàng trăm bản ghi qua <code>deleted/undo</code>, toàn bộ danh sách trả về inline. Nên tái sử dụng ngưỡng auto-export (&gt; 200 dòng hoặc &gt; 24 KB) giống <code>QueryExportHelper</code>.
+              </td>
+            </tr>
+            <tr>
+              <td><code>resource='file'</code><br><code>download</code> | <code>info</code> | <code>upload</code> | <code>delete</code> | <code>undo</code></td>
+              <td>Streaming theo block 4 MB (lên tới 128 MB)</td>
+              <td><span class="badge b-ok">CÓ</span><br>Lưu vào <code>.devkit/{envId}/record/{entity}/{record}/</code></td>
+              <td>Báo <code>"saved to file (see savedPath)"</code> (hợp lý vì file đa phần là nhị phân/ảnh/PDF)</td>
+              <td><span class="badge b-ok">RẤT TỐT</span> Không bao giờ nhồi base64 của file tải về vào JSON MCP. (Góp ý nhỏ: ở <code>ManageRecordFileTool.cs:520</code> đang đặt <code>includeTextDetail: BackupOnDelete</code> gây lặp JSON nhỏ ~400 B ở <code>action='delete'</code>).</td>
+            </tr>
+            <tr>
+              <td><code>resource='demo'</code><br><code>action='generate'</code></td>
+              <td>1 – <strong>500 bản ghi</strong> (tự chọn mọi cột creatable)</td>
+              <td><span class="badge b-ok">CÓ (Normal)</span> Lưu <code>.demo.json</code>.<br><span class="badge b-p1">KHÔNG (DryRun)</span> Đổ full 500 bản ghi inline (dòng 249)!</td>
+              <td><span class="badge b-p1">CHƯA ĐỦ</span><br>Chỉ ghi <code>"payload written (see filePath)"</code></td>
+              <td>
+                Khi AI thấy <code>"see filePath"</code> mà không có lời dặn, AI rất hay tự gọi công cụ <code>read_file</code> đọc toàn bộ tệp <code>.demo.json</code> (ví dụ 200–500 dòng × 30 cột ≈ 40.000–90.000 token) trước khi import!<br>
+                <strong>Cần thêm <code>hint</code>:</strong> <em>"Pass filePath directly to manage_data(resource='bulk', action='upsert', payload={records_file_path:'...'}). Do NOT read the entire file into context; inspect only the first few lines if a sample preview is needed."</em>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>3.1. Đối chiếu với các Tool ĐÃ có cơ chế ghi File trong Repo (và 2 lỗ hổng còn sót ở <code>query_data</code>)</h3>
+      <div class="split">
+        <div class="callout info" style="margin-top:0">
+          <strong>3 mô hình Offload ra File tốt đang có sẵn trong codebase:</strong>
+          <ol>
+            <li><code>QueryExportHelper.cs</code> (dùng bởi <code>query_data</code> <code>fetchxml</code> &amp; <code>sql</code>): Tự xuất JSON ra <code>.devkit/{envId}/exports/</code> khi <code>rowCount &gt; 500</code> và cắt <code>Records</code>/<code>Rows</code> inline còn đúng <strong>20 dòng preview</strong> (<code>InlinePreviewLimit = 20</code>).</li>
+            <li><code>SearchRecordsTool.cs:168-176</code> (<code>query_data</code> <code>mode='search'</code>): Mặc định <code>compact</code> chỉ giữ ID + tên chính + highlights; khi chọn <code>detail_level='full'</code> sẽ ghi toàn bộ raw attributes ra <code>.devkit/{envId}/search/</code> và xóa <code>record.Attributes = null</code> khỏi bản inline!</li>
+            <li><code>ManageWebResourceTool.cs:314-342</code> (<code>manage_assets</code> <code>webresource</code>): Khi <code>include_content=true</code>, giải mã base64 và lưu thẳng ra tệp <code>.js/.html/.css/.svg</code> trong <code>.devkit/{envId}/webresource/</code>, chỉ trả <code>contentPath</code> + <code>byteLength</code>.</li>
+          </ol>
+        </div>
+        <div class="callout crit" style="margin-top:0">
+          <strong>2 lỗ hổng còn sót ngay trong <code>query_data</code> cần vá cùng lúc:</strong>
+          <ol>
+            <li><strong>Chỉ xét <code>rowCount &gt; 500</code> mà không xét tổng dung lượng Byte:</strong> Truy vấn 250–499 dòng nhưng mỗi dòng dài 2 KB (nhiều cột hoặc có cột Memo như <code>description</code>, <code>messageblock</code>, <code>changedata</code>) tạo ra <strong>500 KB – 1 MB JSON (~140k–280k token)</strong> nhưng <code>499 &lt;= 500</code> nên <strong>không kích hoạt auto-export</strong>!</li>
+            <li><strong>Thiếu câu hướng dẫn dùng File Tool &amp; Cửa hậu <code>export_format='none'</code>:</strong> Khi thấy <em>"showing first 20 preview rows"</em> mà không có chỉ dẫn dùng <code>grep</code> / đọc từng phần trên <code>exportPath</code>, AI có xu hướng gọi lại <code>query_data(..., export_format='none')</code>. Ở chế độ <code>sql</code>, <code>export_format='none'</code> kết hợp <code>max_records=50000, get_all=true</code> cho phép kéo <strong>50.000 dòng inline</strong> không giới hạn!</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="callout good" style="margin-top:18px">
+        <h3 style="margin-top:0">Báo cáo Nghiệm thu Trạng thái DONE — Đã hoàn tất Wave 1 + Wave 2 + Wave 3 (22.12.2026)</h3>
+        <div class="table-wrap" style="margin:10px 0 12px">
+          <table>
+            <thead>
+              <tr>
+                <th>Đợt triển khai</th>
+                <th>Hạng mục đã hoàn thành &amp; Kiểm chứng</th>
+                <th>Hiệu quả thực tế</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 1</span></td>
+                <td>
+                  • Tạo <code>McpFileOffloadHint</code> (<code>InspectFile</code> &amp; <code>PassToBulkUpsert</code>) + overload <code>McpToolBase.Success(..., hint)</code>.<br>
+                  • <code>ManageRecordTool.HandleRead</code>: đổi <code>summary</code> về 1 dòng gọn + tự offload file khi &gt;24 KB hoặc cột &gt;4 KB.<br>
+                  • <code>UpsertRecordsTool</code>: offload biên nhận &gt;20 dòng ra <code>.devkit/{envId}/bulk_upsert/...result.json</code> + preview 10–20 dòng.<br>
+                  • <code>ManageViewTool.BuildViewDetailResult</code>: bỏ <code>layoutJson</code> trên cả <code>StructuredContent</code> khi <code>include_layoutjson=false</code>.<br>
+                  • <code>WorkflowEntry.Steps</code> gắn <code>[JsonIgnore]</code>; <code>ManageFormTool</code> tôn trọng <code>include_formxml=false</code>; <code>GenerateDemoDataTool</code> khử lặp warnings, giới hạn <code>DryRun</code> 5 dòng, gắn pipeline hint.
+                </td>
+                <td>Xóa hoàn toàn bug nhân 2× <code>record/read</code>; giảm &gt;99% lô 5.000 dòng <code>bulk/upsert</code>; giảm 60%–75% <code>workflows/detail</code>; 6 test mới trong <code>Wave1TokenOptimizationTests</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 2</span></td>
+                <td>
+                  • <code>QueryExportHelper</code>: nâng cấp <code>export_format="auto"</code> thành ngưỡng kép (<code>&gt;500</code> dòng <strong>HOẶC</strong> <code>&gt;24 KB</code>) + gắn <code>McpFileOffloadHint</code> cho FetchXML &amp; SQL.<br>
+                  • <code>GetSolutionComponentsTool</code>: offload &gt;300 components ra file + giữ bảng <code>Summary</code> &amp; 50 preview.<br>
+                  • <code>ManageDeletedRecordsTool</code>: offload <code>list</code> &gt;100 dòng ra file + 20 preview.<br>
+                  • <code>GetFlowsTool</code>: offload <code>definition</code> &gt;24 KB ra file (<code>definitionStatus="offloaded_to_file"</code>).<br>
+                  • <code>ManageRoleTool</code> &amp; <code>RoleDiagnosticsOperations</code>: offload &gt;200 quyền (khi không lọc <code>entity_name</code>) ra file + preview + gợi ý lọc <code>entity_name</code>.
+                </td>
+                <td>Khóa chặt các đường tràn bộ nhớ/token trên <code>manage_data</code>, <code>query_data</code>, <code>inspect_metadata</code>, <code>inspect_automation</code>, <code>manage_admin</code>; 5 test mới trong <code>Wave2TokenOptimizationTests</code>.</td>
+              </tr>
+              <tr>
+                <td><span class="badge b-ok">DONE · Wave 3</span></td>
+                <td>
+                  • <code>McpToolResults</code>: đổi <code>ClientName</code> sang <code>AsyncLocal&lt;string?&gt;</code>; dùng <code>UnsafeRelaxedJsonEscaping</code> cho mọi client (xóa phình <code>\uXXXX</code>).<br>
+                  • Điều hướng <code>[Hint]</code> trong <code>McpToolResults</code>, <code>ExecuteFetchXmlTool</code>, <code>ManageFormTool</code> sang <code>read_instruction</code> trước khi tham chiếu XSD.<br>
+                  • <code>GetTablesTool</code> &amp; <code>TableDetailEntry</code>: chỉ xuất <code>draftCapabilities</code> &amp; <code>pendingPublish</code> khi có draft chưa publish.<br>
+                  • <code>McpInputSchemaEnricher</code>: thu gọn 4 nhánh lặp <code>DialogControls()</code>, <code>calculated_definition</code>, <code>rollup_definition</code> và <code>business_rule.definition</code> (vẫn giữ đủ thuộc tính <code>DialogControl</code> ở nhánh <code>sections.controls</code> để thỏa <code>DialogContractTests</code>).
+                </td>
+                <td>Catalog 14 tools giảm về <strong>19.725 token (<code>o200k_base</code>)</strong> — dưới ngưỡng CI 20.000 token; <strong>10.882 / 10.882</strong> unit tests PASS trên cả 5 project; CLI Release <code>13:37:21</code> đã cài &amp; xác minh SHA-256.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin:0">
+          <em>Lưu ý:</em> Các mục chi tiết ở Phần 1–5 bên dưới vẫn giữ nguyên phân tích gốc (baseline trước Wave 1–3) để anh dễ đối chiếu "Trước vs Sau"; trạng thái hoàn thành của từng hạng mục được cập nhật trực tiếp tại Bảng Schema (Phần 1.2) và Lộ trình (Phần 6).
+        </p>
+      </div>
+
+      <div class="callout good" style="margin-top:14px">
+        <strong>Cập nhật nền từ lần pull <code>origin/v5.5</code> (<code>542ec707d..8fde3c86a</code> — Zero-XAML &amp; Unified DSL):</strong>
+        Đợt cập nhật vừa kéo về đã <strong>xử lý triệt để 4 điểm phình XAML &amp; trùng lặp lớn</strong> trong báo cáo trước đó:
+        <ul>
+          <li><strong><code>inspect_metadata(tables, detail_level='full')</code> (<code>TableAttributeEntry.cs</code>, <code>GetTablesTool.cs</code>):</strong> Xóa bỏ hoàn toàn <code>rawFormulaDefinition</code> (10–35 KB XAML thô), <code>formulaDefinition</code>, <code>formulaExpression</code> và tham số <code>include_raw_formula</code> → gộp về duy nhất trường <code>formulaText</code> thống nhất cho cả Calculated, Rollup, Power Fx và Prompt (giảm ngay <strong>3.000–9.000 token/cột công thức</strong>).</li>
+          <li><strong><code>inspect_automation(business_rules, detail)</code> (<code>BusinessRuleDetailEntry.cs:66</code>):</strong> Đã gắn <code>[JsonIgnore]</code> cho <code>Steps</code> → chỉ trả <code>ruleText</code> DSL gọn nhẹ, xóa hoàn toàn lỗi nhân bản cây AST <code>steps</code> (giảm <strong>60%–75%</strong> dung lượng mỗi Business Rule). <em>Lưu ý: <code>WorkflowEntry.Steps</code> của <code>workflows</code> hiện vẫn chưa gắn <code>[JsonIgnore]</code>.</em></li>
+          <li><strong><code>manage_schema(column)</code> &amp; <code>manage_logic(business_rule)</code> (<code>ManageColumnTool.cs</code>, <code>BusinessRuleAuthoring.cs</code>, <code>McpToolResults.cs</code>):</strong> Gỡ bỏ hoàn toàn <code>raw_formula_definition</code>, <code>formula_definition</code>, <code>formula_source_type</code> và <code>include_xaml</code>/<code>xaml</code>/<code>xamlLength</code>. <code>ManageColumnResult.Changes</code> nay trả <code>formulaText</code> (Zero-XAML cho mọi client), nhờ đó xóa được 44 dòng workaround cắt XAML trong <code>McpToolResults.cs</code>.</li>
+          <li><strong><code>McpInputSchemaEnricher.cs</code>:</strong> Giảm thêm <strong>1.907 ký tự (~480 token)</strong> nhờ xóa 4 tham số XAML/legacy và thu gọn mô tả nhánh <code>rollup_definition</code>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 4. 12 OVERFLOW RISKS ==================== -->
+    <section class="card" id="overflow">
+      <div class="sec-tag">Phần 4 · Điểm danh 12 Nguy cơ "Tràn" (Token Bombs)</div>
+      <h2>12 kịch bản thực tế có thể làm kết quả MCP vọt lên 25.000 – 450.000+ Token</h2>
+      <p>
+        Bảng dưới đây xếp hạng 12 nhánh trong toàn bộ 14 MCP tools có thể trả về payload vượt ngưỡng an toàn của một lượt tool call (&gt; 24 KB / ~6.000 token) trong môi trường Dataverse doanh nghiệp thực tế:
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Mức</th>
+              <th>Kịch bản gọi Tool</th>
+              <th>Trần hiện tại trong Code</th>
+              <th class="r">Ước tính Payload Xấu nhất</th>
+              <th>Nguyên nhân gốc &amp; Hướng khóa trần</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td><code>manage_data(resource='record', action='read')</code> với <code>columns=""</code></td>
+              <td>Không giới hạn (<code>ColumnSet(true)</code>)</td>
+              <td class="r"><strong>50k – 1.000k+ tok</strong><br>(nhân 2× trong 1 kênh)</td>
+              <td>Đọc toàn bộ 150–300 cột (kể cả HTML/XAML/Base64) + bug chép toàn bộ field vào <code>summary</code>. Cần sửa <code>summary</code> + cắt/offload giá trị cột lớn &gt; 4 KB hoặc tổng &gt; 24 KB ra file.</td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td><code>manage_data(resource='bulk', action='upsert')</code> với 1.000–5.000 dòng</td>
+              <td><code>MaxRecords = 5000</code> (inline 100% <code>Items</code>)</td>
+              <td class="r"><strong>115k – 225k tok</strong></td>
+              <td><code>UpsertRecordsTool.cs:475</code> trả toàn bộ <code>sortedItems</code> (5.000 object) inline (kèm chuỗi <code>error</code> chi tiết khi <code>Partial</code>/<code>Failed</code>). Cần ghi biên nhận ra file và chỉ giữ ≤ 20 mục inline.</td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td><code>inspect_metadata(resource='solution_components', name='...')</code></td>
+              <td><strong>Không có trần</strong> (<code>PageInfo.Count = 5000</code>, lặp hết trang)</td>
+              <td class="r"><strong>150k – 750k tok</strong></td>
+              <td><code>GetSolutionComponentsTool.cs:204-219</code> nạp hết mọi component của solution. Solution lớn (5.000–25.000 mục) sẽ tràn ngay. Cần thêm <code>max_records</code> + auto-export ra file khi &gt; 300 mục (giữ bảng tổng hợp <code>Summary</code> theo loại inline).</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td><code>query_data(mode='fetchxml' | 'sql')</code> với 100–500 dòng nhiều cột/Memo, hoặc <code>export_format='none'</code></td>
+              <td>Auto-export chỉ kích hoạt khi <code>rowCount &gt; 500</code>; <code>none</code> cho tới 50.000 dòng SQL</td>
+              <td class="r"><strong>80k – 1.000k+ tok</strong></td>
+              <td><code>QueryExportHelper.cs:78</code> chưa kiểm tra tổng số byte JSON. Cần thêm ngưỡng byte (ví dụ <code>&gt; 24 KB</code> tự xuất file + giữ 20 dòng preview) và khóa trần cứng cho <code>export_format='none'</code>.</td>
+            </tr>
+            <tr>
+              <td>5</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>manage_ui(resource='form', action='detail' | 'list')</code></td>
+              <td>Full <code>PrettyPrintXml(formXml)</code> inline; bug ở <code>FindFormsByName</code></td>
+              <td class="r"><strong>15k – 220k tok</strong></td>
+              <td>Main form bảng lớn (<code>account</code>, <code>incident</code>) dài 80–250 KB XML; <code>PrettyPrintXml</code> làm phình thêm ~30%. Ngoài ra <code>HandleList</code> (dòng 211) quên truyền <code>includeFormXml</code> vào <code>FindFormsByName</code>, và <code>list</code> với <code>include_formxml=true</code> trả full XML của mọi form!</td>
+            </tr>
+            <tr>
+              <td>6</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>inspect_automation(resource='flows', id=..., options={include_definition:true})</code></td>
+              <td>Không giới hạn kích thước <code>clientdata</code></td>
+              <td class="r"><strong>30k – 300k tok</strong></td>
+              <td><code>GetFlowsTool.cs:280</code> giải nén toàn bộ JSON Logic Apps của Cloud Flow inline. Với flow thực tế có hàng chục action/branch, JSON dễ vượt 150–500 KB → cần offload ra <code>.devkit/{envId}/flows/</code> khi &gt; 24 KB.</td>
+            </tr>
+            <tr>
+              <td>7</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>manage_data(resource='deleted', action='list' | 'undo')</code></td>
+              <td><code>list</code>: <code>max_records</code> tới 5.000 inline; <code>undo</code>: không trần</td>
+              <td class="r"><strong>50k – 250k tok</strong></td>
+              <td><code>ManageDeletedRecordsTool.cs:153, 392</code> trả toàn bộ danh sách inline mà không qua <code>QueryExportHelper</code>.</td>
+            </tr>
+            <tr>
+              <td>8</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>manage_admin(resource='role', action='detail' | 'effective_privileges' | 'compare')</code> không lọc <code>entity_name</code></td>
+              <td>Không giới hạn số privilege (lặp hết trang 500)</td>
+              <td class="r"><strong>25k – 90k tok</strong></td>
+              <td>Một Security Role chuẩn có 1.200–3.200 quyền trên 400–800 bảng. Khi không truyền <code>entity_name</code>, trả toàn bộ inline. Cần offload ra file (hoặc chỉ trả summary theo bảng/nhóm + gợi ý truyền <code>entity_name</code>) khi &gt; 250 quyền.</td>
+            </tr>
+            <tr>
+              <td>9</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>inspect_metadata(resource='tables', name='account', detail_level='full')</code> không có <code>filter</code></td>
+              <td>Toàn bộ cột + toàn bộ 1:N, N:1, N:N (đã bỏ <code>rawFormulaDefinition</code> XAML ở <code>542ec707d</code>)</td>
+              <td class="r"><strong>25k – 80k tok</strong></td>
+              <td>Bảng trung tâm như <code>account</code>/<code>contact</code> vẫn có ~300 cột + ~300 relationships ở chế độ <code>full</code> khi không truyền <code>filter</code> / <code>include_relationships=false</code>. Nên offload ra file khi JSON &gt; 40 KB.</td>
+            </tr>
+            <tr>
+              <td>10</td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td><code>manage_commanding(resource='ribbon', action='detail' | 'buttons')</code></td>
+              <td>Full <code>RibbonDiffXml</code> pretty-printed; toàn bộ OOB buttons trên 3 surfaces</td>
+              <td class="r"><strong>15k – 80k tok</strong></td>
+              <td><code>RibbonReadActions.cs:468</code> trả toàn bộ XML pretty-printed inline (với <code>applicationribbon</code> hoặc bảng customize nặng rất lớn). Nên compact XML hoặc lưu file khi &gt; 24 KB, và thêm bộ lọc <code>surface</code> / <code>custom_only</code> cho <code>buttons</code>.</td>
+            </tr>
+            <tr>
+              <td>11</td>
+              <td><span class="badge b-p2">P2</span></td>
+              <td><code>inspect_metadata(resource='env_diff')</code> trên solution hoặc toàn bộ roles</td>
+              <td>Không giới hạn mảng <code>onlyInSource</code>, <code>onlyInTarget</code>, <code>changed</code></td>
+              <td class="r"><strong>20k – 120k tok</strong></td>
+              <td><code>CrossEnvDiffTool.cs:113-118</code> trả toàn bộ chênh lệch giữa 2 môi trường không cắt preview / không lưu file báo cáo diff khi chênh lệch hàng nghìn components/privileges.</td>
+            </tr>
+            <tr>
+              <td>12</td>
+              <td><span class="badge b-p2">P2</span></td>
+              <td><code>inspect_diagnostics(audit | plugin_traces | system_jobs)</code> trên cột Memo dài &amp; <code>manage_data(demo)</code> ở <code>DryRun</code></td>
+              <td><code>audit</code>/<code>system_jobs</code>: 500 dòng; <code>plugin_traces</code>: 200 dòng; Memo không cắt ký tự</td>
+              <td class="r"><strong>20k – 100k tok</strong></td>
+              <td><code>OldValue</code>/<code>NewValue</code> của cột HTML trong <code>audit detail</code>, hoặc <code>friendlymessage</code> trong 500 dòng <code>system_jobs list</code> chưa có giới hạn ký tự mỗi trường; <code>GenerateDemoDataTool</code> ở <code>DryRun</code> trả cả 500 bản ghi inline thay vì 5 bản ghi mẫu.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 5. FULL 14-TOOL MATRIX ==================== -->
+    <section class="card" id="matrix">
+      <div class="sec-tag">Phần 5 · Ma trận kiểm toán 14 MCP Tools</div>
+      <h2>Bảng rà soát chi tiết từng Tool trong Catalog</h2>
+      <p class="muted">Dùng ô tìm kiếm hoặc các nút lọc mức độ ưu tiên bên dưới để tra cứu nhanh từng MCP tool.</p>
+
+      <div class="controls">
+        <input type="search" id="toolSearch" placeholder="Tìm theo tên tool, resource, file nguồn (vd: manage_data, view, role, formxml)...">
+        <button type="button" class="pill-btn active" data-tier="all">Tất cả (14)</button>
+        <button type="button" class="pill-btn" data-tier="p0">Có lỗi / Rủi ro P0 (4)</button>
+        <button type="button" class="pill-btn" data-tier="p1">Cần tối ưu P1 (6)</button>
+        <button type="button" class="pill-btn" data-tier="ok">Đã kiểm soát tốt (4)</button>
+      </div>
+
+      <div class="table-wrap">
+        <table id="toolMatrix">
+          <thead>
+            <tr>
+              <th>MCP Tool &amp; Schema Live</th>
+              <th>Mức</th>
+              <th>Trùng lặp dữ liệu (Duplicate)</th>
+              <th>Nguy cơ "Tràn" (Overflow)</th>
+              <th>Offload ra File &amp; Nhắc AI đọc File</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-tier="p0">
+              <td>
+                <code>manage_data</code><br>
+                <span class="muted">7.036 B (~1.760 tok)</span><br>
+                <span class="muted">ManageDataTool.cs</span>
+              </td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td>
+                • <strong>Bug 2× ngay trong 1 kênh</strong> ở <code>record/read</code> (<code>FormatRecord</code> nhét vào <code>summary</code>).<br>
+                • Lặp <code>warnings</code> 500×/cột ở <code>demo</code>.<br>
+                • Lặp GUID ở <code>bulk/delete</code>; lặp <code>elicitation</code> ở <code>delete_job</code>.
+              </td>
+              <td>
+                • <code>record/read</code> với <code>columns=""</code> không giới hạn cột/Memo/Base64.<br>
+                • <code>bulk/upsert</code> trả full <strong>5.000</strong> <code>items[]</code> inline.<br>
+                • <code>deleted/list</code> trả tới <strong>5.000</strong> dòng inline; <code>demo</code> <code>DryRun</code> trả 500 dòng inline.
+              </td>
+              <td>
+                • <code>file/download</code>: <strong>Có</strong> (tốt).<br>
+                • <code>demo</code>: <strong>Có</strong> (thiếu hint cấm đọc full file).<br>
+                • <code>record/read</code>, <code>bulk/upsert</code>, <code>deleted</code>: <strong>Chưa có</strong>.
+              </td>
+            </tr>
+
+            <tr data-tier="p0">
+              <td>
+                <code>manage_ui</code><br>
+                <span class="muted">25.572 B (~6.390 tok)</span><br>
+                <span class="muted">ManageUiTool.cs</span>
+              </td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td>
+                • <strong>Bug P0</strong> ở <code>view/detail</code> (<code>ManageViewTool.cs:1663</code>): luôn gửi <code>layoutJson</code> trong <code>StructuredContent</code> dù <code>include_layoutjson=false</code> (trùng với <code>columns</code> + <code>layoutXml</code>).<br>
+                • <code>app/detail</code> trả trùng <code>navigationTree</code> + <code>navigationAreas</code>.
+              </td>
+              <td>
+                • <code>form/detail</code> trả <code>PrettyPrintXml(formXml)</code> (50–250 KB inline).<br>
+                • <strong>Bug</strong> ở <code>form/list</code> + <code>name</code>: <code>FindFormsByName</code> bỏ quên <code>include_formxml=false</code>.<br>
+                • <code>form/list</code> với <code>include_formxml=true</code> trả full XML mọi form.<br>
+                • <code>app/detail</code> trả toàn bộ <code>appComponents</code> (có thể &gt;1.000 mục).<br>
+                • Schema đầu vào lớn nhất catalog (25,6 KB).
+              </td>
+              <td>
+                • Backup khi ghi/xóa: <strong>Có</strong> (<code>.devkit/{envId}/...</code>).<br>
+                • Offload khi đọc <code>FormXml</code> / <code>SiteMap</code> cực lớn (&gt; 32 KB): <strong>Chưa có</strong> (nhưng đã có <code>include_formxml=false</code> và <code>include_view_definition=false</code> rất hữu ích).
+              </td>
+            </tr>
+
+            <tr data-tier="p0">
+              <td>
+                <code>inspect_metadata</code><br>
+                <span class="muted">5.218 B (~1.305 tok)</span><br>
+                <span class="muted">InspectMetadataTool.cs</span>
+              </td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td>
+                • <code>tables/detail</code> vẫn gửi song song <code>capabilities</code> và <code>draftCapabilities</code> (trùng nhau 99,9% thời gian).<br>
+                • <span class="badge b-ok">ĐÃ SỬA</span> <code>tables/detail (full)</code> đã bỏ hoàn toàn XAML thô (<code>rawFormulaDefinition</code>), chỉ trả <code>formulaText</code> thống nhất.
+              </td>
+              <td>
+                • <strong>P0:</strong> <code>solution_components</code> phân trang không giới hạn (solution lớn 5k–25k components gây tràn nặng).<br>
+                • <code>tables/detail (full)</code> trên bảng 300 cột + 300 relationships.<br>
+                • <code>env_diff</code> không cắt trần mảng chênh lệch.<br>
+                • <code>impact</code> đã khóa trần tốt (<code>max_items_per_category</code> ≤ 200).
+              </td>
+              <td>
+                • <strong>Chưa có</strong> cơ chế auto-export ra file cho <code>solution_components</code>, <code>env_diff</code> hay <code>tables (full)</code> khi vượt ngưỡng byte.
+              </td>
+            </tr>
+
+            <tr data-tier="p0">
+              <td>
+                <code>query_data</code><br>
+                <span class="muted">2.255 B (~565 tok)</span><br>
+                <span class="muted">QueryDataTool.cs</span>
+              </td>
+              <td><span class="badge b-p0">P0</span></td>
+              <td>
+                • <code>fetchxml</code>: mỗi dòng lặp <code>_entity</code>, lặp GUID ở <code>_id</code> + <code>&lt;pk&gt;</code>, và sinh 3 key cho mỗi cột Lookup.<br>
+                • <code>sql</code>: mặc định <code>detail_level='full'</code> giữ toàn bộ OData annotations + ETag (nặng gấp 2,87× bản <code>compact</code>).
+              </td>
+              <td>
+                • <strong>P0:</strong> Auto-export chỉ đếm dòng (<code>&gt; 500</code>), không đếm byte → ≤ 500 dòng rộng / có cột Memo vẫn đổ hàng trăm KB inline.<br>
+                • <code>export_format='none'</code> cho phép kéo tới <strong>50.000 dòng SQL</strong> inline!
+              </td>
+              <td>
+                • <strong>Có</strong> (<code>.devkit/{envId}/exports/</code> &amp; <code>search/</code>), cắt inline còn 20 dòng preview.<br>
+                • <strong>Thiếu</strong> câu <code>Hint</code> hướng dẫn AI dùng grep/line-range read trên file xuất và cấm gọi lại với <code>export_format='none'</code>.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>manage_admin</code><br>
+                <span class="muted">14.012 B (~3.500 tok)</span><br>
+                <span class="muted">ManageAdminTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • Khá sạch; riêng <code>user_setting</code> là hình mẫu chuẩn về kiểm soát payload.
+              </td>
+              <td>
+                • <code>role</code> (<code>detail</code>, <code>effective_privileges</code>, <code>compare</code>) khi không truyền <code>entity_name</code> trả toàn bộ 1.200–3.200 quyền inline (25k–90k tok).
+              </td>
+              <td>
+                • <code>user_setting</code> (<code>export</code>, <code>bulk_*</code>, <code>prepare_batch</code>) &amp; <code>solution/export</code>: <strong>Có</strong> ghi file + cắt preview 20 mục rất tốt.<br>
+                • <code>role</code> full privileges: <strong>Chưa có</strong> offload file.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>inspect_automation</code><br>
+                <span class="muted">3.511 B (~880 tok)</span><br>
+                <span class="muted">InspectAutomationTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • <code>workflows/detail</code> vẫn trả cả <code>workflowText</code> + cây AST <code>steps</code>.<br>
+                • <span class="badge b-ok">ĐÃ SỬA</span> <code>business_rules/detail</code> đã gắn <code>[JsonIgnore]</code> cho <code>steps</code>, chỉ còn trả <code>ruleText</code> DSL.
+              </td>
+              <td>
+                • <code>flows/detail</code> với <code>include_definition=true</code> đổ toàn bộ JSON Logic Apps (<code>clientdata</code>, có thể 100 KB – 1 MB) inline.<br>
+                • Các nhánh list đều đã có <code>max_records</code> (50–500).
+              </td>
+              <td>
+                • <code>plugins</code> (<code>download=true</code>): <strong>Có</strong> lưu <code>.dll</code> / <code>.nupkg</code> ra đĩa rất tốt.<br>
+                • <code>flows</code> definition lớn: <strong>Chưa có</strong> offload file.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>inspect_diagnostics</code><br>
+                <span class="muted">3.401 B (~850 tok)</span><br>
+                <span class="muted">InspectDiagnosticsTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • Không bị trùng lặp nội bộ; <code>health_check</code> đã có <code>include_findings=false</code> giảm 88,8% token.
+              </td>
+              <td>
+                • <code>audit/detail</code> (tối đa 500 events × nhiều field thay đổi): <code>OldValue</code>/<code>NewValue</code> của cột Memo không cắt trần ký tự.<br>
+                • <code>system_jobs/list</code> (tối đa 500 dòng) luôn lấy cột Memo <code>friendlymessage</code> trên mọi dòng; <code>plugin_traces/detail</code> không cắt <code>messageblock</code> cực dài.
+              </td>
+              <td>
+                • <strong>Chưa có</strong> offload file khi log trace / audit vượt ngưỡng byte.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>manage_commanding</code><br>
+                <span class="muted">5.492 B (~1.375 tok)</span><br>
+                <span class="muted">ManageCommandingTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • Không bị trùng lặp nội bộ đáng kể.
+              </td>
+              <td>
+                • <code>ribbon/detail</code> trả <code>PrettyPrintXml(RibbonDiffXml)</code> inline (có thể rất lớn trên bảng lâu năm hoặc <code>applicationribbon</code>).<br>
+                • <code>ribbon/buttons</code> trả mọi nút OOB + Custom trên cả 3 surfaces mà chưa có lọc <code>surface</code> hay <code>custom_only</code>.
+              </td>
+              <td>
+                • Backup ribbon XML trước khi sửa: <strong>Có</strong>.<br>
+                • Offload <code>ribbon/detail</code> khi XML lớn: <strong>Chưa có</strong>.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>manage_schema</code><br>
+                <span class="muted">16.640 B (~4.160 tok)</span><br>
+                <span class="muted">ManageSchemaTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • <span class="badge b-ok">ĐÃ SỬA (Zero-XAML)</span> Commit <code>542ec707d</code> đã đổi <code>changes.formulaText</code> sang DSL gọn cho <strong>mọi client</strong> (xóa hoàn toàn XAML 20–60 KB khỏi cả <code>StructuredContent</code> lẫn Antigravity <code>[Detail]</code> và xóa tham số <code>raw_formula_definition</code>).
+              </td>
+              <td>
+                • Output nhìn chung gọn; riêng <strong>Input Schema</strong> đã tăng lên 16.640 B do nhúng full JSON schema của <code>calculated_definition</code> và <code>rollup_definition</code>.
+              </td>
+              <td>
+                • Snapshot backup khi xóa/sửa bảng, cột, key, choice, formula: <strong>Có</strong> lưu file JSON trong <code>.devkit/{envId}/</code>.
+              </td>
+            </tr>
+
+            <tr data-tier="p1">
+              <td>
+                <code>manage_logic</code><br>
+                <span class="muted">7.948 B (~1.985 tok)</span><br>
+                <span class="muted">ManageLogicTool.cs</span>
+              </td>
+              <td><span class="badge b-p1">P1</span></td>
+              <td>
+                • <span class="badge b-ok">Zero-XAML hoàn toàn</span> <code>business_rule</code> authoring đã gỡ bỏ hẳn <code>include_xaml</code>, <code>xaml</code> và <code>xamlLength</code> (chỉ trả <code>ruleText</code> DSL gọn nhẹ).
+              </td>
+              <td>
+                • <code>custom_api/invoke</code> &amp; <code>function/invoke</code>: nếu Custom API trả về chuỗi JSON/payload lớn trong output properties thì chưa có trần cắt byte.<br>
+                • Input Schema tăng 74% (7.948 B) do AST <code>business_rule</code>.
+              </td>
+              <td>
+                • Backup khi update/delete automation &amp; custom API: <strong>Có</strong>.
+              </td>
+            </tr>
+
+            <tr data-tier="ok">
+              <td>
+                <code>manage_assets</code><br>
+                <span class="muted">3.541 B (~885 tok)</span><br>
+                <span class="muted">ManageAssetsTool.cs</span>
+              </td>
+              <td><span class="badge b-ok">TỐT</span></td>
+              <td>Không trùng lặp.</td>
+              <td><code>list</code> mặc định <code>max_records=50</code>, mặc định <code>include_content=false</code> và <code>include_managed=false</code>.</td>
+              <td>
+                <strong>Chuẩn mực:</strong> cả <code>webresource/detail (include_content=true)</code> lẫn <code>report/download</code> đều ghi thẳng ra file cục bộ, chỉ trả đường dẫn + kích thước byte. (Nên bổ sung thêm 1 câu hint nhắc AI grep/đọc từng phần nếu file JS/RDL lớn).
+              </td>
+            </tr>
+
+            <tr data-tier="ok">
+              <td>
+                <code>execute_webapi</code><br>
+                <span class="muted">2.683 B (~670 tok)</span><br>
+                <span class="muted">ExecuteWebApiTool.cs</span>
+              </td>
+              <td><span class="badge b-ok">TỐT</span></td>
+              <td>Trên Antigravity, <code>FormatAntigravitySuccessDetail</code> chỉ in <code>[Response Body]</code> thay vì serialize lại cả DTO <code>WebApiResult</code>.</td>
+              <td>
+                <strong>Đã khóa trần kép rất tốt</strong> (<code>ExecuteWebApiTool.cs:254-268</code>): cắt ở <code>max_response_lines = 200</code> dòng <strong>VÀ</strong> cứng ở <code>MaxResponseChars = 20.000</code> ký tự (~5.000 token), đồng thời chặn chuyển hướng các endpoint metadata/file/system nặng sang tool chuyên dụng.
+              </td>
+              <td>Không ghi file (vì là fallback REST đã có trần cứng 20.000 ký tự).</td>
+            </tr>
+
+            <tr data-tier="ok">
+              <td>
+                <code>get_context</code><br>
+                <span class="muted">1.052 B (~265 tok)</span><br>
+                <span class="muted">GetContextTool.cs</span>
+              </td>
+              <td><span class="badge b-ok">TỐT</span></td>
+              <td>Không trùng lặp.</td>
+              <td>Payload cực nhỏ và cố định (~150–400 token cho <code>whoami</code>, <code>connections</code>, <code>parse_url</code>).</td>
+              <td>Không cần thiết.</td>
+            </tr>
+
+            <tr data-tier="ok">
+              <td>
+                <code>read_instruction</code><br>
+                <span class="muted">863 B (~215 tok)</span><br>
+                <span class="muted">ReadInstructionTool.cs</span>
+              </td>
+              <td><span class="badge b-ok">TỐT</span></td>
+              <td>Trên Antigravity, <code>FormatAntigravitySuccessDetail</code> chỉ nối thẳng nội dung Markdown thay vì bọc JSON lặp.</td>
+              <td>
+                <strong>Kiểm soát rất chặt:</strong> Cấm đọc toàn bộ guide/TOC, bắt buộc chỉ định section cụ thể, tối đa <code>MaxSectionsPerCall = 4</code> và <code>MaxCombinedBytesPerCall = 16.384</code> bytes (16 KiB), CI kiểm soát từng section ≤ 2.000 token.
+              </td>
+              <td>Không cần thiết.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 6. ACTIONABLE ROADMAP ==================== -->
+    <section class="card" id="roadmap">
+      <div class="sec-tag">Phần 6 · Lộ trình Khắc phục &amp; Tối ưu</div>
+      <h2>Đề xuất giải pháp theo 3 cấp độ ưu tiên (Bảo toàn 100% tên Tool &amp; Hợp đồng JSON công khai)</h2>
+      <p>
+        Mọi đề xuất dưới đây đều tuân thủ nguyên tắc trong <code>AGENTS.md</code>: <strong>không đổi tên tool, không đổi tên tham số hay khóa JSON công khai</strong>, chỉ loại bỏ dữ liệu thừa/lặp, khóa trần byte an toàn và chuẩn hóa cơ chế offload ra file + hint cho AI.
+      </p>
+
+      <div class="callout good">
+        <h3 style="margin-top:0">Cấp P0 — <span class="badge b-ok">5/5 DONE (Wave 1)</span></h3>
+        <ol>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Sửa <code>ManageRecordTool.HandleRead</code> (<code>ManageRecordTool.cs</code>):</strong> Đã đổi <code>summary</code> về 1 dòng chuẩn + tự động offload file khi tổng <code>fields</code> &gt; 24 KB hoặc cột đơn &gt; 4 KB kèm <code>McpFileOffloadHint.InspectFile</code>.
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Sửa lỗi <code>LayoutJson</code> tại <code>ManageViewTool.BuildViewDetailResult</code> (<code>ManageViewTool.cs:1663</code>):</strong> Đã bỏ <code>layoutJson</code> trên cả <code>StructuredContent</code> khi <code>include_layoutjson=false</code> và <code>layoutXml</code> tồn tại, kèm <code>hint</code> hướng dẫn.
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Offload biên nhận 5.000 dòng của <code>UpsertRecordsTool</code> (<code>UpsertRecordsTool.cs</code>):</strong> Đã ghi full biên nhận ra <code>.devkit/{envId}/bulk_upsert/...result.json</code> khi &gt; 20 dòng, inline giữ tối đa 20 lỗi (hoặc 10 mẫu nếu thành công 100%) kèm <code>McpFileOffloadHint.InspectFile</code>.
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Sửa <code>ManageFormTool.FindFormsByName</code> (<code>ManageFormTool.cs</code>):</strong> Đã tôn trọng <code>include_formxml=false</code> khi gọi <code>form/list</code> lọc theo tên khớp 1 form (giữ nguyên hành vi auto-detail mặc định khi không truyền cờ). <em>(Tùy chọn sau: nén <code>PrettyPrintXml</code> trong <code>StructuredContent</code>).</em>
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Khử lặp <code>warnings</code> 500× và <code>DryRun</code> 500 dòng ở <code>GenerateDemoDataTool</code>:</strong> Đã khử trùng lặp cảnh báo, giới hạn <code>DryRun</code> 5 dòng mẫu, và gắn <code>McpFileOffloadHint.PassToBulkUpsert</code>.
+          </li>
+        </ol>
+      </div>
+
+      <div class="callout good">
+        <h3 style="margin-top:0">Cấp P1 — <span class="badge b-ok">ĐÃ HOÀN TẤT CÁC HẠNG MỤC TRỌNG TÂM (Wave 2 &amp; Wave 3)</span></h3>
+        <ol start="6">
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Nâng cấp <code>QueryExportHelper.ShouldExport</code> thành Ngưỡng Kép (<code>&gt;500</code> dòng HOẶC <code>&gt;24 KB</code>):</strong> Đã áp dụng cho FetchXML &amp; SQL ở chế độ <code>auto</code> (bảo toàn hợp đồng <code>export_format='none'</code>) + offload file &amp; preview cho <code>GetSolutionComponentsTool</code> (&gt;300), <code>ManageDeletedRecordsTool</code> (&gt;100), <code>GetFlowsTool</code> (&gt;24 KB), <code>ManageRoleTool</code> &amp; <code>RoleDiagnosticsOperations</code> (&gt;200 quyền không lọc <code>entity_name</code>).
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Chuẩn hóa <code>McpFileOffloadHint</code>:</strong> Đã tạo <code>Helper/McpFileOffloadHint.cs</code> với 2 mẫu <code>InspectFile</code> &amp; <code>PassToBulkUpsert</code> và gắn đồng bộ vào <code>ManageRecordTool</code>, <code>UpsertRecordsTool</code>, <code>GenerateDemoDataTool</code>, <code>ExecuteFetchXmlTool</code>, <code>ExecuteSqlTool</code>, <code>GetSolutionComponentsTool</code>, <code>ManageDeletedRecordsTool</code>, <code>GetFlowsTool</code>, <code>ManageRoleTool</code>, <code>RoleDiagnosticsOperations</code>.
+          </li>
+          <li>
+            <strong>Dọn sạch Intra-Payload &amp; Escaping:</strong>
+            <ul>
+              <li><span class="badge b-ok">DONE</span> <code>McpToolResults.SerializeTextDetail</code> dùng <code>UnsafeRelaxedJsonEscaping</code> cho mọi client + <code>AsyncLocal&lt;string?&gt;</code> cho <code>ClientName</code>.</li>
+              <li><span class="badge b-ok">DONE</span> <code>GetTablesTool</code>: chỉ xuất <code>draftCapabilities</code> &amp; <code>pendingPublish</code> khi có thay đổi chưa publish.</li>
+              <li><span class="badge b-ok">DONE</span> <code>WorkflowEntry.Steps</code> gắn <code>[JsonIgnore]</code> (đồng bộ với <code>BusinessRuleDetailEntry.Steps</code>).</li>
+              <li><span class="badge b-p2">Backlog tùy chọn</span> <code>ExecuteFetchXmlTool</code> (bỏ lặp <code>_entity</code>), <code>ExecuteSqlTool</code> (cân nhắc default <code>compact</code>), <code>ManageAppTool</code> (<code>navigationTree</code> vs <code>navigationAreas</code>), <code>RibbonReadActions</code> / <code>CrossEnvDiffTool</code> / cột Memo trong <code>Audit</code> &amp; <code>PluginTraceLogs</code>.</li>
+            </ul>
+          </li>
+        </ol>
+      </div>
+
+      <div class="callout good">
+        <h3 style="margin-top:0">Cấp P2 — <span class="badge b-ok">2/2 DONE (Wave 3)</span></h3>
+        <ol start="9">
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Thu gọn nested AST schemas trong <code>McpInputSchemaEnricher.cs</code>:</strong> Đã kéo tổng catalog 14 MCP tools từ <code>99.224 B (~24.800 tok)</code> xuống <strong><code>86.977 B / 19.725 token (o200k_base)</code></strong> — nằm gọn dưới trần CI <code>20.000</code> token và pass 100% <code>McpInputSchemaEnricherTests</code> + <code>DialogContractTests</code>.
+          </li>
+          <li>
+            <span class="badge b-ok">DONE</span> <strong>Điều hướng lại <code>[Hint]</code> khỏi XSD lớn:</strong> Đã cập nhật <code>ExecuteFetchXmlTool.cs</code>, <code>McpToolResults.cs</code> và <code>ManageFormTool.cs</code> ưu tiên trỏ <code>read_instruction</code> trước khi nhắc <code>schema://fetchxml</code> / <code>schema://formxml</code>.
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    DynamicsCrm.DevKit MCP Output &amp; Token Review · Nghiệm thu DONE Wave 1 + Wave 2 + Wave 3 ngày 22.12.2026 trên nhánh <code>v5.5</code> (nền <code>8fde3c86a</code> · 10.882/10.882 Unit Tests PASS · Catalog 19.725 token <code>o200k_base</code> · CLI Release 4.44.44.44 Build 22.12.2026 13:37:21).
+  </footer>
+
+  <script>
+    (function () {
+      const search = document.getElementById('toolSearch');
+      const buttons = Array.from(document.querySelectorAll('.pill-btn[data-tier]'));
+      const rows = Array.from(document.querySelectorAll('#toolMatrix tbody tr'));
+      let activeTier = 'all';
+
+      function applyFilter() {
+        const q = (search.value || '').trim().toLowerCase();
+        for (const row of rows) {
+          const tierMatch = activeTier === 'all' || row.dataset.tier === activeTier;
+          const textMatch = !q || row.textContent.toLowerCase().includes(q);
+          row.style.display = tierMatch && textMatch ? '' : 'none';
+        }
+      }
+
+      search.addEventListener('input', applyFilter);
+      for (const btn of buttons) {
+        btn.addEventListener('click', () => {
+          activeTier = btn.dataset.tier;
+          for (const b of buttons) b.classList.toggle('active', b === btn);
+          applyFilter();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

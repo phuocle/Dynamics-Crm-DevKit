@@ -30,6 +30,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal string EnvironmentLabel { get; init; }
+        internal string WorkspaceFolder { get; init; }
 
         public UpsertRecordsTool(ServiceClient serviceClient, McpDryRunOptions options, McpExecutionContext context) : this(serviceClient, options, context, null) { }
 
@@ -94,6 +96,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const int MaxParallelism = 52;
         private const int ChunkSize = 100;
         private const int PreviewItemLimit = 5;
+        internal const int InlineResultItemLimit = 20;
+        private const int InlineSuccessPreviewLimit = 10;
 
         // ── ImportSequenceNumber auto-fill ──────────────────────────────────
         // OOB Dataverse stamps importsequencenumber on every record during data
@@ -456,6 +460,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     : (updated > 0 ? "updated" : "created");
 
                 var durationSeconds = Math.Round(sw.Elapsed.TotalSeconds, 1);
+                string resultFilePath = null;
+                List<BatchCreateItem> inlineItems = sortedItems.Count > 0 ? sortedItems : null;
+                bool? itemsTruncated = null;
+                int? itemsPreviewCount = null;
+
+                if (sortedItems.Count > InlineResultItemLimit)
+                {
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "bulk_upsert", entityName);
+                    var fullReceiptJson = JsonSerializer.Serialize(new
+                    {
+                        entity = entityName,
+                        total = elements.Length,
+                        succeeded,
+                        created,
+                        updated,
+                        failed,
+                        stateUpdated = statesUpdated,
+                        durationSeconds,
+                        importSequenceNumber = batchIsn,
+                        items = sortedItems
+                    }, new JsonSerializerOptions { WriteIndented = true });
+                    resultFilePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "result.json", fullReceiptJson);
+
+                    var failedPreview = sortedItems
+                        .Where(item => item.Status == "failed" || item.StateUpdate?.Status == "failed")
+                        .Take(InlineResultItemLimit)
+                        .ToList();
+                    inlineItems = failedPreview.Count > 0
+                        ? failedPreview
+                        : sortedItems.Take(InlineSuccessPreviewLimit).ToList();
+                    itemsTruncated = true;
+                    itemsPreviewCount = inlineItems.Count;
+                }
+
                 var structured = new BatchCreateResult
                 {
                     Entity = entityName,
@@ -472,7 +510,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     BypassCustomLogic = bypass_custom_logic ? true : null,
                     ImportSequenceNumber = batchIsn,
                     Warnings = structuredWarnings.Count > 0 ? structuredWarnings : null,
-                    Items = sortedItems.Count > 0 ? sortedItems : null,
+                    Items = inlineItems,
+                    FilePath = resultFilePath,
+                    ItemsTruncated = itemsTruncated,
+                    ItemsPreviewCount = itemsPreviewCount,
                     Status = succeeded == 0 ? "failed" : (failed + stateFailures == 0 ? overallSuccessStatus : "partial")
                 };
 
@@ -501,8 +542,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (statesUpdated + stateFailures > 0)
                     summary += $" Updated state/status for {statesUpdated}/{statesUpdated + stateFailures} record(s).";
 
+                string offloadHint = null;
+                if (resultFilePath != null)
+                {
+                    summary += $" Full {sortedItems.Count}-item receipt written to file (showing {itemsPreviewCount} preview item(s)).";
+                    offloadHint = McpFileOffloadHint.InspectFile(resultFilePath);
+                }
+
                 if (failed + stateFailures == 0)
-                    return Success(summary, structured);
+                    return Success(summary, structured, hint: offloadHint);
+                if (offloadHint != null)
+                    summary += $" {offloadHint}";
                 if (succeeded == 0)
                     return Failed(summary, structured);
                 return Partial(summary, structured);

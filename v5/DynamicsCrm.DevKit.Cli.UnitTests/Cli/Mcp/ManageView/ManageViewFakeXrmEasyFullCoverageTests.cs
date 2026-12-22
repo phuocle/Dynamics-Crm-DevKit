@@ -1009,7 +1009,10 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
             var result = await NewTool().manage_view(null!, action, "account", view_id: id.ToString(), view_name: name,
                 include_layoutjson: includeLayoutJson);
             Assert.IsFalse(result.IsError == true);
-            Assert.AreEqual(layoutJson, result.StructuredContent!.Value.GetProperty("layoutJson").GetString());
+            if (includeLayoutJson || !hasLayoutXml)
+                Assert.AreEqual(layoutJson, result.StructuredContent!.Value.GetProperty("layoutJson").GetString());
+            else
+                Assert.IsFalse(result.StructuredContent!.Value.TryGetProperty("layoutJson", out _));
 
             var text = Text(result);
             using var detail = JsonDocument.Parse(text.Split("\n[Detail] ", 2, StringSplitOptions.None)[1]);

@@ -79,13 +79,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (string.IsNullOrWhiteSpace(fetchxml))
                     return Error("fetchxml is required.",
-                        "Read schema://fetchxml for FetchXML query structure and examples.");
+                        "Call read_instruction(name='docs://data_operations_guide', section='fetchxml_query') for FetchXML query structure and examples (or schema://fetchxml via resources/read for full XSD).");
 
                 var trimmedFetchXml = fetchxml.Trim();
                 if (!trimmedFetchXml.StartsWith("<fetch", StringComparison.OrdinalIgnoreCase) ||
                     !trimmedFetchXml.EndsWith("</fetch>", StringComparison.OrdinalIgnoreCase))
                     return Error("fetchxml must contain one complete <fetch>...</fetch> document.",
-                        "Read schema://fetchxml for FetchXML query structure and examples.");
+                        "Call read_instruction(name='docs://data_operations_guide', section='fetchxml_query') for FetchXML query structure and examples (or schema://fetchxml via resources/read for full XSD).");
 
                 var fetchStartTag = Regex.Match(trimmedFetchXml, @"^<fetch\b[^>]*>", RegexOptions.IgnoreCase).Value;
                 if (Regex.IsMatch(fetchStartTag, @"\s(top|count|page|paging-cookie)\s*=", RegexOptions.IgnoreCase))
@@ -102,7 +102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 catch (System.Xml.XmlException xmlEx)
                 {
                     return Error($"fetchxml is not well-formed XML: {xmlEx.Message}",
-                        "Read schema://fetchxml for FetchXML query structure and examples.");
+                        "Call read_instruction(name='docs://data_operations_guide', section='fetchxml_query') for FetchXML query structure and examples (or schema://fetchxml via resources/read for full XSD).");
                 }
 
                 if (max_records <= 0)
@@ -125,7 +125,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Entity = singleEntity
                 };
 
-                if (QueryExportHelper.ShouldExport(normalizedExport, records.Count, out var effectiveFormat, out var autoExported))
+                var estimatedBytes = QueryExportHelper.EstimateUtf8Bytes(records);
+                if (QueryExportHelper.ShouldExport(normalizedExport, records.Count, estimatedBytes, out var effectiveFormat, out var autoExported, out var exportReason))
                 {
                     var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
                     var canPreserveCreatedOn = preserve_createdon &&
@@ -159,9 +160,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         structured.Records = records.Take(QueryExportHelper.InlinePreviewLimit).ToList();
 
                     var exportSummary = autoExported
-                        ? $"{structured.TotalReturned} records auto-exported ({effectiveFormat}) to '{exportPath}' (exceeded {QueryExportHelper.AutoExportRowThreshold}-row threshold; showing first {structured.Records.Count} preview rows)."
+                        ? $"{structured.TotalReturned} records auto-exported ({effectiveFormat}) to '{exportPath}' ({exportReason}; showing first {structured.Records.Count} preview rows)."
                         : $"{structured.TotalReturned} records exported ({effectiveFormat}) to '{exportPath}' (showing {structured.Records.Count} preview rows).";
-                    return Success(exportSummary, structured);
+                    var offloadHint = effectiveFormat == "import_json"
+                        ? McpFileOffloadHint.PassToBulkUpsert(exportPath)
+                        : McpFileOffloadHint.InspectFile(exportPath);
+                    return Success(exportSummary, structured, hint: offloadHint);
                 }
 
                 var summary = structured.HasMore

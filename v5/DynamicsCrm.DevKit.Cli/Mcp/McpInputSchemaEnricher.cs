@@ -115,7 +115,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             return obj;
         }
 
-        private static JsonObject DialogControls() => ArrayOf(null, ObjectWith(null, new()
+        private static JsonObject DialogControls() => ArrayOf(null, ObjectWith("Dialog control ({kind,id,label,...}); see docs://instructions_for_dialog controls", new()
+        {
+            ["kind"] = Str(), ["id"] = Str(), ["label"] = Str(), ["required"] = Bool(), ["disabled"] = Bool(), ["visible"] = Bool()
+        }));
+
+        private static JsonObject DialogSectionControls() => ArrayOf(null, ObjectWith(null, new()
         {
             ["kind"]=Str(),["id"]=Str(),["label"]=Str(),["required"]=Bool(),["disabled"]=Bool(),
             ["visible"]=Bool(),["title"]=Bool(),["max_length"]=Int(),["rows"]=Int(),["min"]=Prop("number",null),["max"]=Prop("number",null),
@@ -447,76 +452,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["formula_expression"] = Str("Power Fx"),
                     ["calculated_definition"] = ObjectWith("Calculated Column JSON ({value}|{branches}); see column_formula", new JsonObject
                     {
-                        ["value"] = ObjectWith(null, new JsonObject
-                        {
-                            ["field"] = Str(),
-                            ["literal"] = TypedValue("literal"),
-                            ["fn"] = Str(),
-                            ["args"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["literal"] = TypedValue("literal"),
-                                ["fn"] = Str(),
-                                ["op"] = Str()
-                            })),
-                            ["op"] = Str(),
-                            ["left"] = ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["literal"] = TypedValue("literal")
-                            }),
-                            ["right"] = ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["literal"] = TypedValue("literal")
-                            })
-                        }),
-                        ["branches"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                        {
-                            ["logic"] = StrEnum(null, ["and", "or"]),
-                            ["is_else"] = Bool(),
-                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["operator"] = Str(),
-                                ["value"] = TypedValue("literal"),
-                                ["value_field"] = Str()
-                            })),
-                            ["value"] = ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["literal"] = TypedValue("literal"),
-                                ["fn"] = Str(),
-                                ["op"] = Str()
-                            })
-                        }))
+                        ["value"] = ObjectWith(null, new JsonObject { ["field"] = Str(), ["literal"] = TypedValue("literal"), ["fn"] = Str(), ["op"] = Str() }),
+                        ["branches"] = ArrayOf(null, ObjectWith(null, new JsonObject { ["logic"] = StrEnum(null, ["and", "or"]), ["is_else"] = Bool() }))
                     }),
-                    ["rollup_definition"] = ObjectWith("Rollup Column JSON ({use_hierarchy?,hierarchy_relationship?,source_filter?,related_entity?,relationship?,related_filter?,aggregate}); see column_formula", new JsonObject
+                    ["rollup_definition"] = ObjectWith("Rollup Column JSON ({related_entity?,relationship?,aggregate,source_filter?,related_filter?,use_hierarchy?}); see column_formula", new JsonObject
                     {
                         ["use_hierarchy"] = Bool(null, false),
                         ["hierarchy_relationship"] = Str(),
-                        ["source_filter"] = ObjectWith(null, new JsonObject
-                        {
-                            ["logic"] = StrEnum(null, ["and", "or"]),
-                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["operator"] = Str(),
-                                ["value"] = TypedValue("literal")
-                            }))
-                        }),
                         ["related_entity"] = Str(),
                         ["relationship"] = Str(),
-                        ["related_filter"] = ObjectWith(null, new JsonObject
-                        {
-                            ["logic"] = StrEnum(null, ["and", "or"]),
-                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["operator"] = Str(),
-                                ["value"] = TypedValue("literal")
-                            }))
-                        }),
                         ["aggregate"] = ObjectWith(null, new JsonObject
                         {
                             ["function"] = StrEnum(null, ["count", "sum", "average", "minimum", "maximum"]),
@@ -692,7 +636,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["tabs"]=ArrayOf(null,ObjectWith(null,new()
                         {
                             ["name"]=Str(),["label"]=Str(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf(null,ObjectWith(null,new()
-                            { ["name"]=Str(),["label"]=Str(),["controls"]=DialogControls() }))
+                            { ["name"]=Str(),["label"]=Str(),["controls"]=DialogSectionControls() }))
                         })),
                         ["footer"]=DialogControls(), ["events"]=ArrayOf(null,ObjectWith(null,new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray()}))
                     }),
@@ -832,7 +776,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["outputs"] = FunctionParameters("Outputs"),
                         ["tableReferences"] = StrArray()
                     }),
-                    ["definition"] = ObjectWith("business_rule JSON; see business_rule_authoring", new JsonObject
+                    ["definition"] = ObjectWith("business_rule JSON ({name,scope,form?,branches:[{conditions,actions}]}); see business_rule_authoring", new JsonObject
                     {
                         ["name"] = Str(),
                         ["description"] = Str(),
@@ -842,31 +786,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         {
                             ["name"] = Str(),
                             ["is_else"] = Bool(null, false),
-                            ["logic"] = StrEnum(null, ["and", "or"], "and"),
-                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["field"] = Str(),
-                                ["operator"] = StrEnum(null, ["equal", "not_equal", "greater_than", "greater_or_equal", "less_than", "less_or_equal", "contains", "does_not_contain", "begins_with", "does_not_begin_with", "ends_with", "does_not_end_with", "null", "not_null"]),
-                                ["value"] = TypedValue("literal"),
-                                ["compare_field"] = Str(),
-                                ["lookup"] = ObjectWith(null, new JsonObject { ["entity"] = Str(), ["id"] = Str(), ["name"] = Str() }),
-                                ["formula"] = ObjectWith(null, new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("number"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() })
-                            })),
-                            ["actions"] = ArrayOf(null, ObjectWith(null, new JsonObject
-                            {
-                                ["type"] = StrEnum(null, ["lock", "unlock", "show", "hide", "set_required", "set_optional", "set_value", "clear", "set_default", "show_error", "recommendation"]),
-                                ["field"] = Str(),
-                                ["label"] = Str(),
-                                ["value"] = TypedValue("literal"),
-                                ["source_field"] = Str(),
-                                ["lookup"] = ObjectWith(null, new JsonObject { ["entity"] = Str(), ["id"] = Str(), ["name"] = Str() }),
-                                ["formula"] = ObjectWith(null, new JsonObject { ["field"] = Str(), ["op"] = StrEnum(null, ["add", "subtract", "multiply", "divide"]), ["value"] = TypedValue("number"), ["value_field"] = Str(), ["days"] = Int(), ["hours"] = Int(), ["minutes"] = Int(), ["months"] = Int(), ["years"] = Int() }),
-                                ["message"] = Str(),
-                                ["title"] = Str(),
-                                ["details"] = Str(),
-                                ["language_code"] = Int(null, 1033),
-                                ["actions"] = ArrayOf(null, ObjectWith(null, new JsonObject { ["type"] = StrEnum(null, ["set_value", "clear"]), ["field"] = Str(), ["value"] = TypedValue("value") }))
-                            }))
+                            ["logic"] = StrEnum(null, ["and", "or"], "and")
                         }))
                     }, acceptString: true),
                     ["activate"] = Bool("business_rule"),

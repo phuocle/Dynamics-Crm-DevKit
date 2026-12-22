@@ -14,6 +14,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         /// <inheritdoc />
         public CallToolResult Success(string summary, object structured) => McpToolResults.Success(summary, structured);
 
+        /// <summary>Successful result with an optional behavioral hint.</summary>
+        public CallToolResult Success(string summary, object structured, string hint) => McpToolResults.Success(summary, structured, hint);
+
         /// <inheritdoc />
         public CallToolResult Partial(string summary, object structured) => McpToolResults.Partial(summary, structured);
 

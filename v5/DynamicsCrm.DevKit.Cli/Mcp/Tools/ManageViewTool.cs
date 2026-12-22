@@ -1643,6 +1643,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 (columns != null ? $", {columns.Count} columns" + (hiddenCount > 0 ? $" ({hiddenCount} hidden)" : "") : "") +
                 (IncludeViewDefinition ? ". fetchxml/layoutxml in structuredContent." : ". View definition omitted.");
 
+            var omitLayoutJson = !includeLayoutJson && !string.IsNullOrEmpty(layoutXml);
+            var layoutJsonHint = IncludeViewDefinition && omitLayoutJson && !string.IsNullOrWhiteSpace(layoutJson)
+                ? "Pass include_layoutjson=true to include layoutJson."
+                : null;
+
             return Success(text, new UpsertViewResult
             {
                 Action = "detail",
@@ -1660,11 +1665,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Columns = columns,
                 FetchXml = !IncludeViewDefinition || string.IsNullOrEmpty(fetchXml) ? null : fetchXml,
                 LayoutXml = !IncludeViewDefinition || string.IsNullOrEmpty(layoutXml) ? null : layoutXml,
-                LayoutJson = !IncludeViewDefinition || string.IsNullOrWhiteSpace(layoutJson) ? null : layoutJson,
+                LayoutJson = !IncludeViewDefinition || omitLayoutJson || string.IsNullOrWhiteSpace(layoutJson) ? null : layoutJson,
                 IncludeLayoutJson = includeLayoutJson,
                 ConditionalFormatting = !IncludeViewDefinition || string.IsNullOrWhiteSpace(conditionalFormatting) ? null : conditionalFormatting,
                 QuickFindColumns = qt == 4 ? ExtractQuickFindColumns(fetchXml) : null
-            });
+            }, hint: layoutJsonHint);
         }
 
         private static List<ViewColumnEntry> ParseViewColumns(string layoutXml)

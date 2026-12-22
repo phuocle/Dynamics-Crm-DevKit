@@ -126,7 +126,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             name ?? "",
                             max_records ?? 50),
 
-                        "flows" => new GetFlowsTool(conn.OrgService).get_flows(
+                        "flows" => new GetFlowsTool(conn.OrgService)
+                        {
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.get_flows(
                             id ?? "",
                             payload.GetString("action", "list"),
                             name ?? "",

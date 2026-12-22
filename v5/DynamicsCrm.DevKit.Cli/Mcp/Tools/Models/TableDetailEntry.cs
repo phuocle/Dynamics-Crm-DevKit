@@ -54,9 +54,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string CapabilitiesSource => "published";
 
         [JsonPropertyName("draftCapabilities")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, bool?> DraftCapabilities { get; set; }
 
         [JsonPropertyName("pendingPublish")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string[] PendingPublish { get; set; }
 
         [JsonPropertyName("capabilities")]

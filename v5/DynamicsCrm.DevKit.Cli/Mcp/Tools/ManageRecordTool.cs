@@ -21,6 +21,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private const string SupportedActions = "'create', 'read', 'update', 'delete', 'associate', 'disassociate', 'add_to_solution', 'remove_from_solution', 'list_solutions', 'add_solution_component'";
         private const string BypassBusinessLogicValue = "CustomSync,CustomAsync";
+        internal const int ReadInlineByteLimit = 24 * 1024;
+        internal const int ReadFieldCharLimit = 4 * 1024;
+        private const int ReadFieldPreviewChars = 500;
 
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
@@ -29,6 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; init; }
+        internal string WorkspaceFolder { get; init; }
 
         public ManageRecordTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
 
@@ -481,17 +485,63 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var columnSet = BuildColumnSet(_orgService, entityName, columns);
             var entity = _orgService.Retrieve(entityName, id, columnSet);
-            var text = FormatRecord(entity);
+            var fields = FormatRecordFields(entity);
 
-            var structured = new CrudResult
+            var hasOversizedField = fields.Values.Any(v => v != null && v.Length > ReadFieldCharLimit);
+            var serializedFieldsBytes = Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(fields));
+
+            if (!hasOversizedField && serializedFieldsBytes <= ReadInlineByteLimit)
+            {
+                var structured = new CrudResult
+                {
+                    Action = "read",
+                    Entity = entityName,
+                    Id = id.ToString(),
+                    Status = "read",
+                    Fields = fields
+                };
+                return Success($"Read '{entityName}' record {id} ({fields.Count} field(s)).", structured);
+            }
+
+            var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "record", entityName);
+            var fullPayloadJson = JsonSerializer.Serialize(new
+            {
+                action = "read",
+                entity = entityName,
+                id = id.ToString(),
+                fields
+            }, new JsonSerializerOptions { WriteIndented = true });
+            var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, id, "read.json", fullPayloadJson);
+
+            var inlineFields = new Dictionary<string, string>(fields.Count, StringComparer.OrdinalIgnoreCase);
+            var truncatedFields = new List<string>();
+            var charCap = serializedFieldsBytes > ReadInlineByteLimit ? ReadFieldPreviewChars : ReadFieldCharLimit;
+            foreach (var kvp in fields)
+            {
+                if (kvp.Value != null && kvp.Value.Length > charCap)
+                {
+                    var previewLen = Math.Min(ReadFieldPreviewChars, kvp.Value.Length);
+                    inlineFields[kvp.Key] = kvp.Value.Substring(0, previewLen) + $"... [truncated ({kvp.Value.Length} chars), full value in file]";
+                    truncatedFields.Add(kvp.Key);
+                }
+                else
+                {
+                    inlineFields[kvp.Key] = kvp.Value;
+                }
+            }
+
+            var offloadedStructured = new CrudResult
             {
                 Action = "read",
                 Entity = entityName,
                 Id = id.ToString(),
                 Status = "read",
-                Fields = FormatRecordFields(entity)
+                Fields = inlineFields,
+                FilePath = filePath,
+                TruncatedFields = truncatedFields.Count > 0 ? truncatedFields : null
             };
-            return Success(text, structured);
+            var summary = $"Read '{entityName}' record {id} ({fields.Count} field(s); full payload written to file, {truncatedFields.Count} oversized field(s) truncated inline).";
+            return Success(summary, offloadedStructured, hint: McpFileOffloadHint.InspectFile(filePath));
         }
 
         private CallToolResult HandleUpdate(string entityName, string recordId, string fieldsJson, bool bypassCustomLogic = false)

@@ -141,9 +141,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                               ?? user.GetAttributeValue<string>("internalemailaddress")
                               ?? user.Id.ToString("D");
 
+            const int inlineEffectiveLimit = 200;
+            const int inlineEffectivePreview = 50;
+            string? offloadFilePath = null;
+            bool? privilegesTruncated = null;
+            int? privilegesPreviewCount = null;
+            string? offloadHint = null;
+            var inlinePrivileges = privileges;
+
+            if (resolvedEntityLogical == null && privileges.Length > inlineEffectiveLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "roles");
+                var fullJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    action = "effective_privileges",
+                    userId = user.Id,
+                    userDisplay,
+                    effectivePrivilegeCount = privileges.Length,
+                    privileges
+                }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                offloadFilePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, user.Id, "effective_privileges.json", fullJson);
+                inlinePrivileges = privileges.Take(inlineEffectivePreview).ToArray();
+                privilegesTruncated = true;
+                privilegesPreviewCount = inlinePrivileges.Length;
+                offloadHint = McpFileOffloadHint.InspectFile(offloadFilePath) +
+                    " Or re-call with entity_name='<table_logical_name>' to filter inline.";
+            }
+
             var summary = $"Effective privileges for '{userDisplay}'" +
                           (resolvedEntityLogical != null ? $" on '{resolvedEntityLogical}'" : "") +
-                          $": {privileges.Length} privilege(s) merged from {directRoles.Count} direct role(s) and {teamRoles.Count} team role(s) across {teams.Count} team(s).";
+                          $": {privileges.Length} privilege(s) merged from {directRoles.Count} direct role(s) and {teamRoles.Count} team role(s) across {teams.Count} team(s)." +
+                          (offloadFilePath != null ? $" Full list written to file (showing first {privilegesPreviewCount} preview privileges)." : "");
 
             return McpToolResults.Success(summary, new
             {
@@ -167,8 +195,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     roleName = tr.Role.GetAttributeValue<string>("name")
                 }).ToArray(),
                 effectivePrivilegeCount = privileges.Length,
-                privileges
-            });
+                privileges = inlinePrivileges,
+                filePath = offloadFilePath,
+                privilegesTruncated,
+                privilegesPreviewCount
+            }, hint: offloadHint);
         }
 
         private static CallToolResult HandleCompare(

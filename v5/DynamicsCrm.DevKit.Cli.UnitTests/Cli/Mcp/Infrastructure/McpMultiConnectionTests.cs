@@ -186,7 +186,8 @@ public class McpMultiConnectionTests
             (id, _, _) => Task.FromResult(Bundle(id, true, prod)));
         var router = new ManageRecordTool(dev, new McpDryRunOptions(), new McpExecutionContext(false), registry);
         var read = await router.InvokeAsync("read", "account", Guid.NewGuid().ToString(), env: "prod");
-        StringAssert.Contains(Text(read), "PROD");
+        Assert.AreEqual("PROD", read.StructuredContent!.Value.GetProperty("fields").GetProperty("name").GetString());
+        StringAssert.EndsWith(Text(read), " | env prod");
         Assert.AreEqual(0, dev.Reads); Assert.AreEqual(1, prod.Reads);
         var blocked = await router.InvokeAsync("create", "account", fields_json: "{\"name\":\"test\"}", env: "prod");
         StringAssert.StartsWith(Text(blocked), "[DryRun]");
@@ -365,7 +366,8 @@ public class McpMultiConnectionTests
         var results = await Task.WhenAll(
             Task.Run(() => router.InvokeAsync("read", "account", Guid.NewGuid().ToString())),
             Task.Run(() => router.InvokeAsync("read", "account", Guid.NewGuid().ToString(), env: "prod")));
-        StringAssert.Contains(Text(results[0]), "DEV"); StringAssert.Contains(Text(results[1]), "PROD");
+        Assert.AreEqual("DEV", results[0].StructuredContent!.Value.GetProperty("fields").GetProperty("name").GetString());
+        Assert.AreEqual("PROD", results[1].StructuredContent!.Value.GetProperty("fields").GetProperty("name").GetString());
         Assert.IsFalse(Text(results[0]).Contains(" | env ")); StringAssert.EndsWith(Text(results[1]).Split('\n')[0].TrimEnd('\r'), " | env prod");
     }
 

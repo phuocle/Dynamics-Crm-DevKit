@@ -155,8 +155,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var usedSubstringFallback = false;
             var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, out usedSubstringFallback);
             // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
-            table.DraftCapabilities = TableCapabilitiesOperation.Describe(resolved.Value);
-            table.PendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
+            // Only emit draftCapabilities and pendingPublish when unpublished capability changes exist.
+            var pendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
+            if (pendingPublish.Length > 0)
+            {
+                table.DraftCapabilities = TableCapabilitiesOperation.Describe(resolved.Value);
+                table.PendingPublish = pendingPublish;
+            }
             var structured = new GetTablesResult
             {
                 Mode = "detail",
@@ -171,7 +176,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"{logicalName} (detail={detailLevel}): {attrCount} attributes."
                 : $"{logicalName} (detail={detailLevel}): 0 attributes matched filter '{attributeFilter}'.";
 
-            if (table.PendingPublish.Length > 0)
+            if (table.PendingPublish is { Length: > 0 })
                 summary += $" Draft capabilities not confirmed as published: {string.Join(", ", table.PendingPublish)}.";
 
             if (usedSubstringFallback && attrCount > 0)

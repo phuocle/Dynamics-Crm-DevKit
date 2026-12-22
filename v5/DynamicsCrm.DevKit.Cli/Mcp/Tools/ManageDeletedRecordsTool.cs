@@ -31,6 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private const int MinRetentionDays = 1;
         private const int MaxRetentionDays = 30;
         private const int DefaultRetentionDays = 30;
+        internal const int InlineListLimit = 100;
+        private const int InlineListPreviewLimit = 20;
 
         private static Guid? _cachedOrganizationEntityId;
 
@@ -42,6 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string WorkspaceFolder { get; init; }
 
         public ManageDeletedRecordsTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context, IWebApiExecutor webApi) : this(orgService, options, context, webApi, null) { }
 
@@ -201,7 +204,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"{logicalName}: 0 deleted records."
                 : $"{logicalName}: {records.Count} deleted record(s).";
 
-            return Success(text, structured);
+            string offloadHint = null;
+            if (records.Count > InlineListLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "deleted_records", logicalName);
+                var fullJson = JsonSerializer.Serialize(new
+                {
+                    action = "list",
+                    entityName = logicalName,
+                    entityDisplayName = displayName,
+                    totalCount = records.Count,
+                    records
+                }, new JsonSerializerOptions { WriteIndented = true });
+                var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "list.json", fullJson);
+
+                structured.Records = records.Take(InlineListPreviewLimit).ToList();
+                structured.FilePath = filePath;
+                structured.RecordsTruncated = true;
+                structured.RecordsPreviewCount = structured.Records.Count;
+                text += $" Full list written to file (showing first {structured.Records.Count} preview record(s)).";
+                offloadHint = McpFileOffloadHint.InspectFile(filePath);
+            }
+
+            return Success(text, structured, hint: offloadHint);
         }
 
         private static string BuildListFetchXml(string entityLogicalName, string primaryKey, string primaryName, string nameFilter, int top)

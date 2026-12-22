@@ -48,5 +48,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("definition")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public JsonObject Definition { get; set; }
+
+        [JsonPropertyName("definitionFilePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DefinitionFilePath { get; set; }
     }
 }

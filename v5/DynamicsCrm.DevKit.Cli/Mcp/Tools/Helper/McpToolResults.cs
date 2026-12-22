@@ -41,6 +41,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
 
+        private static readonly System.Threading.AsyncLocal<string?> CurrentClientName = new();
+
         private static readonly HashSet<XName> FormLayoutContainers =
         [
             "form", "tabs", "tab", "columns", "column", "sections", "section",
@@ -58,14 +60,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// because some clients (Claude Code CLI) surface only the structured side
         /// on success. Same duplication philosophy as <see cref="Error"/>.
         /// </summary>
-        internal static string? ClientName { get; set; }
+        internal static string? ClientName
+        {
+            get => CurrentClientName.Value;
+            set => CurrentClientName.Value = value;
+        }
 
         internal static bool IsAntigravity =>
             !string.IsNullOrWhiteSpace(ClientName) &&
             ClientName.Contains("antigravity", StringComparison.OrdinalIgnoreCase);
 
         private static string SerializeTextDetail<T>(T value) =>
-            JsonSerializer.Serialize(value, IsAntigravity ? AntigravityDetailJsonOptions : null);
+            JsonSerializer.Serialize(value, AntigravityDetailJsonOptions);
 
         internal static CallToolResult Success(string summary, object? structured, string? hint = null, bool includeTextDetail = false)
         {
@@ -529,7 +535,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 // Catches the bare "entityName" fault from empty <fetch></fetch>
                 return FriendlyError("FetchXML is missing the required <entity name=\"...\"> element.",
-                    "Read schema://fetchxml for FetchXML query structure." + detailSuffix);
+                    "Call read_instruction(name='docs://data_operations_guide', section='fetchxml_query') first (or read schema://fetchxml via resources/read for full XSD)." + detailSuffix);
             }
             else if (lower.Contains("could not find a relationship with name"))
             {

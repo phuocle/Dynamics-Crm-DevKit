@@ -117,7 +117,8 @@ public sealed class ManageRecordExtraCoverageTests
 
         var readResult = tool.manage_record(action: "read", entity_name: "account", record_id: recordId);
         Assert.IsFalse(readResult.IsError == true, readResult.GetText());
-        StringAssert.Contains(readResult.GetText(), "Contoso Live");
+        StringAssert.Contains(readResult.GetText(), $"Read 'account' record {recordId}");
+        Assert.AreEqual("Contoso Live", readResult.StructuredContent!.Value.GetProperty("fields").GetProperty("name").GetString());
 
         var readWithColsResult = tool.manage_record(action: "read", entity_name: "account", record_id: recordId, columns: "name");
         Assert.IsFalse(readWithColsResult.IsError == true, readWithColsResult.GetText());
