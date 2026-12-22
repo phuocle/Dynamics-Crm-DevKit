@@ -42,11 +42,8 @@ DynamicsCrm.DevKit.Tool/Test/
 .DS_Store
 Thumbs.db
 
-# Build output / release packages
-Published/*
-!Published/*/
-Published/*/*
-!Published/*/CoverageReport.md
+# Build output / release packages (local-only, never tracked in Git)
+Published/
 
 # Codex App MCP example is tracked; local configuration stays ignored
 !.codex/

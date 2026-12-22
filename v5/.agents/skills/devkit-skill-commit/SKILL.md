@@ -1,6 +1,6 @@
 ---
 name: devkit-skill-commit
-description: Prepare and create local Git commits for the DynamicsCrm.DevKit repository, including restoring build-date placeholders and deciding whether Published release artifacts belong in the commit. Use when the user asks to commit, prepare a commit, finalize finished work, or says "commit đi", "tạo commit", "commit hết tất cả", "commit all changes" — even when they don't mention the word commit but the intent is clearly to record changes.
+description: Prepare and create local Git commits for the DynamicsCrm.DevKit repository, including restoring build-date placeholders and keeping gitignored Published release artifacts out of Git. Use when the user asks to commit, prepare a commit, finalize finished work, or says "commit đi", "tạo commit", "commit hết tất cả", "commit all changes" — even when they don't mention the word commit but the intent is clearly to record changes.
 ---
 
 # DevKit Skill Commit
@@ -20,13 +20,13 @@ Create local commit(s) that accurately represent the changes the user requested.
    - **Default scope:** If the user asks to commit without naming a narrower path set—including "commit", "commit các file", "commit các files", "commit các thay đổi", or "commit code"—treat it as a request to commit all current user/project changes: staged, unstaged, and eligible untracked files, including changes that predate this agent's turn. Do not silently omit a file because the agent did not create it or believes it is unrelated. Inspect it, then include it unless it falls under an explicit exclusion below. If the user names specific paths or clearly limits the scope, commit only that scope and leave other files untouched.
    - When the user explicitly says "hết tất cả", "tất cả", "all changes", or equivalent, this is full authorization for all eligible current changes. Do not re-ask or narrow the scope. Review every changed and untracked file, then stage each eligible path explicitly.
    - A commit request is **not** authorization to clean the working tree. Never delete, move, overwrite, restore, revert, reset, or check out a changed or untracked file as part of commit preparation. Never run `git clean`, `git restore`, `git checkout` to discard work, or equivalent file-removal commands. Build-generated or apparently unrelated files must be inspected and classified; leave excluded files exactly as they are and report them. If the user requested all changes, include eligible generated project/configuration files too; do not assume an untracked `.editorconfig` or similar file is disposable.
-   - When a release/build was part of the requested change and produced updated artifacts under `Published/<version>/`, include the artifacts produced by that release in the commit unless the user explicitly asks to keep build outputs local. Do not include unrelated or pre-existing Published files.
+   - **`Published/` is gitignored and local-only:** Never stage or force-add (`git add -f`) anything under `Published/` (`.nupkg`, `.vsix`, `.build-manifest.json`, `CoverageReport.md`, etc.). Release build outputs stay on disk only and must never be committed to Git.
 4. Review newly added files for secrets, generated output, and unrelated content. Never stage a local `.env` file or force-add an ignored credential; leave every excluded file untouched and report the exclusion. Do not treat ordinary project configuration or user-authored files as disposable just because they are untracked or appeared during a build.
 5. Do not modify Git author configuration. If the repository has no usable author identity, stop before committing and ask the user to configure one.
 
 ## Commit splitting
 
-- For work-unit sized changes, split into logical commits (for example `feat` / `test` / `fixtures` / `docs` / `build(release)` for the artifacts) rather than one mega-commit. When a split could break the build mid-sequence, verify the intermediate commit still compiles (a temporary worktree build is enough).
+- For work-unit sized changes, split into logical commits (for example `feat` / `test` / `fixtures` / `docs`) rather than one mega-commit. When a split could break the build mid-sequence, verify the intermediate commit still compiles (a temporary worktree build is enough).
 
 ## Commit message
 
