@@ -75,8 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("DETAIL: 'compact' (default), 'standard', or 'full'.")] string detail_level = "compact",
             [Description("LIST: maximum 1-500 entities. Default 100.")] int max_records = 100,
             [Description("LIST: optional table type filter ('standard', 'virtual', 'elastic', 'activity').")] string table_type = "",
-            [Description("DETAIL: include 1:N, N:1, N:N relationships (default true; false omits relationships in standard/full).")] bool include_relationships = true,
-            [Description("DETAIL (full): include rawFormulaDefinition XAML/expression (default true; false omits rawFormulaDefinition while keeping formulaDefinition, formulaText, formulaExpression, and formulaDependencies).")] bool include_raw_formula = true)
+            [Description("DETAIL: include 1:N, N:1, N:N relationships (default true; false omits relationships in standard/full).")] bool include_relationships = true)
         {
             try
             {
@@ -90,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"'{table_type}' is not a valid table_type.", "Valid values: standard, virtual, elastic, activity.");
 
                 if (!string.IsNullOrWhiteSpace(entity_name))
-                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships, include_raw_formula);
+                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships);
 
                 if (max_records <= 0) max_records = 100;
                 if (max_records > 500) max_records = 500;
@@ -103,7 +102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> GetEntityDetail(string entityName, string attributeFilter, string detailLevel,
-            bool includeRelationships = true, bool includeRawFormula = true)
+            bool includeRelationships = true)
         {
             var entities = await _metadataService.GetEntitiesMetadataAsync(EntityFilters.Entity);
             var candidates = entities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
@@ -154,7 +153,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var metadata = await _metadataService.FetchEntityMetadataAsync(logicalName);
             var filterInfo = ParseDetailFilter(attributeFilter);
             var usedSubstringFallback = false;
-            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, includeRawFormula, out usedSubstringFallback);
+            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, out usedSubstringFallback);
             // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
             table.DraftCapabilities = TableCapabilitiesOperation.Describe(resolved.Value);
             table.PendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
@@ -308,7 +307,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             value.HasValue && value.Value != Guid.Empty ? value.Value : null;
 
         private static TableDetailEntry BuildTableDetail(EntityMetadata metadata, DetailFilterInfo filterInfo, string detailLevel,
-            bool includeRelationships, bool includeRawFormula, out bool usedSubstringFallback)
+            bool includeRelationships, out bool usedSubstringFallback)
         {
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
@@ -327,7 +326,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             var attributes = matchedAttributes
                 .OrderBy(a => a.LogicalName)
-                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable, enforceStateTransitions, includeRawFormula))
+                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable, enforceStateTransitions))
                 .ToList();
             var emitRelationships = includeRelationships && detailLevel != "compact";
             var oneToMany = emitRelationships
@@ -636,8 +635,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             BuildAttributeCore(entityLogicalName, attribute, detailLevel, null, false);
 
         private static TableAttributeEntry BuildAttributeCore(string entityLogicalName, AttributeMetadata attribute, string detailLevel,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable, bool enforceStateTransitions = false,
-            bool includeRawFormula = true)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable, bool enforceStateTransitions = false)
         {
             // Compact: identity + type + required/create/update flags (the bare minimum
             // to know which fields a caller can/should set on a new record).
@@ -681,7 +679,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             PopulateAttributeDetails(entry, attribute, enforceStateTransitions);
             if (detailLevel == "full")
-                PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes, includeRawFormula);
+                PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes);
 
             // Standard: strip full-only fields to reduce payload
             if (detailLevel == "standard")
@@ -759,38 +757,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         };
 
         private static void PopulateFormulaInfo(TableAttributeEntry entry, string entityLogicalName, AttributeMetadata attribute,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes = null, bool includeRawFormula = true)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes = null)
         {
             // Calculated (1), Rollup (2), Power Fx (3), and AI Prompt (4) carry a definition.
             if (attribute.SourceType is not (1 or 2 or 3 or 4))
                 return;
 
             var rawFormula = FormulaColumnSpec.ReadDefinition(attribute);
-            if (includeRawFormula)
-                entry.RawFormulaDefinition = rawFormula ?? "";
-
-            if (string.IsNullOrWhiteSpace(entityLogicalName) || string.IsNullOrWhiteSpace(attribute.LogicalName))
+            if (string.IsNullOrWhiteSpace(rawFormula))
                 return;
 
-            entry.FormulaDefinition = $"{entityLogicalName}:{attribute.LogicalName}";
-            if (!string.IsNullOrWhiteSpace(rawFormula))
+            if (attribute.SourceType == 1)
             {
-                if (attribute.SourceType is 3 or 4)
-                    entry.FormulaExpression = rawFormula.Trim();
-                if (attribute.SourceType == 1)
-                {
-                    var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(rawFormula);
-                    if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
-                        entry.FormulaText = decompiled.FormulaText;
-                }
-                else if (attribute.SourceType == 2)
-                {
-                    var decompiled = Schema.Formula.RollupColumnXamlDecompiler.Decompile(rawFormula);
-                    if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
-                        entry.FormulaText = decompiled.FormulaText;
-                }
-                if (attribute.SourceType is 1 or 2 or 3)
-                    entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
+                var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(rawFormula);
+                if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
+                    entry.FormulaText = decompiled.FormulaText;
+            }
+            else if (attribute.SourceType == 2)
+            {
+                var decompiled = Schema.Formula.RollupColumnXamlDecompiler.Decompile(rawFormula);
+                if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
+                    entry.FormulaText = decompiled.FormulaText;
+            }
+            else if (attribute.SourceType is 3 or 4)
+            {
+                entry.FormulaText = rawFormula.Trim();
+            }
+
+            if (attribute.SourceType is 1 or 2 or 3 &&
+                !string.IsNullOrWhiteSpace(entityLogicalName) &&
+                !string.IsNullOrWhiteSpace(attribute.LogicalName))
+            {
+                entry.FormulaDependencies = FormulaReferenceHelper.ExtractDependencies(entityLogicalName, attribute, allEntityAttributes);
             }
         }
 

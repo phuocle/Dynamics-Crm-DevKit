@@ -187,29 +187,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public object DefaultValue { get; set; }
 
         /// <summary>
-        /// Source reference for cloning a formula column, formatted as
-        /// <c>entityLogicalName:attributeLogicalName</c>. Pass this reference to
-        /// <c>manage_column</c> as <c>formula_definition</c>.
-        /// </summary>
-        [JsonPropertyName("formulaDefinition")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string FormulaDefinition { get; set; }
-
-        /// <summary>
-        /// Exact Dataverse formula definition for a formula column in full detail.
-        /// An unset definition is represented by an empty string.
-        /// </summary>
-        [JsonPropertyName("rawFormulaDefinition")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string RawFormulaDefinition { get; set; }
-
-        [JsonPropertyName("formulaExpression")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string FormulaExpression { get; set; }
-
-        /// <summary>
-        /// Human-readable DSL decompiled from a Calculated (<c>SourceType == 1</c>) or
-        /// Rollup (<c>SourceType == 2</c>) Column's XAML definition. Omitted when empty or for other column types.
+        /// Unified human-readable DSL for formula-backed columns in full detail:
+        /// Calculated (<c>SourceType == 1</c>) and Rollup (<c>SourceType == 2</c>) decompiled from XAML,
+        /// Power Fx (<c>SourceType == 3</c>) expression, or AI Prompt (<c>SourceType == 4</c>) definition.
+        /// Omitted when empty or for simple columns.
         /// </summary>
         [JsonPropertyName("formulaText")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

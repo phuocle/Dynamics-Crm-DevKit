@@ -77,7 +77,7 @@ public sealed class ManageColumnErrorPathCoverageTests
         StringAssert.Contains(image.GetText(), "1-30720 KB");
 
         var expression = tool.manage_column(entity_name: "mc_invalid_entity", attribute_type: "string",
-            display_name: "Empty Expression", solution_name: "DevKit", formula_source_type: "powerfx", formula_definition: "=");
+            display_name: "Empty Expression", solution_name: "DevKit", formula_expression: "=");
         Assert.IsTrue(expression.IsError == true, expression.GetText());
         StringAssert.Contains(expression.GetText(), "must contain a Power Fx expression");
     }
@@ -113,47 +113,6 @@ public sealed class ManageColumnErrorPathCoverageTests
         Assert.IsFalse(result.IsError == true, result.GetText());
         var schemaName = harness.Structured(result).GetProperty("schemaName").GetString();
         Assert.AreEqual("new_DevText", schemaName);
-    }
-
-    [TestMethod]
-    public void FormulaClone_SourceTypeMismatch_RejectedThenMatchingAccepted()
-    {
-        using var harness = new ColumnHarness();
-        harness.Entities.Add(TestMetadata.Entity("mc_clone_entity", "Clone Entity"));
-        harness.RegisterFormulaSource("mc_src", "mc_calc");
-        var tool = harness.NewTool(dryRun: true);
-
-        var mismatch = tool.manage_column(entity_name: "mc_clone_entity", attribute_type: "string",
-            display_name: "Cloned Field", solution_name: "DevKit",
-            formula_definition: "mc_src:mc_calc", formula_source_type: "rollup");
-
-        Assert.IsTrue(mismatch.IsError == true, mismatch.GetText());
-        StringAssert.Contains(mismatch.GetText(), "formula_source_type does not match source column 'mc_src:mc_calc'");
-
-        var matching = tool.manage_column(entity_name: "mc_clone_entity", attribute_type: "string",
-            display_name: "Cloned Field", solution_name: "DevKit",
-            formula_definition: "mc_src:mc_calc", formula_source_type: "calculated");
-
-        Assert.IsFalse(matching.IsError == true, matching.GetText());
-        StringAssert.Contains(matching.GetText(), "Would CREATE String column");
-    }
-
-    [TestMethod]
-    public void FormulaClone_CreateFailsTwice_ReportsFallbackError()
-    {
-        using var harness = new ColumnHarness();
-        harness.Entities.Add(TestMetadata.Entity("mc_clone2_entity", "Clone Two Entity"));
-        harness.RegisterFormulaSource("mc_src", "mc_calc");
-        harness.CreateAttributeException = new ArgumentException("mc boom during create");
-        var tool = harness.NewTool();
-
-        var result = tool.manage_column(entity_name: "mc_clone2_entity", attribute_type: "string",
-            display_name: "Cloned Two", solution_name: "DevKit",
-            formula_definition: "mc_src:mc_calc");
-
-        Assert.IsTrue(result.IsError == true, result.GetText());
-        StringAssert.Contains(result.GetText(), "mc boom during create");
-        Assert.AreEqual(0, harness.Created.Count, "the fallback create also failed, so nothing was recorded");
     }
 
     // ──────────────────────────────────────────────

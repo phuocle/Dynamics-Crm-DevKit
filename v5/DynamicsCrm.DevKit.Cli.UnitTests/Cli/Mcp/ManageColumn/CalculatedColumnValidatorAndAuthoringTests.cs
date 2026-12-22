@@ -255,25 +255,26 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn
                 CalculatedMetadataProvider = CalculatedColumnFixturesAndCompilerTests.CreateAccountLabMetadata()
             };
 
-            // Mutual exclusivity with raw_formula_definition
+            // Mutual exclusivity with formula_expression
             var conflict = tool.manage_column(
                 entity_name: "account",
                 attribute_type: "string",
                 display_name: "Conflict Test",
                 solution_name: "devkitv4",
-                raw_formula_definition: "<Activity />");
+                formula_expression: "=\"x\"");
             Assert.IsTrue(conflict.IsError == true);
             StringAssert.Contains(GetText(conflict), "cannot be combined");
 
-            // Mutual exclusivity with wrong formula_source_type
-            var wrongKind = tool.manage_column(
+            // Mutual exclusivity with rollup_definition
+            tool.RollupDefinitionNode = JsonNode.Parse("""{ "related_entity": "contact", "aggregate": { "function": "count" } }""");
+            var conflictRollup = tool.manage_column(
                 entity_name: "account",
                 attribute_type: "string",
-                display_name: "Wrong Kind",
-                solution_name: "devkitv4",
-                formula_source_type: "rollup");
-            Assert.IsTrue(wrongKind.IsError == true);
-            StringAssert.Contains(GetText(wrongKind), "formula_source_type='calculated'");
+                display_name: "Conflict Rollup",
+                solution_name: "devkitv4");
+            Assert.IsTrue(conflictRollup.IsError == true);
+            StringAssert.Contains(GetText(conflictRollup), "cannot be combined");
+            tool.RollupDefinitionNode = null;
 
             // Valid DryRun CREATE succeeds and validates + compiles without calling Dataverse CreateAttribute
             var createRes = tool.manage_column(

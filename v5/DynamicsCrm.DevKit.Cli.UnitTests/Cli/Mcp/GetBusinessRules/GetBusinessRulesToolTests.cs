@@ -139,4 +139,33 @@ public class GetBusinessRulesToolTests
         var result = tool.get_business_rules("account", rule_id: "not-a-guid");
         Assert.IsTrue(result.Contains("not a valid GUID"), $"Expected GUID error, got: {result}");
     }
+
+    [TestMethod]
+    public void DetailEntry_Serialization_OmitsStepsAndIncludesTriggerScopeMetadata()
+    {
+        var entry = new BusinessRuleDetailEntry
+        {
+            RuleId = Guid.NewGuid().ToString(),
+            Name = "Scope Rule",
+            TriggerScope = "form",
+            FormId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            FormName = "Account Main",
+            RuleText = "IF name CONTAINS DATA\n  LOCK name",
+            Steps = [new WorkflowStepNode { StepType = "Condition", Name = "Step1" }]
+        };
+
+        var json = System.Text.Json.JsonSerializer.Serialize(entry, new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        });
+
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.IsFalse(root.TryGetProperty("steps", out _), "Zero-XAML: serialized BusinessRuleDetailEntry must omit steps AST.");
+        Assert.AreEqual("form", root.GetProperty("triggerScope").GetString());
+        Assert.AreEqual("11111111-1111-1111-1111-111111111111", root.GetProperty("formId").GetString());
+        Assert.AreEqual("Account Main", root.GetProperty("formName").GetString());
+        Assert.AreEqual(1, entry.Steps.Count, "Steps remains populated in memory for renderer and unit tests.");
+    }
 }

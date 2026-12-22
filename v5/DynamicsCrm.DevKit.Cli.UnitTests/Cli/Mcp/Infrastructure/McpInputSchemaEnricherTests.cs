@@ -287,7 +287,6 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var (name, container, key) in new[]
         {
             ("inspect_metadata", "options", "include_relationships"),
-            ("inspect_metadata", "options", "include_raw_formula"),
             ("manage_ui", "payload", "include_view_definition"),
             ("inspect_diagnostics", "options", "include_findings")
         })
@@ -297,6 +296,8 @@ public sealed class McpInputSchemaEnricherTests
             Assert.IsTrue(option["default"]!.GetValue<bool>(), key);
             StringAssert.Contains(option["description"]!.GetValue<string>(), "false");
         }
+        var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
+        Assert.IsFalse(metaOpts.ContainsKey("include_raw_formula"), "Zero-XAML: include_raw_formula must not be exposed.");
     }
 
     [TestMethod]
@@ -593,10 +594,15 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.DoesNotContain(opEnum, "Disqualify");
 
         var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
-        var formulaDefDesc = schemaPayload["formula_definition"]!["description"]!.GetValue<string>();
-        StringAssert.Contains(formulaDefDesc, "source_table:source_column");
+        Assert.IsFalse(schemaPayload.ContainsKey("formula_definition"), "Zero-XAML: legacy formula_definition must be removed.");
+        Assert.IsFalse(schemaPayload.ContainsKey("raw_formula_definition"), "Zero-XAML: legacy raw_formula_definition must be removed.");
+        Assert.IsFalse(schemaPayload.ContainsKey("formula_source_type"), "Zero-XAML: legacy formula_source_type must be removed.");
+        Assert.IsTrue(schemaPayload.ContainsKey("calculated_definition"));
+        Assert.IsTrue(schemaPayload.ContainsKey("rollup_definition"));
+        Assert.IsTrue(schemaPayload.ContainsKey("formula_expression"));
 
         var logicPayload = ParseSchema(tools["manage_logic"])["properties"]!["payload"]!["properties"]!.AsObject();
+        Assert.IsFalse(logicPayload.ContainsKey("include_xaml"), "Zero-XAML: include_xaml must be removed from manage_logic.");
         var reqProps = logicPayload["request_parameters"]!["items"]!["properties"]!.AsObject();
         var resProps = logicPayload["response_properties"]!["items"]!["properties"]!.AsObject();
         Assert.IsTrue(reqProps.ContainsKey("is_optional"), "request_parameters should include is_optional.");

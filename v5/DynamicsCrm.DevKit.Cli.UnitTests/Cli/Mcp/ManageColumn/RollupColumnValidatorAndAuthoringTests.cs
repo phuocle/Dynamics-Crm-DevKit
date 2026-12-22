@@ -275,17 +275,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn
                 """)
             };
 
-            // Combined with raw_formula_definition
+            // Combined with formula_expression
             var r1 = tool.manage_column(entity_name: "account", attribute_type: "integer", display_name: "Test", solution_name: "devkitv4",
-                raw_formula_definition: "<Activity />");
+                formula_expression: "=1");
             Assert.IsTrue(r1.IsError == true);
             StringAssert.Contains(GetText(r1), "cannot be combined");
-
-            // Combined with wrong formula_source_type
-            var r2 = tool.manage_column(entity_name: "account", attribute_type: "integer", display_name: "Test", solution_name: "devkitv4",
-                formula_source_type: "calculated");
-            Assert.IsTrue(r2.IsError == true);
-            StringAssert.Contains(GetText(r2), "formula_source_type='rollup'");
 
             // Combined with calculated_definition
             tool.CalculatedDefinitionNode = JsonNode.Parse("""{ "value": { "literal": 1 } }""");

@@ -262,7 +262,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["names"] = Str("tables: CSV logical names"),
                     ["table_type"] = StrEnum("tables", ["standard", "virtual", "elastic", "activity"]),
                     ["include_relationships"] = Bool("tables detail: false omits relationships", true),
-                    ["include_raw_formula"] = Bool("tables detail full: false omits rawFormulaDefinition", true),
                     ["include_active_layers"] = Bool("solution_components/env_diff: unmanaged layers", false),
                     ["active_layers_only"] = Bool("solution_components", false),
                     ["component_type"] = ComponentTypeFilter(),
@@ -440,15 +439,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_sortable"] = Bool("column"),
                     ["is_global_filter_enabled"] = Bool("column"),
                     ["default_value"] = TypedValue("column default"),
-                    ["formula_definition"] = Str("clone source_table:source_column"),
-                    ["formula_source_type"] = StrEnum("column", ["powerfx", "calculated", "rollup"]),
                     ["can_store_full_image"] = Bool("column"),
                     ["is_primary_image"] = Bool("image"),
                     ["auto_number_format"] = Str("column"),
                     ["clear_auto_number"] = Bool("column"),
                     ["auto_number_seed"] = Int("next sequence"),
                     ["formula_expression"] = Str("Power Fx"),
-                    ["raw_formula_definition"] = Str("raw XAML"),
                     ["calculated_definition"] = ObjectWith("Calculated Column JSON ({value}|{branches}); see column_formula", new JsonObject
                     {
                         ["value"] = ObjectWith(null, new JsonObject
@@ -495,36 +491,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                             })
                         }))
                     }),
-                    ["rollup_definition"] = ObjectWith("Structured Rollup Column JSON ({use_hierarchy?,hierarchy_relationship?,source_filter?,related_entity?,relationship?,related_filter?,aggregate:{function,field?}}). Compiles to XAML and validates against metadata. Mutually exclusive with calculated_definition, formula_definition, formula_expression, raw_formula_definition.", new JsonObject
+                    ["rollup_definition"] = ObjectWith("Rollup Column JSON ({use_hierarchy?,hierarchy_relationship?,source_filter?,related_entity?,relationship?,related_filter?,aggregate}); see column_formula", new JsonObject
                     {
-                        ["use_hierarchy"] = Bool("Roll up across hierarchical child records (requires an IsHierarchical=true self-1:N relationship on the source table)", false),
-                        ["hierarchy_relationship"] = Str("Optional explicit hierarchical self-1:N relationship schema name (auto-selected when omitted and use_hierarchy=true)"),
-                        ["source_filter"] = ObjectWith("Optional filter on the source table ({logic?,conditions})", new JsonObject
+                        ["use_hierarchy"] = Bool(null, false),
+                        ["hierarchy_relationship"] = Str(),
+                        ["source_filter"] = ObjectWith(null, new JsonObject
                         {
-                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
-                            ["conditions"] = ArrayOf("Source filter conditions", ObjectWith("Rollup filter condition", new JsonObject
+                            ["logic"] = StrEnum(null, ["and", "or"]),
+                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Source table column logical name"),
-                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
-                                ["value"] = TypedValue("Comparison literal (omit for null/not_null)")
+                                ["field"] = Str(),
+                                ["operator"] = Str(),
+                                ["value"] = TypedValue("literal")
                             }))
                         }),
-                        ["related_entity"] = Str("Optional 1:N child table logical name (omit for self-hierarchy rollup)"),
-                        ["relationship"] = Str("Optional 1:N relationship schema name (auto-selected if unambiguous)"),
-                        ["related_filter"] = ObjectWith("Optional filter on the related 1:N child table ({logic?,conditions})", new JsonObject
+                        ["related_entity"] = Str(),
+                        ["relationship"] = Str(),
+                        ["related_filter"] = ObjectWith(null, new JsonObject
                         {
-                            ["logic"] = StrEnum("Condition combiner", ["and", "or"]),
-                            ["conditions"] = ArrayOf("Related filter conditions", ObjectWith("Rollup filter condition", new JsonObject
+                            ["logic"] = StrEnum(null, ["and", "or"]),
+                            ["conditions"] = ArrayOf(null, ObjectWith(null, new JsonObject
                             {
-                                ["field"] = Str("Related table column logical name"),
-                                ["operator"] = Str("equal, not_equal, greater_than, greater_equal, less_than, less_equal, contains, does_not_contain, begins_with, does_not_begin_with, ends_with, does_not_end_with, null, not_null"),
-                                ["value"] = TypedValue("Comparison literal (omit for null/not_null)")
+                                ["field"] = Str(),
+                                ["operator"] = Str(),
+                                ["value"] = TypedValue("literal")
                             }))
                         }),
-                        ["aggregate"] = ObjectWith("Required aggregation ({function,field?})", new JsonObject
+                        ["aggregate"] = ObjectWith(null, new JsonObject
                         {
-                            ["function"] = StrEnum("Aggregate function (avg/min/max accepted as aliases)", ["count", "sum", "average", "minimum", "maximum"]),
-                            ["field"] = Str("Aggregated column logical name (optional for count; defaults to target table primary ID)")
+                            ["function"] = StrEnum(null, ["count", "sum", "average", "minimum", "maximum"]),
+                            ["field"] = Str()
                         })
                     }),
                     ["referenced_entity"] = Str("relationship"),
@@ -874,7 +870,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }))
                     }, acceptString: true),
                     ["activate"] = Bool("business_rule"),
-                    ["include_xaml"] = Bool("business_rule XAML", false),
                     ["expected_version"] = Str("business_rule version guard"),
                     ["arguments_json"] = ObjectWith("invoke inputs", new JsonObject
                     {

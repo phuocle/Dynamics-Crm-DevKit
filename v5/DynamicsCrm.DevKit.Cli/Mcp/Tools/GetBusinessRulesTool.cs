@@ -44,7 +44,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- inspect_automation(resource='messages') → legacy workflow Custom Actions (category=3) + SDK messages\n" +
             "- manage_logic(resource='custom_api') → modern Custom API definitions\n" +
             "- inspect_automation(resource='bpfs') → BPF definitions + stages\n" +
-            "- manage_data(resource='record', action='read', columns='xaml') → raw XAML when parse is incomplete")]
+            "- manage_logic(resource='business_rule') → author, validate, update, or toggle business rules from JSON")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("Entity display name, logical name, or schema name.")] string entity_name = "",
             [Description("GUID. Empty = list mode; set with entity_name = detail mode.")] string rule_id = "",
@@ -175,7 +175,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var query = new QueryExpression("workflow")
             {
                 TopCount = 1,
-                ColumnSet = new ColumnSet("name", "primaryentity", "scope", "statecode", "statuscode",
+                ColumnSet = new ColumnSet("name", "primaryentity", "scope", "processtriggerscope", "processtriggerformid", "statecode", "statuscode",
                     "xaml", "modifiedon", "modifiedby", "createdon", "createdby",
                     "description", "category")
             };
@@ -197,12 +197,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Pass entity_name '{primary}' - this rule's primary entity.");
 
             var xaml = entity.GetAttributeValue<string>("xaml");
+            var triggerScopeValue = entity.GetAttributeValue<OptionSetValue>("processtriggerscope")?.Value;
+            var triggerScope = triggerScopeValue switch
+            {
+                1 => "form",
+                2 => "all_forms",
+                3 => "entity",
+                _ => null
+            };
+            var formId = entity.GetAttributeValue<Guid?>("processtriggerformid");
+            if (formId.HasValue && formId.Value == Guid.Empty) formId = null;
+            string formName = null;
+            if (formId.HasValue)
+            {
+                try
+                {
+                    var form = _orgService.Retrieve("systemform", formId.Value, new ColumnSet("name"));
+                    formName = form?.GetAttributeValue<string>("name");
+                }
+                catch
+                {
+                    // Best-effort lookup; keep formId even if systemform is inaccessible or mocked.
+                }
+            }
             var detail = new BusinessRuleDetailEntry
             {
                 RuleId = ruleId.ToString(),
                 Name = entity.GetAttributeValue<string>("name") ?? "",
                 EntityName = primary,
                 Scope = entity.FormattedValues.TryGetValue("scope", out var scopeText) ? scopeText : null,
+                TriggerScope = triggerScope,
+                FormId = formId,
+                FormName = formName,
                 Status = entity.FormattedValues.TryGetValue("statuscode", out var statusText) ? statusText : null,
                 Description = SanitizeDescription(entity.GetAttributeValue<string>("description")),
                 CreatedOn = entity.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd HH:mm:ss"),

@@ -134,10 +134,6 @@ public sealed class ManageColumnBranchCoverageTests
             "Contact", "", "", "", "", "devkit", (object?)null);
         AssertError(lookupError, "lookup_target is required");
 
-        var mapping = Invoke<object>(tool, "TryResolveRollupRelationshipMapping",
-            new object?[] { "not-a-rollup", "account", "contact", null });
-        StringAssert.Contains(mapping.ToString(), "Could not find the Rollup relationship reference");
-
         var previewMethod = ToolType.GetMethods(PrivateInstance)
             .Single(method => method.Name == "DryRunCreatePreview" && method.GetParameters().Length == 12 &&
                 method.GetParameters()[3].ParameterType == typeof(AttributeMetadata));

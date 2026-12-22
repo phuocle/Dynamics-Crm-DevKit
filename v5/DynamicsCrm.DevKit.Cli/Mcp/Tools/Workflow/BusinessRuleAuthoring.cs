@@ -49,7 +49,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     $"payload.definition (or payload.definition_json) is required for business_rule '{action}'.",
                     "Read docs://server_logic_guide (section: business_rule_authoring) for the JSON schema.");
 
-            var includeXaml = payload.GetBool("include_xaml", false);
             var activateParam = payload.GetNullableBool("activate");
             var expectedVersion = payload.GetNullableString("expected_version");
 
@@ -57,9 +56,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
             return action switch
             {
-                "validate" => Validate(connection, entityNameInput, nameInput, parsed, parseErrors, includeXaml, cancellationToken),
-                "create" => Create(connection, entityNameInput, nameInput, solutionNameInput, parsed, parseErrors, activateParam ?? true, includeXaml, cancellationToken),
-                "update" => await UpdateAsync(connection, existingId, entityNameInput, nameInput, solutionNameInput, parsed, parseErrors, activateParam, expectedVersion, includeXaml, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                "validate" => Validate(connection, entityNameInput, nameInput, parsed, parseErrors, cancellationToken),
+                "create" => Create(connection, entityNameInput, nameInput, solutionNameInput, parsed, parseErrors, activateParam ?? true, cancellationToken),
+                "update" => await UpdateAsync(connection, existingId, entityNameInput, nameInput, solutionNameInput, parsed, parseErrors, activateParam, expectedVersion, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                 _ => McpToolResults.Error($"Unsupported business_rule authoring action '{action}'.")
             };
         }
@@ -70,7 +69,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             string? nameInput,
             BusinessRuleDefinition definition,
             List<BusinessRuleValidationIssue> parseErrors,
-            bool includeXaml,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -124,8 +122,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     formName = rule.FormName,
                     ruleText = decompiled.RuleText,
                     xamlParseStatus = decompiled.XamlParseStatus,
-                    xamlLength = xaml.Length,
-                    xaml = includeXaml ? xaml : null,
                     warnings = validation.Warnings.Count > 0 ? validation.Warnings : null
                 });
         }
@@ -138,7 +134,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             BusinessRuleDefinition definition,
             List<BusinessRuleValidationIssue> parseErrors,
             bool activate,
-            bool includeXaml,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -189,8 +184,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         activate,
                         solutionUniqueName,
                         ruleText = decompiled.RuleText,
-                        xamlLength = xaml.Length,
-                        xaml = includeXaml ? xaml : null,
                         warnings = validation.Warnings.Count > 0 ? validation.Warnings : null
                     });
             }
@@ -294,8 +287,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     state = activate ? "active" : "draft",
                     ruleText = decompiled.RuleText,
                     xamlParseStatus = decompiled.XamlParseStatus,
-                    xamlLength = xaml.Length,
-                    xaml = includeXaml ? xaml : null,
                     clientDataCompiled = verification?.ClientDataCompiled,
                     processTriggerCount = verification?.ProcessTriggerCount,
                     activationId = verification?.ActivationId,
@@ -317,7 +308,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             List<BusinessRuleValidationIssue> parseErrors,
             bool? activateParam,
             string? expectedVersion,
-            bool includeXaml,
             Func<Task<string?>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
@@ -425,8 +415,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         currentVersion,
                         previousRuleText = previousDecompiled?.RuleText,
                         ruleText = decompiledNew.RuleText,
-                        xamlLength = newXaml.Length,
-                        xaml = includeXaml ? newXaml : null,
                         warnings = validation.Warnings.Count > 0 ? validation.Warnings : null
                     });
             }
@@ -528,8 +516,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         state = shouldReactivate ? "active" : "draft",
                         ruleText = decompiledNew.RuleText,
                         xamlParseStatus = decompiledNew.XamlParseStatus,
-                        xamlLength = newXaml.Length,
-                        xaml = includeXaml ? newXaml : null,
                         clientDataCompiled = verification?.ClientDataCompiled,
                         processTriggerCount = verification?.ProcessTriggerCount,
                         activationId = verification?.ActivationId,

@@ -399,46 +399,60 @@ public sealed class Mcp014RegressionTests
 
         var router = new ManageSchemaTool(CreateResolver(fake));
 
-        var emptyFx = await router.InvokeAsync(
+        var fxResult = await router.InvokeAsync(
             resource: "column",
             action: "create",
             entity_name: "abizt_mcp_fixture",
             solution_name: "abiz_mcp_retest_20261210",
             payload: JsonNode.Parse("""
                 {
-                  "display_name": "Empty Fx String",
-                  "schema_name": "abizt_empty_fx_str",
+                  "display_name": "Fx String",
+                  "schema_name": "abizt_fx_str",
+                  "attribute_type": "string",
+                  "formula_expression": "\"source\""
+                }
+                """)!.AsObject(),
+            env: "default");
+
+        Assert.IsFalse(fxResult.IsError == true, Text(fxResult));
+        var fxJson = fxResult.StructuredContent!.Value;
+        Assert.AreEqual("4000", fxJson.GetProperty("extra").GetProperty("maxLength").GetString());
+        Assert.IsFalse(fxJson.GetProperty("extra").TryGetProperty("requestedMaxLength", out _));
+        Assert.IsFalse(fxJson.TryGetProperty("warnings", out _));
+
+        // Legacy clone/empty-shell keys are rejected after Zero-XAML refactor.
+        var legacySourceType = await router.InvokeAsync(
+            resource: "column",
+            action: "create",
+            entity_name: "abizt_mcp_fixture",
+            solution_name: "abiz_mcp_retest_20261210",
+            payload: JsonNode.Parse("""
+                {
+                  "display_name": "Legacy Shell",
+                  "schema_name": "abizt_legacy_shell",
                   "attribute_type": "string",
                   "formula_source_type": "powerfx"
                 }
                 """)!.AsObject(),
             env: "default");
+        Assert.IsTrue(legacySourceType.IsError == true);
+        StringAssert.Contains(Text(legacySourceType), "formula_source_type");
 
-        Assert.IsFalse(emptyFx.IsError == true, Text(emptyFx));
-        var emptyJson = emptyFx.StructuredContent!.Value;
-        Assert.AreEqual("4000", emptyJson.GetProperty("extra").GetProperty("maxLength").GetString());
-        Assert.IsFalse(emptyJson.GetProperty("extra").TryGetProperty("requestedMaxLength", out _));
-        Assert.IsFalse(emptyJson.TryGetProperty("warnings", out _));
-
-        var clonedFx = await router.InvokeAsync(
+        var legacyClone = await router.InvokeAsync(
             resource: "column",
             action: "create",
             entity_name: "abizt_mcp_fixture",
             solution_name: "abiz_mcp_retest_20261210",
             payload: JsonNode.Parse("""
                 {
-                  "display_name": "Cloned Fx String",
-                  "schema_name": "abizt_cloned_fx_str",
+                  "display_name": "Legacy Clone",
+                  "schema_name": "abizt_legacy_clone",
                   "attribute_type": "string",
                   "formula_definition": "abizt_mcp_fixture:abizt_source_fx"
                 }
                 """)!.AsObject(),
             env: "default");
-
-        Assert.IsFalse(clonedFx.IsError == true, Text(clonedFx));
-        var clonedJson = clonedFx.StructuredContent!.Value;
-        Assert.AreEqual("4000", clonedJson.GetProperty("extra").GetProperty("maxLength").GetString());
-        Assert.IsFalse(clonedJson.GetProperty("extra").TryGetProperty("requestedMaxLength", out _));
-        Assert.IsFalse(clonedJson.TryGetProperty("warnings", out _));
+        Assert.IsTrue(legacyClone.IsError == true);
+        StringAssert.Contains(Text(legacyClone), "formula_definition");
     }
 }

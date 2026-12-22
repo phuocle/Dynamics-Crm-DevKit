@@ -171,14 +171,16 @@ public sealed class GetTablesVirtualElasticAndPromptTests
         Assert.IsFalse(stdRes.IsError == true, stdRes.GetText());
         Assert.IsTrue(AttributeEntry(Structured(stdRes), "dks_aisummary").GetProperty("isPromptColumn").GetBoolean());
 
-        // Full: sourceType="Prompt", isPromptColumn=true, rawFormulaDefinition & formulaExpression populated
+        // Full: sourceType="Prompt", isPromptColumn=true, unified formulaText populated, no legacy raw/clone fields
         var fullRes = await NewTool().get_tables(entity_name: "dks_ticket", detail_level: "full");
         Assert.IsFalse(fullRes.IsError == true, fullRes.GetText());
         var fullPrompt = AttributeEntry(Structured(fullRes), "dks_aisummary");
         Assert.AreEqual("Prompt", fullPrompt.GetProperty("sourceType").GetString());
         Assert.IsTrue(fullPrompt.GetProperty("isPromptColumn").GetBoolean());
-        Assert.AreEqual("Summarize the customer sentiment from {description}", fullPrompt.GetProperty("rawFormulaDefinition").GetString());
-        Assert.AreEqual("dks_ticket:dks_aisummary", fullPrompt.GetProperty("formulaDefinition").GetString());
+        Assert.AreEqual("Summarize the customer sentiment from {description}", fullPrompt.GetProperty("formulaText").GetString());
+        Assert.IsFalse(fullPrompt.TryGetProperty("rawFormulaDefinition", out _));
+        Assert.IsFalse(fullPrompt.TryGetProperty("formulaDefinition", out _));
+        Assert.IsFalse(fullPrompt.TryGetProperty("formulaExpression", out _));
     }
 
     [TestMethod]

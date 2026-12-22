@@ -114,34 +114,6 @@ public sealed class MetadataRetryAndWaitCoverageTests
     }
 
     [TestMethod]
-    public void FormulaReferenceHelper_RewriteFormulaReferences_HandlesAllCases()
-    {
-        Assert.IsNull(FormulaReferenceHelper.RewriteFormulaReferences(null!, "a", "b", "c", "d"));
-        Assert.AreEqual("", FormulaReferenceHelper.RewriteFormulaReferences("", "a", "b", "c", "d"));
-        Assert.AreEqual("   ", FormulaReferenceHelper.RewriteFormulaReferences("   ", "a", "b", "c", "d"));
-
-        // Auto-detect source entity from EntityName="account"
-        var formula = "<Entity EntityName=\"account\"><Property Attribute=\"name\"/>.account_id</Entity>";
-        var rewritten = FormulaReferenceHelper.RewriteFormulaReferences(formula, null!, "contact", "name", "fullname");
-        StringAssert.Contains(rewritten, "EntityName=\"contact\"");
-        StringAssert.Contains(rewritten, "Attribute=\"fullname\"");
-        StringAssert.Contains(rewritten, ".contact_id");
-
-        // Relationship mapping
-        var mapping = new FormulaRelationshipMapping("rel_source", "rel_target", "lookup_source", "lookup_target");
-        var formulaWithRel = "rel_source.lookup_source";
-        var withMapping = FormulaReferenceHelper.RewriteFormulaReferences(formulaWithRel, "source", "target", "a", "b", mapping);
-        StringAssert.Contains(withMapping, "rel_target");
-        StringAssert.Contains(withMapping, "lookup_target");
-
-        // New Entity unescaped & escaped
-        var entityFormula = "New Entity(\"account\") and New Entity(&quot;account&quot;)";
-        var entityRewritten = FormulaReferenceHelper.RewriteFormulaReferences(entityFormula, "account", "contact", null!, null!);
-        StringAssert.Contains(entityRewritten, "New Entity(\"contact\")");
-        StringAssert.Contains(entityRewritten, "New Entity(&quot;contact&quot;)");
-    }
-
-    [TestMethod]
     public void SolutionComponentCreateHelper_ApplySolutionUniqueName_BehavesCorrectly()
     {
         var req = new OrganizationRequest();

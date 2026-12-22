@@ -248,7 +248,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 sb.Append($" SOURCE WHERE {RenderCond(r.SourceFilter, null)}");
 
             if (r.TargetFilter != null)
-                sb.Append($" WHERE {RenderCond(r.TargetFilter, null)}");
+                sb.Append(r.SourceFilter != null
+                    ? $" TARGET WHERE {RenderCond(r.TargetFilter, null)}"
+                    : $" WHERE {RenderCond(r.TargetFilter, null)}");
 
             sb.Append(')');
             return sb.ToString();

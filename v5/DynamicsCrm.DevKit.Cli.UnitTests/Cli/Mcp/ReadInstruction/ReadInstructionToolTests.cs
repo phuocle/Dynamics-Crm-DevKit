@@ -511,7 +511,7 @@ public sealed class ReadInstructionToolTests
     }
 
     [TestMethod]
-    [DataRow("column_formula", "raw_formula_definition", "Mandatory backup on formula update", "backupPath")]
+    [DataRow("column_formula", "calculated_definition", "Mandatory backup & undo on formula update", "backupPath")]
     [DataRow("column_status", "allowed_transitions", "MCP Elicitation", "verification_failed")]
     public async Task ColumnTopics_AreDiscoverableAndIndependentlyReadable(
         string key, string field, string safeguard, string outcome)

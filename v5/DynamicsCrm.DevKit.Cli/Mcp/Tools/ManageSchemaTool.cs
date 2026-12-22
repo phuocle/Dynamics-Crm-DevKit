@@ -38,10 +38,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "precision_source", "options", "global_optionset_name", "lookup_target",
             "lookup_relationship_name", "true_label", "false_label", "add_options",
             "update_options", "delete_options", "is_audit_enabled", "is_valid_for_advanced_find",
-            "is_secured", "is_sortable", "is_global_filter_enabled", "default_value", "schema_name", "formula_definition",
-            "formula_source_type", "can_store_full_image", "is_primary_image", "auto_number_format",
+            "is_secured", "is_sortable", "is_global_filter_enabled", "default_value", "schema_name",
+            "can_store_full_image", "is_primary_image", "auto_number_format",
             "clear_auto_number", "auto_number_seed", "formula_expression",
-            "raw_formula_definition", "calculated_definition", "rollup_definition", "cascade_preset", "cascade_assign",
+            "calculated_definition", "rollup_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
             "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name", "publish"
         ];
@@ -86,7 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
             "- 'table': upsert (default), create, update, delete (custom unmanaged, dependency check + mandatory two-factor MCP Elicitation even with bypass), enable_capabilities (one-way, including is_sla_enabled) and new Activity tables require MCP Elicitation forms even when bypass is enabled, virtual_events (on_external_created/updated/deleted, solution_name for new metadata, asynchronous Post-Operation plugins or Power Automate only).\n" +
-            "- 'column': upsert (default), create, update, delete (custom unmanaged including lookup/customer, dependencies + MCP Elicitation + snapshot), undo (deleted local choice options)\n" +
+            "- 'column': upsert (default), create, update, delete (custom unmanaged including lookup/customer, dependencies + MCP Elicitation + snapshot), undo (deleted local choice options or formula updates)\n" +
             "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
             "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
             "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n" +
@@ -202,7 +202,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                         AskUser = InteractiveConfirmation.FormHandler(server)
                     };
-                    return worker.HandleUndoOptions(p.GetString("backup_path"), solution_name ?? "");
+                    return worker.HandleUndo(p.GetString("backup_path"), solution_name ?? "");
                 }, cancellationToken).ConfigureAwait(false);
             }
 
@@ -342,15 +342,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableBool("is_sortable"),
                                 p.GetString("default_value"),
                                 p.GetString("schema_name"),
-                                p.GetString("formula_definition"),
-                                p.GetString("formula_source_type"),
                                 p.GetNullableBool("can_store_full_image"),
                                 p.GetString("auto_number_format"),
                                 p.GetNullableBool("clear_auto_number"),
                                 p.GetNullableLong("auto_number_seed"),
                                 null,
                                 p.GetNullableString("formula_expression"),
-                                p.GetNullableString("raw_formula_definition"),
                                 p.GetNullableBool("is_primary_image"),
                                 cancellationToken,
                                 p.GetNullableBool("is_global_filter_enabled")).ConfigureAwait(false);

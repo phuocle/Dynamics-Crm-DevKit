@@ -154,8 +154,7 @@ public sealed class BusinessRuleValidatorAndAuthoringTests
             entity_name: "account",
             payload: new JsonObject
             {
-                ["definition"] = SampleSimpleRuleJson("DKBR-TEST-VALIDATE", "all_forms"),
-                ["include_xaml"] = true
+                ["definition"] = SampleSimpleRuleJson("DKBR-TEST-VALIDATE", "all_forms")
             });
 
         Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
@@ -163,7 +162,8 @@ public sealed class BusinessRuleValidatorAndAuthoringTests
         Assert.IsTrue(root.GetProperty("valid").GetBoolean());
         Assert.AreEqual("complete", root.GetProperty("xamlParseStatus").GetString());
         StringAssert.Contains(root.GetProperty("ruleText").GetString(), "LOCK v4_string");
-        StringAssert.Contains(root.GetProperty("xaml").GetString(), "SetDisplayMode");
+        Assert.IsFalse(root.TryGetProperty("xaml", out _), "Zero-XAML: validate must not return raw XAML.");
+        Assert.IsFalse(root.TryGetProperty("xamlLength", out _), "Zero-XAML: validate must not return xamlLength.");
         Assert.HasCount(0, harness.CreatedEntities);
     }
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -17,6 +18,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("scope")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Scope { get; set; }
+
+        [JsonPropertyName("triggerScope")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TriggerScope { get; set; }
+
+        [JsonPropertyName("formId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? FormId { get; set; }
+
+        [JsonPropertyName("formName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FormName { get; set; }
 
         [JsonPropertyName("status")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -46,8 +59,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string XamlParseStatus { get; set; }
 
-        [JsonPropertyName("steps")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        /// <summary>
+        /// Internal decompiled AST used to render <see cref="RuleText"/> and verify decompilation in tests.
+        /// Omitted from serialized MCP JSON so clients receive concise DSL (<see cref="RuleText"/>) only.
+        /// </summary>
+        [JsonIgnore]
         public List<WorkflowStepNode> Steps { get; set; }
 
         [JsonPropertyName("ruleText")]

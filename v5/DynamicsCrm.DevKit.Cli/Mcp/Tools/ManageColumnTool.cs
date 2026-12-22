@@ -99,8 +99,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         };
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
-        private IOrganizationService _formulaSourceOrgService;
-        private string _formulaCustomReplacements;
         private bool? _requestedAlternateKey;
         private int? _requestedMaxLength;
         private string _effectiveSolutionName;
@@ -126,13 +124,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         
         [Description(
             "Dataverse columns: create or update is detected automatically. Create requires entity_name, attribute_type, display_name, solution_name; update identifies an existing column by logical_name. Attribute type is immutable.\n\n" +
-            "For lookup/customer/choice types, autonumbers and formulas, see docs://schema_tools_guide. Use formula_definition to clone a formula from inspect_metadata(resource='tables'), formula_expression to edit an existing Power Fx column in place, or raw_formula_definition to set raw XAML on a Calculated or Rollup column. Updating any formula saves a pre-change backup under .devkit/{envId}/column/{entity_name}/ and returns backupPath. For statuscode use add_options/update_options/delete_options (optional 'color' per item); statecode supports column-level label updates (display_name/description) only, not option changes.\n\n" +
+            "For lookup/customer/choice types, autonumbers and formulas, see docs://schema_tools_guide. Use calculated_definition (JSON) for Calculated columns, rollup_definition (JSON) for Rollup columns, or formula_expression for Power Fx columns. Updating any formula saves a pre-change backup under .devkit/{envId}/column/{entity_name}/ and returns backupPath (restore via manage_schema(resource='column', action='undo', payload={backup_path})). For statuscode use add_options/update_options/delete_options (optional 'color' per item); statecode supports column-level label updates (display_name/description) only, not option changes.\n\n" +
             "Create requests match the exact target logical name first. An exact display name can identify an existing column when both logical_name and schema_name are omitted. Omit attribute_type to look up an update target by display name. Ambiguous matches return candidates.\n\n" +
             "WHEN TO USE:\n" +
             "- Create a new attribute on an existing table (need attribute_type + display_name)\n" +
-            "- Clone a Power Fx, Calculated, or Rollup formula using a source reference\n" +
-            "- Update the expression of an existing Power Fx column\n" +
-            "- Create or update a Calculated or Rollup column with raw XAML via raw_formula_definition\n" +
+            "- Create or update a Calculated column from structured JSON via calculated_definition\n" +
+            "- Create or update a Rollup column from structured JSON via rollup_definition\n" +
+            "- Create or update a Power Fx formula column via formula_expression\n" +
             "- Create/convert a string column to Autonumber or change its pattern/seed\n" +
             "- Update mutable metadata, format, required_level, and picklist options\n" +
             "- Add/rename/remove options on an existing picklist via add_options/update_options/delete_options\n\n" +
@@ -173,8 +171,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Make column sortable in views. CREATE: pass to override Dataverse default (true, when supported by the attribute type). UPDATE: omit=null keeps current.")] bool? is_sortable = null,
             [Description("picklist/boolean create or update: default option value. Picklist: one integer matching an option. Boolean: 'true'/'false' or '1'/'0'. Omit on update to keep current; unsupported for multipicklist.")] string default_value = "",
             [Description("SchemaName for the new column (e.g. 'devkit_InvoiceLineId'). If provided, used AS-IS as SchemaName (skip auto-derive from display_name). Caller responsible for casing. Create only — ignored on update. Must start with the publisher prefix.")] string schema_name = "",
-            [Description("Formula clone reference from inspect_metadata(resource='tables'): source_table_logical_name:source_column_logical_name (e.g. account:new_total). CREATE clones the column formula. UPDATE replaces the formula of an existing formula column. For a Power Fx target, reference a Power Fx source. Mutually exclusive with formula_expression and raw_formula_definition.")] string formula_definition = "",
-            [Description("Use powerfx, calculated, or rollup to create an empty formula column (or specify calculated/rollup when creating with raw_formula_definition). Omit this when cloning from a source reference or passing formula_expression.")] string formula_source_type = "",
             [Description("image only. CREATE: true = store the full-sized image (default false). UPDATE: omit = keep current.")] bool? can_store_full_image = null,
             [Description("Autonumber pattern for string columns, e.g. 'TKT-{SEQNUM:5}-{RANDSTRING:3}'. Placeholders: {SEQNUM:n} (n>=1, minimum zero-padded length), {RANDSTRING:n} (1-6), {DATETIMEUTC:format}. CREATE: sets the pattern; UPDATE: changes it (omit = keep current). format must be Text. Validated client-side — Dataverse only rejects bad patterns at record-save time.")] string auto_number_format = "",
             [Description("string UPDATE only: true removes the autonumber pattern, turning the column back into plain text. Mutually exclusive with auto_number_format.")] bool? clear_auto_number = null,
@@ -182,9 +178,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Create or remove a single-column Alternate Key (EntityKeyMetadata) for this column. CREATE: true creates an alternate key using the column's schema_name, logical_name, and display_name. UPDATE: true creates the alternate key if missing; false deletes it; omit = keep current.")] bool? is_alternate_key = null,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default,
-            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
+            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with calculated_definition and rollup_definition.")] string formula_expression = null,
 #nullable enable
-            [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
             McpServer? server = null,
             [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null,
             [Description("Allow global filtering in Interactive Dashboards (AttributeMetadata.IsGlobalFilterEnabled). CREATE: pass to override Dataverse default. UPDATE: omit=null keeps current.")] bool? is_global_filter_enabled = null)
@@ -197,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _envFolder = conn.EnvFolderName,
                     _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken)
                 };
-                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition, formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, raw_formula_definition, is_primary_image, is_global_filter_enabled);
+                return worker.manage_column(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level, max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name, lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options, is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key, formula_expression, is_primary_image, is_global_filter_enabled);
             }, cancellationToken);
         }
 
@@ -231,24 +226,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Make column sortable in views. CREATE: pass to override Dataverse default (true, when supported by the attribute type). UPDATE: omit=null keeps current.")] bool? is_sortable = null,
             [Description("picklist/boolean create or update: default option value. Picklist: one integer matching an option. Boolean: 'true'/'false' or '1'/'0'. Omit on update to keep current; unsupported for multipicklist.")] string default_value = "",
             [Description("SchemaName for the new column (e.g. 'devkit_InvoiceLineId'). If provided, used AS-IS as SchemaName (skip auto-derive from display_name). Caller responsible for casing. Create only — ignored on update. Must start with the publisher prefix.")] string schema_name = "",
-            [Description("Formula clone reference from inspect_metadata(resource='tables'): source_table_logical_name:source_column_logical_name (e.g. account:new_total). CREATE clones the column formula. UPDATE replaces the formula of an existing formula column. For a Power Fx target, reference a Power Fx source. Mutually exclusive with formula_expression and raw_formula_definition.")] string formula_definition = "",
-            [Description("Use powerfx, calculated, or rollup to create an empty formula column (or specify calculated/rollup when creating with raw_formula_definition). Omit this when cloning from a source reference or passing formula_expression.")] string formula_source_type = "",
             [Description("image only. CREATE: true = store the full-sized image (default false). UPDATE: omit = keep current.")] bool? can_store_full_image = null,
             [Description("Autonumber pattern for string columns, e.g. 'TKT-{SEQNUM:5}-{RANDSTRING:3}'. Placeholders: {SEQNUM:n} (n>=1, minimum zero-padded length), {RANDSTRING:n} (1-6), {DATETIMEUTC:format}. CREATE: sets the pattern; UPDATE: changes it (omit = keep current). format must be Text. Validated client-side — Dataverse only rejects bad patterns at record-save time.")] string auto_number_format = "",
             [Description("string UPDATE only: true removes the autonumber pattern, turning the column back into plain text. Mutually exclusive with auto_number_format.")] bool? clear_auto_number = null,
             [Description("Autonumber seed (>=1; Dataverse default sequence starts at 1000). String autonumber columns only. Executed via SetAutoNumberSeed after the metadata create/update succeeds. Environment-only: NOT carried in solutions. Omit to keep the current seed.")] long? auto_number_seed = null,
             [Description("Create or remove a single-column Alternate Key (EntityKeyMetadata) for this column. CREATE: true creates an alternate key using the column's schema_name, logical_name, and display_name. UPDATE: true creates the alternate key if missing; false deletes it; omit = keep current.")] bool? is_alternate_key = null,
-            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with formula_definition, formula_source_type, and raw_formula_definition.")] string formula_expression = null,
+            [Description("Power Fx expression with an optional leading '=' for CREATE or UPDATE on a Power Fx column. Mutually exclusive with calculated_definition and rollup_definition.")] string formula_expression = null,
 #nullable enable
-            [Description("File path to a XAML/XML file (or .formula.json backup) or inline raw XAML formula definition (<Activity ...>) from inspect_metadata(resource='tables', name=detail_level='full') rawFormulaDefinition for CREATE or UPDATE on a Calculated or Rollup column. Mutually exclusive with formula_definition and formula_expression.")] string? raw_formula_definition = null,
             [Description("image only. CREATE: omit/null = Dataverse default (first image on a table becomes primary), true = set as primary image, false = keep non-primary when a primary image already exists (Dataverse still designates the first image column on a table as primary and reports the saved value with a warning). UPDATE: true = promote to primary image (false is unsupported).")] bool? is_primary_image = null,
             [Description("Allow global filtering in Interactive Dashboards (AttributeMetadata.IsGlobalFilterEnabled). CREATE: pass to override Dataverse default. UPDATE: omit=null keeps current.")] bool? is_global_filter_enabled = null) =>
             manage_column_async(entity_name, logical_name, attribute_type, display_name, solution_name, description, required_level,
                 max_length, min_value, max_value, precision, format, behavior, precision_source, options, global_optionset_name,
                 lookup_target, lookup_relationship_name, true_label, false_label, add_options, update_options, delete_options,
-                is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name, formula_definition,
-                formula_source_type, can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key,
-                formula_expression, raw_formula_definition, is_primary_image, CancellationToken.None, is_global_filter_enabled).GetAwaiter().GetResult();
+                is_audit_enabled, is_valid_for_advanced_find, is_secured, is_sortable, default_value, schema_name,
+                can_store_full_image, auto_number_format, clear_auto_number, auto_number_seed, is_alternate_key,
+                formula_expression, is_primary_image, CancellationToken.None, is_global_filter_enabled).GetAwaiter().GetResult();
 
         public async Task<CallToolResult> manage_column_async(
             string entity_name = "",
@@ -280,15 +272,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool? is_sortable = null,
             string default_value = "",
             string schema_name = "",
-            string formula_definition = "",
-            string formula_source_type = "",
             bool? can_store_full_image = null,
             string auto_number_format = "",
             bool? clear_auto_number = null,
             long? auto_number_seed = null,
             bool? is_alternate_key = null,
             string? formula_expression = null,
-            string? raw_formula_definition = null,
             bool? is_primary_image = null,
             CancellationToken cancellationToken = default,
             bool? is_global_filter_enabled = null)
@@ -317,68 +306,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (CalculatedDefinitionNode != null)
             {
-                if (RollupDefinitionNode != null || !string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                if (RollupDefinitionNode != null || formula_expression != null)
                     return Error(
-                        "calculated_definition cannot be combined with rollup_definition, formula_definition, formula_expression, or raw_formula_definition.",
+                        "calculated_definition cannot be combined with rollup_definition or formula_expression.",
                         "Pass payload.calculated_definition by itself to create or update a Calculated column from structured JSON.");
-                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
-                    !formula_source_type.Trim().Equals("calculated", StringComparison.OrdinalIgnoreCase))
-                    return Error(
-                        $"calculated_definition requires formula_source_type='calculated' (or omit formula_source_type), not '{formula_source_type}'.",
-                        "Omit formula_source_type or set it to 'calculated'.");
             }
 
             if (RollupDefinitionNode != null)
             {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null || raw_formula_definition != null)
+                if (formula_expression != null)
                     return Error(
-                        "rollup_definition cannot be combined with calculated_definition, formula_definition, formula_expression, or raw_formula_definition.",
+                        "rollup_definition cannot be combined with calculated_definition or formula_expression.",
                         "Pass payload.rollup_definition by itself to create or update a Rollup column from structured JSON.");
-                if (!string.IsNullOrWhiteSpace(formula_source_type) &&
-                    !formula_source_type.Trim().Equals("rollup", StringComparison.OrdinalIgnoreCase))
-                    return Error(
-                        $"rollup_definition requires formula_source_type='rollup' (or omit formula_source_type), not '{formula_source_type}'.",
-                        "Omit formula_source_type or set it to 'rollup'.");
             }
 
             if (formula_expression != null)
             {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null)
-                    return Error("formula_expression cannot be combined with formula_definition, formula_source_type, or raw_formula_definition.",
-                        "For a direct Power Fx update, pass formula_expression by itself.");
-
                 formula_expression = NormalizePowerFxExpression(formula_expression);
                 if (formula_expression.Length == 0)
                     return Error("formula_expression must contain a Power Fx expression.",
                         "Omit formula_expression to keep the existing formula.");
-            }
-
-            if (raw_formula_definition != null)
-            {
-                if (!string.IsNullOrWhiteSpace(formula_definition) || formula_expression != null)
-                    return Error("raw_formula_definition cannot be combined with formula_definition or formula_expression.",
-                        "Pass raw_formula_definition by itself on UPDATE, or with formula_source_type ('calculated' or 'rollup') on CREATE.");
-
-                raw_formula_definition = raw_formula_definition.Trim();
-                if (raw_formula_definition.Length > 0)
-                {
-                    var resolvedFormulaPath = ResolveRawFormulaFilePath(raw_formula_definition);
-                    if (resolvedFormulaPath != null)
-                    {
-                        raw_formula_definition = ReadRawFormulaFromFile(resolvedFormulaPath);
-                    }
-                    else if (!raw_formula_definition.StartsWith('<'))
-                    {
-                        return Error(
-                            $"raw_formula_definition file not found: '{raw_formula_definition}'. If passing inline XAML, it must contain a valid Calculated or Rollup XAML definition (<Activity ...>).",
-                            "Pass an existing file path containing the XAML definition, or pass the inline <Activity ...> XML string from inspect_metadata(resource='tables', name='<entity>', detail_level='full') rawFormulaDefinition.");
-                    }
-                }
-
-                var xamlError = ValidateRawFormulaXaml(raw_formula_definition);
-                if (xamlError != null)
-                    return Error(xamlError,
-                        "Copy rawFormulaDefinition from inspect_metadata(resource='tables', name='<entity>', detail_level='full') for a Calculated or Rollup column (or pass a file path containing it) and ensure it is well-formed XML with an <Activity ...> root element.");
             }
 
             // --- Early validation: attribute_type, required_level, format, behavior ---
@@ -583,24 +530,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Use inspect_metadata(resource='tables') to find the logical name of a Power Fx column.");
                     _requestedFormulaUpdate = new FormulaColumnSpec(3, formula_expression, "powerfx");
                 }
-                else if (raw_formula_definition != null)
-                {
-                    if (existingMetadata.SourceType is not (1 or 2))
-                        return Error("raw_formula_definition requires an existing Calculated or Rollup column.",
-                            "Use inspect_metadata(resource='tables') to find the logical name of a Calculated or Rollup column. For Power Fx columns, use formula_expression.");
-
-                    var existingKind = existingMetadata.SourceType == 1 ? "calculated" : "rollup";
-                    if (!string.IsNullOrWhiteSpace(formula_source_type))
-                    {
-                        var (requestedSourceType, requestedKindError) = ParseFormulaSourceType(formula_source_type.Trim().ToLowerInvariant());
-                        if (requestedKindError != null) return Error(requestedKindError, "Valid values: 'calculated', 'rollup'.");
-                        if (requestedSourceType != existingMetadata.SourceType)
-                            return Error($"formula_source_type does not match target column '{entity_name}:{existingMetadata.LogicalName}' ({existingKind}).",
-                                $"Omit formula_source_type on update or set it to '{existingKind}'.");
-                    }
-
-                    _requestedFormulaUpdate = new FormulaColumnSpec(existingMetadata.SourceType.Value, raw_formula_definition, existingKind);
-                }
                 else if (CalculatedDefinitionNode != null)
                 {
                     if (existingMetadata.SourceType != 1)
@@ -655,29 +584,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     _requestedFormulaUpdate = compiledSpec;
                 }
-                else if (!string.IsNullOrWhiteSpace(formula_definition) ||
-                    !string.IsNullOrWhiteSpace(formula_source_type))
-                {
-                    if ((existingMetadata.SourceType is 1 or 2 or 3) && !string.IsNullOrWhiteSpace(formula_definition))
-                    {
-                        var existingTypeKey = GetAttributeTypeName(existingMetadata).ToLowerInvariant();
-                        if (existingTypeKey == "multiselectpicklist") existingTypeKey = "multipicklist";
-                        var formulaErr = TryBuildFormulaSpec(entity_name, existingMetadata.LogicalName, existingTypeKey,
-                            formula_definition, formula_source_type, null, out var updateFormulaSpec);
-                        if (formulaErr != null)
-                            return formulaErr;
-                        if (existingMetadata.SourceType == 3 && updateFormulaSpec.SourceType != 3)
-                            return Error("Updating a Power Fx column requires a Power Fx source formula.",
-                                "Use a Power Fx formula_definition reference or pass formula_expression.");
-                        _requestedFormulaUpdate = updateFormulaSpec;
-                    }
-                    else
-                    {
-                        return Error(
-                            "Formula cloning on update requires an existing formula column and formula_definition.",
-                            "Use the formulaDefinition reference from inspect_metadata(resource='tables'). Use formula_source_type by itself only to create an empty formula column.");
-                    }
-                }
                 return await UpdateExistingAttributeAsync(entity_name, logical_name, existingMetadata,
                     display_name, description, required_level, max_length, min_value, max_value,
                     precision, format, true_label, false_label,
@@ -707,9 +613,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(
                         "name is required to update an existing column, or attribute_type + display_name to create a new one.",
                         "To update, pass the logical name in top-level name (e.g. 'new_priority'). To create, pass payload.attribute_type, payload.display_name and solution_name.");
-                if (raw_formula_definition != null)
-                    return Error("raw_formula_definition on update requires an existing Calculated or Rollup column.",
-                        "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating the formula, or provide attribute_type + display_name + solution_name to create a new column.");
                 if (CalculatedDefinitionNode != null)
                     return Error("calculated_definition on update requires an existing Calculated column, or attribute_type + display_name + solution_name to create a new Calculated column.",
                         "Use inspect_metadata(resource='tables') to verify entity_name and the column's top-level name before updating, or pass attribute_type + display_name + solution_name to create.");
@@ -750,9 +653,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "Remove format (Text is the default) or set format='Text' together with auto_number_format.");
                 }
 
-                if (!string.IsNullOrWhiteSpace(formula_definition) || !string.IsNullOrWhiteSpace(formula_source_type) || raw_formula_definition != null || formula_expression != null || CalculatedDefinitionNode != null || RollupDefinitionNode != null)
+                if (formula_expression != null || CalculatedDefinitionNode != null || RollupDefinitionNode != null)
                     return Error(
-                        "auto_number_format cannot be combined with formula_definition/formula_source_type/formula_expression/calculated_definition/rollup_definition.",
+                        "auto_number_format cannot be combined with formula_expression/calculated_definition/rollup_definition.",
                         "An autonumber value and a formula-computed value conflict — create the column as one or the other.");
 
                 var effectiveCreateMaxLength = max_length == 0 ? 100 : Math.Min(max_length, 4000);
@@ -813,12 +716,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var effectiveSolutionName = resolvedSolutionUniqueName ?? solution_name;
 
             // --- Resolve formula column (Power Fx / Calculated / Rollup) ---
-            // formula_definition is the table:column reference returned by get_tables
-            // (or raw Power Fx expression when formula_source_type='powerfx').
-            // formula_expression creates a Power Fx column directly on CREATE.
             var formulaBuildError = TryBuildFormulaSpec(entity_name, attributeName, attribute_type,
-                formula_definition, formula_source_type, raw_formula_definition, out var formulaSpec, formula_expression,
-                behavior, options);
+                out var formulaSpec, formula_expression, behavior, options);
             if (formulaBuildError != null)
                 return formulaBuildError;
 
@@ -2232,68 +2131,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return response.AttributeId;
         }
 
-        private string TryResolveRollupRelationshipMapping(string formulaDefinition, string sourceEntityName,
-            string targetEntityName, out FormulaRelationshipMapping mapping)
-        {
-            mapping = null;
-            var match = System.Text.RegularExpressions.Regex.Match(
-                formulaDefinition ?? "",
-                @"relatedlinked_(?<relationship>[^#]+)#(?<lookup>[^#]+)#(?<relatedEntity>[^#]+)#");
-            if (!match.Success)
-                return "Could not find the Rollup relationship reference in formula_definition.";
-
-            var sourceRelationshipName = match.Groups["relationship"].Value;
-            var sourceLookupAttribute = match.Groups["lookup"].Value;
-
-            var sourceService = _formulaSourceOrgService ?? _orgService;
-            var sourceMetadata = ((RetrieveEntityResponse)sourceService.Execute(new RetrieveEntityRequest
-            {
-                EntityFilters = EntityFilters.Relationships,
-                LogicalName = sourceEntityName,
-                RetrieveAsIfPublished = true
-            })).EntityMetadata;
-            var targetMetadata = ((RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
-            {
-                EntityFilters = EntityFilters.Relationships,
-                LogicalName = targetEntityName,
-                RetrieveAsIfPublished = true
-            })).EntityMetadata;
-
-            var sourceRelationship = sourceMetadata.OneToManyRelationships?.FirstOrDefault(
-                relationship => string.Equals(relationship.SchemaName, sourceRelationshipName, StringComparison.Ordinal));
-            if (sourceRelationship == null)
-                return $"Rollup source relationship '{sourceRelationshipName}' was not found on table '{sourceEntityName}'.";
-
-            var targetRelationship = targetMetadata.OneToManyRelationships?.FirstOrDefault(
-                relationship =>
-                    string.Equals(relationship.ReferencingEntity, sourceRelationship.ReferencingEntity, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(relationship.ReferencedEntity, targetEntityName, StringComparison.OrdinalIgnoreCase));
-            if (targetRelationship == null && !ReferenceEquals(sourceService, _orgService))
-            {
-                var srcPrefix = ExtractPrefixWithUnderscore(sourceEntityName);
-                var tgtPrefix = ExtractPrefixWithUnderscore(targetEntityName);
-                if (!string.IsNullOrEmpty(srcPrefix) && !string.IsNullOrEmpty(tgtPrefix) &&
-                    sourceRelationship.ReferencingEntity != null &&
-                    sourceRelationship.ReferencingEntity.StartsWith(srcPrefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    var mappedRefEntity = tgtPrefix + sourceRelationship.ReferencingEntity.Substring(srcPrefix.Length);
-                    targetRelationship = targetMetadata.OneToManyRelationships?.FirstOrDefault(
-                        relationship =>
-                            string.Equals(relationship.ReferencingEntity, mappedRefEntity, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(relationship.ReferencedEntity, targetEntityName, StringComparison.OrdinalIgnoreCase));
-                }
-            }
-            if (targetRelationship == null)
-                return $"No matching Rollup relationship from '{sourceRelationship.ReferencingEntity}' to target table '{targetEntityName}' was found.";
-
-            mapping = new FormulaRelationshipMapping(
-                sourceRelationshipName,
-                targetRelationship.SchemaName,
-                sourceLookupAttribute,
-                targetRelationship.ReferencingAttribute);
-            return null;
-        }
-
         private bool PublishIfNeeded(string entityName)
         {
             return PublishHelper.PublishEntity(_context, _orgService, entityName);
@@ -2538,121 +2375,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Formula column helpers (Power Fx / Calculated / Rollup) ──
 
-        /// <summary>
-        /// Map a <c>formula_source_type</c> string to the numeric <c>AttributeMetadata.SourceType</c>.
-        /// Defaults to Power Fx (3). Returns null value + error message on invalid input.
-        /// </summary>
-        private bool TryResolveFormulaCloneSource(string reference, out string formulaDefinition,
-            out int sourceType, out string kind, out string sourceEntity, out string sourceAttribute,
-            out string error)
-        {
-            formulaDefinition = null;
-            sourceType = 0;
-            kind = null;
-            sourceEntity = null;
-            sourceAttribute = null;
-            error = null;
-            _formulaSourceOrgService = _orgService;
-            _formulaCustomReplacements = null;
-
-            var rawRef = (reference ?? "").Trim();
-            var pipeIdx = rawRef.IndexOf('|');
-            if (pipeIdx >= 0)
-            {
-                _formulaCustomReplacements = rawRef.Substring(pipeIdx + 1);
-                rawRef = rawRef.Substring(0, pipeIdx).Trim();
-            }
-
-            var parts = rawRef.Split(':');
-            if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
-            {
-                error = "Invalid formula_definition. Pass the exact `table_logical_name:column_logical_name` reference returned by inspect_metadata(resource='tables').";
-                return false;
-            }
-
-            sourceEntity = parts[0].Trim();
-            sourceAttribute = parts[1].Trim();
-            if (!IsLogicalName(sourceEntity) || !IsLogicalName(sourceAttribute))
-            {
-                error = "Invalid formula_definition. Table and column must be lowercase Dataverse logical names separated by one colon.";
-                return false;
-            }
-
-            AttributeMetadata metadata = null;
-            Exception lastEx = null;
-            try
-            {
-                var response = (RetrieveAttributeResponse)_orgService.Execute(new RetrieveAttributeRequest
-                {
-                    EntityLogicalName = sourceEntity,
-                    LogicalName = sourceAttribute,
-                    RetrieveAsIfPublished = true
-                });
-                metadata = response.AttributeMetadata;
-            }
-            catch (Exception ex)
-            {
-                lastEx = ex;
-                if (_connections != null)
-                {
-                    foreach (var group in _connections.ListGroups())
-                    {
-                        try
-                        {
-                            var bundle = _connections.ResolveAsync(group.Env, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
-                            if (bundle?.OrgService == null || ReferenceEquals(bundle.OrgService, _orgService))
-                                continue;
-                            var response = (RetrieveAttributeResponse)bundle.OrgService.Execute(new RetrieveAttributeRequest
-                            {
-                                EntityLogicalName = sourceEntity,
-                                LogicalName = sourceAttribute,
-                                RetrieveAsIfPublished = true
-                            });
-                            metadata = response.AttributeMetadata;
-                            _formulaSourceOrgService = bundle.OrgService;
-                            lastEx = null;
-                            break;
-                        }
-                        catch
-                        {
-                            // Try next configured environment group
-                        }
-                    }
-                }
-            }
-
-            if (metadata == null)
-            {
-                error = $"Cannot resolve formula source '{sourceEntity}:{sourceAttribute}'. {lastEx?.Message}";
-                return false;
-            }
-
-            sourceType = metadata.SourceType ?? 0;
-            kind = sourceType switch
-            {
-                1 => "calculated",
-                2 => "rollup",
-                3 => "powerfx",
-                _ => null
-            };
-            if (kind == null)
-            {
-                error = $"Source column '{sourceEntity}:{sourceAttribute}' is not a Calculated, Rollup, or PowerFx column.";
-                return false;
-            }
-
-            formulaDefinition = FormulaColumnSpec.ReadDefinition(metadata);
-            if (string.IsNullOrWhiteSpace(formulaDefinition))
-            {
-                error = $"Source column '{sourceEntity}:{sourceAttribute}' has an empty FormulaDefinition and cannot be cloned.";
-                return false;
-            }
-
-            return true;
-        }
-
         private CallToolResult TryBuildFormulaSpec(string entityName, string attributeName, string attributeType,
-            string formulaDefinition, string formulaSourceType, string rawFormulaDefinition, out FormulaColumnSpec formulaSpec,
+            out FormulaColumnSpec formulaSpec,
             string formulaExpression = null, string behavior = null, string optionsJson = null)
         {
             formulaSpec = null;
@@ -2678,116 +2402,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 formulaSpec = new FormulaColumnSpec(3, normalizedExpr, "powerfx");
                 return null;
-            }
-
-            if (rawFormulaDefinition != null)
-            {
-                int sourceTypeVal;
-                string kind;
-                if (!string.IsNullOrWhiteSpace(formulaSourceType))
-                {
-                    var normalizedKind = formulaSourceType.Trim().ToLowerInvariant();
-                    var (parsedSourceType, kindErr) = ParseFormulaSourceType(normalizedKind);
-                    if (kindErr != null)
-                        return Error(kindErr, "Valid values for raw_formula_definition: 'calculated', 'rollup'.");
-                    if (parsedSourceType is not (1 or 2))
-                        return Error("raw_formula_definition is only supported for Calculated or Rollup columns.",
-                            "Set formula_source_type to 'calculated' or 'rollup'.");
-                    sourceTypeVal = parsedSourceType;
-                    kind = parsedSourceType == 1 ? "calculated" : "rollup";
-                }
-                else if (TryInferRawFormulaSourceType(rawFormulaDefinition, out sourceTypeVal, out kind))
-                {
-                    // Inferred from the XAML structure (Rollup vs Calculated).
-                }
-                else
-                {
-                    return Error("formula_source_type ('calculated' or 'rollup') is required when creating a column with raw_formula_definition.",
-                        "Pass formula_source_type='calculated' or formula_source_type='rollup'.");
-                }
-
-                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
-                if (formulaCompatErr != null)
-                    return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
-
-                formulaSpec = new FormulaColumnSpec(sourceTypeVal, rawFormulaDefinition, kind);
-                return null;
-            }
-
-            if (!string.IsNullOrWhiteSpace(formulaDefinition) &&
-                !string.IsNullOrWhiteSpace(formulaSourceType) &&
-                formulaSourceType.Trim().Equals("powerfx", StringComparison.OrdinalIgnoreCase) &&
-                !IsFormulaCloneReference(formulaDefinition))
-            {
-                var normalizedExpr = NormalizePowerFxExpression(formulaDefinition);
-                if (normalizedExpr.Length == 0)
-                    return Error("formula_definition must contain a Power Fx expression.",
-                        "Pass a valid Power Fx expression or omit formula_definition.");
-
-                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, "powerfx");
-                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint("powerfx"));
-
-                formulaSpec = new FormulaColumnSpec(3, normalizedExpr, "powerfx");
-                return null;
-            }
-
-            if (!string.IsNullOrWhiteSpace(formulaDefinition))
-            {
-                if (!TryResolveFormulaCloneSource(formulaDefinition, out var resolvedFormula, out var sourceTypeVal,
-                    out var kind, out var sourceEntity, out var sourceAttribute, out var sourceError))
-                    return Error(sourceError, "Use inspect_metadata(resource='tables') to read the source column and pass its formulaDefinition reference unchanged.");
-
-                if (!string.IsNullOrWhiteSpace(formulaSourceType))
-                {
-                    var (requestedSourceType, requestedKindError) = ParseFormulaSourceType(formulaSourceType.Trim().ToLowerInvariant());
-                    if (requestedKindError != null) return Error(requestedKindError, "Valid values: 'powerfx' (default), 'calculated', 'rollup'.");
-                    if (requestedSourceType != sourceTypeVal)
-                        return Error($"formula_source_type does not match source column '{sourceEntity}:{sourceAttribute}'.", $"Omit it in clone mode; the server derives '{kind}' from Dataverse.");
-                }
-
-                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
-                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
-
-                FormulaRelationshipMapping relationshipMapping = null;
-                if (kind == "rollup")
-                {
-                    var mappingError = TryResolveRollupRelationshipMapping(
-                        resolvedFormula, sourceEntity, entityName, out relationshipMapping);
-                    if (mappingError != null) return Error(mappingError, "Use manage_schema(resource='relationship') to check the 1:N relationships between the source and target tables.");
-                }
-
-                if (sourceTypeVal == 3)
-                {
-                    var remapPrefix = !string.Equals(sourceEntity, entityName, StringComparison.OrdinalIgnoreCase) ||
-                        !ReferenceEquals(_formulaSourceOrgService, _orgService);
-                    resolvedFormula = FormulaReferenceHelper.RewritePowerFxReferences(
-                        resolvedFormula, sourceEntity, entityName, sourceAttribute, attributeName,
-                        remapPrefix ? ExtractPrefixWithUnderscore(sourceAttribute) : null,
-                        remapPrefix ? ExtractPrefixWithUnderscore(attributeName) : null);
-                    resolvedFormula = NormalizePowerFxExpression(resolvedFormula);
-                }
-                else
-                {
-                    resolvedFormula = FormulaReferenceHelper.RewriteFormulaReferences(
-                        resolvedFormula, sourceEntity, entityName, sourceAttribute, attributeName, relationshipMapping);
-                    resolvedFormula = ApplyCrossEnvFormulaRewrites(resolvedFormula, entityName, sourceAttribute, attributeName);
-                }
-                resolvedFormula = ApplyCustomFormulaRewrites(resolvedFormula);
-
-                formulaSpec = new FormulaColumnSpec(sourceTypeVal, resolvedFormula, kind);
-                return null;
-            }
-
-            if (!string.IsNullOrWhiteSpace(formulaSourceType))
-            {
-                var kind = formulaSourceType.Trim().ToLowerInvariant();
-                var (sourceTypeVal, kindErr) = ParseFormulaSourceType(kind);
-                if (kindErr != null) return Error(kindErr, "Valid values: 'powerfx' (default), 'calculated', 'rollup'.");
-
-                var formulaCompatErr = ValidateFormulaAttributeType(attributeType, kind);
-                if (formulaCompatErr != null) return Error(formulaCompatErr, GetFormulaAttributeTypeHint(kind));
-
-                formulaSpec = new FormulaColumnSpec(sourceTypeVal, null, kind);
             }
 
             return null;
@@ -2971,282 +2585,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private static bool IsFormulaCloneReference(string reference)
-        {
-            if (string.IsNullOrWhiteSpace(reference)) return false;
-            var rawRef = reference.Trim();
-            var pipeIdx = rawRef.IndexOf('|');
-            if (pipeIdx >= 0) rawRef = rawRef.Substring(0, pipeIdx).Trim();
-            var parts = rawRef.Split(':');
-            return parts.Length == 2 && IsLogicalName(parts[0].Trim()) && IsLogicalName(parts[1].Trim());
-        }
-
-        private static string ExtractPrefixWithUnderscore(string logicalName)
-        {
-            if (string.IsNullOrWhiteSpace(logicalName)) return null;
-            var idx = logicalName.IndexOf('_');
-            return idx > 0 ? logicalName.Substring(0, idx + 1) : null;
-        }
-
         private static string NormalizePowerFxExpression(string expression)
         {
             var value = expression?.Trim() ?? "";
             return value.StartsWith('=') ? value.Substring(1).TrimStart() : value;
         }
 
-        private string ResolveRawFormulaFilePath(string pathOrXaml)
+        private static string FormatFormulaText(int sourceType, string rawFormula)
         {
-            if (string.IsNullOrWhiteSpace(pathOrXaml) || pathOrXaml.StartsWith('<'))
-                return null;
-
-            if (File.Exists(pathOrXaml))
-                return pathOrXaml;
-
-            if (!Path.IsPathRooted(pathOrXaml) && !string.IsNullOrWhiteSpace(_workspaceFolder))
+            if (string.IsNullOrWhiteSpace(rawFormula)) return "";
+            return sourceType switch
             {
-                var workspaceCandidate = Path.Combine(_workspaceFolder, pathOrXaml);
-                if (File.Exists(workspaceCandidate))
-                    return workspaceCandidate;
-            }
-
-            return null;
-        }
-
-        private static string ReadRawFormulaFromFile(string filePath)
-        {
-            var content = File.ReadAllText(filePath, Encoding.UTF8).Trim();
-            if (content.StartsWith('{'))
-            {
-                try
-                {
-                    var backup = JsonSerializer.Deserialize<ColumnFormulaBackup>(content);
-                    if (!string.IsNullOrWhiteSpace(backup?.FormulaDefinition))
-                        return backup.FormulaDefinition.Trim();
-                }
-                catch
-                {
-                    // Fall through to standard XAML validation if not a valid backup JSON
-                }
-            }
-            return content;
-        }
-
-        private static string ValidateRawFormulaXaml(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                return "raw_formula_definition must contain a valid Calculated or Rollup XAML definition (<Activity ...>).";
-
-            var trimmed = value.Trim();
-            if (!trimmed.StartsWith('<'))
-                return "raw_formula_definition must contain a valid Calculated or Rollup XAML definition (<Activity ...>).";
-
-            try
-            {
-                var doc = XDocument.Parse(trimmed, LoadOptions.PreserveWhitespace);
-                if (doc.Root == null || !string.Equals(doc.Root.Name.LocalName, "Activity", StringComparison.Ordinal))
-                    return "raw_formula_definition must have an <Activity ...> root element.";
-                return null;
-            }
-            catch (XmlException ex)
-            {
-                return $"raw_formula_definition contains invalid XML: {ex.Message}";
-            }
-        }
-
-        private static bool IsRawFormulaXaml(string value) => ValidateRawFormulaXaml(value) == null;
-
-        private static bool TryInferRawFormulaSourceType(string xaml, out int sourceType, out string kind)
-        {
-            sourceType = 0;
-            kind = null;
-            if (!IsRawFormulaXaml(xaml))
-                return false;
-
-            if (xaml.IndexOf("RollupRuleStep", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("relatedlinked_", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("DisplayName=\"Aggregate\"", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("DisplayName='Aggregate'", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                sourceType = 2;
-                kind = "rollup";
-                return true;
-            }
-
-            if (xaml.IndexOf("ConditionBranch", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("SetEntityProperty", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("GetEntityProperty", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                xaml.IndexOf("EvaluateExpression", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                sourceType = 1;
-                kind = "calculated";
-                return true;
-            }
-
-            return false;
-        }
-
-        private string ApplyCrossEnvFormulaRewrites(string formula, string targetEntityName, string sourceAttribute, string targetAttribute)
-        {
-            if (string.IsNullOrEmpty(formula)) return formula;
-            var result = formula;
-
-            if (_formulaSourceOrgService != null && !ReferenceEquals(_formulaSourceOrgService, _orgService))
-            {
-                var srcPrefix = ExtractPrefixWithUnderscore(sourceAttribute);
-                var tgtPrefix = ExtractPrefixWithUnderscore(targetAttribute);
-                if (!string.IsNullOrEmpty(srcPrefix) && !string.IsNullOrEmpty(tgtPrefix) &&
-                    !srcPrefix.Equals(tgtPrefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    result = System.Text.RegularExpressions.Regex.Replace(
-                        result,
-                        $@"(?:\b|(?<=related_)|(?<=relatedlinked_)){System.Text.RegularExpressions.Regex.Escape(srcPrefix)}(?=[A-Za-z0-9_])",
-                        tgtPrefix);
-                    result = System.Text.RegularExpressions.Regex.Replace(
-                        result,
-                        $@"relatedlinked_[^#""\]]+",
-                        m => m.Value.Replace($"_{srcPrefix}", $"_{tgtPrefix}"));
-                }
-            }
-
-            if (_orgService != null && !string.IsNullOrWhiteSpace(targetEntityName) &&
-                result.IndexOf("relatedlinked_", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                var relMatches = System.Text.RegularExpressions.Regex.Matches(
-                    result,
-                    @"relatedlinked_(?<relationship>[^#]+)#(?<lookup>[^#]+)#(?<relatedEntity>[^#]+)#");
-                if (relMatches.Count > 0)
-                {
-                    try
-                    {
-                        var entityResp = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
-                        {
-                            LogicalName = targetEntityName,
-                            EntityFilters = EntityFilters.Relationships,
-                            RetrieveAsIfPublished = true
-                        });
-                        var oneToMany = entityResp?.EntityMetadata?.OneToManyRelationships;
-                        if (oneToMany != null)
-                        {
-                            foreach (System.Text.RegularExpressions.Match m in relMatches)
-                            {
-                                var oldRelName = m.Groups["relationship"].Value;
-                                var lookupName = m.Groups["lookup"].Value;
-                                var relatedEntity = m.Groups["relatedEntity"].Value;
-                                var actualRel = oneToMany.FirstOrDefault(r =>
-                                    string.Equals(r.ReferencingEntity, relatedEntity, StringComparison.OrdinalIgnoreCase) &&
-                                    string.Equals(r.ReferencingAttribute, lookupName, StringComparison.OrdinalIgnoreCase));
-                                if (actualRel != null && !string.IsNullOrEmpty(actualRel.SchemaName) &&
-                                    !actualRel.SchemaName.Equals(oldRelName, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    result = result.Replace(oldRelName, actualRel.SchemaName);
-                                }
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore relationship metadata resolution errors in offline/mocked tests
-                    }
-                }
-            }
-
-            if (_orgService != null && !string.IsNullOrWhiteSpace(targetEntityName) &&
-                result.IndexOf("related_", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                var matches = System.Text.RegularExpressions.Regex.Matches(
-                    result,
-                    @"related_(?<lookup>[a-z0-9_]+)#(?<relEntity>[a-z0-9_]+)");
-                foreach (System.Text.RegularExpressions.Match m in matches)
-                {
-                    var lookupName = m.Groups["lookup"].Value;
-                    var oldTargetEntity = m.Groups["relEntity"].Value;
-                    try
-                    {
-                        var lookupResp = (RetrieveAttributeResponse)_orgService.Execute(new RetrieveAttributeRequest
-                        {
-                            EntityLogicalName = targetEntityName,
-                            LogicalName = lookupName,
-                            RetrieveAsIfPublished = true
-                        });
-                        if (lookupResp?.AttributeMetadata is LookupAttributeMetadata lookupMeta &&
-                            lookupMeta.Targets is { Length: 1 })
-                        {
-                            var actualTargetEntity = lookupMeta.Targets[0];
-                            if (!string.IsNullOrEmpty(actualTargetEntity) &&
-                                !actualTargetEntity.Equals(oldTargetEntity, StringComparison.OrdinalIgnoreCase))
-                            {
-                                result = result.Replace($"related_{lookupName}#{oldTargetEntity}", $"related_{lookupName}#{actualTargetEntity}");
-                                result = result.Replace($"EntityName=\"{oldTargetEntity}\"", $"EntityName=\"{actualTargetEntity}\"");
-                                if (oldTargetEntity.Equals("systemuser", StringComparison.OrdinalIgnoreCase) &&
-                                    actualTargetEntity.Equals("contact", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    result = result.Replace("Attribute=\"internalemailaddress\"", "Attribute=\"emailaddress1\"");
-                                }
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore lookup metadata resolution errors in offline/mocked tests
-                    }
-                }
-            }
-
-            return result;
-        }
-
-        private string ApplyCustomFormulaRewrites(string formula)
-        {
-            if (!string.IsNullOrWhiteSpace(_formulaCustomReplacements))
-            {
-                foreach (var pair in _formulaCustomReplacements.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (TrySplitFormulaReplacementPair(pair, out var oldToken, out var newToken))
-                        formula = formula.Replace(oldToken, newToken);
-                }
-            }
-
-            return formula;
-        }
-
-        private static bool TrySplitFormulaReplacementPair(string pair, out string oldToken, out string newToken)
-        {
-            oldToken = null;
-            newToken = null;
-            if (string.IsNullOrWhiteSpace(pair)) return false;
-
-            var arrowIdx = pair.IndexOf("->", StringComparison.Ordinal);
-            if (arrowIdx > 0)
-            {
-                oldToken = pair.Substring(0, arrowIdx).Trim();
-                newToken = pair.Substring(arrowIdx + 2).Trim();
-                return !string.IsNullOrEmpty(oldToken);
-            }
-
-            var quotedEqIdx = pair.IndexOf("\"=", StringComparison.Ordinal);
-            var eqIdx = quotedEqIdx >= 0 ? quotedEqIdx + 1 : pair.IndexOf('=');
-            if (eqIdx <= 0) return false;
-
-            oldToken = pair.Substring(0, eqIdx).Trim();
-            newToken = pair.Substring(eqIdx + 1).Trim();
-            return !string.IsNullOrEmpty(oldToken);
-        }
-
-        private static bool IsLogicalName(string value)
-        {
-            if (string.IsNullOrWhiteSpace(value) || value != value.ToLowerInvariant()) return false;
-            if (!(char.IsLetter(value[0]) || value[0] == '_')) return false;
-            return value.All(ch => char.IsLetterOrDigit(ch) || ch == '_');
-        }
-
-        private static (int sourceType, string error) ParseFormulaSourceType(string kind)
-        {
-            return kind switch
-            {
-                "" or "powerfx" or "power fx" => (3, null),
-                "calculated" or "calc" => (1, null),
-                "rollup" => (2, null),
-                _ => (0, $"Invalid formula_source_type '{kind}'.")
+                1 => CalculatedColumnXamlDecompiler.Decompile(rawFormula).FormulaText ?? "",
+                2 => RollupColumnXamlDecompiler.Decompile(rawFormula).FormulaText ?? "",
+                _ => rawFormula.Trim()
             };
         }
 
@@ -3283,8 +2635,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!supported.Contains(attributeType))
             {
                 return
-                    $"formula_definition ({kind}) is not supported on attribute_type '{attributeType}'. " +
-                    $"Remove formula_definition/formula_source_type/formula_expression/raw_formula_definition for '{attributeType}' columns.";
+                    $"Formula column ({kind}) is not supported on attribute_type '{attributeType}'. " +
+                    $"Remove calculated_definition/rollup_definition/formula_expression for '{attributeType}' columns.";
             }
             return null;
         }
@@ -3842,6 +3194,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                 }
 
+                string pendingFormulaBackupRaw = null;
                 if (_requestedFormulaUpdate != null)
                 {
                     var oldFormula = FormulaColumnSpec.ReadDefinition(metadata) ?? "";
@@ -3851,12 +3204,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         : oldFormula == newFormula;
                     if (!sameFormula)
                     {
+                        var sourceTypeForOld = metadata.SourceType ?? _requestedFormulaUpdate.SourceType;
+                        pendingFormulaBackupRaw = oldFormula;
                         _requestedFormulaUpdate.Apply(metadata);
-                        changes.Add("FormulaDefinition: updated");
-                        structuredChanges["formulaDefinition"] = new UpdateAttributeChange
+                        changes.Add("FormulaText: updated");
+                        structuredChanges["formulaText"] = new UpdateAttributeChange
                         {
-                            OldValue = oldFormula,
-                            NewValue = newFormula
+                            OldValue = FormatFormulaText(sourceTypeForOld, oldFormula),
+                            NewValue = FormatFormulaText(_requestedFormulaUpdate.SourceType, newFormula)
                         };
                     }
                 }
@@ -4086,13 +3441,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _pendingDeleteOptionsBackupPath = null;
                 if (changes.Count > 0)
                 {
-                    if (structuredChanges.TryGetValue("formulaDefinition", out var pendingFormulaChange))
+                    if (structuredChanges.ContainsKey("formulaText"))
                     {
                         backupPath = SaveFormulaBackup(
                             entityName,
                             attributeName,
                             metadata.SourceType ?? _requestedFormulaUpdate?.SourceType ?? 0,
-                            pendingFormulaChange.OldValue ?? "",
+                            pendingFormulaBackupRaw ?? "",
                             metadata.MetadataId);
                         if (!string.IsNullOrWhiteSpace(backupPath))
                             backupKind = "formula";
@@ -4108,7 +3463,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DataverseMutationExecutor.Execute(_context, _orgService, updateRequest);
 
                     // Verify the pending metadata before publishing a Power Fx change.
-                    if (metadata.SourceType == 3 && structuredChanges.TryGetValue("formulaDefinition", out var formulaChange))
+                    if (metadata.SourceType == 3 && structuredChanges.TryGetValue("formulaText", out var formulaChange))
                     {
                         var readBack = (RetrieveAttributeResponse)_orgService.Execute(new RetrieveAttributeRequest
                         {
@@ -4122,7 +3477,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             NormalizePowerFxExpression(savedFormula) != NormalizePowerFxExpression(formulaChange.NewValue))
                             return Error($"Could not verify the Power Fx formula update for '{entityName}.{attributeName}'.",
                                 "Dataverse did not return the requested formula in the column metadata. Edit the formula in the Power Apps editor.");
-                        formulaChange.NewValue = savedFormula;
+                        formulaChange.NewValue = (savedFormula ?? "").Trim();
                     }
 
                     // WORKAROUND: UpdateAttributeRequest silently fails to persist
@@ -5254,22 +4609,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        // Warnings ride in the structured payload (manage_table convention); the custom
-        // [FormulaCloneWarning] tag is gone — the summary line just gains "1 warning(s).".
-        private static CallToolResult AppendFormulaCloneWarning(CallToolResult result, string warning)
-        {
-            var payload = JsonNode.Parse(result.StructuredContent?.GetRawText() ?? "{}") as JsonObject ?? new JsonObject();
-            payload["warnings"] = new JsonArray(warning);
-            var summary = payload["summary"]?.GetValue<string>() ?? "";
-            if (!string.IsNullOrEmpty(summary))
-                summary += " 1 warning(s).";
-            return McpToolResults.Success(summary, payload);
-        }
-
         private string SaveFormulaBackup(string entityName, string logicalName, int sourceType, string oldFormula, Guid? metadataId = null)
         {
             var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "column", entityName);
             var effectiveId = metadataId.HasValue && metadataId.Value != Guid.Empty ? metadataId.Value : Guid.NewGuid();
+            var host = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
 
             var sourceTypeName = sourceType switch
             {
@@ -5278,10 +4622,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 3 => "PowerFx",
                 _ => sourceType.ToString(CultureInfo.InvariantCulture)
             };
-            var restoreParam = sourceType == 3 ? "formula_expression" : "raw_formula_definition";
             var snapshot = new ColumnFormulaBackup
             {
-                Note = $"Backup of {sourceTypeName} column formula before update. To restore, call manage_schema(resource='column', action='update', entity_name='{entityName}', name='{logicalName}') with this file's formulaDefinition in payload.{restoreParam}.",
+                Note = $"Backup of {sourceTypeName} column formula before update. To restore, call manage_schema(resource='column', action='undo', payload={{\"backup_path\":\"<this_file_path>\"}}).",
+                EnvironmentHost = host,
                 MetadataId = effectiveId.ToString(),
                 EntityName = entityName,
                 LogicalName = logicalName,
@@ -5306,6 +4650,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [JsonPropertyName("note")]
             public string Note { get; set; }
 
+            [JsonPropertyName("environmentHost")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string EnvironmentHost { get; set; }
+
             [JsonPropertyName("metadataId")]
             public string MetadataId { get; set; }
 
@@ -5329,6 +4677,155 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             [JsonPropertyName("formulaDefinition")]
             public string FormulaDefinition { get; set; }
+        }
+
+        internal CallToolResult HandleUndo(string backupPathInput, string solutionName)
+        {
+            if (!string.IsNullOrWhiteSpace(backupPathInput) &&
+                backupPathInput.Trim().EndsWith(".formula.json", StringComparison.OrdinalIgnoreCase))
+            {
+                return HandleUndoFormula(backupPathInput, solutionName);
+            }
+            return HandleUndoOptions(backupPathInput, solutionName);
+        }
+
+        internal CallToolResult HandleUndoFormula(string backupPathInput, string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(backupPathInput))
+                return Error("payload.backup_path is required for column undo.",
+                    "Pass the backupPath returned by manage_schema(resource='column', action='update').");
+
+            var trimmed = backupPathInput.Trim();
+            string resolvedPath = null;
+            if (File.Exists(trimmed))
+                resolvedPath = Path.GetFullPath(trimmed);
+            else if (!Path.IsPathRooted(trimmed) && !string.IsNullOrWhiteSpace(_workspaceFolder))
+            {
+                var candidate = Path.Combine(_workspaceFolder, trimmed);
+                if (File.Exists(candidate))
+                    resolvedPath = Path.GetFullPath(candidate);
+            }
+
+            if (resolvedPath == null)
+                return Error($"Formula backup file not found: '{trimmed}'.",
+                    "Pass the exact backupPath returned when the formula column was updated.");
+
+            ColumnFormulaBackup backup;
+            try
+            {
+                backup = JsonSerializer.Deserialize<ColumnFormulaBackup>(File.ReadAllText(resolvedPath, Encoding.UTF8));
+            }
+            catch (Exception ex)
+            {
+                return Error($"Invalid formula backup file '{resolvedPath}': {ex.Message}");
+            }
+
+            if (backup == null ||
+                string.IsNullOrWhiteSpace(backup.EntityName) ||
+                string.IsNullOrWhiteSpace(backup.LogicalName) ||
+                backup.SourceType is not (1 or 2 or 3))
+            {
+                return Error($"Formula backup '{resolvedPath}' is missing required fields (entityName, logicalName, sourceType).");
+            }
+
+            var currentHost = DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpUndoPipeline.ResolveHost(_orgService, _environmentHost);
+            if (!string.IsNullOrWhiteSpace(backup.EnvironmentHost) &&
+                !string.IsNullOrWhiteSpace(currentHost) &&
+                !string.Equals(backup.EnvironmentHost, currentHost, StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Cross-environment undo blocked: backup belongs to '{backup.EnvironmentHost}', but current connection is '{currentHost}'.",
+                    "Switch to the matching environment before restoring this backup.");
+            }
+
+            string resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            AttributeMetadata existingMetadata;
+            try
+            {
+                var attrResp = (RetrieveAttributeResponse)_orgService.Execute(new RetrieveAttributeRequest
+                {
+                    EntityLogicalName = backup.EntityName,
+                    LogicalName = backup.LogicalName,
+                    RetrieveAsIfPublished = true
+                });
+                existingMetadata = attrResp?.AttributeMetadata;
+            }
+            catch (Exception ex)
+            {
+                return Error($"Could not retrieve column '{backup.EntityName}.{backup.LogicalName}': {ex.Message}");
+            }
+
+            if (existingMetadata == null)
+                return Error($"Column '{backup.EntityName}.{backup.LogicalName}' was not found.");
+
+            if (existingMetadata.SourceType != backup.SourceType)
+            {
+                return Error(
+                    $"Formula sourceType mismatch: backup is SourceType={backup.SourceType}, but '{backup.EntityName}.{backup.LogicalName}' is SourceType={existingMetadata.SourceType}.");
+            }
+
+            var currentRaw = FormulaColumnSpec.ReadDefinition(existingMetadata) ?? "";
+            var restoredRaw = backup.FormulaDefinition ?? "";
+            var currentDsl = FormatFormulaText(backup.SourceType, currentRaw);
+            var restoredDsl = FormatFormulaText(backup.SourceType, restoredRaw);
+            var changes = new Dictionary<string, UpdateAttributeChange>
+            {
+                ["formulaText"] = new UpdateAttributeChange
+                {
+                    OldValue = currentDsl,
+                    NewValue = restoredDsl
+                }
+            };
+
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                return DryRun(
+                    $"Would UNDO formula update on '{backup.EntityName}.{backup.LogicalName}' from '{resolvedPath}'.",
+                    new ManageColumnResult
+                    {
+                        EntityName = backup.EntityName,
+                        AttributeName = backup.LogicalName,
+                        LogicalName = backup.LogicalName,
+                        Status = "not_executed",
+                        BackupPath = resolvedPath,
+                        Changes = changes,
+                        Published = false
+                    });
+            }
+
+            var kindName = backup.SourceType switch { 1 => "calculated", 2 => "rollup", _ => "powerfx" };
+            new FormulaColumnSpec(backup.SourceType, restoredRaw, kindName).Apply(existingMetadata);
+            var updateReq = new UpdateAttributeRequest
+            {
+                EntityName = backup.EntityName,
+                Attribute = existingMetadata,
+                MergeLabels = true
+            };
+            SolutionComponentCreateHelper.ApplySolutionUniqueName(updateReq, resolvedSolution);
+            DataverseMutationExecutor.Execute(_context, _orgService, updateReq);
+
+            var published = PublishHelper.PublishEntity(_context, _orgService, backup.EntityName);
+            EntityParserHelper.InvalidateAttributeMetadata(_orgService, backup.EntityName);
+            return Success(
+                $"Undid formula update on '{backup.EntityName}.{backup.LogicalName}' from '{resolvedPath}'{(published ? " and published." : " (publish failed).")}",
+                new ManageColumnResult
+                {
+                    EntityName = backup.EntityName,
+                    AttributeName = backup.LogicalName,
+                    LogicalName = backup.LogicalName,
+                    Status = published ? "undone" : "undone_publish_failed",
+                    BackupPath = resolvedPath,
+                    Changes = changes,
+                    Published = published
+                });
         }
 
         private static bool HasNonEmptyDeleteOptions(string deleteOptions)

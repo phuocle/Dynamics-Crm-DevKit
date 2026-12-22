@@ -437,11 +437,15 @@ public sealed class ManageColumnReviewP1P2Tests
         Assert.IsTrue(tool.manage_column(entity_name: "account", attribute_type: "decimal",
             display_name: "Bad Bounds Fx", formula_expression: "=1+2", min_value: 0, solution_name: "DevKit").IsError == true);
 
-        // Reject Calculated float and Rollup string/float
-        Assert.IsTrue(tool.manage_column(entity_name: "account", attribute_type: "float",
-            display_name: "Bad Calc Float", formula_source_type: "calculated", solution_name: "DevKit").IsError == true);
-        Assert.IsTrue(tool.manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Bad Rollup Str", formula_source_type: "rollup", solution_name: "DevKit").IsError == true);
+        // Reject Calculated float and Rollup string
+        var calcFloatTool = NewTool(svc);
+        calcFloatTool.CalculatedDefinitionNode = JsonNode.Parse("""{ "value": { "literal": 1 } }""");
+        Assert.IsTrue(calcFloatTool.manage_column(entity_name: "account", attribute_type: "float",
+            display_name: "Bad Calc Float", solution_name: "DevKit").IsError == true);
+        var rollupStrTool = NewTool(svc);
+        rollupStrTool.RollupDefinitionNode = JsonNode.Parse("""{ "related_entity": "contact", "aggregate": { "function": "count" } }""");
+        Assert.IsTrue(rollupStrTool.manage_column(entity_name: "account", attribute_type: "string",
+            display_name: "Bad Rollup Str", solution_name: "DevKit").IsError == true);
 
         // Read-back empty formula definition returns error with metadataId
         var svcEmpty = CreateService();

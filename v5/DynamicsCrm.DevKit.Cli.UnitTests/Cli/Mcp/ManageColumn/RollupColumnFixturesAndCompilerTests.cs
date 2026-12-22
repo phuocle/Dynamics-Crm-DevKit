@@ -81,7 +81,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn
             Assert.AreEqual("contactid", r00.AggregateAttribute);
             Assert.AreEqual(1, CountAtoms(r00.TargetFilter));
             StringAssert.Contains(r00.FormulaText, "COUNT(contact.contactid via contact_customer_accounts");
-            StringAssert.Contains(r00.FormulaText, "statecode = 0");
+            StringAssert.Contains(r00.FormulaText, " WHERE statecode = 0");
+            Assert.IsFalse(r00.FormulaText.Contains("TARGET WHERE ", StringComparison.Ordinal),
+                "Target-only filter should stay concise 'WHERE ...' without 'TARGET WHERE'.");
 
             // A01: Sum Money, no filter
             var a01 = RollupColumnXamlDecompiler.Decompile(LoadFixture("devkit_ru_a01_sum_money.xml"));
@@ -133,6 +135,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn
             Assert.AreEqual("And", ((DecompiledCondLogical)c01.TargetFilter!).LogicalOperator);
             Assert.AreEqual(3, CountAtoms(c01.TargetFilter));
             Assert.AreEqual("Sum", c01.AggregateOperator);
+            StringAssert.Contains(c01.FormulaText, "SOURCE WHERE ");
+            StringAssert.Contains(c01.FormulaText, "TARGET WHERE ");
 
             // C02: Target 4-way OR + NotNull/Money/Status/BeginsWith
             var c02 = RollupColumnXamlDecompiler.Decompile(LoadFixture("devkit_ru_c02_rel_or_null.xml"));
@@ -148,6 +152,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn
             Assert.AreEqual("Or", ((DecompiledCondLogical)g1.SourceFilter!).LogicalOperator);
             Assert.AreEqual("And", ((DecompiledCondLogical)g1.TargetFilter!).LogicalOperator);
             Assert.AreEqual("Sum", g1.AggregateOperator);
+            StringAssert.Contains(g1.FormulaText, "SOURCE WHERE ");
+            StringAssert.Contains(g1.FormulaText, "TARGET WHERE ");
 
             var g2 = RollupColumnXamlDecompiler.Decompile(LoadFixture("devkit_ru_gen_02_selfavg.xml"));
             Assert.AreEqual("account_parent_account", g2.HierarchicalRelationshipName);

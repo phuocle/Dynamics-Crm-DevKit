@@ -45,12 +45,11 @@ public sealed class GetTablesRareBranchCoverageTests
     }
 
     [TestMethod]
-    [DataRow(1, " <Activity>\r\n  <SetValue />\r\n</Activity>\n")]
-    [DataRow(2, "\t<Rollup>&lt;sum&gt;</Rollup> ")]
-    [DataRow(3, "  =Text(New_Date, \"yyyy-mm-dd\") \r\n")]
-    [DataRow(3, " \r\n\t")]
-    [DataRow(3, null)]
-    public async Task Detail_Full_ReportsRawFormulaAndKeepsCloneReference(int sourceType, string? rawFormula)
+    [DataRow(3, "  =Text(New_Date, \"yyyy-mm-dd\") \r\n", "=Text(New_Date, \"yyyy-mm-dd\")")]
+    [DataRow(4, "  Summarize the account notes.  ", "Summarize the account notes.")]
+    [DataRow(3, " \r\n\t", null)]
+    [DataRow(3, null, null)]
+    public async Task Detail_Full_EmitsUnifiedFormulaTextAndNeverReturnsRawXaml(int sourceType, string? rawFormula, string? expectedFormulaText)
     {
         using var harness = new MetadataHarness();
         var formula = TestMetadata.String("gt_formula", "Formula");
@@ -60,13 +59,13 @@ public sealed class GetTablesRareBranchCoverageTests
 
         var entry = Attr(await GetAttributesAsync(harness, "gt_probe", "full"), "gt_formula");
 
-        Assert.AreEqual("gt_probe:gt_formula", entry.GetProperty("formulaDefinition").GetString());
-        Assert.AreEqual(rawFormula ?? "", entry.GetProperty("rawFormulaDefinition").GetString());
-        if (sourceType is 3 or 4 && !string.IsNullOrWhiteSpace(rawFormula))
-            Assert.AreEqual(rawFormula.Trim(), entry.GetProperty("formulaExpression").GetString());
+        Assert.IsFalse(entry.TryGetProperty("formulaDefinition", out _), "Legacy clone reference must not be emitted.");
+        Assert.IsFalse(entry.TryGetProperty("rawFormulaDefinition", out _), "Raw XAML/formula must never be emitted.");
+        Assert.IsFalse(entry.TryGetProperty("formulaExpression", out _), "Legacy formulaExpression must be unified into formulaText.");
+        if (expectedFormulaText != null)
+            Assert.AreEqual(expectedFormulaText, entry.GetProperty("formulaText").GetString());
         else
-            Assert.IsFalse(entry.TryGetProperty("formulaExpression", out _),
-                $"SourceType {sourceType} should not duplicate rawFormulaDefinition into formulaExpression.");
+            Assert.IsFalse(entry.TryGetProperty("formulaText", out _));
     }
 
     [TestMethod]
@@ -100,7 +99,7 @@ public sealed class GetTablesRareBranchCoverageTests
     }
 
     [TestMethod]
-    public async Task Detail_IncludeRawFormulaFalse_OmitsRawFormulaDefinitionWhileKeepingRefAndExpression()
+    public async Task Detail_Full_CalculatedAndPowerFx_EmitFormulaTextOnlyWithoutRawXaml()
     {
         using var harness = new MetadataHarness();
         var calc = TestMetadata.String("gt_calc", "Calc");
@@ -112,19 +111,22 @@ public sealed class GetTablesRareBranchCoverageTests
         harness.Entities.Add(TestMetadata.Entity("gt_probe", "Probe", TestMetadata.String("name", "Name"), calc, fx));
 
         var tool = harness.NewTool();
-        var res = await tool.get_tables(entity_name: "gt_probe", detail_level: "full", include_raw_formula: false);
+        var res = await tool.get_tables(entity_name: "gt_probe", detail_level: "full");
         Assert.IsFalse(res.IsError == true);
+        var rawJson = res.StructuredContent!.Value.GetRawText();
+        Assert.IsFalse(rawJson.Contains("<Activity", StringComparison.OrdinalIgnoreCase), "get_tables must never return raw XAML.");
         var attrs = res.StructuredContent!.Value.GetProperty("table").GetProperty("attributes").EnumerateArray().ToList();
 
         var calcEntry = Attr(attrs, "gt_calc");
         Assert.IsFalse(calcEntry.TryGetProperty("rawFormulaDefinition", out _));
         Assert.IsFalse(calcEntry.TryGetProperty("formulaExpression", out _));
-        Assert.AreEqual("gt_probe:gt_calc", calcEntry.GetProperty("formulaDefinition").GetString());
+        Assert.IsFalse(calcEntry.TryGetProperty("formulaDefinition", out _));
 
         var fxEntry = Attr(attrs, "gt_fx");
         Assert.IsFalse(fxEntry.TryGetProperty("rawFormulaDefinition", out _));
-        Assert.AreEqual("gt_probe:gt_fx", fxEntry.GetProperty("formulaDefinition").GetString());
-        Assert.AreEqual("Concatenate(name, \"!\")", fxEntry.GetProperty("formulaExpression").GetString());
+        Assert.IsFalse(fxEntry.TryGetProperty("formulaDefinition", out _));
+        Assert.IsFalse(fxEntry.TryGetProperty("formulaExpression", out _));
+        Assert.AreEqual("Concatenate(name, \"!\")", fxEntry.GetProperty("formulaText").GetString());
     }
 
     [TestMethod]
@@ -158,9 +160,8 @@ public sealed class GetTablesRareBranchCoverageTests
 
         var entry = Attr(await GetAttributesAsync(harness, "gt_probe", detailLevel), "gt_formula");
 
-        Assert.IsFalse(entry.TryGetProperty("formulaDefinition", out _));
-        Assert.IsFalse(entry.TryGetProperty("rawFormulaDefinition", out _));
-        Assert.IsFalse(entry.TryGetProperty("formulaExpression", out _));
+        Assert.IsFalse(entry.TryGetProperty("formulaText", out _));
+        Assert.IsFalse(entry.TryGetProperty("formulaDependencies", out _));
     }
 
     [TestMethod]

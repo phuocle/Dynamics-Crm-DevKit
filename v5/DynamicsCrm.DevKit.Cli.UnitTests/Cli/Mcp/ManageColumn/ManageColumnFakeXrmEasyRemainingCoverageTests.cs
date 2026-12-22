@@ -414,7 +414,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         // and the unprefixed logical_name is then rejected.
         var result = NewTool().manage_column(entity_name: "account", logical_name: "Formula Source",
             attribute_type: "string", display_name: "Cloned Again",
-            formula_definition: "account:new_formula_src", solution_name: "DevKit");
+            formula_expression: "=\"x\"", solution_name: "DevKit");
         AssertError(result, "logical_name 'Formula Source' must start with the publisher prefix 'dev_'");
         Assert.AreEqual(0, _service.CreatedAttributes.Count);
     }
@@ -622,113 +622,11 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
-    public void Create_FormulaCloneCalculated_RewritesEntityAndAttribute()
+    public void Create_PowerFxOnIncompatibleAttributeType_ReturnsError()
     {
-        var result = NewTool().manage_column(entity_name: "contact", attribute_type: "string",
-            display_name: "Roll Clone", schema_name: "dev_RollClone",
-            formula_definition: "account:new_formula_src", solution_name: "DevKit");
-        AssertSuccess(result, "Created String column 'dev_rollclone' on entity 'contact'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(1, attr.SourceType);
-        StringAssert.Contains(attr.FormulaDefinition, "EntityName=\"contact\"");
-        StringAssert.Contains(attr.FormulaDefinition, "Attribute=\"dev_rollclone\"");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("new_formula_src"), "source attribute reference must be rewritten");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneSourceTypeMismatch_ReturnsError()
-    {
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Mismatch Clone", formula_definition: "account:new_formula_src",
-            formula_source_type: "rollup", solution_name: "DevKit");
-        AssertError(result, "formula_source_type does not match source column 'account:new_formula_src'.");
-        StringAssert.Contains(Text(result), "the server derives 'calculated' from Dataverse");
-    }
-
-    [TestMethod]
-    public void Create_FormulaSourceErrors_ReturnsSpecificErrors()
-    {
-        // Source column is not a formula (SourceType 0)
-        var notFormula = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Clone A", formula_definition: "account:new_badformula", solution_name: "DevKit");
-        AssertError(notFormula, "Source column 'account:new_badformula' is not a Calculated, Rollup, or PowerFx column.");
-
-        // Source column does not exist
-        var missing = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Clone B", formula_definition: "account:nosuchcol", solution_name: "DevKit");
-        AssertError(missing, "Cannot resolve formula source 'account:nosuchcol'.");
-
-        // Source is PowerFx but has an empty FormulaDefinition
-        var empty = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Clone C", formula_definition: "account:new_emptyformula", solution_name: "DevKit");
-        AssertError(empty, "Source column 'account:new_emptyformula' has an empty FormulaDefinition and cannot be cloned.");
-    }
-
-    [TestMethod]
-    public void Create_EmptyFormulaColumn_PowerFxCreated()
-    {
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Fx Column", schema_name: "dev_FxColumn",
-            formula_source_type: "powerfx", solution_name: "DevKit");
-        AssertSuccess(result, "Created String column 'dev_fxcolumn' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(3, attr.SourceType);
-        Assert.IsTrue(string.IsNullOrEmpty(attr.FormulaDefinition));
-    }
-
-    [TestMethod]
-    public void Create_FormulaSourceTypeAndTypeCompatErrors_ReturnsError()
-    {
-        var invalidKind = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Bad Kind", formula_source_type: "bogus", solution_name: "DevKit");
-        AssertError(invalidKind, "Invalid formula_source_type 'bogus'.");
-
         var onImage = NewTool().manage_column(entity_name: "account", attribute_type: "image",
-            display_name: "Formula Image", formula_source_type: "powerfx", solution_name: "DevKit");
-        AssertError(onImage, "formula_definition (powerfx) is not supported on attribute_type 'image'.");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneRollup_RewritesRelationshipMapping()
-    {
-        var result = NewTool().manage_column(entity_name: "contact", attribute_type: "money",
-            display_name: "Roll Total", schema_name: "dev_RollTotal",
-            formula_definition: "account:new_rollup_total", solution_name: "DevKit");
-        AssertSuccess(result, "Created Money column 'dev_rolltotal' on entity 'contact'.");
-        var attr = _service.CreatedAttributes.OfType<MoneyAttributeMetadata>().Single();
-        Assert.AreEqual(2, attr.SourceType);
-        StringAssert.Contains(attr.FormulaDefinition, "EntityName=\"contact\"");
-        StringAssert.Contains(attr.FormulaDefinition, "Attribute=\"dev_rolltotal\"");
-        StringAssert.Contains(attr.FormulaDefinition, "relatedlinked_new_contact_child#new_contactid#child#");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("new_account_child"));
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("new_childlook"));
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneRollup_SourceRelationshipMissing_ReturnsError()
-    {
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "money",
-            display_name: "Orphan Roll", formula_definition: "account:new_rollup_orphan", solution_name: "DevKit");
-        AssertError(result, "Rollup source relationship 'missing_rel' was not found on table 'account'.");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneRollup_TargetRelationshipMissing_ReturnsError()
-    {
-        var result = NewTool().manage_column(entity_name: "contact2", attribute_type: "money",
-            display_name: "No Target Roll", formula_definition: "account:new_rollup_total", solution_name: "DevKit");
-        AssertError(result, "No matching Rollup relationship from 'child' to target table 'contact2' was found.");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneRejected_ReturnsErrorWithoutEmptyFallback()
-    {
-        _service.RejectClonedFormula = true;
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Fallback Col", schema_name: "dev_FbCol",
-            formula_definition: "account:new_formula_src", solution_name: "DevKit");
-        AssertError(result, "Invalid formula definition.");
-        Assert.AreEqual(0, _service.CreatedAttributes.Count, "must not retry and create an empty formula column");
+            display_name: "Formula Image", formula_expression: "=\"x\"", solution_name: "DevKit");
+        AssertError(onImage, "Formula column (powerfx) is not supported on attribute_type 'image'.");
     }
 
     [TestMethod]
@@ -778,15 +676,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     {
         var result = NewTool().manage_column(entity_name: "account", display_name: "Dup Field");
         AssertError(result, "Multiple candidates match 'Dup Field' during display name search.");
-    }
-
-    [TestMethod]
-    public void Update_FormulaParamsOnExistingColumn_ReturnsError()
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            formula_source_type: "powerfx");
-        AssertError(result, "Formula cloning on update requires an existing formula column and formula_definition.");
-        Assert.AreEqual(0, _service.UpdatedAttributes.Count);
     }
 
     [TestMethod]
@@ -1222,188 +1111,9 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     // ──────────────────────────────────────────────
-    // CREATE — formula clone: custom replacements pipe (ref|old->new;old=new)
     // ──────────────────────────────────────────────
-
-    [TestMethod]
-    public void Create_FormulaCloneCustomReplacements_RewritesAllPairForms()
-    {
-        var result = NewTool().manage_column(entity_name: "contact", attribute_type: "string",
-            display_name: "Repl Clone", schema_name: "dev_ReplClone",
-            formula_definition: "account:new_formula_src|Trim(->Upper(;New_FormulaSrc=New_Other;=bad;Zed=",
-            solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_replclone' on entity 'contact'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(1, attr.SourceType);
-        StringAssert.Contains(attr.FormulaDefinition, "Upper(Text(");
-        StringAssert.Contains(attr.FormulaDefinition, "New_Other");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("Trim("), "arrow replacement must apply");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("New_FormulaSrc"), "equals replacement must apply");
-    }
-
+    // UPDATE — Power Fx formula & formula backup undo
     // ──────────────────────────────────────────────
-    // CREATE — formula clone: related_ lookup target rewrite (same env)
-    // ──────────────────────────────────────────────
-
-    [TestMethod]
-    public void Create_FormulaClone_RelatedLookupTargetRewritten_SystemUserToContact()
-    {
-        var meta = _service.Entities.Single(e => e.LogicalName == "account");
-        var attrs = meta.Attributes.ToList();
-        attrs.Add(new LookupAttributeMetadata
-        {
-            LogicalName = "new_lk",
-            SchemaName = "New_Lk",
-            DisplayName = Labeled("Lk")
-        });
-        Set(attrs.Last(), "Targets", new[] { "contact" });
-        attrs.Add(new StringAttributeMetadata
-        {
-            LogicalName = "new_srcl",
-            SchemaName = "New_Srcl",
-            DisplayName = Labeled("SrcL"),
-            SourceType = 1,
-            FormulaDefinition = "related_new_lk#systemuser Attribute=\"internalemailaddress\""
-        });
-        Set(meta, "Attributes", attrs.ToArray());
-
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Related Clone", schema_name: "dev_RelatedClone",
-            formula_definition: "account:new_srcl", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_relatedclone' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        StringAssert.Contains(attr.FormulaDefinition, "related_new_lk#contact");
-        StringAssert.Contains(attr.FormulaDefinition, "emailaddress1");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("#systemuser"), "lookup target must be rewritten");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("internalemailaddress"), "systemuser→contact must swap the email attribute");
-    }
-
-    // ──────────────────────────────────────────────
-    // CREATE — formula clone: cross-environment via resolver groups
-    // ──────────────────────────────────────────────
-
-    [TestMethod]
-    public void Create_FormulaCloneCrossEnv_PrefixRewritten()
-    {
-        var sourceService = new ColumnOrgService(_ctx.GetOrganizationService());
-        var sourceMeta = new EntityMetadata { LogicalName = "new_crment", SchemaName = "New_Crment" };
-        Set(sourceMeta, "PrimaryIdAttribute", "new_crmentid");
-        Set(sourceMeta, "Attributes", new AttributeMetadata[]
-        {
-            IdAttribute("new_crmentid"),
-            new StringAttributeMetadata
-            {
-                LogicalName = "new_ocalc",
-                SchemaName = "New_Ocalc",
-                DisplayName = Labeled("Ocalc"),
-                SourceType = 1,
-                FormulaDefinition = "ThisRecord.new_base + 1"
-            }
-        });
-        sourceService.Entities.Add(sourceMeta);
-
-        var resolver = new OneGroupResolver(new ConnectionBundle("2", null, false, null,
-            sourceService, null, null, null, null, null));
-        var tool = new ManageColumnTool(_service, new McpDryRunOptions { DryRun = false },
-            new McpExecutionContext(false), _webApi, resolver);
-
-        var result = tool.manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Cross Clone", schema_name: "dev_CrossClone",
-            formula_definition: "new_crment:new_ocalc", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_crossclone' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(1, attr.SourceType);
-        StringAssert.Contains(attr.FormulaDefinition, "ThisRecord.dev_base");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("new_base"), "cross-env source prefix must be rewritten");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneCrossEnv_RollupRelationshipMappedByPrefix()
-    {
-        var sourceService = new ColumnOrgService(_ctx.GetOrganizationService());
-        var sourceMeta = new EntityMetadata { LogicalName = "new_srcent", SchemaName = "New_Srcent" };
-        Set(sourceMeta, "PrimaryIdAttribute", "new_srcentid");
-        Set(sourceMeta, "Attributes", new AttributeMetadata[]
-        {
-            IdAttribute("new_srcentid"),
-            new StringAttributeMetadata
-            {
-                LogicalName = "new_oroll",
-                SchemaName = "New_Oroll",
-                DisplayName = Labeled("Oroll"),
-                SourceType = 2,
-                FormulaDefinition = "EntityName=\"new_srcent\" Sum(relatedlinked_new_srcopp#new_oppid#new_opp#, ThisRecord.new_amt)"
-            }
-        });
-        Set(sourceMeta, "OneToManyRelationships", new OneToManyRelationshipMetadata[]
-        {
-            new()
-            {
-                SchemaName = "new_srcopp",
-                ReferencedEntity = "new_srcent",
-                ReferencingEntity = "new_opp",
-                ReferencingAttribute = "new_oppid"
-            }
-        });
-        sourceService.Entities.Add(sourceMeta);
-
-        var targetMeta = new EntityMetadata { LogicalName = "dev_tent", SchemaName = "Dev_Tent" };
-        Set(targetMeta, "PrimaryIdAttribute", "dev_tentid");
-        Set(targetMeta, "Attributes", new AttributeMetadata[] { IdAttribute("dev_tentid") });
-        Set(targetMeta, "OneToManyRelationships", new OneToManyRelationshipMetadata[]
-        {
-            new()
-            {
-                SchemaName = "dev_tent_opp",
-                ReferencedEntity = "dev_tent",
-                ReferencingEntity = "dev_opp",
-                ReferencingAttribute = "new_oppid"
-            }
-        });
-        _service.Entities.Add(targetMeta);
-
-        var resolver = new OneGroupResolver(new ConnectionBundle("2", null, false, null,
-            sourceService, null, null, null, null, null));
-        var tool = new ManageColumnTool(_service, new McpDryRunOptions { DryRun = false },
-            new McpExecutionContext(false), _webApi, resolver);
-
-        var result = tool.manage_column(entity_name: "dev_tent", attribute_type: "decimal",
-            display_name: "Cross Roll", schema_name: "dev_CrossRoll",
-            formula_definition: "new_srcent:new_oroll", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created Decimal column 'dev_crossroll' on entity 'dev_tent'.");
-        var attr = _service.CreatedAttributes.OfType<DecimalAttributeMetadata>().Single();
-        Assert.AreEqual(2, attr.SourceType);
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("new_srcopp"), "source relationship must be mapped to the target environment");
-    }
-
-    // ──────────────────────────────────────────────
-    // UPDATE — formula parameters
-    // ──────────────────────────────────────────────
-
-    [TestMethod]
-    public void Update_FormulaCloneOnPlainColumn_ReturnsError()
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "name",
-            formula_definition: "Sum(1)");
-
-        AssertError(result, "Formula cloning on update requires an existing formula column and formula_definition.");
-    }
-
-    [TestMethod]
-    public void Update_FormulaOnCalculatedColumn_AppliesNewFormula()
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_formula_src",
-            formula_definition: "Sum(1)", formula_source_type: "powerfx");
-
-        AssertSuccess(result, "Updated column 'new_formula_src'");
-        var attr = _service.UpdatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(3, attr.SourceType);
-        Assert.AreEqual("Sum(1)", attr.FormulaDefinition);
-    }
 
     [TestMethod]
     public void Update_PowerFxExpression_PreservesColumnAndAddsItToSolution()
@@ -1420,7 +1130,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         Assert.AreEqual(target.MetadataId, updated.MetadataId);
         Assert.AreEqual(3, updated.SourceType);
         Assert.AreEqual(expression, updated.FormulaDefinition);
-        var change = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
+        var change = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaText");
         Assert.AreEqual("Text(name)", change.GetProperty("oldValue").GetString());
         Assert.AreEqual(expression, change.GetProperty("newValue").GetString());
         var backupPath = result.StructuredContent!.Value.GetProperty("backupPath").GetString();
@@ -1431,9 +1141,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         StringAssert.Contains(backupJson, "\"logicalName\": \"new_powerfx\"");
         StringAssert.Contains(backupJson, "\"sourceType\": 3");
         StringAssert.Contains(backupJson, "\"formulaDefinition\": \"Text(name)\"");
-        StringAssert.Contains(backupJson, "name='new_powerfx'");
-        StringAssert.Contains(backupJson, "payload.formula_expression");
-        Assert.IsFalse(backupJson.Contains("logical_name="));
+        StringAssert.Contains(backupJson, "action='undo'");
         try { System.IO.File.Delete(backupPath); } catch { }
         var solutionRequest = _service.SolutionRequests.Single();
         Assert.AreEqual(target.MetadataId, solutionRequest.ComponentId);
@@ -1445,36 +1153,13 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     [TestMethod]
-    public void Update_PowerFxClone_RewritesTableAndPrefixOnEmptyTarget()
-    {
-        var source = new StringAttributeMetadata
-        {
-            LogicalName = "dev_powerfx",
-            SourceType = 3,
-            FormulaDefinition = """Text(contact.'dev_lookup'.dev_date, "dev_date")"""
-        };
-        var contact = _service.Entities.Single(e => e.LogicalName == "contact");
-        Set(contact, "Attributes", contact.Attributes.Append(source).ToArray());
-
-        var result = NewTool().manage_column(entity_name: "account", logical_name: "new_emptyformula",
-            formula_definition: "contact:dev_powerfx");
-
-        AssertSuccess(result, "Updated column 'new_emptyformula'");
-        var expected = """Text(account.'new_lookup'.new_date, "dev_date")""";
-        Assert.AreEqual(expected, ((StringAttributeMetadata)_service.UpdatedAttributes.Single()).FormulaDefinition);
-        var change = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
-        Assert.AreEqual("", change.GetProperty("oldValue").GetString());
-        Assert.AreEqual(expected, change.GetProperty("newValue").GetString());
-    }
-
-    [TestMethod]
     public void Update_PowerFxExpression_DryRunReportsFormulaWithoutWriting()
     {
         var result = NewTool(dryRun: true).manage_column(entity_name: "account", logical_name: "new_emptyformula",
             formula_expression: "=Text(name)", solution_name: "DevKit");
 
         Assert.IsFalse(result.IsError == true);
-        var change = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
+        var change = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaText");
         Assert.AreEqual("", change.GetProperty("oldValue").GetString());
         Assert.AreEqual("Text(name)", change.GetProperty("newValue").GetString());
         Assert.AreEqual(0, _service.UpdatedAttributes.Count);
@@ -1511,17 +1196,14 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     [TestMethod]
-    [DataRow("name", "=Text(name)", "", "", "requires an existing Power Fx column")]
-    [DataRow("dev_missing", "=Text(name)", "", "", "requires an existing Power Fx column")]
-    [DataRow("new_powerfx", "=", "", "", "must contain a Power Fx expression")]
-    [DataRow("new_powerfx", "=Text(name)", "account:new_powerfx", "", "cannot be combined")]
-    [DataRow("new_powerfx", "=Text(name)", "", "powerfx", "cannot be combined")]
-    [DataRow("new_powerfx", null, "account:new_formula_src", "", "requires a Power Fx source formula")]
+    [DataRow("name", "=Text(name)", "requires an existing Power Fx column")]
+    [DataRow("dev_missing", "=Text(name)", "requires an existing Power Fx column")]
+    [DataRow("new_powerfx", "=", "must contain a Power Fx expression")]
     public void Update_PowerFxFormula_InvalidParametersAreRejected(string logicalName, string expression,
-        string reference, string kind, string expectedError)
+        string expectedError)
     {
         var result = NewTool().manage_column(entity_name: "account", logical_name: logicalName,
-            formula_definition: reference, formula_source_type: kind, formula_expression: expression);
+            formula_expression: expression);
 
         AssertError(result, expectedError);
         Assert.AreEqual(0, _service.UpdatedAttributes.Count);
@@ -1529,223 +1211,42 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
     }
 
     [TestMethod]
-    public void Update_RawFormulaDefinition_OnRollupAndCalculated_UpdatesMetadataAndPublishes()
+    public void Undo_FormulaBackup_RestoresPreviousFormulaAndReturnsDslWithoutXaml()
     {
-        var rollupTarget = _service.Entities.Single(e => e.LogicalName == "account")
-            .Attributes.Single(a => a.LogicalName == "new_rollup_total");
-        const string rollupXaml = "<Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Sequence DisplayName=\"Aggregate\" /></Activity>";
-
-        var rollupResult = NewTool().manage_column(entity_name: "account", logical_name: "new_rollup_total",
-            raw_formula_definition: rollupXaml, solution_name: "DevKit Solution");
-
-        AssertSuccess(rollupResult, "Updated column 'new_rollup_total'");
-        var updatedRollup = (StringAttributeMetadata)_service.UpdatedAttributes.Single();
-        Assert.AreEqual(rollupTarget.MetadataId, updatedRollup.MetadataId);
-        Assert.AreEqual(2, updatedRollup.SourceType);
-        Assert.AreEqual(rollupXaml, updatedRollup.FormulaDefinition);
-        var rollupChange = rollupResult.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
-        Assert.AreEqual(rollupXaml, rollupChange.GetProperty("newValue").GetString());
-        var rollupBackupPath = rollupResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
-        Assert.IsFalse(string.IsNullOrWhiteSpace(rollupBackupPath));
-        Assert.IsTrue(System.IO.File.Exists(rollupBackupPath), $"Expected rollup formula backup at '{rollupBackupPath}'");
-        var rollupBackupJson = System.IO.File.ReadAllText(rollupBackupPath);
-        StringAssert.Contains(rollupBackupJson, "\"entityName\": \"account\"");
-        StringAssert.Contains(rollupBackupJson, "\"logicalName\": \"new_rollup_total\"");
-        StringAssert.Contains(rollupBackupJson, "\"sourceType\": 2");
-        StringAssert.Contains(rollupBackupJson, "payload.raw_formula_definition");
-        Assert.IsFalse(rollupBackupJson.Contains("logical_name="));
-        try { System.IO.File.Delete(rollupBackupPath); } catch { }
-        Assert.AreEqual(1, _service.SolutionRequests.Count);
-        Assert.AreEqual(1, _service.PublishAttempts);
-
-        _service.UpdatedAttributes.Clear();
-        _service.SolutionRequests.Clear();
-        _service.PublishAttempts = 0;
-
-        const string calcXaml = "<?xml version=\"1.0\" encoding=\"utf-16\"?><Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><GetEntityProperty Attribute=\"name\" EntityName=\"account\" Value=\"[v1]\" /><SetEntityProperty Value=\"[v1]\" /></Activity>";
-        var calcResult = NewTool().manage_column(entity_name: "account", logical_name: "new_formula_src",
-            raw_formula_definition: calcXaml, formula_source_type: "calculated");
-
-        AssertSuccess(calcResult, "Updated column 'new_formula_src'");
-        var updatedCalc = (StringAttributeMetadata)_service.UpdatedAttributes.Single();
-        Assert.AreEqual(1, updatedCalc.SourceType);
-        Assert.AreEqual(calcXaml, updatedCalc.FormulaDefinition);
-        var calcBackupPath = calcResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
-        Assert.IsFalse(string.IsNullOrWhiteSpace(calcBackupPath));
-        Assert.IsTrue(System.IO.File.Exists(calcBackupPath), $"Expected calculated formula backup at '{calcBackupPath}'");
-        var calcBackupJson = System.IO.File.ReadAllText(calcBackupPath);
-        StringAssert.Contains(calcBackupJson, "\"sourceType\": 1");
-        StringAssert.Contains(calcBackupJson, "payload.raw_formula_definition");
-        try { System.IO.File.Delete(calcBackupPath); } catch { }
-        Assert.AreEqual(1, _service.PublishAttempts);
-    }
-
-    [TestMethod]
-    public void Create_RawFormulaDefinition_CalculatedAndRollup_ExplicitAndInferred()
-    {
-        const string rollupXaml = "<Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Sequence DisplayName=\"Aggregate\">relatedlinked_new_account_child#new_childlook#child#</Sequence></Activity>";
-        var rollupResult = NewTool().manage_column(entity_name: "account", attribute_type: "money",
-            display_name: "Raw Rollup", schema_name: "dev_RawRollup",
-            raw_formula_definition: rollupXaml, solution_name: "DevKit");
-
-        AssertSuccess(rollupResult, "Created Money column 'dev_rawrollup' on entity 'account'.");
-        var createdRollup = _service.CreatedAttributes.OfType<MoneyAttributeMetadata>().Single();
-        Assert.AreEqual(2, createdRollup.SourceType);
-        Assert.AreEqual(rollupXaml, createdRollup.FormulaDefinition);
-
-        const string calcXaml = "<Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><SetEntityProperty Value=\"1\" /></Activity>";
-        var calcResult = NewTool().manage_column(entity_name: "account", attribute_type: "integer",
-            display_name: "Raw Calc", schema_name: "dev_RawCalc",
-            raw_formula_definition: calcXaml, formula_source_type: "calculated", solution_name: "DevKit");
-
-        AssertSuccess(calcResult, "Created Integer column 'dev_rawcalc' on entity 'account'.");
-        var createdCalc = _service.CreatedAttributes.OfType<IntegerAttributeMetadata>().Single();
-        Assert.AreEqual(1, createdCalc.SourceType);
-        Assert.AreEqual(calcXaml, createdCalc.FormulaDefinition);
-
-        // Inferred calculated when formula_source_type is omitted
-        var inferredCalcResult = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Raw Calc Inferred", schema_name: "dev_RawCalcInferred",
-            raw_formula_definition: calcXaml, solution_name: "DevKit");
-        AssertSuccess(inferredCalcResult, "Created String column 'dev_rawcalcinferred' on entity 'account'.");
-        var createdInferredCalc = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        Assert.AreEqual(1, createdInferredCalc.SourceType);
-        Assert.AreEqual(calcXaml, createdInferredCalc.FormulaDefinition);
-    }
-
-    [TestMethod]
-    [DataRow("new_rollup_total", "", "", null, "   ", "must contain a valid Calculated or Rollup XAML definition")]
-    [DataRow("new_rollup_total", "", "", null, "Sum(1)", "must contain a valid Calculated or Rollup XAML definition")]
-    [DataRow("new_rollup_total", "", "", null, "<Activity><Unclosed></Activity>", "raw_formula_definition contains invalid XML")]
-    [DataRow("new_rollup_total", "", "", null, "<NotActivity />", "raw_formula_definition must have an <Activity ...> root element")]
-    [DataRow("new_rollup_total", "account:new_rollup_total", "", null, "<Activity />", "cannot be combined with formula_definition or formula_expression")]
-    [DataRow("new_powerfx", "", "", "=Text(name)", "<Activity />", "cannot be combined")]
-    [DataRow("name", "", "", null, "<Activity />", "requires an existing Calculated or Rollup column")]
-    [DataRow("new_powerfx", "", "", null, "<Activity />", "requires an existing Calculated or Rollup column")]
-    [DataRow("dev_missing", "", "", null, "<Activity />", "requires an existing Calculated or Rollup column")]
-    [DataRow("new_rollup_total", "", "calculated", null, "<Activity />", "formula_source_type does not match target column")]
-    [DataRow("new_rollup_total", "", "bogus", null, "<Activity />", "Invalid formula_source_type 'bogus'")]
-    public void Update_RawFormulaDefinition_InvalidParametersAreRejected(string logicalName,
-        string reference, string kind, string? expression, string rawFormula, string expectedError)
-    {
-        var result = NewTool().manage_column(entity_name: "account", logical_name: logicalName,
-            formula_definition: reference, formula_source_type: kind,
-            formula_expression: expression, raw_formula_definition: rawFormula);
-
-        AssertError(result, expectedError);
-        Assert.AreEqual(0, _service.UpdatedAttributes.Count);
-        Assert.AreEqual(0, _service.CreatedAttributes.Count);
-    }
-
-    [TestMethod]
-    public void Create_RawFormulaDefinition_InvalidParametersAreRejected()
-    {
-        // Bare <Activity /> without formula_source_type cannot infer calculated vs rollup
-        var missingKind = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Ambiguous Raw", raw_formula_definition: "<Activity />", solution_name: "DevKit");
-        AssertError(missingKind, "formula_source_type ('calculated' or 'rollup') is required");
-
-        // PowerFx source type not allowed with raw_formula_definition
-        var powerFxKind = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "PowerFx Raw", raw_formula_definition: "<Activity />",
-            formula_source_type: "powerfx", solution_name: "DevKit");
-        AssertError(powerFxKind, "raw_formula_definition is only supported for Calculated or Rollup columns");
-
-        // Invalid formula_source_type on create with raw_formula_definition
-        var bogusKind = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Bogus Raw", raw_formula_definition: "<Activity />",
-            formula_source_type: "bogus", solution_name: "DevKit");
-        AssertError(bogusKind, "Invalid formula_source_type 'bogus'");
-
-        // Incompatible attribute_type (e.g. image) with raw_formula_definition
-        var badType = NewTool().manage_column(entity_name: "account", attribute_type: "image",
-            display_name: "Image Raw", raw_formula_definition: "<Activity />",
-            formula_source_type: "calculated", solution_name: "DevKit");
-        AssertError(badType, "is not supported on attribute_type 'image'");
-
-        // Autonumber combined with raw_formula_definition
-        var autoNum = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Auto Raw", auto_number_format: "TKT-{SEQNUM:4}",
-            raw_formula_definition: "<Activity />", formula_source_type: "calculated", solution_name: "DevKit");
-        AssertError(autoNum, "auto_number_format cannot be combined with formula_definition/formula_source_type");
-
-        Assert.AreEqual(0, _service.CreatedAttributes.Count);
-    }
-
-    [TestMethod]
-    public void RawFormulaDefinition_FilePath_ReadsUtf8XamlAndRestoresFromBackupFile()
-    {
-        var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "devkit_raw_formula_" + Guid.NewGuid().ToString("N"));
-        System.IO.Directory.CreateDirectory(tempDir);
-        var xmlFilePath = System.IO.Path.Combine(tempDir, "formula.xml");
-        var badXmlFilePath = System.IO.Path.Combine(tempDir, "bad_formula.xml");
-        var missingFilePath = System.IO.Path.Combine(tempDir, "nonexistent_formula.xml");
-        string? backupPath = null;
+        var target = (StringAttributeMetadata)_service.Entities.Single(e => e.LogicalName == "account")
+            .Attributes.Single(a => a.LogicalName == "new_powerfx");
+        var updateResult = NewTool().manage_column(entity_name: "account", logical_name: "new_powerfx",
+            formula_expression: "=Upper(name)", solution_name: "DevKit Solution");
+        AssertSuccess(updateResult, "Updated column 'new_powerfx'");
+        var backupPath = updateResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
+        Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
 
         try
         {
-            const string oldRollupXaml = "<Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"><Sequence DisplayName=\"OldAggregate\" /></Activity>";
-            var rollupTarget = (StringAttributeMetadata)_service.Entities.Single(e => e.LogicalName == "account")
-                .Attributes.Single(a => a.LogicalName == "new_rollup_total");
-            rollupTarget.FormulaDefinition = oldRollupXaml;
-
-            const string fileXaml = "<Activity xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">\r\n  <Sequence DisplayName=\"Aggregate\" />\r\n</Activity>";
-            System.IO.File.WriteAllText(xmlFilePath, "\r\n  " + fileXaml + "  \r\n", System.Text.Encoding.UTF8);
-
-            // 1. UPDATE via file path
-            var updateResult = NewTool().manage_column(entity_name: "account", logical_name: "new_rollup_total",
-                raw_formula_definition: xmlFilePath, solution_name: "DevKit Solution");
-
-            AssertSuccess(updateResult, "Updated column 'new_rollup_total'");
-            var updatedRollup = (StringAttributeMetadata)_service.UpdatedAttributes.Single();
-            Assert.AreEqual(fileXaml, updatedRollup.FormulaDefinition);
-            backupPath = updateResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
-            Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
-            Assert.IsTrue(System.IO.File.Exists(backupPath), $"Expected backup file at '{backupPath}'");
-
-            // 2. Restore directly from the .formula.json backup file path
+            // DryRun undo previews DSL without mutating
             _service.UpdatedAttributes.Clear();
-            var restoreResult = NewTool().manage_column(entity_name: "account", logical_name: "new_rollup_total",
-                raw_formula_definition: backupPath);
-            AssertSuccess(restoreResult, "Updated column 'new_rollup_total'");
-            var restoredRollup = (StringAttributeMetadata)_service.UpdatedAttributes.Single();
-            Assert.AreEqual(oldRollupXaml, restoredRollup.FormulaDefinition);
-            var secondBackupPath = restoreResult.StructuredContent!.Value.GetProperty("backupPath").GetString();
-            if (!string.IsNullOrWhiteSpace(secondBackupPath))
-            {
-                try { System.IO.File.Delete(secondBackupPath); } catch { }
-            }
-
-            // 3. CREATE via file path
-            var createResult = NewTool().manage_column(entity_name: "account", attribute_type: "money",
-                display_name: "File Rollup", schema_name: "dev_FileRollup",
-                raw_formula_definition: xmlFilePath, solution_name: "DevKit");
-            AssertSuccess(createResult, "Created Money column 'dev_filerollup' on entity 'account'.");
-            var createdRollup = _service.CreatedAttributes.OfType<MoneyAttributeMetadata>().Single();
-            Assert.AreEqual(2, createdRollup.SourceType);
-            Assert.AreEqual(fileXaml, createdRollup.FormulaDefinition);
-
-            // 4. Non-existent file path (does not start with '<') returns clear file-not-found error
-            _service.UpdatedAttributes.Clear();
-            var missingResult = NewTool().manage_column(entity_name: "account", logical_name: "new_rollup_total",
-                raw_formula_definition: missingFilePath);
-            AssertError(missingResult, "raw_formula_definition file not found");
+            var dryUndo = NewTool(dryRun: true).HandleUndo(backupPath!, "");
+            Assert.IsFalse(dryUndo.IsError == true, Text(dryUndo));
             Assert.AreEqual(0, _service.UpdatedAttributes.Count);
+            var dryChange = dryUndo.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaText");
+            Assert.AreEqual("Upper(name)", dryChange.GetProperty("oldValue").GetString());
+            Assert.AreEqual("Text(name)", dryChange.GetProperty("newValue").GetString());
 
-            // 5. Existing file with invalid XML returns XML validation error
-            System.IO.File.WriteAllText(badXmlFilePath, "<Activity><Unclosed></Activity>", System.Text.Encoding.UTF8);
-            var badXmlResult = NewTool().manage_column(entity_name: "account", logical_name: "new_rollup_total",
-                raw_formula_definition: badXmlFilePath);
-            AssertError(badXmlResult, "raw_formula_definition contains invalid XML");
-            Assert.AreEqual(0, _service.UpdatedAttributes.Count);
+            // Live undo restores previous formula from backup file
+            var liveUndo = NewTool().HandleUndo(backupPath!, "DevKit");
+            AssertSuccess(liveUndo, "Undid formula update on 'account.new_powerfx'");
+            var restored = (StringAttributeMetadata)_service.UpdatedAttributes.Single();
+            Assert.AreEqual("Text(name)", restored.FormulaDefinition);
+            Assert.IsFalse(liveUndo.StructuredContent!.Value.GetRawText().Contains("<Activity", StringComparison.OrdinalIgnoreCase));
+
+            // Missing backup path returns friendly error
+            var missing = NewTool().HandleUndo(backupPath + ".missing.formula.json", "");
+            AssertError(missing, "Formula backup file not found");
         }
         finally
         {
             if (!string.IsNullOrWhiteSpace(backupPath))
-            {
                 try { System.IO.File.Delete(backupPath); } catch { }
-            }
-            try { System.IO.Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
 
@@ -1843,136 +1344,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         StringAssert.Contains(result.GetText(), "Created Integer column");
-    }
-
-    // ──────────────────────────────────────────────
-    // CREATE — formula clone: relatedlinked_ relationship rename on target
-    // ──────────────────────────────────────────────
-
-    [TestMethod]
-    public void Create_FormulaClone_RelatedLinkedRelationshipRenamed()
-    {
-        var meta = _service.Entities.Single(e => e.LogicalName == "account");
-        var attrs = meta.Attributes.ToList();
-        attrs.Add(new LookupAttributeMetadata
-        {
-            LogicalName = "new_oppid",
-            SchemaName = "New_Oppid",
-            DisplayName = Labeled("Oppid")
-        });
-        attrs.Add(new StringAttributeMetadata
-        {
-            LogicalName = "new_srcll",
-            SchemaName = "New_Srcll",
-            DisplayName = Labeled("SrcLl"),
-            SourceType = 1,
-            FormulaDefinition = "relatedlinked_oldrel#new_oppid#dev_opp# Sum(ThisRecord.new_amt)"
-        });
-        Set(meta, "Attributes", attrs.ToArray());
-        Set(meta, "OneToManyRelationships", new OneToManyRelationshipMetadata[]
-        {
-            new()
-            {
-                SchemaName = "account_x_rel",
-                ReferencedEntity = "account",
-                ReferencingEntity = "dev_opp",
-                ReferencingAttribute = "new_oppid"
-            }
-        });
-
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Linked Clone", schema_name: "dev_LinkedClone",
-            formula_definition: "account:new_srcll", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_linkedclone' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        StringAssert.Contains(attr.FormulaDefinition, "account_x_rel");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("oldrel"), "stale relationship schema must be renamed");
-    }
-
-    [TestMethod]
-    public void Create_FormulaClone_RelatedLookup_NonSystemUser_NoEmailSwap()
-    {
-        var meta = _service.Entities.Single(e => e.LogicalName == "account");
-        var attrs = meta.Attributes.ToList();
-        attrs.Add(new LookupAttributeMetadata
-        {
-            LogicalName = "new_lk2",
-            SchemaName = "New_Lk2",
-            DisplayName = Labeled("Lk2")
-        });
-        Set(attrs.Last(), "Targets", new[] { "lead" });
-        attrs.Add(new StringAttributeMetadata
-        {
-            LogicalName = "new_srcn",
-            SchemaName = "New_Srcn",
-            DisplayName = Labeled("SrcN"),
-            SourceType = 1,
-            FormulaDefinition = "related_new_lk2#systemuser"
-        });
-        Set(meta, "Attributes", attrs.ToArray());
-
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Lead Clone", schema_name: "dev_LeadClone",
-            formula_definition: "account:new_srcn", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_leadclone' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        StringAssert.Contains(attr.FormulaDefinition, "related_new_lk2#lead");
-        Assert.IsFalse(attr.FormulaDefinition!.Contains("emailaddress1"), "systemuser→contact swap must not fire for non-systemuser targets");
-    }
-
-    [TestMethod]
-    public void Create_FormulaClone_FallbackAlsoFails_MapsError()
-    {
-        _service.RejectClonedFormula = true;
-        _service.CreateExceptionMessage = "create blocked";
-
-        var result = NewTool().manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Doomed Clone", schema_name: "dev_DoomedClone",
-            formula_definition: "account:new_formula_src", solution_name: "DevKit");
-
-        StringAssert.Contains(Text(result), "after multiple retry attempts");
-    }
-
-    [TestMethod]
-    public void Create_FormulaCloneCrossEnv_SkipsAndSkipsThenResolves()
-    {
-        var sourceService = new ColumnOrgService(_ctx.GetOrganizationService());
-        var sourceMeta = new EntityMetadata { LogicalName = "new_crment", SchemaName = "New_Crment" };
-        Set(sourceMeta, "PrimaryIdAttribute", "new_crmentid");
-        Set(sourceMeta, "Attributes", new AttributeMetadata[]
-        {
-            IdAttribute("new_crmentid"),
-            new StringAttributeMetadata
-            {
-                LogicalName = "new_ocalc",
-                SchemaName = "New_Ocalc",
-                DisplayName = Labeled("Ocalc"),
-                SourceType = 1,
-                FormulaDefinition = "ThisRecord.new_base + 1"
-            }
-        });
-        sourceService.Entities.Add(sourceMeta);
-
-        // Group "2" resolves to the same service as the startup connection
-        // (skipped by the equality guard), group "3" throws (inner catch),
-        // group "4" resolves the source column.
-        var failingService = new ColumnOrgService(_ctx.GetOrganizationService());
-        var resolver = new MultiGroupResolver(
-            new ConnectionBundle("2", null, false, null, _service, null, null, null, null, null),
-            new ConnectionBundle("3", null, false, null, failingService, null, null, null, null, null),
-            new ConnectionBundle("4", null, false, null, sourceService, null, null, null, null, null));
-        var tool = new ManageColumnTool(_service, new McpDryRunOptions { DryRun = false },
-            new McpExecutionContext(false), _webApi, resolver);
-
-        var result = tool.manage_column(entity_name: "account", attribute_type: "string",
-            display_name: "Multi Clone", schema_name: "dev_MultiClone",
-            formula_definition: "new_crment:new_ocalc", solution_name: "DevKit");
-
-        AssertSuccess(result, "Created String column 'dev_multiclone' on entity 'account'.");
-        var attr = _service.CreatedAttributes.OfType<StringAttributeMetadata>().Single();
-        StringAssert.Contains(attr.FormulaDefinition, "ThisRecord.dev_base");
     }
 
     private sealed class OneGroupResolver : DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver
@@ -2079,9 +1450,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         /// <summary>When set, CreateAttributeRequest throws with this message.</summary>
         public string? CreateExceptionMessage;
 
-        /// <summary>When true, CreateAttributeRequest with a non-empty FormulaDefinition throws (clone rejection fallback).</summary>
-        public bool RejectClonedFormula;
-
         /// <summary>When set, UpdateAttributeRequest throws with this message.</summary>
         public string? UpdateExceptionMessage;
 
@@ -2182,12 +1550,6 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
             if (CreateExceptionMessage != null)
                 throw new InvalidOperationException(CreateExceptionMessage);
             var attribute = request.Attribute;
-            if (RejectClonedFormula)
-            {
-                var formula = attribute.GetType().GetProperty("FormulaDefinition")?.GetValue(attribute) as string;
-                if (!string.IsNullOrEmpty(formula))
-                    throw new InvalidOperationException("Invalid formula definition.");
-            }
             attribute.MetadataId = Guid.NewGuid();
             AttachToEntity(request.EntityName, attribute);
             CreatedAttributes.Add(attribute);

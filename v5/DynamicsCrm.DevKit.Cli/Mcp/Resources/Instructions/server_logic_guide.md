@@ -255,7 +255,7 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 
 ### Notes
 - Business rules are entity-specific (no global list without entity_name)
-- Detail mode reports parsed conditions, actions, and XAML parse status; read the workflow record's `xaml` field with `manage_data(resource='record')` when the raw definition is needed.
+- Detail mode returns concise DSL (`ruleText`), trigger scope (`triggerScope` / `formId` / `formName`), and `xamlParseStatus` — raw XAML is never returned.
 - Business rules execute client-side (form) or server-side depending on scope
 
 ## `business_rule_authoring` — manage_logic(resource='business_rule')
@@ -266,9 +266,9 @@ Author, validate, and update Dataverse Business Rules from structured JSON defin
 
 | Action | Required Arguments | Optional Arguments |
 |---|---|---|
-| `validate` | `entity_name`, `payload.definition` (or `definition_json`) | `name`, `payload.include_xaml` |
-| `create` | `entity_name`, `payload.definition` (or `definition_json`) | `name`, `solution_name`, `payload.activate` (default `true`), `payload.include_xaml` |
-| `update` | `id` (definition GUID), `payload.definition` (or `definition_json`) | `entity_name`, `name`, `solution_name`, `payload.activate` (default preserve state), `payload.expected_version`, `payload.include_xaml` |
+| `validate` | `entity_name`, `payload.definition` (or `definition_json`) | `name` |
+| `create` | `entity_name`, `payload.definition` (or `definition_json`) | `name`, `solution_name`, `payload.activate` (default `true`) |
+| `update` | `id` (definition GUID), `payload.definition` (or `definition_json`) | `entity_name`, `name`, `solution_name`, `payload.activate` (default preserve state), `payload.expected_version` |
 
 ### JSON Definition Schema
 

@@ -311,10 +311,10 @@ public sealed class ManageColumnAutoNumberTests
     {
         var result = NewTool().manage_column(
             entity_name: "account", attribute_type: "string", display_name: "Dev Bad",
-            solution_name: "DevKit", formula_source_type: "powerfx",
+            solution_name: "DevKit", formula_expression: "=\"A\"",
             auto_number_format: "TKT-{SEQNUM:5}");
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(result.GetText(), "cannot be combined with formula_definition/formula_source_type");
+        StringAssert.Contains(result.GetText(), "cannot be combined with formula_expression");
     }
 
     [TestMethod]

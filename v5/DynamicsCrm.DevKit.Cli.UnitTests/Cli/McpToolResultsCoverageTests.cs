@@ -243,19 +243,19 @@ public class McpToolResultsCoverageTests
 
     [TestMethod]
     [DoNotParallelize]
-    public void Antigravity_ManageColumnResult_OmitsLargeFormulaXamlInTextWhilePreservingStructuredContent()
+    public void Antigravity_ManageColumnResult_PreservesDslFormulaTextInBothTextAndStructuredContent()
     {
-        var largeOldXaml = "<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\">" + new string('A', 600) + "</Activity>";
-        var largeNewXaml = "<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\">" + new string('B', 700) + "</Activity>";
+        var oldDsl = "SUM(contact.creditlimit via contact_customer_accounts WHERE statecode = 0)";
+        var newDsl = "[HIERARCHY account_parent_account] SUM(contact.creditlimit via contact_customer_accounts TARGET WHERE statecode = 0)";
         var payload = new ManageColumnResult
         {
             EntityName = "account",
             AttributeName = "abiz_total",
             Status = "updated",
-            BackupPath = ".devkit/dev/formula_backups/account-abiz_total.formula.json",
+            BackupPath = ".devkit/dev/column/account/account-abiz_total.formula.json",
             Changes = new Dictionary<string, UpdateAttributeChange>
             {
-                ["formulaDefinition"] = new UpdateAttributeChange { OldValue = largeOldXaml, NewValue = largeNewXaml }
+                ["formulaText"] = new UpdateAttributeChange { OldValue = oldDsl, NewValue = newDsl }
             }
         };
 
@@ -266,32 +266,14 @@ public class McpToolResultsCoverageTests
             var result = McpToolResults.Success("Updated column 'abiz_total' on entity 'account'.", payload);
 
             var detailText = result.GetText().Split("\n[Detail] ", 2, StringSplitOptions.None)[1];
-            Assert.IsFalse(detailText.Contains(new string('A', 100), StringComparison.Ordinal));
-            Assert.IsFalse(detailText.Contains(new string('B', 100), StringComparison.Ordinal));
             using var detailDoc = JsonDocument.Parse(detailText);
-            var fc = detailDoc.RootElement.GetProperty("changes").GetProperty("formulaDefinition");
-            StringAssert.Contains(fc.GetProperty("oldValue").GetString()!, "[XAML omitted:");
-            StringAssert.Contains(fc.GetProperty("oldValue").GetString()!, "see backupPath");
-            StringAssert.Contains(fc.GetProperty("newValue").GetString()!, "[XAML omitted:");
+            var fc = detailDoc.RootElement.GetProperty("changes").GetProperty("formulaText");
+            Assert.AreEqual(oldDsl, fc.GetProperty("oldValue").GetString());
+            Assert.AreEqual(newDsl, fc.GetProperty("newValue").GetString());
 
-            // StructuredContent still preserves the full values.
-            var structuredFc = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaDefinition");
-            Assert.AreEqual(largeOldXaml, structuredFc.GetProperty("oldValue").GetString());
-            Assert.AreEqual(largeNewXaml, structuredFc.GetProperty("newValue").GetString());
-
-            // Short Power Fx expression is NOT omitted.
-            var powerFxPayload = new ManageColumnResult
-            {
-                EntityName = "account",
-                AttributeName = "abiz_fx",
-                Status = "updated",
-                Changes = new Dictionary<string, UpdateAttributeChange>
-                {
-                    ["formulaDefinition"] = new UpdateAttributeChange { OldValue = "1 + 1", NewValue = "2 + 2" }
-                }
-            };
-            var fxResult = McpToolResults.Success("Updated column.", powerFxPayload);
-            StringAssert.Contains(fxResult.GetText(), "2 + 2");
+            var structuredFc = result.StructuredContent!.Value.GetProperty("changes").GetProperty("formulaText");
+            Assert.AreEqual(oldDsl, structuredFc.GetProperty("oldValue").GetString());
+            Assert.AreEqual(newDsl, structuredFc.GetProperty("newValue").GetString());
         }
         finally
         {

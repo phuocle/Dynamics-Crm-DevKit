@@ -16,46 +16,6 @@ public class ManageColumnToolTests
 {
     private static readonly Type ToolType = typeof(DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageColumnTool);
 
-    [TestMethod]
-    public void RewriteFormulaReferences_RewritesCalculatedOwnerAndTargetAttribute()
-    {
-        const string raw = "EntityName=\"source_entity\" Value=\"[New Entity(&quot;source_entity&quot;)]\" Attribute=\"source_total\"";
-
-        var rewritten = FormulaReferenceHelper.RewriteFormulaReferences(
-            raw, "source_entity", "target_entity", "source_total", "target_total", null);
-
-        StringAssert.Contains(rewritten, "EntityName=\"target_entity\"");
-        StringAssert.Contains(rewritten, "New Entity(&quot;target_entity&quot;)");
-        StringAssert.Contains(rewritten, "Attribute=\"target_total\"");
-    }
-
-    [TestMethod]
-    public void RewriteFormulaReferences_RewritesToDerivedTargetAttribute()
-    {
-        const string raw = "EntityName=\"source_entity\" Attribute=\"source_total\"";
-        const string derivedTargetAttribute = "publisher_40a";
-
-        var rewritten = FormulaReferenceHelper.RewriteFormulaReferences(
-            raw, "source_entity", "target_entity", "source_total", derivedTargetAttribute, null);
-
-        StringAssert.Contains(rewritten, $"Attribute=\"{derivedTargetAttribute}\"");
-        Assert.IsFalse(rewritten.Contains("Attribute=\"\""));
-    }
-
-    [TestMethod]
-    public void RewriteFormulaReferences_RewritesRollupRelationshipAndLookup()
-    {
-        const string raw = "relatedlinked_source_entity_SourceRelationship#source_lookup#child# Attribute=\"source_total\"";
-        var mapping = new FormulaRelationshipMapping(
-            "SourceRelationship", "TargetRelationship", "source_lookup", "target_lookup");
-
-        var rewritten = FormulaReferenceHelper.RewriteFormulaReferences(
-            raw, "source_entity", "target_entity", "source_total", "target_total", mapping);
-
-        StringAssert.Contains(rewritten, "relatedlinked_target_entity_TargetRelationship#target_lookup#child#");
-        StringAssert.Contains(rewritten, "Attribute=\"target_total\"");
-    }
-
     // ──────────────────────────────────────────────
     // Helper: invoke private static methods via reflection
     // ──────────────────────────────────────────────
@@ -470,10 +430,10 @@ public class ManageColumnToolTests
         CollectionAssert.Contains(paramNames, "is_valid_for_advanced_find");
         CollectionAssert.Contains(paramNames, "solution_name");
         CollectionAssert.Contains(paramNames, "schema_name");
-        CollectionAssert.Contains(paramNames, "formula_definition");
-        CollectionAssert.Contains(paramNames, "formula_source_type");
         CollectionAssert.Contains(paramNames, "formula_expression");
-        CollectionAssert.Contains(paramNames, "raw_formula_definition");
+        CollectionAssert.DoesNotContain(paramNames, "formula_definition");
+        CollectionAssert.DoesNotContain(paramNames, "formula_source_type");
+        CollectionAssert.DoesNotContain(paramNames, "raw_formula_definition");
         CollectionAssert.DoesNotContain(paramNames, "source_entity_name");
         CollectionAssert.DoesNotContain(paramNames, "source_attribute_name");
         // 'state' is inside the add_options JSON payload, not a top-level parameter
@@ -481,15 +441,11 @@ public class ManageColumnToolTests
 
         var toolInstance = new DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageColumnTool(null!, new DynamicsCrm.DevKit.Cli.Mcp.McpDryRunOptions(), DryRunTestHelpers.BlockedContext(), null!);
         var mcpTool = ModelContextProtocol.Server.McpServerTool.Create(method, target: toolInstance, new ModelContextProtocol.Server.McpServerToolCreateOptions());
-        var rawFormulaProp = mcpTool.ProtocolTool.InputSchema.GetProperty("properties").GetProperty("raw_formula_definition");
-        var typeElement = rawFormulaProp.GetProperty("type");
-        Assert.AreEqual(System.Text.Json.JsonValueKind.Array, typeElement.ValueKind);
-        var types = typeElement.EnumerateArray().Select(e => e.GetString()).ToArray();
-        CollectionAssert.AreEquivalent(new[] { "string", "null" }, types);
-        Assert.AreEqual(System.Text.Json.JsonValueKind.Null, rawFormulaProp.GetProperty("default").ValueKind);
-        var rawFormulaDesc = rawFormulaProp.GetProperty("description").GetString() ?? "";
-        StringAssert.Contains(rawFormulaDesc, "File path");
-        StringAssert.Contains(rawFormulaDesc, "<Activity");
+        var props = mcpTool.ProtocolTool.InputSchema.GetProperty("properties");
+        Assert.IsFalse(props.TryGetProperty("raw_formula_definition", out _));
+        Assert.IsFalse(props.TryGetProperty("formula_definition", out _));
+        Assert.IsFalse(props.TryGetProperty("formula_source_type", out _));
+        Assert.IsTrue(props.TryGetProperty("formula_expression", out _));
     }
 
     // ──────────────────────────────────────────────

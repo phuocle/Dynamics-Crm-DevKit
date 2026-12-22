@@ -31,24 +31,15 @@ public sealed class ManageColumnHelperCoverageTests
         ToolType.GetMethod(name, PrivateInstance)!.Invoke(tool, args);
 
     [TestMethod]
-    public void FormulaHelpers_CoverKindsLogicalNamesAndTypeValidation()
+    public void FormulaHelpers_CoverTypeValidationAndDslFormatting()
     {
-        Assert.AreEqual((3, null), InvokeStatic<(int, string)>("ParseFormulaSourceType", ""));
-        Assert.AreEqual((3, null), InvokeStatic<(int, string)>("ParseFormulaSourceType", "power fx"));
-        Assert.AreEqual((1, null), InvokeStatic<(int, string)>("ParseFormulaSourceType", "calc"));
-        Assert.AreEqual((2, null), InvokeStatic<(int, string)>("ParseFormulaSourceType", "rollup"));
-        var invalidKind = InvokeStatic<(int, string)>("ParseFormulaSourceType", "bad");
-        Assert.AreEqual(0, invalidKind.Item1);
-        StringAssert.Contains(invalidKind.Item2, "Invalid formula_source_type");
-
-        foreach (var valid in new[] { "name", "_name", "name_2" })
-            Assert.IsTrue(InvokeStatic<bool>("IsLogicalName", valid));
-        foreach (var invalid in new[] { "", "Name", "name-value", "2name", "name value" })
-            Assert.IsFalse(InvokeStatic<bool>("IsLogicalName", invalid));
-
         Assert.IsNull(InvokeStatic<string>("ValidateFormulaAttributeType", "string", "powerfx"));
         var unsupported = InvokeStatic<string>("ValidateFormulaAttributeType", "lookup", "rollup");
         StringAssert.Contains(unsupported, "not supported");
+
+        Assert.AreEqual("", InvokeStatic<string>("FormatFormulaText", 1, ""));
+        Assert.AreEqual("=1+2", InvokeStatic<string>("FormatFormulaText", 3, "=1+2"));
+        Assert.AreEqual("Summarize {description}", InvokeStatic<string>("FormatFormulaText", 4, "Summarize {description}"));
     }
 
     [TestMethod]
@@ -121,46 +112,6 @@ public sealed class ManageColumnHelperCoverageTests
     }
 
     [TestMethod]
-    public void RawFormulaPathResolver_HandlesInlineDirectAndWorkspacePaths()
-    {
-        var workspace = Path.Combine(Path.GetTempPath(), "devkit-column-formula-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(workspace);
-        try
-        {
-            var file = Path.Combine(workspace, "formula.xaml");
-            File.WriteAllText(file, "<Activity />");
-            var tool = new ManageColumnTool(null!, new McpDryRunOptions(), new McpExecutionContext(true), null!)
-            {
-                _workspaceFolder = workspace
-            };
-            var resolver = ToolType.GetMethod("ResolveRawFormulaFilePath", PrivateInstance)!;
-            Assert.IsNull(resolver.Invoke(tool, ["<Activity />"]));
-            Assert.AreEqual(file, resolver.Invoke(tool, [file]));
-            Assert.AreEqual(file, resolver.Invoke(tool, ["formula.xaml"]));
-            Assert.IsNull(resolver.Invoke(tool, ["missing.xaml"]));
-        }
-        finally
-        {
-            if (Directory.Exists(workspace)) Directory.Delete(workspace, recursive: true);
-        }
-    }
-
-    [TestMethod]
-    public void FormulaCloneValidation_ReturnsUsefulErrorsBeforeServiceCalls()
-    {
-        var tool = new ManageColumnTool(null!, new McpDryRunOptions(), new McpExecutionContext(true), null!);
-        var args = new object[] { "bad", null, 0, null, null, null, null };
-        Assert.IsFalse((bool)InvokeInstance(tool, "TryResolveFormulaCloneSource", args));
-        StringAssert.Contains((string)args[6], "Invalid formula_definition");
-        args = new object[] { "Account:Total", null, 0, null, null, null, null };
-        Assert.IsFalse((bool)InvokeInstance(tool, "TryResolveFormulaCloneSource", args));
-        StringAssert.Contains((string)args[6], "lowercase Dataverse logical names");
-        args = new object[] { "account:total:extra", null, 0, null, null, null, null };
-        Assert.IsFalse((bool)InvokeInstance(tool, "TryResolveFormulaCloneSource", args));
-        StringAssert.Contains((string)args[6], "Invalid formula_definition");
-    }
-
-    [TestMethod]
     public void ResultAndExceptionFormatters_CoverBranchesWithoutDataverse()
     {
         var tool = new ManageColumnTool(null!, new McpDryRunOptions { DryRun = true }, new McpExecutionContext(true), null!);
@@ -172,15 +123,6 @@ public sealed class ManageColumnHelperCoverageTests
         StringAssert.Contains(Text(solutionMissing), "Solution");
         var generic = (CallToolResult)InvokeInstance(tool, "HandleException", new InvalidOperationException("unexpected"), "account", "name", "devkit");
         StringAssert.Contains(Text(generic), "Failed to create attribute");
-
-        var result = new CallToolResult
-        {
-            Content = [new TextContentBlock { Text = "summary" }],
-            StructuredContent = JsonSerializer.SerializeToElement(new { summary = "summary" })
-        };
-        var warned = InvokeStatic<CallToolResult>("AppendFormulaCloneWarning", result, "source warning");
-        StringAssert.Contains(Text(warned), "1 warning(s)");
-        StringAssert.Contains(warned.StructuredContent!.Value.GetRawText(), "source warning");
 
         var header = InvokeStatic<System.Text.StringBuilder>("FormatHeader", "account", "name", "String", "Name", AttributeRequiredLevel.None);
         StringAssert.Contains(header.ToString(), "Created String column");

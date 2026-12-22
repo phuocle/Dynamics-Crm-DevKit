@@ -32,7 +32,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AutomationUndoKeys = ["backup_path"];
         private static readonly string[] BusinessRuleAuthoringKeys =
         [
-            "definition", "definition_json", "activate", "include_xaml", "expected_version"
+            "definition", "definition_json", "activate", "expected_version"
         ];
 
         [McpServerTool(
@@ -59,7 +59,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("API/function display/unique name or GUID; optional business_rule name override")] string? name = null,
             [Description("custom_api bound or business_rule target table display/logical name")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("invoke: arguments_json, record_id if bound. function: definition_json. business_rule: definition, activate, include_xaml, expected_version.")] JsonObject? payload = null,
+            [Description("invoke: arguments_json, record_id if bound. function: definition_json. business_rule: definition, activate, expected_version.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation definition GUID (activate/deactivate/delete and business_rule update).")] string? id = null,
             McpServer? server = null,
