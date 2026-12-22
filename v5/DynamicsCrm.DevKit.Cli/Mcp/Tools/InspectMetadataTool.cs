@@ -116,7 +116,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetString("table_type", ""),
                             payload.GetBool("include_relationships", true)).ConfigureAwait(false),
 
-                        "solution_components" => new GetSolutionComponentsTool(conn.OrgService).get_solution_components(
+                        "solution_components" => new GetSolutionComponentsTool(conn.OrgService)
+                        {
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.get_solution_components(
                             name ?? "",
                             payload.GetBool("include_active_layers", false),
                             payload.GetBool("active_layers_only", false),

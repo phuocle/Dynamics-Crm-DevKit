@@ -139,8 +139,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public WorkflowDependencies Dependencies { get; set; }
 
-        [JsonPropertyName("steps")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        /// <summary>
+        /// Internal decompiled AST used to render <see cref="WorkflowText"/> and verify decompilation in tests.
+        /// Omitted from serialized MCP JSON so clients receive concise DSL (<see cref="WorkflowText"/>) only.
+        /// </summary>
+        [JsonIgnore]
         public System.Collections.Generic.List<WorkflowStepNode> Steps { get; set; }
     }
 }

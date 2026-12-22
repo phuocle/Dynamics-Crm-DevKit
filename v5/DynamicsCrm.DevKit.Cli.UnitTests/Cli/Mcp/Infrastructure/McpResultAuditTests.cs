@@ -159,11 +159,13 @@ public sealed class McpResultAuditTests
             id: Id, payload: new JsonObject { ["include_view_definition"] = false }));
         Assert.AreEqual(24, columns.GetProperty("columns").GetArrayLength());
         Assert.IsTrue(JsonElement.DeepEquals(view.GetProperty("columns"), columns.GetProperty("columns")));
-        foreach (var key in new[] { "fetchXml", "layoutXml", "layoutJson", "conditionalFormatting" })
+        foreach (var key in new[] { "fetchXml", "layoutXml", "conditionalFormatting" })
         {
             Assert.IsTrue(view.TryGetProperty(key, out _), key);
             Assert.IsFalse(columns.TryGetProperty(key, out _), key);
         }
+        Assert.IsFalse(view.TryGetProperty("layoutJson", out _), "default view detail omits layoutJson when layoutXml is present");
+        Assert.IsFalse(columns.TryGetProperty("layoutJson", out _));
         Assert.IsFalse(columns.GetProperty("summary").GetString()!.Contains("xml in structuredContent"));
 
         options["include_findings"] = false;

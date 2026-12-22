@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
@@ -21,6 +22,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class ManageRoleTool : McpToolBase
     {
         private const int RoleComponentType = 20;
+        internal const int InlinePrivilegeLimit = 200;
+        private const int InlinePrivilegeGroupPreviewLimit = 25;
 
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
@@ -28,6 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private string _workspaceFolder;
         internal string _envFolder = "default";
         internal string _environmentHost;
+        internal string WorkspaceFolder { get => _workspaceFolder; init => _workspaceFolder = value; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
@@ -290,7 +294,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Roles = [entry]
                 });
 
-            return Success($"Security role '{roleName}' ({id}): {shownCount} privileges across {groups.Count} entities{filterSuffix} (role has {totalPrivileges} total).", new ManageRoleResult
+            string offloadFilePath = null;
+            bool? privilegesTruncated = null;
+            int? privilegesPreviewCount = null;
+            string offloadHint = null;
+            var inlineGroups = groups;
+
+            if (string.IsNullOrWhiteSpace(entityFilter) && shownCount > InlinePrivilegeLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "roles");
+                var fullJson = JsonSerializer.Serialize(new
+                {
+                    action = "detail",
+                    roleId = id.ToString(),
+                    roleName,
+                    totalCount = shownCount,
+                    privilegeGroups = groups
+                }, new JsonSerializerOptions { WriteIndented = true });
+                offloadFilePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, id, "privileges.json", fullJson);
+                inlineGroups = groups.Take(InlinePrivilegeGroupPreviewLimit).ToList();
+                privilegesTruncated = true;
+                privilegesPreviewCount = inlineGroups.Sum(g => g.Count ?? 0);
+                offloadHint = McpFileOffloadHint.InspectFile(offloadFilePath) +
+                    " Or re-call with entity_name='<table_logical_name>' to filter privileges for one table inline.";
+            }
+
+            var detailSummary = offloadFilePath != null
+                ? $"Security role '{roleName}' ({id}): {shownCount} privileges across {groups.Count} entities (full list written to file; showing first {inlineGroups.Count} entity groups / {privilegesPreviewCount} privileges)."
+                : $"Security role '{roleName}' ({id}): {shownCount} privileges across {groups.Count} entities{filterSuffix} (role has {totalPrivileges} total).";
+
+            return Success(detailSummary, new ManageRoleResult
             {
                 Action = "detail",
                 TotalCount = shownCount,
@@ -298,8 +331,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 RoleName = roleName,
                 EntityName = entityFilter,
                 Roles = [entry],
-                PrivilegeGroups = groups
-            });
+                PrivilegeGroups = inlineGroups,
+                FilePath = offloadFilePath,
+                PrivilegesTruncated = privilegesTruncated,
+                PrivilegesPreviewCount = privilegesPreviewCount
+            }, hint: offloadHint);
         }
 
         private CallToolResult HandleUser(string userId, string entityFilter)

@@ -38,6 +38,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<SolutionComponentEntry> Components { get; set; }
 
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FilePath { get; set; }
+
+        [JsonPropertyName("componentsTruncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ComponentsTruncated { get; set; }
+
+        [JsonPropertyName("componentsPreviewCount")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ComponentsPreviewCount { get; set; }
+
         [JsonPropertyName("solutionMatches")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<SolutionMatchEntry> SolutionMatches { get; set; }

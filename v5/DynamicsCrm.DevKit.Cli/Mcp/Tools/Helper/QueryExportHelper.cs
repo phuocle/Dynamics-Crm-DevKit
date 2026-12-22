@@ -17,6 +17,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     internal static class QueryExportHelper
     {
         internal const int AutoExportRowThreshold = 500;
+        internal const int AutoExportByteThreshold = 24 * 1024;
+        internal const int HardInlineRowLimit = 500;
+        internal const int HardInlineByteLimit = 64 * 1024;
         internal const int InlinePreviewLimit = 20;
 
         private static readonly JsonSerializerOptions IndentedJson = new()
@@ -61,9 +64,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             return false;
         }
 
-        internal static bool ShouldExport(string normalizedFormat, int rowCount, out string effectiveFormat, out bool autoExported)
+        internal static int EstimateUtf8Bytes(object value) =>
+            value == null ? 0 : Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(value));
+
+        internal static bool ShouldExport(string normalizedFormat, int rowCount, out string effectiveFormat, out bool autoExported) =>
+            ShouldExport(normalizedFormat, rowCount, 0, out effectiveFormat, out autoExported, out _);
+
+        internal static bool ShouldExport(
+            string normalizedFormat,
+            int rowCount,
+            int estimatedBytes,
+            out string effectiveFormat,
+            out bool autoExported,
+            out string exportReason)
         {
             autoExported = false;
+            exportReason = "";
             switch (normalizedFormat)
             {
                 case "csv":
@@ -79,6 +95,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     {
                         effectiveFormat = "json";
                         autoExported = true;
+                        exportReason = $"exceeded {AutoExportRowThreshold}-row threshold";
+                        return true;
+                    }
+                    if (estimatedBytes > AutoExportByteThreshold)
+                    {
+                        effectiveFormat = "json";
+                        autoExported = true;
+                        exportReason = $"exceeded {AutoExportByteThreshold / 1024} KB inline threshold";
                         return true;
                     }
                     effectiveFormat = "";

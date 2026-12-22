@@ -292,7 +292,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Rows = rows
                 };
 
-                if (Helper.QueryExportHelper.ShouldExport(normalizedExport, rows.Count, out var effectiveFormat, out var autoExported))
+                string offloadHint = null;
+                var estimatedBytes = Helper.QueryExportHelper.EstimateUtf8Bytes(rows);
+                if (Helper.QueryExportHelper.ShouldExport(normalizedExport, rows.Count, estimatedBytes, out var effectiveFormat, out var autoExported, out _))
                 {
                     var fromEntity = fromMatch.Success ? fromMatch.Groups[1].Value.Trim().ToLowerInvariant() : "sql";
                     var workspaceFolder = await Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
@@ -322,9 +324,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         result.ImportHint = Helper.QueryExportHelper.BuildImportHint(fromEntity, exportPath);
                     if (rows.Count > Helper.QueryExportHelper.InlinePreviewLimit)
                         result.Rows = rows.GetRange(0, Helper.QueryExportHelper.InlinePreviewLimit);
+                    offloadHint = effectiveFormat == "import_json"
+                        ? Helper.McpFileOffloadHint.PassToBulkUpsert(exportPath)
+                        : Helper.McpFileOffloadHint.InspectFile(exportPath);
                 }
 
-                return Success(result.Summary, result);
+                return Success(result.Summary, result, hint: offloadHint);
             }
             catch (Exception ex)
             {

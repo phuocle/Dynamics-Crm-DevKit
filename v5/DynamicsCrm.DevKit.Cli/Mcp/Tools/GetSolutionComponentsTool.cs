@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -17,9 +18,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     public class GetSolutionComponentsTool : McpToolBase
     {
+        internal const int InlineComponentLimit = 300;
+        private const int InlineComponentPreviewLimit = 50;
+
         private readonly IOrganizationService _orgService;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal string EnvironmentLabel { get; init; }
+        internal string WorkspaceFolder { get; init; }
 
         public GetSolutionComponentsTool(IOrganizationService orgService) : this(orgService, null) { }
 
@@ -126,7 +132,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var summaryText = BuildSummaryText(solution, components, activeLayers, active_layers_only);
                 if (normalizedTypes != null && summaryText.EndsWith(".", StringComparison.Ordinal))
                     summaryText = summaryText.Substring(0, summaryText.Length - 1) + $" (filtered by component_type: {string.Join(", ", normalizedTypes)}).";
-                return Success(summaryText, structured);
+
+                string offloadHint = null;
+                if (structured.Components != null && structured.Components.Count > InlineComponentLimit)
+                {
+                    var solutionFolder = string.IsNullOrWhiteSpace(structured.Solution?.UniqueName) ? "solution" : structured.Solution.UniqueName;
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "solution_components", solutionFolder);
+                    var fullJson = JsonSerializer.Serialize(structured, new JsonSerializerOptions { WriteIndented = true });
+                    var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, solution.Id, "components.json", fullJson);
+
+                    var totalShown = structured.Components.Count;
+                    structured.Components = structured.Components.Take(InlineComponentPreviewLimit).ToList();
+                    structured.FilePath = filePath;
+                    structured.ComponentsTruncated = true;
+                    structured.ComponentsPreviewCount = structured.Components.Count;
+                    summaryText += $" Full list ({totalShown} components) written to file (showing first {structured.Components.Count} preview items + full type summary).";
+                    offloadHint = McpFileOffloadHint.InspectFile(filePath);
+                }
+
+                return Success(summaryText, structured, hint: offloadHint);
             }
             catch (Exception ex)
             {

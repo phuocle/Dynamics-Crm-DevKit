@@ -226,7 +226,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJob.GetStatus(conn.OrgService,
                             p.GetString("job_id", p.GetString("record_id", record_id ?? ""))),
 
-                        "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context).upsert_records(
+                        "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context)
+                        {
+                            EnvironmentLabel = conn.EnvFolderName
+                        }.upsert_records(
                             entity_name ?? "",
                             recordsFilePath ?? p.GetJsonString("records_json"),
                             p.GetInt("max_parallelism", 0),

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
@@ -16,9 +17,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
     public class GetFlowsTool : McpToolBase
     {
+        internal const int InlineDefinitionByteLimit = 24 * 1024;
+
         private readonly IOrganizationService _orgService;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+        internal string EnvironmentLabel { get; init; }
+        internal string WorkspaceFolder { get; init; }
 
         public GetFlowsTool(IOrganizationService orgService) : this(orgService, null) { }
 
@@ -275,10 +280,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entry.CreatedOn = entity.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd");
             entry.UniqueName = NullIfEmpty(entity.GetAttributeValue<string>("uniquename"));
             entry.ModifiedBy = entity.GetAttributeValue<EntityReference>("modifiedby")?.Name;
+            string offloadHint = null;
             if (includeDefinition)
             {
                 (entry.DefinitionStatus, entry.Definition) = CloudFlowDefinition.Read(
                     entity.GetAttributeValue<string>("clientdata"), entity.GetAttributeValue<bool>("clientdataiscompressed"));
+                if (entry.Definition != null)
+                {
+                    var defJson = entry.Definition.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                    if (Encoding.UTF8.GetByteCount(defJson) > InlineDefinitionByteLimit)
+                    {
+                        var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "flows");
+                        var flowGuid = Guid.TryParse(flowId, out var parsedFlowId) ? parsedFlowId : Guid.NewGuid();
+                        var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, flowGuid, "definition.json", defJson);
+                        entry.DefinitionFilePath = filePath;
+                        entry.Definition = null;
+                        entry.DefinitionStatus = "offloaded_to_file";
+                        offloadHint = McpFileOffloadHint.InspectFile(filePath);
+                    }
+                }
             }
 
             // Get last 5 runs
@@ -293,7 +313,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
 
             var runWord = runs.Count == 1 ? "run" : "runs";
-            return Success($"{entry.Name}: detail + {runs.Count} recent {runWord}.", structured);
+            var summary = offloadHint != null
+                ? $"{entry.Name}: detail + {runs.Count} recent {runWord} (large definition written to file)."
+                : $"{entry.Name}: detail + {runs.Count} recent {runWord}.";
+            return Success(summary, structured, hint: offloadHint);
         }
 
         private CallToolResult GetRuns(string flowId, string statusFilter, int minutesAgo, int maxRecords)

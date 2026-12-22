@@ -42,6 +42,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
+        private bool? _explicitIncludeFormXml;
         internal string _envFolder = "default";
         internal string _environmentHost;
 
@@ -115,6 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'undo', 'navigation_list'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                _explicitIncludeFormXml = include_formxml;
                 var includeFormXml = include_formxml ?? (normalizedAction == "detail");
                 if (string.IsNullOrWhiteSpace(entity_name) &&
                     normalizedAction is "detail" or "update" &&
@@ -208,7 +210,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleList(string entityName, string formName, int formType, bool includeFormXml)
         {
             if (entityName != null && !string.IsNullOrWhiteSpace(formName))
-                return FindFormsByName(entityName, formName.Trim(), formType);
+                return FindFormsByName(entityName, formName.Trim(), formType, _explicitIncludeFormXml ?? true);
 
             if (formType != 0 && !ValidFormTypes.Contains(formType))
                 return Error($"form_type={formType} is not valid.", "Valid values: 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive. Use 0 or omit for all types.");
@@ -240,7 +242,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult FindFormsByName(string entityName, string formName, int formType)
+        private CallToolResult FindFormsByName(string entityName, string formName, int formType, bool includeFormXml = true)
         {
             if (formType != 0 && !ValidFormTypes.Contains(formType))
                 return Error($"form_type={formType} is not valid.", "Valid values: 2=Main, 4=Preview, 5=Mobile, 6=QuickView, 7=QuickCreate, 8=Dialog, 11=Card, 12=MainInteractive. Use 0 or omit for all types.");
@@ -260,7 +262,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (forms.Count == 1)
-                return HandleDetail(entityName, forms[0].GetAttributeValue<Guid>("formid").ToString(), "", formType);
+                return HandleDetail(entityName, forms[0].GetAttributeValue<Guid>("formid").ToString(), "", formType, includeFormXml);
 
             // Multiple matches — return list for disambiguation
             var entries = BuildFormListEntries(forms, includeFormXml: false);
@@ -505,7 +507,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 result.Status = "blocked_validation";
                 result.ValidationErrors = errors;
                 return Error($"FormXML validation failed for new form '{formName}' — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').", result);
+                    "Fix the FormXML errors and retry. Call read_instruction(name='docs://instructions_for_formxml', section='structure_reference') first (or schema://formxml via resources/read for full XSD).", result);
             }
 
             if (_options.DryRun || _context.MutationsBlocked)
@@ -637,7 +639,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (warnings.Count > 0) allIssues.AddRange(warnings);
                 return Error(
                     $"FormXML validation failed for form '{formName}' ({id}) — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').",
+                    "Fix the FormXML errors and retry. Call read_instruction(name='docs://instructions_for_formxml', section='structure_reference') first (or schema://formxml via resources/read for full XSD).",
                     new UpsertFormResult
                     {
                         Action = "update",
@@ -742,7 +744,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (warnings.Count > 0) allIssues.AddRange(warnings);
                 return Error(
                     $"FormXML validation failed for form '{formName}' ({id}) — {errors.Count} error(s). First: {errors[0]}",
-                    "Fix the FormXML errors and retry. Read schema://formxml via resources/read and call read_instruction(name='docs://instructions_for_formxml', section='structure_reference').",
+                    "Fix the FormXML errors and retry. Call read_instruction(name='docs://instructions_for_formxml', section='structure_reference') first (or schema://formxml via resources/read for full XSD).",
                     new UpsertFormResult
                     {
                         Action = "update",
