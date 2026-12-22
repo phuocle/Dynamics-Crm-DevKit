@@ -1,0 +1,22 @@
+{
+    "logicalName":  "devkit_dkfxb04currencycalc",
+    "schemaName":  "devkit_DKFXB04CurrencyCalc",
+    "displayName":  "DKFX-B04 Currency Calc",
+    "type":  "Decimal",
+    "sourceType":  "PowerFx",
+    "formulaText":  "If(Decimal(creditlimit) \u003e 0, (Decimal(creditlimit) + Decimal(revenue)) * 0.9, Decimal(v4_money))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "creditlimit",
+                                                                    "revenue",
+                                                                    "v4_money"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

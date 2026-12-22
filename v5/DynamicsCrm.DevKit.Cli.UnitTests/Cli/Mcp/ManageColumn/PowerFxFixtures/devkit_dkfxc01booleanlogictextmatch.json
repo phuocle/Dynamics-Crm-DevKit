@@ -1,0 +1,23 @@
+{
+    "logicalName":  "devkit_dkfxc01booleanlogictextmatch",
+    "schemaName":  "devkit_DKFXC01BooleanLogicTextMatch",
+    "displayName":  "DKFX-C01 Boolean Logic \u0026 Text Match",
+    "type":  "Boolean",
+    "sourceType":  "PowerFx",
+    "formulaText":  "And(Not(creditonhold), Or(StartsWith(name, \"A\"), EndsWith(name, \"Z\"), v4_integer \u003e= 10 \u0026\u0026 v4_integer \u003c= 100), !IsBlank(v4_string))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "creditonhold",
+                                                                    "name",
+                                                                    "v4_integer",
+                                                                    "v4_string"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

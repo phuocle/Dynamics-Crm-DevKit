@@ -1,0 +1,21 @@
+{
+    "logicalName":  "devkit_dkfxc02switchchoice",
+    "schemaName":  "devkit_DKFXC02SwitchChoice",
+    "displayName":  "DKFX-C02 Switch Choice",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "Switch(v4_optionset, global_v4_v4_category.\u0027100000000\u0027, \"Tier 1\", global_v4_v4_category.\u0027100000001\u0027, \"Tier 2\", If(IsBlank(sic), \"N/A\", sic))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "sic",
+                                                                    "v4_optionset"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

@@ -1,0 +1,20 @@
+{
+    "logicalName":  "devkit_dkfxb03floatpowersqrt",
+    "schemaName":  "devkit_DKFXB03FloatPowerSqrt",
+    "displayName":  "DKFX-B03 Float Power \u0026 Sqrt",
+    "type":  "Double",
+    "sourceType":  "PowerFx",
+    "formulaText":  "Sqrt(Abs(v4_decimal)) + Power(2, 3) + (v4_decimal * 10%)",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "v4_decimal"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

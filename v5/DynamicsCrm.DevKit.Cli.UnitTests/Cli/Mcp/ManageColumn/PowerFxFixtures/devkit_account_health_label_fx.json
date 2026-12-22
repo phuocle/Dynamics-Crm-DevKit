@@ -1,0 +1,23 @@
+{
+    "logicalName":  "devkit_account_health_label_fx",
+    "schemaName":  "devkit_account_health_label_fx",
+    "displayName":  "Account Health Label",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "If(IsBlank(Decimal(revenue))\u0026\u0026IsBlank(numberofemployees),\"NO DATA|\"\u0026Upper(Left(name,10))\u0026\"|Update\",Decimal(revenue)\u003e=1000000\u0026\u0026numberofemployees\u003e=500,\"T1|Rev:\"\u0026Text(Decimal(revenue),\"#\")\u0026\"|Emp:\"\u0026Text(numberofemployees,\"#\")\u0026\"|\"\u0026Text(DateDiff(createdon,Now(),TimeUnit.Days),\"#\")\u0026\"d\",Decimal(revenue)\u003e=500000,\"T2|Rev:\"\u0026Text(Decimal(revenue),\"#\")\u0026\"|\"\u0026Text(DateDiff(createdon,Now(),TimeUnit.Months),\"#\")\u0026\"mo\",Decimal(revenue)\u003e=100000,\"T3|\"\u0026Upper(name)\u0026\"|\"\u0026Text(Decimal(revenue),\"#\"),\"STD|\"\u0026Left(name,20))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "createdon",
+                                                                    "name",
+                                                                    "numberofemployees",
+                                                                    "revenue"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  true,
+                                "hasCrossTableDependencies":  false
+                            }
+}
