@@ -56,7 +56,7 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="cap">DynamicsCrm.DevKit &nbsp; / &nbsp; Đề xuất kỹ thuật · v2</div>
 <h1>Word &amp; Excel Template</h1>
 <p>AI tạo mẫu Dataverse từ file người dùng, hoặc giao phôi để người dùng tự thiết kế rồi đồng bộ lại. Đề xuất bổ sung chức năng này vào <strong>manage_assets</strong>.</p>
-<div class="meta"><span>22/12/2026</span><span>CLI · .NET 10</span><span>Đang chờ aP duyệt</span><span>Chưa thử trên Dataverse Online</span></div>
+<div class="meta"><span>22/12/2026</span><span>CLI · .NET 10</span><span>Đã chốt P1+P2+P3 · Thuần ZipArchive/XLinq</span><span>Chưa thử trên Dataverse Online</span></div>
 </header>
 <section id="s1">
 <div class="cap">01 &nbsp; / &nbsp; Trải nghiệm đề xuất</div>
@@ -98,7 +98,7 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <tr><td><code>manage_admin</code></td><td>Quản trị viên quản lý mẫu dùng chung.</td><td>Phải hỗ trợ cả mẫu cá nhân. Việc quản lý nội dung khác với cấu hình môi trường.</td></tr>
 <tr><td><code>query_data</code> / <code>execute_webapi</code></td><td>Có thể hỗ trợ đối chiếu metadata hoặc dữ liệu thô theo quyền.</td><td>Không yêu cầu AI tự chuyển Base64 qua hội thoại, xử lý file hay viết quy trình backup cho từng lần gọi.</td></tr>
 </tbody></table></div>
-<p class="sub">Đã kiểm tra <code>devkit mcp --tools</code> trên CLI cài sẵn 4.44.44.44, build 22.12.2026 15:11:34. Mã làm việc dựa trên <code>f2e7f2385</code>. Chưa thấy nhánh chuyên biệt cho hai bảng template trong CLI và test MCP. Không suy ra mọi thao tác CRUD chung đều bị chặn.</p>
+<p class="sub">Đã kiểm tra <code>devkit mcp --tools</code> trên CLI cài sẵn 4.44.44.44, build 22.12.2026 15:35:04. Mã làm việc dựa trên <code>22a21f963</code>. Chưa thấy nhánh chuyên biệt cho hai bảng template trong CLI và test MCP. Không suy ra mọi thao tác CRUD chung đều bị chặn.</p>
 </section>
 <section id="s3">
 <div class="cap">03 &nbsp; / &nbsp; Microsoft Dataverse</div>
@@ -362,7 +362,7 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 }</pre></div>
 </div>
 <div class="example" id="ex-update" data-action="update">
-<article><span class="tag blue">P2 · Chờ kiểm chứng</span><h3>Thay nội dung</h3><p>Đọc detail để lấy phiên bản. Kiểm tra nguồn và định dạng, xác nhận, sao lưu rồi cập nhật bản ghi hiện tại.</p><p><b>Đầu ra</b> &nbsp;changedFields, version mới, backupPath và verified. Có xung đột thì dừng.</p></article>
+<article><span class="tag blue">P2 · Đã chốt</span><h3>Thay nội dung</h3><p>Đọc snapshot hiện tại, kiểm tra nguồn và định dạng, xác nhận, sao lưu Envelope v2 rồi cập nhật bản ghi hiện tại.</p><p><b>Đầu ra</b> &nbsp;changedFields, version mới, backupPath và verified.</p></article>
 <div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; update</div><pre>{
   "resource": "document_template",
   "action": "update",
@@ -370,32 +370,29 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
   "payload": {
     "scope": "organization",
     "file_path": "samples/Account.docx",
-    "source_host": "org.example.com",
-    "expected_version": "4201"
+    "source_host": "org.example.com"
   }
 }</pre></div>
 </div>
 <div class="example" id="ex-delete" data-action="delete">
-<article><span class="tag wait">P3 · Có điều kiện</span><h3>Xóa có khả năng hoàn tác</h3><p>Chỉ mở sau khi đã kiểm chứng phục hồi. Kiểm tra phiên bản, quyền và phụ thuộc trước khi xác nhận xóa.</p><p><b>Đầu ra</b> &nbsp;id và backupPath. Chặn xóa khi không thể lưu đủ dữ liệu hoặc bảo toàn quyền.</p></article>
+<article><span class="tag wait">P3 · Đã chốt</span><h3>Xóa có khả năng hoàn tác</h3><p>Đọc snapshot, xác nhận, sao lưu Envelope v2 (kèm file gốc) rồi xóa bản ghi qua gateway.</p><p><b>Đầu ra</b> &nbsp;id và backupPath để hoàn tác khi cần.</p></article>
 <div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; delete</div><pre>{
   "resource": "document_template",
   "action": "delete",
   "id": "11111111-1111-4111-8111-111111111111",
   "payload": {
-    "scope": "organization",
-    "expected_version": "4202"
+    "scope": "organization"
   }
 }</pre></div>
 </div>
 <div class="example" id="ex-undo" data-action="undo">
-<article><span class="tag wait">P3 · Có điều kiện</span><h3>Hoàn tác lần cập nhật</h3><p>Dùng backupPath do update trả về. Đối chiếu host, scope, ID, hash và phiên bản sau lần ghi. Với undo delete, bỏ expected_version.</p><p><b>Đầu ra</b> &nbsp;id, restoredAction và verified. Không ghi đè phiên bản mới hơn.</p></article>
+<article><span class="tag wait">P3 · Đã chốt</span><h3>Hoàn tác update hoặc delete</h3><p>Dùng backupPath (.meta.json) do update hoặc delete trả về. Đối chiếu host, scope, ID và SHA-256 trước khi khôi phục.</p><p><b>Đầu ra</b> &nbsp;id, restoredAction và verified. Undo delete ưu tiên giữ GUID gốc.</p></article>
 <div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; undo</div><pre>{
   "resource": "document_template",
   "action": "undo",
   "payload": {
     "scope": "organization",
-    "backup_path": ".devkit/default/document_template/organization/backups/11111111111141118111111111111111-20261222143000-update.meta.json",
-    "expected_version": "4202"
+    "backup_path": ".devkit/default/document_template/organization/backups/11111111111141118111111111111111-20261222143000-update.meta.json"
   }
 }</pre></div>
 </div>
@@ -417,7 +414,7 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="box"><span class="tag blue">Lượt 2 · Nhận lại</span><h3>“Đồng bộ bản tôi vừa sửa.”</h3><p>AI kiểm tra file mới với manifest và cấu trúc gốc. File sau sửa thường có hash khác. Không dùng tên file hoặc hash đơn lẻ để chọn bản ghi.</p><div class="check">Phôi mới dùng create. Mẫu đã lưu dùng update theo ID và phiên bản lúc tải. ID của phôi tham khảo không phải đích cần ghi.</div></div></div>
 <h2>Các trường hợp phải dừng</h2>
 <div class="scroll"><table><thead><tr><th>Tình huống</th><th>Ứng xử đề xuất</th></tr></thead><tbody>
-<tr><td>Không rõ nguồn hoặc khác host</td><td>Validate báo cảnh báo. Chặn upload cho đến khi có nguồn khớp. Manifest và khai báo giúp tránh nhầm môi trường, không chứng minh xuất xứ tuyệt đối.</td></tr>
+<tr><td>Khác host hoặc không rõ nguồn</td><td>Chặn cứng khi <code>mismatch</code> (khác org). Khi <code>unknown</code> (file tải tay không có manifest/`source_host`), cho phép upload kèm cảnh báo.</td></tr>
 <tr><td>File hỏng hoặc không an toàn</td><td>So đuôi, MIME, ZIP và main part. Chặn macro, XML chứa DTD, đường dẫn thoát workspace hoặc gói vượt ngưỡng. Không chạy Office hay truy cập liên kết ngoài.</td></tr>
 <tr><td>Thiếu mapping</td><td>File thường là đầu vào hợp lệ cho AI thiết kế. Có thể giao phôi chưa điền cho người dùng. Chặn upload bản cuối nếu còn thiếu binding hoặc không nhận diện được liên kết Excel.</td></tr>
 <tr><td>Đang ở dry-run</td><td>Trả kế hoạch. Không tạo file nháp, file tải về, backup, yêu cầu xác nhận hoặc ghi dữ liệu. Chỉ dùng chính sách lúc khởi động.</td></tr>
@@ -435,13 +432,13 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="scroll"><table><thead><tr><th>Vị trí</th><th>Việc cần làm</th></tr></thead><tbody>
 <tr><td>ManageAssetsTool</td><td>Mở guard, thêm nhánh và whitelist theo action trước đoạn suy ID từ name và nhánh mặc định report. Giữ nguyên chữ ký và hành vi RDL.</td></tr>
 <tr><td>McpInputSchemaEnricher</td><td>Thêm resource, inspect, generate, validate và các key riêng. Scope bắt buộc trong nhánh template, tránh thay required của cả tool.</td></tr>
-<tr><td>McpToolInvocation</td><td>Dùng cơ chế chọn env hiện có. Truyền OrgServiceAsync, Options, Context, EnvironmentHost và EnvFolderName vào worker.</td></tr>
+<tr><td>McpToolInvocation</td><td>Dùng cơ chế chọn env hiện có. Truyền OrgServiceAsync, Metadata, Options, Context, EnvironmentHost và EnvFolderName vào worker; bắt lỗi nghiệp vụ/SDK bên trong callback để tránh bị bắt chung thành lỗi kết nối.</td></tr>
 <tr><td>Thiết kế file</td><td>OfficeLayoutInspector nhận diện vị trí, TemplateSourceResolver chọn nguồn, WordTemplateBuilder và ExcelTemplateBuilder tạo mẫu, TemplateArtifactWriter lưu cặp file và manifest. Tất cả là helper nội bộ đề xuất.</td></tr>
 <tr><td>Worker và helper</td><td>Đọc bằng ColumnSet tường minh, kiểm tra gói Office, lưu file qua DevKitWorkspaceHelper. Dùng InteractiveConfirmation, McpUndoPipeline và DataverseMutationExecutor cho các pha ghi.</td></tr>
 <tr><td>read_instruction</td><td>Nhúng guide <code>instructions_for_manage_document_template.md</code>, đăng ký GuideEntries và quảng bá các mục actions, local_files, word, excel. Số guide tăng một, số tool giữ nguyên.</td></tr>
 <tr><td>Kiểm thử hồi quy</td><td>Phase2RouterTests, McpInputSchemaEnricherTests, ReadInstructionToolTests, DryRunGatewayContractTests và test riêng cho file, SDK, backup. Kiểm tra CLI đã cài bằng <code>devkit mcp --tools</code>.</td></tr>
 </tbody></table></div>
-<p class="sub">Không sửa DisabledToolSet hoặc ToolResourceMap cho worker. Giữ nguyên đường CRUD chung và Web API trong P1. Nếu aP muốn bắt buộc mọi lệnh ghi đi qua nhánh chuyên biệt, cần đánh giá tương thích riêng sau khi hỗ trợ đủ thao tác.</p>
+<p class="sub">Không sửa DisabledToolSet hoặc ToolResourceMap cho worker. Đã thêm <code>documenttemplate</code> và <code>personaldocumenttemplate</code> vào <code>ProtectedSystemTables</code> để chuyển hướng ghi/xóa chung qua <code>manage_assets(resource='document_template')</code>.</p>
 </section>
 <section id="s8">
 <div class="cap">08 &nbsp; / &nbsp; Điều kiện phát hành</div>
