@@ -26,6 +26,9 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 .cards tbody tr td:last-child{padding-bottom:16px}
 .cards td:not(:first-child)::before{content:attr(data-label);display:block;font-weight:650;font-size:13px;color:var(--teal);margin-bottom:3px}
 }
+.sample{background:#f7f9fb;border:1px solid var(--line);border-radius:8px;min-width:0;padding:17px;overflow-wrap:anywhere}.sample h3,.sample table{margin:13px 0}.sample table{font-size:14px;background:white}.sample td,.sample th{padding:7px}.sample td:last-child,.sample th:last-child{text-align:right}.plan{margin:14px 0}.plan li+li{margin-top:10px}.box .row{grid-template-columns:repeat(2,minmax(0,1fr))}.box+.box{min-width:0}
+@media(max-width:760px){.box .row{grid-template-columns:1fr}.sample{padding:10px}}
+@media print{.box.word,.box.excel{break-inside:auto!important}.sample,.plan li{break-inside:avoid}.box .row{display:grid;grid-template-columns:1fr 1fr}.sample{padding:9px}}
 @page{size:A4;margin:15mm}
 @media print{html{scroll-padding:0}body{background:white;font-size:10pt;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}.shell{display:block;padding:0}aside,.controls,footer{display:none}header{padding:22px}header h1{font-size:30px}header p,.lead{font-size:11pt}.row,.row.three{display:block}.box{margin-bottom:10px}.example[hidden],.example{display:grid!important;grid-template-columns:1fr 1fr;break-inside:avoid;border-bottom:1px solid var(--line)}.console,.example article{padding:12px}.console{background:#f2f6f8;color:#123}.console .cap{color:#264b5b}.inspect,.scroll{overflow:visible;border:0}.scroll table{min-width:0}h2,h3,.cap{break-after:avoid}tr,.box,.call,.flow,.links li{break-inside:avoid}td,th{padding:7px}table,.box p,.box li,.call,.example p,.console,.links span{font-size:9.5pt}section{padding:18px 0}.flow{display:flex}.step{padding:10px}.step b{font-size:13px}.step span{font-size:12px}a{color:#154b66}}
 </style>
@@ -36,12 +39,12 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="brand"><span class="mark">DK</span> DevKit MCP</div>
 <div class="cap">Review · aP</div>
 <nav aria-label="Mục lục">
-<a href="#s1"><span>01</span>Đề xuất</a>
+<a href="#s1"><span>01</span>Hai kịch bản</a>
 <a href="#s2"><span>02</span>Chọn tool</a>
 <a href="#s3"><span>03</span>Dữ liệu Dataverse</a>
-<a href="#s4"><span>04</span>Word và Excel</a>
+<a href="#s4"><span>04</span>AI tạo mẫu</a>
 <a href="#s5"><span>05</span>Hợp đồng MCP</a>
-<a href="#s6"><span>06</span>An toàn khi ghi</a>
+<a href="#s6"><span>06</span>Nhận file và ghi</a>
 <a href="#s7"><span>07</span>Thiết kế trong CLI</a>
 <a href="#s8"><span>08</span>Tiêu chí duyệt</a>
 <a href="#s9"><span>09</span>Nguồn đối chiếu</a>
@@ -50,27 +53,39 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 </aside>
 <main>
 <header id="top">
-<div class="cap">DynamicsCrm.DevKit &nbsp; / &nbsp; Đề xuất kỹ thuật</div>
+<div class="cap">DynamicsCrm.DevKit &nbsp; / &nbsp; Đề xuất kỹ thuật · v2</div>
 <h1>Word &amp; Excel Template</h1>
-<p>Thêm <code>resource="document_template"</code> vào <strong>manage_assets</strong> để quản lý mẫu Dataverse của tổ chức và cá nhân. Giữ nguyên catalog 14 tool.</p>
+<p>AI tạo mẫu Dataverse từ file người dùng, hoặc giao phôi để người dùng tự thiết kế rồi đồng bộ lại. Đề xuất bổ sung chức năng này vào <strong>manage_assets</strong>.</p>
 <div class="meta"><span>22/12/2026</span><span>CLI · .NET 10</span><span>Đang chờ aP duyệt</span><span>Chưa thử trên Dataverse Online</span></div>
 </header>
 <section id="s1">
-<div class="cap">01 &nbsp; / &nbsp; Quyết định sản phẩm</div>
-<h2>Bắt đầu từ mẫu đã có trong Dataverse</h2>
-<p class="lead">Ví dụ, aP muốn sửa biểu mẫu Word của Account. AI tìm đúng mẫu, tải file gốc về workspace, kiểm tra bản đã sửa và chỉ cập nhật sau khi có bản sao lưu. Mẫu Excel đi qua cùng quy trình, với bộ kiểm tra riêng.</p>
-<div class="flow" aria-label="Quy trình quản lý mẫu">
-<div class="step"><b>1 · Chọn mẫu</b><span>list → detail</span></div><span class="arr">→</span>
-<div class="step"><b>2 · Tải file gốc</b><span>download</span></div><span class="arr">→</span>
-<div class="step"><b>3 · Sửa và kiểm tra</b><span>Office → validate</span></div><span class="arr">→</span>
-<div class="step"><b>4 · Cập nhật</b><span>backup → update → đọc lại</span></div>
+<div class="cap">01 &nbsp; / &nbsp; Trải nghiệm đề xuất</div>
+<h2>Người dùng đưa file hoặc yêu cầu phôi</h2>
+<p class="lead">Mục tiêu là để AI xử lý từ yêu cầu đến file dùng được. Với đầu vào rõ ràng, người dùng không phải tự tra tên trường, viết XML hay lấy GUID. AI chỉ hỏi khi có lựa chọn nghiệp vụ hoặc quyền chưa rõ.</p>
+<div class="row">
+<article class="box word"><span class="tag blue">A · AI thiết kế</span>
+<h3>“Làm mẫu Account theo file này và đưa lên môi trường.”</h3>
+<p>Người dùng gửi DOCX hoặc XLSX thường. AI đọc bố cục, ghép các vị trí với trường thật, tạo mẫu trên bản sao, kiểm tra và đồng bộ.</p>
+<div class="check"><b>Người dùng nhận</b> &nbsp; File đã gắn trường, ID sau khi ghi và kết quả dùng thử. Nếu chỉ yêu cầu làm file, AI dừng ở bản nháp.</div></article>
+<article class="box excel"><span class="tag">B · Người dùng thiết kế</span>
+<h3>“Tải cho tôi phôi Account để tôi tự chỉnh.”</h3>
+<p>AI chuẩn bị phôi Word có XML Mapping hoặc Excel có cột đã liên kết. Người dùng tải về, chỉnh bằng Office, gửi lại và nói “Đồng bộ file này”.</p>
+<div class="check"><b>Người dùng nhận</b> &nbsp; Lượt đầu có đường dẫn hoặc file đính kèm. Lượt sau có xác nhận tạo mới hoặc cập nhật đúng bản cũ.</div></article>
 </div>
-<div class="row three">
-<article class="box"><span class="tag">P1 · Ưu tiên</span><h3>Đọc và kiểm tra</h3><p>Liệt kê, xem chi tiết, tải bản gốc và kiểm tra file cục bộ cho cả hai loại mẫu, ở cả hai phạm vi.</p></article>
-<article class="box"><span class="tag blue">P2 · Cần thử Online</span><h3>Tạo và cập nhật</h3><p>Đăng ký phôi từ đúng môi trường hoặc cập nhật mẫu theo GUID. Đọc lại và kiểm tra mẫu dùng được trong ứng dụng.</p></article>
-<article class="box"><span class="tag wait">P3 · Có điều kiện</span><h3>Khôi phục và xóa</h3><p>Ưu tiên hoàn tác cập nhật. Chỉ mở xóa khi phục hồi được ID, chủ sở hữu, quyền và nội dung liên quan.</p></article>
+<div class="flow" aria-label="Quy trình AI điều phối">
+<div class="step"><b>1 · Hiểu yêu cầu</b><span>File, bảng, phạm vi</span></div><span class="arr">→</span>
+<div class="step"><b>2 · Tạo mẫu</b><span>Phôi và liên kết trường</span></div><span class="arr">→</span>
+<div class="step"><b>3 · Kiểm tra</b><span>Bố cục, dữ liệu, nguồn</span></div><span class="arr">→</span>
+<div class="step"><b>4 · Đồng bộ</b><span>Ghi, đọc lại, xuất thử</span></div>
 </div>
-<div class="call"><strong>Điểm cần aP duyệt</strong> &nbsp; Dùng một resource cho cả Word và Excel, bắt buộc chỉ rõ scope, triển khai P1 trước. Để việc tạo tài liệu đã điền dữ liệu từ một record và việc tạo phôi mới bằng mã sang nghiên cứu riêng.</div>
+<div class="call"><strong>Kiến nghị cho aP</strong> &nbsp; Mở rộng <code>manage_assets</code> với <code>resource="document_template"</code>. Thêm hai action <code>inspect</code> và <code>generate</code> cho file. Giữ 14 tool. Ưu tiên hoàn thành A và B cho cả Word và Excel trước khi mở xóa và hoàn tác.</div>
+<h3 style="margin-top:26px">Mức tự động hóa có thể kỳ vọng</h3>
+<div class="scroll"><table><thead><tr><th>Đầu vào</th><th>Word</th><th>Excel</th></tr></thead><tbody>
+<tr><td>File thiết kế thường</td><td>Giữ DOCX làm gốc, gắn trường tại vị trí xác định được. Mở đầu bằng văn bản và bảng đơn giản.</td><td>Giữ phôi Dataverse làm gốc, đưa thiết kế và công thức vào. Cần xác nhận riêng pivot, biểu đồ và liên kết ngoài.</td></tr>
+<tr><td>Chưa có mẫu nào trong org</td><td><span class="tag blue">Có tiền lệ</span> Thử dựng phôi từ metadata của org đích. Có thể dùng phôi tải từ UI làm phương án dự phòng.</td><td><span class="tag wait">Cần phôi chuẩn</span> Ưu tiên AI lấy phôi từ UI được phép. Hướng tự sinh hoàn toàn từ metadata vẫn cần thực nghiệm.</td></tr>
+<tr><td>File trả lại đã liên kết</td><td colspan="1">Kiểm tra control và trường, bỏ qua khâu thiết kế lại khi đã đúng.</td><td>So cột, mapping và công thức với bản gốc. Nếu còn nguyên thì đồng bộ trực tiếp.</td></tr>
+</tbody></table></div>
+<p class="sub">Các mức trên là đề xuất kỹ thuật. Chưa triển khai hoặc xác minh trên môi trường thật. <a href="#s4">Xem bằng chứng và các giới hạn</a> · <a href="#s5">Xem 14 ví dụ JSON</a></p>
 </section>
 <section id="s2">
 <div class="cap">02 &nbsp; / &nbsp; Phân công trách nhiệm</div>
@@ -83,7 +98,7 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <tr><td><code>manage_admin</code></td><td>Quản trị viên quản lý mẫu dùng chung.</td><td>Phải hỗ trợ cả mẫu cá nhân. Việc quản lý nội dung khác với cấu hình môi trường.</td></tr>
 <tr><td><code>query_data</code> / <code>execute_webapi</code></td><td>Có thể hỗ trợ đối chiếu metadata hoặc dữ liệu thô theo quyền.</td><td>Không yêu cầu AI tự chuyển Base64 qua hội thoại, xử lý file hay viết quy trình backup cho từng lần gọi.</td></tr>
 </tbody></table></div>
-<p class="sub">Đã kiểm tra <code>devkit mcp --tools</code> trên CLI cài sẵn 4.44.44.44, build 22.12.2026 13:37:21. Mã làm việc dựa trên <code>0e47a73e5</code> có thay đổi cục bộ. Chưa thấy nhánh chuyên biệt cho hai bảng template trong CLI và test MCP. Không suy ra mọi thao tác CRUD chung đều bị chặn.</p>
+<p class="sub">Đã kiểm tra <code>devkit mcp --tools</code> trên CLI cài sẵn 4.44.44.44, build 22.12.2026 15:11:34. Mã làm việc dựa trên <code>f2e7f2385</code>. Chưa thấy nhánh chuyên biệt cho hai bảng template trong CLI và test MCP. Không suy ra mọi thao tác CRUD chung đều bị chặn.</p>
 </section>
 <section id="s3">
 <div class="cap">03 &nbsp; / &nbsp; Microsoft Dataverse</div>
@@ -106,25 +121,179 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="call alert"><strong>Giới hạn của bằng chứng.</strong> Danh mục Online có Create, Update, Delete và Retrieve. Danh mục này chưa chứng minh mọi trường đều được ghi ở cả hai thao tác, hay một file tải lên có thể điền dữ liệu đúng. Ví dụ Base64 của Microsoft dành cho on-premises. Cần thử trên Online trước khi mở P2.</div>
 </section>
 <section id="s4">
-<div class="cap">04 &nbsp; / &nbsp; Hai định dạng Office</div>
-<h2>Thế nào là một template dùng được?</h2>
-<p class="lead">Một file mở được trong Word hoặc Excel mới qua phần kiểm tra cấu trúc. Cần chạy từ ứng dụng với dữ liệu mới để chứng minh liên kết Dataverse còn đúng.</p>
+<div class="cap">04 &nbsp; / &nbsp; Thiết kế mẫu bằng AI</div>
+<h2>Từ file người dùng đến dữ liệu động</h2>
+<p class="lead">Ví dụ minh họa dưới đây dùng Account. AI chọn trường theo ý nghĩa nghiệp vụ. DevKit chịu trách nhiệm gắn liên kết kỹ thuật, lưu file và xác minh cấu trúc.</p>
+<div class="box word">
+<div class="doc"><span class="icon">W</span><div><h3>Word · Giữ bố cục, thay đúng vị trí</h3><div class="sub">A-W · Người dùng gửi biểu mẫu DOCX</div></div></div>
 <div class="row">
-<article class="box word"><div class="doc"><span class="icon">W</span><div><h3>Word · .docx</h3><div class="sub">Biểu mẫu cho một bản ghi</div></div></div>
-<ol><li>Tải phôi từ Dataverse, chọn bảng Account và quan hệ đến Contact.</li><li>Trong Word, dùng Developer → XML Mapping Pane. Chọn schema bắt đầu bằng <code>urn:microsoft-crm/document-template/</code>. Gắn tên vào Plain Text hoặc ảnh vào Picture.</li><li>Đặt dòng Contact trong vùng Repeating. Microsoft nêu tối đa <strong>100 bản ghi liên quan cho mỗi quan hệ</strong>.</li><li>Kiểm tra main part <code>word/document.xml</code>, custom XML, content controls và data binding. Giữ nguyên mapping khi sửa bố cục.</li></ol>
-<div class="check"><b>Thử nghiệm đạt</b> khi tên Account thay đổi theo record và bảng Contact hiển thị đúng 0, 1, 2 dòng dữ liệu thử. <a href="https://learn.microsoft.com/en-us/power-platform/admin/using-word-templates-dynamics-365">Hướng dẫn Word</a></div></article>
-<article class="box excel"><div class="doc"><span class="icon">X</span><div><h3>Excel · .xlsx</h3><div class="sub">Phân tích danh sách bản ghi</div></div></div>
-<ol><li>Chọn bảng, view và cột cần phân tích. Microsoft nêu tối đa <strong>50 bản ghi mẫu khi tạo template</strong>. Con số này không mô tả số dòng xuất khi dùng mẫu.</li><li>Chỉnh bằng Excel desktop. Ưu tiên tham chiếu tên cột hoặc vùng dữ liệu, đặt phần phân tích ở sheet riêng.</li><li>Kiểm tra <code>xl/workbook.xml</code>, quan hệ đến sheet, bảng, cột, defined names và liên kết ngoài.</li><li>Kiểm tra cả sheet ẩn và pivot cache. Dữ liệu mẫu có thể còn hiện với người ít quyền.</li></ol>
-<div class="check"><b>Thử nghiệm đạt</b> khi dữ liệu mới theo view xuất hiện đúng cột, công thức vẫn hoạt động và không lộ dữ liệu mẫu. <a href="https://learn.microsoft.com/en-us/power-platform/admin/analyze-your-data-with-excel-templates">Hướng dẫn Excel</a></div></article>
+<div class="sample"><div class="cap">Bản người dùng</div><h3>Thông tin khách hàng</h3><p>Tên công ty &nbsp; <b>Minh An</b><br>Điện thoại &nbsp; <b>028 0000 0000</b><br>Liên hệ chính &nbsp; <b>Nguyễn An</b></p></div>
+<div class="sample"><div class="cap">Bản AI gắn trường</div><h3>Thông tin khách hàng</h3><p>Tên công ty &nbsp; <code>name</code><br>Điện thoại &nbsp; <code>telephone1</code><br>Liên hệ chính &nbsp; <code>fullname</code> qua N:1</p></div>
 </div>
-<div class="call alert"><strong>Không chuyển mẫu giữa các môi trường.</strong> Microsoft giới hạn cả hai định dạng trong môi trường đã tải phôi. Nếu cần cùng thiết kế ở UAT và PROD, tải phôi riêng tại từng nơi, dựng lại phần trình bày và kiểm tra binding tại chỗ. Không coi backup là gói triển khai solution.</div>
+<p>Chữ trong khung là cách minh họa mapping. Trong file thật, mỗi vị trí có Content Control trỏ đến một nút XML. AI giữ logo, tiêu đề và phần chữ cố định. Nếu “địa chỉ” có thể là địa chỉ đầy đủ hoặc chỉ dòng 1, AI hỏi một lần trước khi ghi.</p>
+<ol class="plan"><li><b>Nhận diện vị trí.</b> DevKit trả mã cho từng ô hoặc đoạn. AI chọn trường từ metadata. Hai chỗ cùng ghi “Minh An” có thể có ý nghĩa khác nhau, không thay đồng loạt.</li>
+<li><b>Tạo cây dữ liệu.</b> Lấy tên bảng, mã bảng thật và quan hệ đã chọn. Dựng Custom XML Part và liên kết với phần thuộc tính chứa ID. Giữ các phần XML khác của tài liệu.</li>
+<li><b>Gắn trường.</b> Với text hoặc ảnh, dùng Plain Text hoặc Picture. Đối chiếu ID, namespace và XPath. Với danh sách Contact, lặp hàng dữ liệu theo quan hệ 1:N, giữ tiêu đề ngoài vùng lặp. Microsoft nêu giới hạn 100 bản ghi liên quan cho mỗi quan hệ.</li>
+<li><b>Thử kết quả.</b> Dùng hai Account tên khác nhau và 0, 1, 2 Contact. Phải thấy hai tên Contact khác nhau, tránh lỗi lặp cùng dòng đầu. Kiểm cả logo, ngắt trang và chữ mẫu còn sót.</li></ol>
+<div class="check"><b>B-W · Khi chỉ xin phôi</b> &nbsp; Dừng sau khi tạo DOCX có schema trong XML Mapping Pane. Chưa cần control. Người dùng chỉnh trong Word, gửi lại, AI kiểm XPath trước khi đăng ký mẫu.</div>
+<div class="refs"><a class="ref" href="https://learn.microsoft.com/en-us/power-platform/admin/using-word-templates-dynamics-365">Microsoft · Word Template ↗</a><a class="ref" href="https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.databinding">DataBinding ↗</a><a class="ref" href="https://learn.microsoft.com/en-us/office/client-developer/word/content-controls-in-word">Repeating Section ↗</a><a class="ref" href="https://github.com/jyin191/WordTempalateManager/blob/afc08c493bb140710d5b2a32291dccfbe1f2e8dc/WordTemplateManager/TemplateService.cs#L185-L235">Mã tham khảo · tạo phôi ↗</a></div>
+</div>
+<div class="box excel" style="margin-top:20px">
+<div class="doc"><span class="icon">X</span><div><h3>Excel · Giữ liên kết cột, đưa thiết kế vào phôi</h3><div class="sub">A-X · Người dùng gửi workbook có báo cáo doanh thu</div></div></div>
+<p><b>View lúc xuất quyết định các dòng dữ liệu. Template quyết định các cột.</b> Vì vậy không thể dùng vài dòng mẫu và công thức tính đúng trong file gốc làm bằng chứng mẫu hoạt động trong Dataverse.</p>
+<div class="row">
+<div class="sample"><div class="cap">Tạo từ view V1</div><table><thead><tr><th>Mã</th><th>Account</th><th>Doanh thu</th></tr></thead><tbody><tr><td>001</td><td>Minh An</td><td>100</td></tr><tr><td>002</td><td>Hải Hà</td><td>200</td></tr></tbody></table><p><b>Tổng mẫu &nbsp; 300</b></p></div>
+<div class="sample"><div class="cap">Xuất thử từ view V2</div><table><thead><tr><th>Mã</th><th>Account</th><th>Doanh thu</th></tr></thead><tbody><tr><td>003</td><td>An Phú</td><td>450</td></tr></tbody></table><p><b>Tổng phải đổi thành &nbsp; 450</b></p><p class="sub">Ba cột của template được giữ.</p></div>
+</div>
+<ol class="plan"><li><b>Chọn đúng nguồn.</b> AI lấy định nghĩa view, thứ tự cột, kiểu và nhãn. Mã tài khoản cần giữ số 0 ở đầu. Cột tính toán tách khỏi cột Dataverse.</li>
+<li><b>Đọc liên kết thực.</b> Kiểm tra workbook, bảng, cột và sheet ẩn. Một số phiên bản được cộng đồng ghi nhận có chuỗi mapping tại A1 trên sheet <code>veryHidden</code>. Đây là dấu hiệu để kiểm tra, không phải định dạng Microsoft cam kết.</li>
+<li><b>Ghép bố cục.</b> Dùng phôi phù hợp tại org đích. Giữ sheet dữ liệu, đưa công thức và thiết kế lên sheet phân tích. Ưu tiên tham chiếu bằng tên bảng và cột. Nếu chưa bảo toàn được pivot, biểu đồ hoặc công thức phức tạp thì nêu rõ trước khi ghi.</li>
+<li><b>Kiểm tra quyền.</b> Phôi UI có thể chứa đến 50 dòng mẫu khi tạo. Kiểm tra cả sheet ẩn, chuỗi dùng chung và bộ nhớ đệm pivot. Dùng dữ liệu giả và tài khoản ít quyền để kiểm tra. Không giới hạn công thức ở 50 dòng.</li></ol>
+<div class="check"><b>B-X · Khi chỉ xin phôi</b> &nbsp; AI chọn view và cột, trả XLSX có mapping, không kèm dữ liệu nhạy cảm. Khi người dùng gửi lại file, xác minh các cột và công thức. Cột đã bị xóa hoặc đổi tên sai thì báo rõ vị trí.</div>
+<div class="refs"><a class="ref" href="https://learn.microsoft.com/en-us/power-platform/admin/analyze-your-data-with-excel-templates">Microsoft · Excel Template ↗</a><a class="ref" href="https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-tables">SpreadsheetML ↗</a><a class="ref" href="https://community.dynamics.com/blogs/post/?postid=a211b164-ee52-4c16-8a54-8b457b985539">Dấu hiệu sheet ẩn ↗</a><a class="ref" href="https://blog.magnetismsolutions.com/blog/rozmillar/2022/01/19/add-additional-fields-to-dynamics-crm-365-excel-template">Ghép báo cáo vào phôi mới ↗</a></div>
+</div>
+<h3 style="margin-top:26px">Nếu môi trường chưa có template nào?</h3>
+<p>Microsoft hướng dẫn tải phôi từ giao diện. Khi đối chiếu danh mục <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/actions?view=dataverse-latest">Actions</a> và <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/functions?view=dataverse-latest">Functions</a>, mình chưa xác định được API công khai tạo phôi Word hoặc Excel tương đương. <code>InstantiateTemplate</code> dành cho email. Không dựa vào endpoint nội bộ của trình duyệt.</p>
+<div class="row">
+<div class="box"><span class="tag blue">Word · Thử dựng trực tiếp</span><h3>Có hướng làm từ metadata</h3><p>Dự án <a href="https://github.com/jyin191/WordTempalateManager/blob/afc08c493bb140710d5b2a32291dccfbe1f2e8dc/WordTemplateManager/TemplateService.cs#L400-L430">Word Template Manager</a> có mã dựng cây XML theo bảng và quan hệ. Đây là bằng chứng về cách tạo phôi. Việc hiểu một DOCX tùy ý và gắn đúng trường vẫn cần DevKit xử lý và kiểm thử riêng.</p></div>
+<div class="box"><span class="tag wait">Excel · Lấy phôi chuẩn trước</span><h3>Hai đường cần thử riêng</h3><p>Ưu tiên để AI tải phôi chuẩn qua UI trong phiên được cấp quyền. Song song, đối chiếu nhiều workbook chỉ khác một yếu tố rồi thử dựng từ metadata khi không có cache. Chỉ mở đường thứ hai sau khi xuất dữ liệu thành công.</p></div>
+</div>
+<div class="call alert"><b>Giới hạn tự động hóa.</b> Khi bộ sinh chưa được kiểm chứng, AI cần phôi tương thích cùng môi trường. Nếu client không có trình duyệt được cấp quyền và không có phôi, AI phải xin một phôi ban đầu. Microsoft không hỗ trợ chuyển template giữa các môi trường. Không đổi GUID để tái sử dụng mẫu từ org khác.</div>
 </section>
 <section id="s5">
 <div class="cap">05 &nbsp; / &nbsp; Hợp đồng đề xuất</div>
 <h2>Xem từng lời gọi <code>manage_assets</code></h2>
-<p class="lead">Chọn action để xem JSON và kết quả dự kiến. Các ví dụ độc lập, chỉ để review. Trang này không kết nối Dataverse. Bản in hiển thị cả tám ví dụ.</p>
+<p class="lead">Chọn ví dụ để xem JSON và kết quả dự kiến. Bốn nút Word và Excel cùng dùng action generate với hai chế độ blank và compose. Các ví dụ độc lập, chỉ để review. Trang này không kết nối Dataverse. Bản in hiển thị cả 14 ví dụ.</p>
 <div class="inspect">
 <div class="controls" role="group" aria-label="Chọn ví dụ" hidden></div>
+<div class="example" id="ex-author-0" data-action="inspect">
+<article><span class="tag ">P1 · Tạo và kiểm tra file</span><h3>Đọc bố cục Word</h3><p>AI nhận file thường và cần xác định vị trí điền. Inspect trả mã vị trí cùng nhãn ngắn, không trả nội dung khách hàng.</p><p><b>Đầu ra</b> &nbsp;fileKind, inputSha256, anchors, issues. Dùng hash và mã vị trí cho lần generate kế tiếp.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; inspect</div><pre>{
+  "resource": "document_template",
+  "action": "inspect",
+  "payload": {
+    "scope": "organization",
+    "document_type": "word",
+    "file_path": "in/Account.docx"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-author-1" data-action="Word · AI">
+<article><span class="tag ">P1 · Tạo và kiểm tra file</span><h3>Biến DOCX thành mẫu Account</h3><p>Ví dụ hai vị trí do inspect phát hiện. W01 là tên công ty, W02 là điện thoại. AI chỉ định trường. DevKit tạo control và binding trên bản sao.</p><p><b>Đầu ra</b> &nbsp;filePath, sourcePath, mappingReport, readyForUpload. Chuỗi a minh họa hash phải thay.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; generate</div><pre>{
+  "resource": "document_template",
+  "action": "generate",
+  "payload": {
+    "scope": "organization",
+    "document_type": "word",
+    "entity_name": "account",
+    "language_code": 1033,
+    "mode": "compose",
+    "file_path": "in/Account.docx",
+    "input_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "mappings": [
+      {
+        "anchor": "W01",
+        "field": "name"
+      },
+      {
+        "anchor": "W02",
+        "field": "telephone1"
+      }
+    ]
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-author-2" data-action="Word · phôi">
+<article><span class="tag ">P1 · Tạo và kiểm tra file</span><h3>Tạo phôi Word cho người dùng</h3><p>Chọn bảng Account trong môi trường đích. Không cần GUID của một template đã lưu. Nếu bộ sinh local chưa đạt kiểm chứng, dùng phôi UI cùng môi trường.</p><p><b>Đầu ra</b> &nbsp;File DOCX có XML Mapping Pane, chưa cần gắn các ô dữ liệu. Chưa ghi Dataverse.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; generate</div><pre>{
+  "resource": "document_template",
+  "action": "generate",
+  "payload": {
+    "scope": "organization",
+    "document_type": "word",
+    "entity_name": "account",
+    "language_code": 1033,
+    "mode": "blank"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-author-3" data-action="Excel · AI">
+<article><span class="tag ">P1 · Tạo và kiểm tra file</span><h3>Tạo báo cáo từ workbook thường</h3><p>Layout người dùng có ba cột. Dùng phôi chuẩn cùng môi trường làm gốc và giữ liên kết cột. Bảng dữ liệu hiển thị theo view lúc xuất.</p><p><b>Đầu ra</b> &nbsp;File Excel mới, các cột đã ghép và danh sách thành phần chưa bảo toàn. Chuỗi b là hash minh họa.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; generate</div><pre>{
+  "resource": "document_template",
+  "action": "generate",
+  "payload": {
+    "scope": "personal",
+    "document_type": "excel",
+    "entity_name": "account",
+    "language_code": 1033,
+    "view_id": "22222222-2222-4222-8222-222222222222",
+    "is_personal_view": false,
+    "columns": [
+      "accountnumber",
+      "name",
+      "revenue"
+    ],
+    "mode": "compose",
+    "seed_path": "native/Account.xlsx",
+    "source_host": "org.example.com",
+    "file_path": "in/Account.xlsx",
+    "input_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "mappings": [
+      {
+        "anchor": "X01",
+        "field": "accountnumber"
+      },
+      {
+        "anchor": "X02",
+        "field": "name"
+      },
+      {
+        "anchor": "X03",
+        "field": "revenue"
+      }
+    ]
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-author-4" data-action="Excel · phôi">
+<article><span class="tag ">P1 · Tạo và kiểm tra file</span><h3>Trả phôi Excel cho người dùng</h3><p>Chọn view hệ thống cho một template cá nhân. Không có seed_path thì AI ưu tiên phôi tương thích đã kiểm tra. Nếu thiếu, lấy qua UI được phép hoặc báo cần phôi.</p><p><b>Đầu ra</b> &nbsp;Đường dẫn XLSX cùng manifest nguồn. Không tự đưa dữ liệu khách hàng vào workbook.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; generate</div><pre>{
+  "resource": "document_template",
+  "action": "generate",
+  "payload": {
+    "scope": "personal",
+    "document_type": "excel",
+    "entity_name": "account",
+    "language_code": 1033,
+    "view_id": "22222222-2222-4222-8222-222222222222",
+    "is_personal_view": false,
+    "columns": [
+      "accountnumber",
+      "name",
+      "revenue"
+    ],
+    "mode": "blank"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-author-5" data-action="Đồng bộ Excel">
+<article><span class="tag blue">P2 · Ghi sau khi kiểm chứng</span><h3>Nhận lại XLSX người dùng đã sửa</h3><p>Đây là bước cuối sau inspect, đối chiếu manifest và validate. Phôi vừa tạo chưa có ID đích nên dùng create. Nếu sửa mẫu đã lưu, dùng update với ID và version từ lúc tải.</p><p><b>Đầu ra</b> &nbsp;Đọc lại ID, version và trạng thái. Thử xuất trên hai view trước khi báo dùng được.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; create</div><pre>{
+  "resource": "document_template",
+  "action": "create",
+  "name": "DKTPL Account Revenue",
+  "payload": {
+    "scope": "personal",
+    "document_type": "excel",
+    "entity_name": "account",
+    "language_code": 1033,
+    "file_path": "in/Account-edited.xlsx",
+    "source_path": ".devkit/default/document_template/personal/generated/Account.source.json"
+  }
+}</pre></div>
+</div>
 <div class="example" id="ex-list" data-action="list">
 <article><span class="tag ">P1 · Đề xuất</span><h3>Tìm mẫu theo tên</h3><p>Lọc mẫu Word gắn với account, thuộc tổ chức, LCID 1033. Mặc định trả 50 dòng, tối đa 200 theo đề xuất.</p><p><b>Đầu ra</b> &nbsp;items, returnedCount, truncated. Không lấy content hoặc clientdata.</p></article>
 <div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; list</div><pre>{
@@ -234,20 +403,24 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <div class="scroll"><table><thead><tr><th>Quy ước</th><th>Đề xuất để AI gọi nhất quán</th></tr></thead><tbody>
 <tr><td>Định tuyến</td><td><code>resource</code>, <code>action</code> và <code>payload.scope</code> bắt buộc. <code>env</code> tùy chọn ở cấp ngoài. Không tìm tiếp ở scope khác.</td></tr>
 <tr><td>Định danh</td><td><code>id</code> là GUID. <code>name</code> dùng để lọc, tạo hoặc đổi tên. Update không đổi scope, format, LCID hay bảng.</td></tr>
-<tr><td>Nguồn file</td><td><code>file_path</code> trỏ vào workspace. Dùng manifest cạnh file hoặc <code>source_host</code> do người dùng khai báo khi tải phôi qua UI. Host minh họa phải được thay bằng nguồn thật.</td></tr>
+<tr><td>Nguồn file</td><td><code>file_path</code> là layout hoặc bản người dùng gửi lại. <code>seed_path</code> là phôi liên kết cùng org. <code>source_path</code> là manifest lưu thông tin nguồn khi đổi tên file. <code>source_host</code> dành cho phôi UI có nguồn người dùng xác nhận.</td></tr>
 <tr><td>Tham số loại trừ</td><td>Không nhận <code>solution_name</code>, <code>publish</code>, <code>include_content</code>, <code>force</code> hoặc Base64. Không tự thêm tham số vào nhánh report/webresource.</td></tr>
-<tr><td>Giới hạn kết quả</td><td>Chỉ trả metadata cần thiết. Download ghi file vào <code>.devkit/{env}/document_template/{scope}/downloads/</code>. Backup nằm riêng trong <code>backups/</code>.</td></tr>
+<tr><td>Giới hạn kết quả</td><td>Chỉ trả metadata cần thiết. Download ghi file vào <code>.devkit/{env}/document_template/{scope}/downloads/</code>. File tạo mới lưu trong <code>generated/</code> cùng cấp. Backup nằm riêng trong <code>backups/</code>.</td></tr>
 </tbody></table></div>
-<p class="sub">Không nhầm <code>create</code> với tạo phôi trống, <code>download</code> với xuất dữ liệu đã điền, hay <code>validate</code> với xác nhận sử dụng được trong ứng dụng. Tên action này đang ở mức thiết kế.</p>
+<p class="sub"><code>download</code> lấy mẫu đã lưu theo ID. <code>generate</code> tạo file cục bộ từ phôi, metadata hoặc layout. <code>create</code> đăng ký mẫu mới trong Dataverse. <code>update</code> ghi vào ID đã chỉ định. Chỉ thông báo đồng bộ khi có bằng chứng đọc lại.</p>
 </section>
 <section id="s6">
-<div class="cap">06 &nbsp; / &nbsp; Ngăn ghi nhầm</div>
+<div class="cap">06 &nbsp; / &nbsp; Nhận lại file và đồng bộ</div>
+<h2>Khi người dùng đổi tên file rồi gửi lại</h2>
+<p class="lead">AI phải nhận ra đây là bản sửa của mẫu cũ hay một phôi dành cho mẫu mới. Chọn nhầm có thể tạo bản trùng hoặc ghi đè mẫu dùng chung.</p>
+<div class="row"><div class="box"><span class="tag">Lượt 1 · Giao file</span><h3>“Tải phôi Account cho tôi.”</h3><p>Trả file đính kèm hoặc đường dẫn thật mà người dùng mở được. Nếu MCP chạy ở máy khác, client phải hỗ trợ chuyển file. Không coi đường dẫn riêng của server là link tải.</p><div class="check">Giữ mã công việc và manifest tại workspace. Lưu host, scope, bảng, loại, phiên bản nguồn, cột hoặc quan hệ. Phôi mới chưa có ID đích.</div></div>
+<div class="box"><span class="tag blue">Lượt 2 · Nhận lại</span><h3>“Đồng bộ bản tôi vừa sửa.”</h3><p>AI kiểm tra file mới với manifest và cấu trúc gốc. File sau sửa thường có hash khác. Không dùng tên file hoặc hash đơn lẻ để chọn bản ghi.</p><div class="check">Phôi mới dùng create. Mẫu đã lưu dùng update theo ID và phiên bản lúc tải. ID của phôi tham khảo không phải đích cần ghi.</div></div></div>
 <h2>Các trường hợp phải dừng</h2>
 <div class="scroll"><table><thead><tr><th>Tình huống</th><th>Ứng xử đề xuất</th></tr></thead><tbody>
 <tr><td>Không rõ nguồn hoặc khác host</td><td>Validate báo cảnh báo. Chặn upload cho đến khi có nguồn khớp. Manifest và khai báo giúp tránh nhầm môi trường, không chứng minh xuất xứ tuyệt đối.</td></tr>
 <tr><td>File hỏng hoặc không an toàn</td><td>So đuôi, MIME, ZIP và main part. Chặn macro, XML chứa DTD, đường dẫn thoát workspace hoặc gói vượt ngưỡng. Không chạy Office hay truy cập liên kết ngoài.</td></tr>
-<tr><td>Thiếu mapping</td><td>Chặn Word thiếu dấu CRM. Với Excel, không suy ra binding từ cấu trúc workbook. Giữ upload ở trạng thái chờ nếu chưa nhận diện được mẫu hợp lệ.</td></tr>
-<tr><td>Đang ở dry-run</td><td>Trả kế hoạch. Không tạo file tải về, backup, yêu cầu xác nhận hoặc ghi dữ liệu. Chỉ dùng chính sách lúc khởi động.</td></tr>
+<tr><td>Thiếu mapping</td><td>File thường là đầu vào hợp lệ cho AI thiết kế. Có thể giao phôi chưa điền cho người dùng. Chặn upload bản cuối nếu còn thiếu binding hoặc không nhận diện được liên kết Excel.</td></tr>
+<tr><td>Đang ở dry-run</td><td>Trả kế hoạch. Không tạo file nháp, file tải về, backup, yêu cầu xác nhận hoặc ghi dữ liệu. Chỉ dùng chính sách lúc khởi động.</td></tr>
 <tr><td>Người khác vừa sửa</td><td>So version từ detail và dùng IfRowVersionMatches khi bảng hỗ trợ. Nếu không hỗ trợ, đề xuất khóa thao tác cần chống ghi đè. Không retry vô điều kiện. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/optimistic-concurrency">Microsoft Learn</a></td></tr>
 <tr><td>Không tạo được backup</td><td>Dừng trước update/delete. Lưu cặp file gốc và .meta.json theo Envelope v2, kiểm tra đọc lại. Hoàn tác phải khớp host, scope, ID và phiên bản.</td></tr>
 <tr><td>Đã ghi nhưng xác minh lỗi</td><td>Trả Partial với ID, backupPath nếu có và cách đối chiếu. Khi mất kết nối chưa biết kết quả, kiểm tra trước khi thử lại để tránh tạo trùng.</td></tr>
@@ -261,8 +434,9 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <p>Điểm vào là <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAssetsTool.cs</code>. Đặt logic riêng dưới <code>Tools/DocumentTemplate/</code>. Worker nội bộ không có attribute đăng ký MCP.</p>
 <div class="scroll"><table><thead><tr><th>Vị trí</th><th>Việc cần làm</th></tr></thead><tbody>
 <tr><td>ManageAssetsTool</td><td>Mở guard, thêm nhánh và whitelist theo action trước đoạn suy ID từ name và nhánh mặc định report. Giữ nguyên chữ ký và hành vi RDL.</td></tr>
-<tr><td>McpInputSchemaEnricher</td><td>Thêm resource, validate và các key riêng. Scope bắt buộc trong nhánh template, tránh thay required của cả tool.</td></tr>
+<tr><td>McpInputSchemaEnricher</td><td>Thêm resource, inspect, generate, validate và các key riêng. Scope bắt buộc trong nhánh template, tránh thay required của cả tool.</td></tr>
 <tr><td>McpToolInvocation</td><td>Dùng cơ chế chọn env hiện có. Truyền OrgServiceAsync, Options, Context, EnvironmentHost và EnvFolderName vào worker.</td></tr>
+<tr><td>Thiết kế file</td><td>OfficeLayoutInspector nhận diện vị trí, TemplateSourceResolver chọn nguồn, WordTemplateBuilder và ExcelTemplateBuilder tạo mẫu, TemplateArtifactWriter lưu cặp file và manifest. Tất cả là helper nội bộ đề xuất.</td></tr>
 <tr><td>Worker và helper</td><td>Đọc bằng ColumnSet tường minh, kiểm tra gói Office, lưu file qua DevKitWorkspaceHelper. Dùng InteractiveConfirmation, McpUndoPipeline và DataverseMutationExecutor cho các pha ghi.</td></tr>
 <tr><td>read_instruction</td><td>Nhúng guide <code>instructions_for_manage_document_template.md</code>, đăng ký GuideEntries và quảng bá các mục actions, local_files, word, excel. Số guide tăng một, số tool giữ nguyên.</td></tr>
 <tr><td>Kiểm thử hồi quy</td><td>Phase2RouterTests, McpInputSchemaEnricherTests, ReadInstructionToolTests, DryRunGatewayContractTests và test riêng cho file, SDK, backup. Kiểm tra CLI đã cài bằng <code>devkit mcp --tools</code>.</td></tr>
@@ -277,16 +451,22 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <tr><td>Tổ chức</td><td>Ánh xạ tên và danh sách Contact. Kiểm tra quyền Document Template và kết quả sau khi sửa.</td><td>Đổi dữ liệu nguồn, kiểm tra thứ tự cột và công thức. Thử với user ít quyền để phát hiện dữ liệu cache.</td></tr>
 <tr><td>Cá nhân</td><td>Thử với owner, người được chia sẻ và người không có quyền. Đối chiếu owner sau update.</td><td>Đối chiếu đúng workbook, chủ sở hữu, view và cột. Xác nhận người không được cấp quyền không đọc được mẫu.</td></tr>
 </tbody></table></div>
-<ol>
-<li><b>P1 đạt</b> khi cả bốn mẫu được đọc đúng metadata, tải byte gốc không lộ nội dung qua MCP và validate phân biệt file hỏng, cảnh báo binding và nguồn khác host.</li>
+<ol><li><b>P0 · Thử khi org chưa có mẫu.</b> Xóa giả định rằng đã có phôi. Chạy với cache rỗng, có và không có trình duyệt. Ghi rõ kết quả thuần MCP, AI cần UI hay cần user cung cấp phôi.</li>
+<li><b>P1 đạt</b> khi cả A và B tạo được file đúng cấu trúc, giữ bố cục đã cam kết và mở được trong Office. Giao phôi không tự tạo bản ghi. Test cả đổi tên, đổi lượt chat và file không hợp lệ.</li>
 <li><b>P2 đạt theo từng tổ hợp</b> khi biết trường nào server nhận, cách xử lý clientdata và status, xác định hỗ trợ version, có backup và mẫu chạy đúng trong ứng dụng sau create/update. Kiểm tra cả file Office thường làm đối chứng âm.</li>
 <li><b>P3 đạt</b> khi undo không ghi đè thay đổi mới và có thể phục hồi an toàn. Tiếp tục khóa delete cho tổ hợp chưa chứng minh được điều này.</li>
 </ol>
-<div class="call"><strong>Khuyến nghị cho aP</strong> &nbsp; Duyệt P1 với cả hai scope. Ưu tiên kiểm chứng update cùng môi trường cho P2. Chưa cam kết xóa, chuyển môi trường hay sinh tài liệu đã điền dữ liệu. <a href="MCP-DocumentTemplate-Implementation.md">Xem các bước triển khai và test cho AI ↗</a></div>
+<h3 style="margin-top:24px">Khi nào AI được nói “đã xong”?</h3>
+<div class="row three">
+<div class="box"><span class="tag">Đã tạo file</span><h3>draft_ready</h3><p>Đường dẫn hoặc file truy cập được. Đủ cho yêu cầu lấy phôi. Chưa ghi Dataverse.</p></div>
+<div class="box"><span class="tag blue">Đã đồng bộ</span><h3>synced</h3><p>Đã ghi và đọc lại đúng ID, loại và nội dung. Nếu chưa chạy thử thì nói rõ.</p></div>
+<div class="box"><span class="tag">Đã thử sử dụng</span><h3>render_verified</h3><p>Ứng dụng đã xuất tài liệu với dữ liệu khác. Đã kiểm tra trường, dòng lặp hoặc công thức.</p></div>
+</div>
+<div class="call"><strong>Khuyến nghị cho aP</strong> &nbsp; Duyệt A và B làm hai tiêu chí nghiệm thu chính. Chạy thử Word từ metadata và Excel từ phôi native trước. Nếu thiếu quyền, phôi hoặc bằng chứng thì báo bước bị chặn. <a href="MCP-DocumentTemplate-Implementation.md">Mở hướng dẫn triển khai cho AI ↗</a></div>
 </section>
 <section id="s9">
 <div class="cap">09 &nbsp; / &nbsp; Nguồn đối chiếu</div>
-<h2>Tài liệu Microsoft và bằng chứng nội bộ</h2>
+<h2>Tài liệu Microsoft, mã nguồn và đối chứng</h2>
 <ol class="links">
 <li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/upload-manage-document-templates">Các bảng template của Dataverse ↗</a><span>Phân biệt Office document với email, mail merge và mẫu bài viết.</span></li>
 <li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/documenttemplate">Document Template ↗</a><span>Bảng tổ chức, message, cột, choice và Boolean status.</span></li>
@@ -296,6 +476,17 @@ section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-
 <li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/optimistic-concurrency">Optimistic concurrency ↗</a><span>Kiểm tra metadata và hành vi IfRowVersionMatches.</span></li>
 <li><a href="https://learn.microsoft.com/en-us/dynamics365/customerengagement/on-premises/developer/upload-manage-document-templates?view=op-9-1">Ví dụ SDK cho Dynamics 365 on-premises ↗</a><span>Tham khảo Base64. Không dùng làm bằng chứng đầy đủ cho Online.</span></li>
 <li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/org-service/use-messages">Thông điệp SDK được hỗ trợ ↗</a><span>Cần hợp đồng công khai trước khi đề xuất hành động sinh tài liệu.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/actions?view=dataverse-latest">Web API Actions ↗</a><span>Danh mục công khai để phân biệt các thao tác được hỗ trợ.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/functions?view=dataverse-latest">Web API Functions ↗</a><span>Danh mục công khai để phân biệt các thao tác được hỗ trợ.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.databinding">Open XML · DataBinding ↗</a><span>Đặc tả và hành vi Office. Cần kiểm tra riêng phần liên kết Dataverse.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/office/client-developer/word/content-controls-in-word">Word · Repeating Section ↗</a><span>Đặc tả và hành vi Office. Cần kiểm tra riêng phần liên kết Dataverse.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-tables">SpreadsheetML · Tables ↗</a><span>Đặc tả và hành vi Office. Cần kiểm tra riêng phần liên kết Dataverse.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-the-shared-string-table">SpreadsheetML · Shared Strings ↗</a><span>Đặc tả và hành vi Office. Cần kiểm tra riêng phần liên kết Dataverse.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/office/open-xml/spreadsheet/working-with-formulas">SpreadsheetML · Formulas ↗</a><span>Đặc tả và hành vi Office. Cần kiểm tra riêng phần liên kết Dataverse.</span></li>
+<li><a href="https://github.com/jyin191/WordTempalateManager/blob/afc08c493bb140710d5b2a32291dccfbe1f2e8dc/WordTemplateManager/TemplateService.cs">Word Template Manager · TemplateService.cs ↗</a><span>Nguồn cộng đồng để thiết kế thử nghiệm. Cần đối chiếu trên môi trường đích.</span></li>
+<li><a href="https://community.dynamics.com/blogs/post/?postid=a211b164-ee52-4c16-8a54-8b457b985539">Dynamics Community · mapping Excel ↗</a><span>Nguồn cộng đồng để thiết kế thử nghiệm. Cần đối chiếu trên môi trường đích.</span></li>
+<li><a href="https://community.dynamics.com/forums/thread/details/?threadid=23c6fd4f-b32b-4523-adc5-0c50fe481ce1">Dynamics Community · đổi tên cột ↗</a><span>Nguồn cộng đồng để thiết kế thử nghiệm. Cần đối chiếu trên môi trường đích.</span></li>
+<li><a href="https://blog.magnetismsolutions.com/blog/rozmillar/2022/01/19/add-additional-fields-to-dynamics-crm-365-excel-template">Magnetism · ghép báo cáo vào phôi Excel mới ↗</a><span>Nguồn cộng đồng để thiết kế thử nghiệm. Cần đối chiếu trên môi trường đích.</span></li>
 </ol>
 <p class="sub">Nguồn nội bộ gồm catalog CLI đã cài, mã tại <code>DynamicsCrm.DevKit.Cli/Mcp/</code> và các test tại <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/</code>. Nghiên cứu này đọc mã và test, chưa chạy test chức năng hay sửa sản phẩm.</p>
 </section>
