@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCP Independent Token Audit — Input &amp; Output (14 Tools)</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --surface: #12192d;
+    --surface2: #18223d;
+    --border: #253256;
+    --text: #e6edf7;
+    --muted: #93a4c3;
+    --accent: #60a5fa;
+    --accent2: #a78bfa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --cyan: #22d3ee;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.55;
+    font-size: 14px;
+  }
+  .container {
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+  }
+  header {
+    background: linear-gradient(135deg, #131d3a 0%, #1b2850 55%, #162244 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+  }
+  header h1 {
+    margin: 0 0 8px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  header .sub {
+    color: var(--muted);
+    margin: 0 0 14px;
+    font-size: 13.5px;
+  }
+  .meta-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(96, 165, 250, 0.12);
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    color: #bfdbfe;
+  }
+  .pill.green { background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.35); color: #a7f3d0; }
+  .pill.amber { background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.35); color: #fde68a; }
+  .pill.red   { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.35); color: #fecaca; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .kpi {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi .value { font-size: 26px; font-weight: 700; margin: 4px 0; font-family: var(--mono); }
+  .kpi .detail { font-size: 12px; color: var(--muted); }
+  .kpi.accent .value { color: var(--accent); }
+  .kpi.green .value  { color: var(--green); }
+  .kpi.amber .value  { color: var(--amber); }
+  .kpi.red .value    { color: var(--red); }
+
+  nav.toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  nav.toc a {
+    color: var(--accent);
+    text-decoration: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 6px;
+    background: rgba(96, 165, 250, 0.08);
+  }
+  nav.toc a:hover { background: rgba(96, 165, 250, 0.18); }
+
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px 24px;
+    margin-bottom: 22px;
+  }
+  h2 {
+    margin: 0 0 14px;
+    font-size: 18px;
+    font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h3 {
+    margin: 18px 0 10px;
+    font-size: 15px;
+    color: #dbeafe;
+  }
+  p { margin: 0 0 10px; }
+  ul { margin: 6px 0 12px; padding-left: 20px; }
+  li { margin-bottom: 5px; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: rgba(148, 163, 184, 0.12);
+    padding: 1.5px 5px;
+    border-radius: 4px;
+    color: #e2e8f0;
+  }
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: rgba(96, 165, 250, 0.08);
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    margin: 12px 0 16px;
+    font-size: 13.5px;
+  }
+  .callout.warn { border-left-color: var(--amber); background: rgba(251, 191, 36, 0.08); }
+  .callout.crit { border-left-color: var(--red); background: rgba(248, 113, 113, 0.08); }
+  .callout.good { border-left-color: var(--green); background: rgba(52, 211, 153, 0.08); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 10px 0 16px;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface2);
+    color: #cbd5e1;
+    font-weight: 600;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    position: sticky;
+    top: 0;
+  }
+  tr:hover td { background: rgba(255, 255, 255, 0.02); }
+  .num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+
+  .bar-wrap {
+    width: 160px;
+    height: 10px;
+    background: #1e293b;
+    border-radius: 5px;
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+  }
+  .bar-fill.high { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+  }
+  .b-p0   { background: rgba(248, 113, 113, 0.2); color: #fecaca; border: 1px solid rgba(248, 113, 113, 0.45); }
+  .b-p1   { background: rgba(251, 191, 36, 0.18); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
+  .b-p2   { background: rgba(96, 165, 250, 0.18); color: #bfdbfe; border: 1px solid rgba(96, 165, 250, 0.4); }
+  .b-ok   { background: rgba(52, 211, 153, 0.16); color: #a7f3d0; border: 1px solid rgba(52, 211, 153, 0.35); }
+  .b-warn { background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.35); }
+  .b-crit { background: rgba(248, 113, 113, 0.18); color: #fecaca; border: 1px solid rgba(248, 113, 113, 0.45); }
+  .b-in   { background: rgba(167, 139, 250, 0.18); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.4); }
+  .b-out  { background: rgba(34, 211, 238, 0.16); color: #a5f3fc; border: 1px solid rgba(34, 211, 238, 0.35); }
+
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  .filter-btn {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .filter-btn.active {
+    background: rgba(96, 165, 250, 0.22);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+
+  .tool-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(600px, 1fr));
+    gap: 14px;
+  }
+  .tool-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .tool-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+  }
+  .tool-name {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 700;
+    color: #93c5fd;
+  }
+  .tool-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--muted);
+  }
+  .tool-metrics span {
+    background: rgba(15, 23, 42, 0.6);
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .tool-card h4 {
+    margin: 10px 0 4px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .tool-card ul { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
+  .tool-card li { margin-bottom: 4px; }
+
+  @media (max-width: 720px) {
+    .tool-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>Independent MCP Token Audit — Input &amp; Output (14/14 Tools)</h1>
+    <p class="sub">Đánh giá độc lập, khách quan toàn bộ 14 MCP tools của <code>DynamicsCrm.DevKit.Cli/Mcp/</code> trực tiếp từ source code C# và runtime <code>tools/list</code> JSON catalog (Release build <code>4.44.44.44</code>). Mục tiêu: cắt giảm tối đa input &amp; output tokens mà <strong>không làm mất context</strong>.</p>
+    <div class="meta-pills">
+      <span class="pill">Audit Date: 2026-12-22</span>
+      <span class="pill">Scope: 14 MCP Tools + Core Wire + InputSchemaEnricher</span>
+      <span class="pill">Tokenizer: js-tiktoken (o200k_base &amp; cl100k_base)</span>
+      <span class="pill green">Source-Only Independent Verification</span>
+      <span class="pill green">ALL WAVES (A–E) DONE ✓ | 9,582/9,582 CLI Tests | 18,806 o200k tok (-2,014 tok/turn)</span>
+    </div>
+  </header>
+
+  <div class="kpi-grid">
+    <div class="kpi accent">
+      <div class="label">Catalog Input Tokens (14 Tools)</div>
+      <div class="value">20,820</div>
+      <div class="detail">o200k_base (91,844 B) | excl. outputSchema: 20,560 | cl100k: 20,108</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Session Init Overhead / Turn</div>
+      <div class="value">20,956</div>
+      <div class="detail">tools/list (20,820) + serverInstructions (136) [+ resources 346, prompts 739]</div>
+    </div>
+    <div class="kpi green">
+      <div class="label">Tiết kiệm Input khả thi (0 mất context)</div>
+      <div class="value">-4.5K – 6.2K</div>
+      <div class="detail">~22%–30% catalog trên MỌI TURN của MỌI hội thoại</div>
+    </div>
+    <div class="kpi red">
+      <div class="label">Lỗ hổng Output "Tràn" / Bug Offload</div>
+      <div class="value">14 Paths</div>
+      <div class="detail">Gồm 1 bug offload ở <code>record read</code> + 13 nhánh chưa có byte cap/offload</div>
+    </div>
+    <div class="kpi amber">
+      <div class="label">Trùng lặp nội bộ (Intra-Channel)</div>
+      <div class="value">9 Hotspots</div>
+      <div class="detail">2×–3× LLM token waste (<code>user_setting</code> 3×, <code>CustomAction</code> AST 3×, <code>health_check</code> 200×...)</div>
+    </div>
+  </div>
+
+  <nav class="toc">
+    <a href="#sec-methodology">1. Phương pháp &amp; Kiến trúc Wire vs LLM</a>
+    <a href="#sec-input">2. Audit Input Tokens (14 Tools)</a>
+    <a href="#sec-output-systemic">3. Audit Output Tokens — 4 Nhóm Hệ thống</a>
+    <a href="#sec-per-tool">4. Đánh giá Chi tiết 14/14 Tools</a>
+    <a href="#sec-roadmap">5. Lộ trình Tối ưu P0 → P1 → P2</a>
+  </nav>
+
+  <!-- SECTION 1 -->
+  <section id="sec-methodology">
+    <h2>1. Phương pháp Audit &amp; Kiến trúc Wire vs LLM Tokens</h2>
+    <p>Cuộc kiểm toán này được thực hiện hoàn toàn độc lập, chỉ đọc mã nguồn <code>.cs</code> trong <code>DynamicsCrm.DevKit.Cli/Mcp/</code> và trích xuất trực tiếp runtime <code>ProtocolTool</code> JSON từ assembly <code>DynamicsCrm.DevKit.Cli.dll</code> (Release), sau đó đo chính xác từng tool và từng property bằng <code>js-tiktoken</code> (<code>o200k_base</code> &amp; <code>cl100k_base</code>).</p>
+
+    <div class="callout">
+      <strong>Phân biệt quan trọng — Cross-Channel Wire Overhead vs. LLM Token Duplication:</strong><br>
+      Trong <code>McpToolResults.cs:76-99</code>, mỗi <code>CallToolResult</code> trả về cả <code>Content[0].Text</code> lẫn <code>StructuredContent</code> để tương thích chéo giữa các MCP client:
+      <ul>
+        <li><strong>Client chỉ đọc Text (vd. Antigravity):</strong> LLM chỉ nạp <code>Content[0].Text</code> (có <code>[Detail]</code> khi <code>IsAntigravity=true</code>) và bỏ qua <code>StructuredContent</code> → <strong>không</strong> nhân đôi LLM token, nhưng tăng 2× dung lượng JSON-RPC wire/storage.</li>
+        <li><strong>Client đọc StructuredContent (vd. Claude Code / Copilot):</strong> <code>IsAntigravity=false</code> nên <code>Content[0].Text</code> chỉ là 1 dòng summary ngắn, còn dữ liệu nằm trong <code>StructuredContent</code> → gần như không trùng lặp.</li>
+        <li><strong>Trùng lặp NỘI BỘ (Intra-Channel Duplication):</strong> Dữ liệu bị lặp 2×–3× <em>ngay bên trong cùng một DTO/payload</em> (vd. <code>user_setting detail</code>, <code>CustomActionDetail.Steps</code>, <code>health_check</code>, <code>app detail</code>, <code>report detail</code>) → gây <strong>lãng phí LLM token thật 100% trên MỌI client</strong>.</li>
+      </ul>
+    </div>
+
+    <div class="callout crit">
+      <strong>Phát hiện Kiến trúc Số 1 (Ảnh hưởng toàn hệ thống):</strong> <code>McpToolResults.cs:80, 97</code> gọi <code>JsonSerializer.SerializeToNode(structured)</code> và <code>McpToolResults.cs:39-42</code> dùng <code>AntigravityDetailJsonOptions</code> mà <strong>KHÔNG cấu hình <code>DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull</code></strong>.<br>
+      Hệ quả: Hơn <strong>20 handler trả về anonymous object</strong> (<code>GetPagesTool</code>, <code>DependencyInspector</code>, <code>ImpactAnalysisTool</code>, <code>CrossEnvDiffTool</code>, <code>HealthCheckInspector</code>, <code>ManageDashboardTool</code>, <code>ManageThemeTool</code>, <code>BulkRecordDelete</code>, <code>RoleDiagnosticsOperations</code>, <code>FieldSecurityInspection</code>, <code>UserSettingsOperations</code>, <code>EnvironmentSettingDefinitions</code>, ...) và nhiều DTO thiếu attribute (đặc biệt <code>CommandEntry.cs:8-65</code>, <code>ConnectionGroupInfo</code>, <code>CustomControlCatalog</code>) đang phát thải hàng trăm trường <code>"field":null</code> vô nghĩa trên mỗi lần gọi!
+    </div>
+  </section>
+
+  <!-- SECTION 2 -->
+  <section id="sec-input">
+    <h2>2. Audit Input Tokens — Đo chính xác 14 Tools (<code>tools/list</code>)</h2>
+    <p>Mọi hội thoại MCP đều phải gửi toàn bộ <code>tools/list</code> schema vào system prompt <strong>trên mỗi turn</strong>. Hiện tại 14 tools tiêu tốn <strong>20,820 <code>o200k_base</code> tokens</strong> (20,560 không tính <code>outputSchema</code>). Đáng chú ý: <strong>chỉ 3 tool đầu tiên (<code>manage_ui</code>, <code>manage_admin</code>, <code>manage_schema</code>) đã chiếm 51.8% toàn bộ catalog!</strong></p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Tool Name</th>
+          <th class="num">Total (o200k)</th>
+          <th class="num">Excl. Out</th>
+          <th class="num">Desc</th>
+          <th class="num">InputSchema</th>
+          <th class="num">OutSchema</th>
+          <th class="num">SubProps</th>
+          <th>Tỷ trọng</th>
+          <th>Điểm nóng Input lớn nhất (o200k tok)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td><td><code>manage_ui</code></td>
+          <td class="num">4,548</td><td class="num">4,540</td><td class="num">856</td><td class="num">3,579</td><td class="num">5</td><td class="num">103</td>
+          <td><div class="bar-wrap"><div class="bar-fill high" style="width:100%"></div></div> 22.1%</td>
+          <td><code>spec</code>:1,033, <code>desc</code>:856, 31 <code>grid</code> props:576, <code>tiles</code>:205, <code>cell_updates_json</code>:101</td>
+        </tr>
+        <tr>
+          <td>2</td><td><code>manage_admin</code></td>
+          <td class="num">3,202</td><td class="num">3,194</td><td class="num">689</td><td class="num">2,395</td><td class="num">5</td><td class="num">103</td>
+          <td><div class="bar-wrap"><div class="bar-fill high" style="width:70%"></div></div> 15.5%</td>
+          <td><code>desc</code>:689, 103 <code>payload</code> props (~35 cho <code>user_setting</code>), 60 <code>action</code> enum:183</td>
+        </tr>
+        <tr>
+          <td>3</td><td><code>manage_schema</code></td>
+          <td class="num">2,931</td><td class="num">2,923</td><td class="num">315</td><td class="num">2,535</td><td class="num">5</td><td class="num">102</td>
+          <td><div class="bar-wrap"><div class="bar-fill high" style="width:64%"></div></div> 14.2%</td>
+          <td>30 bool flags:453, 3×<code>ChoiceOptions</code>:303, <code>rollup</code>/<code>calc</code>:234, 6×<code>cascade_*</code>:200</td>
+        </tr>
+        <tr>
+          <td>4</td><td><code>manage_data</code></td>
+          <td class="num">1,659</td><td class="num">1,651</td><td class="num">253</td><td class="num">1,313</td><td class="num">5</td><td class="num">43</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:36%"></div></div> 8.0%</td>
+          <td><code>field_overrides</code>:98, <code>records_json</code>:70, <code>fields_json</code>:53 (dummy <code>RowProperties</code>)</td>
+        </tr>
+        <tr>
+          <td>5</td><td><code>inspect_metadata</code></td>
+          <td class="num">1,371</td><td class="num">1,363</td><td class="num">211</td><td class="num">1,068</td><td class="num">5</td><td class="num">24</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:30%"></div></div> 6.6%</td>
+          <td><strong><code>component_type</code>:388</strong> (36.3% schema — regex Int32 lặp 2×!), 6× <code>include_*</code></td>
+        </tr>
+        <tr>
+          <td>6</td><td><code>manage_logic</code></td>
+          <td class="num">1,315</td><td class="num">1,307</td><td class="num">157</td><td class="num">1,081</td><td class="num">5</td><td class="num">22</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:29%"></div></div> 6.4%</td>
+          <td><code>definition_json</code>:184, <code>definition</code>:150, <code>request_parameters</code>/<code>response_properties</code>:184</td>
+        </tr>
+        <tr>
+          <td>7</td><td><code>manage_commanding</code></td>
+          <td class="num">1,262</td><td class="num">1,254</td><td class="num">239</td><td class="num">949</td><td class="num">5</td><td class="num">29</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:28%"></div></div> 6.1%</td>
+          <td><code>items</code>:131, <code>operations</code>:114, <code>javascript_parameters</code> lặp mô tả 2×:64+</td>
+        </tr>
+        <tr>
+          <td>8</td><td><code>inspect_automation</code></td>
+          <td class="num">874</td><td class="num">866</td><td class="num">184</td><td class="num">589</td><td class="num">5</td><td class="num">18</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:19%"></div></div> 4.2%</td>
+          <td>Khá gọn; <code>mode</code>:41, <code>status_filter</code>:38, <code>action</code>:32</td>
+        </tr>
+        <tr>
+          <td>9</td><td><code>manage_assets</code></td>
+          <td class="num">861</td><td class="num">853</td><td class="num">184</td><td class="num">607</td><td class="num">5</td><td class="num">21</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:19%"></div></div> 4.1%</td>
+          <td><code>type</code> &amp; <code>type_filter</code> lặp enum 12 loại webresource (86 tok)</td>
+        </tr>
+        <tr>
+          <td>10</td><td><code>inspect_diagnostics</code></td>
+          <td class="num">849</td><td class="num">841</td><td class="num">140</td><td class="num">620</td><td class="num">5</td><td class="num">17</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:19%"></div></div> 4.1%</td>
+          <td>Gọn sạch; <code>operation</code>:38, <code>checks</code>:37, <code>status</code>:34</td>
+        </tr>
+        <tr>
+          <td>11</td><td><code>execute_webapi</code></td>
+          <td class="num">700</td><td class="num">636</td><td class="num">102</td><td class="num">481</td><td class="num">62</td><td class="num">0</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:14%"></div></div> 3.1%</td>
+          <td><code>body</code>:218 (lặp <code>Target</code>/<code>@odata.type</code> + dummy <code>RowProperties</code>), <code>headers</code>:111</td>
+        </tr>
+        <tr>
+          <td>12</td><td><code>query_data</code></td>
+          <td class="num">602</td><td class="num">594</td><td class="num">122</td><td class="num">398</td><td class="num">5</td><td class="num">0</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:13%"></div></div> 2.9%</td>
+          <td>Gọn; <code>export_format</code> mô tả thiếu ngưỡng 24 KB</td>
+        </tr>
+        <tr>
+          <td>13</td><td><code>get_context</code></td>
+          <td class="num">311</td><td class="num">303</td><td class="num">114</td><td class="num">122</td><td class="num">5</td><td class="num">0</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:7%"></div></div> 1.5%</td>
+          <td>Rất gọn</td>
+        </tr>
+        <tr>
+          <td>14</td><td><code>read_instruction</code></td>
+          <td class="num">333</td><td class="num">233</td><td class="num">78</td><td class="num">106</td><td class="num">98</td><td class="num">0</td>
+          <td><div class="bar-wrap"><div class="bar-fill" style="width:5%"></div></div> 1.1%</td>
+          <td>Rất gọn (lặp từ "Required." 3 lần)</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>Top 10 Điểm nóng Input Schema có thể cắt ngay mà KHÔNG mất context</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Điểm nóng (File:Lines)</th>
+          <th class="num">Hiện tại (tok)</th>
+          <th class="num">Tiết kiệm dự kiến</th>
+          <th>Cách tối ưu bảo toàn 100% ngữ cảnh</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>manage_ui.payload.spec</code> (<code>McpInputSchemaEnricher.cs:118-140, 626-642</code>)</td>
+          <td class="num">1,033</td>
+          <td class="num"><strong>~750 – 850</strong></td>
+          <td>Rút gọn <code>DialogSectionControls()</code> (chỉ giữ top-level <code>version</code>, <code>tabs</code>, <code>parameters</code>, <code>events</code>) và trỏ sang <code>docs://instructions_for_dialogxml</code> (đã có sẵn). Lưu ý cập nhật test <code>DialogContractTests</code> nếu đổi contract.</td>
+        </tr>
+        <tr>
+          <td><code>manage_ui</code> description (<code>ManageUiTool.cs:108-129</code>)</td>
+          <td class="num">856</td>
+          <td class="num"><strong>~450 – 550</strong></td>
+          <td>Bỏ danh sách ~65 tên section liệt kê thủ công trong description; giữ bảng 10 resource + chỉ dẫn gọi <code>read_instruction</code> theo tên guide (lỗi section_not_found đã tự liệt kê section khả dụng).</td>
+        </tr>
+        <tr>
+          <td><code>manage_admin</code> description + 103 subProps (<code>ManageAdminTool.cs:90-115</code>, <code>Enricher:907-1049</code>)</td>
+          <td class="num">2,660</td>
+          <td class="num"><strong>~800 – 1,200</strong></td>
+          <td>Chuyển prose 2FA/elicitation/<code>prepare_batch</code>/<code>user_setting</code> sang <code>docs://instructions_for_manage_admin</code>; bỏ mô tả 1-từ thừa trên các key tự hiểu (<code>user_id</code>, <code>team_id</code>, <code>page</code>, <code>days</code>, <code>filter</code>, <code>description</code>).</td>
+        </tr>
+        <tr>
+          <td><code>manage_ui</code> 31 <code>grid</code> PCF props (<code>McpInputSchemaEnricher.cs:546-589</code>)</td>
+          <td class="num">576</td>
+          <td class="num"><strong>~300 – 400</strong></td>
+          <td>Bỏ <code>"description":"grid"</code> lặp 26 lần trên các boolean tự hiểu (<code>enable_filtering</code>, <code>enable_sorting</code>...), hoặc gom các cờ Power Apps Grid vào object <code>grid_options</code>/<code>parameters</code> đã tồn tại.</td>
+        </tr>
+        <tr>
+          <td><code>inspect_metadata.options.component_type</code> (<code>McpInputSchemaEnricher.cs:47-73</code>)</td>
+          <td class="num">388</td>
+          <td class="num"><strong>~310 – 330</strong></td>
+          <td>Thay regex 10 nhánh Int32 lặp 2× bằng <code>^\s*\+?[0-9]+(?:\s*,\s*\+?[0-9]+)*\s*$</code> (và <code>^\s*\+?[0-9]+\s*$</code> cho <code>items</code>) vì <code>InspectMetadataTool.cs:175-182</code> đã validate <code>int.TryParse</code> &amp; <code>&gt; 0</code>.</td>
+        </tr>
+        <tr>
+          <td><code>env</code> parameter lặp trên 13/14 tools</td>
+          <td class="num">442</td>
+          <td class="num"><strong>~200 – 230</strong></td>
+          <td>Rút ngắn description của <code>env</code> từ ~139 bytes xuống ~45 bytes (vd. <code>"Target env ID/alias (omit for startup)"</code>) — <code>ServerInstructions</code> đã giải thích đầy đủ quy tắc <code>env</code>.</td>
+        </tr>
+        <tr>
+          <td><code>manage_schema</code> 3× <code>ChoiceOptions</code> + 6× <code>cascade_*</code> + 30 bool flags (<code>Enricher:384-502</code>)</td>
+          <td class="num">956</td>
+          <td class="num"><strong>~350 – 450</strong></td>
+          <td>Dùng schema gọn cho <code>add_options</code>/<code>update_options</code> (tham chiếu <code>options</code>), bỏ <code>"table"</code>/<code>"column"</code>/<code>"capability"</code> lặp 40+ lần; rút gọn 6 enum <code>cascade_*</code> giống hệt nhau.</td>
+        </tr>
+        <tr>
+          <td><code>execute_webapi</code> <code>body</code> + <code>headers</code> (<code>Enricher:1140-1160</code>, <code>ExecuteWebApiTool.cs:26</code>)</td>
+          <td class="num">329</td>
+          <td class="num"><strong>~180 – 210</strong></td>
+          <td>Bỏ trùng lặp mô tả <code>Target</code>/<code>@odata.type</code> giữa <code>BodyDescription</code> và sub-schema; bỏ dummy <code>RowProperties()</code> (<code>name</code>, <code>description</code>).</td>
+        </tr>
+        <tr>
+          <td><code>manage_logic</code> <code>definition_json</code>/<code>definition</code> + <code>CustomApiItems</code> × 2 (<code>Enricher:766-791</code>)</td>
+          <td class="num">518</td>
+          <td class="num"><strong>~180 – 240</strong></td>
+          <td>Rút gọn <code>response_properties</code> (tham chiếu cùng shape với <code>request_parameters</code>), giữ skeleton gọn cho <code>definition</code>/<code>definition_json</code> và trỏ sang <code>read_instruction</code>.</td>
+        </tr>
+        <tr>
+          <td><code>manage_ui.payload.tiles</code> + <code>manage_commanding.items</code>/<code>javascript_parameters</code></td>
+          <td class="num">400</td>
+          <td class="num"><strong>~160 – 220</strong></td>
+          <td>Bỏ mô tả <code>javascript_parameters</code> bị lặp 2× (<code>Enricher:719, 740</code>); rút gọn 18 sub-property của <code>tiles</code> (dashboard).</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- SECTION 3 -->
+  <section id="sec-output-systemic">
+    <h2>3. Audit Output Tokens — 4 Nhóm Vấn đề Hệ thống</h2>
+
+    <h3>3.1. Thiếu <code>DefaultIgnoreCondition = WhenWritingNull</code> &amp; Nhiễu <code>false</code>/<code>0</code>/<code>"none"</code></h3>
+    <ul>
+      <li><strong><code>McpToolResults.cs:80, 39-42</code>:</strong> Không đặt <code>DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull</code> → mọi anonymous object trả về từ 20+ handler đều phát thải <code>null</code> (vd. <code>"warnings":null</code>, <code>"filter":null</code>, <code>"reportPath":null</code>, <code>"formXml":null</code>, <code>"unchanged":null</code>).</li>
+      <li><strong><code>CommandEntry.cs:8-74</code> (Nghiêm trọng):</strong> 6 trường nullable (<code>CommandId</code>, <code>UniqueName</code>, <code>Type</code>, <code>OnClickEventType</code>, <code>VisibilityType</code>, <code>Origin</code>) không có <code>WhenWritingNull</code> + <code>Hidden</code>/<code>IsDisabled</code> không có <code>WhenWritingDefault</code> → trên 80–120+ nút OOB trong <code>command list</code>, mỗi nút phát thải 8 trường rác (<strong>~35–45% output là nhiễu</strong>).</li>
+      <li><strong><code>CustomControlCatalog.cs:121-147</code>:</strong> Zero <code>WhenWritingNull</code>/<code>WhenWritingDefault</code> trên toàn bộ <code>CustomControlDefinition</code> / <code>Property</code> / <code>Dataset</code>.</li>
+      <li><strong><code>ConnectionGroupInfo</code> (<code>McpConnectionRegistry.cs:59-73</code>):</strong> 12 trường không có <code>WhenWritingNull</code> → mỗi env group phát thải 6–8 trường <code>null</code>/<code>false</code>.</li>
+      <li><strong>Mutation flags trên Read DTOs:</strong> <code>UpsertFormResult</code>, <code>UpsertViewResult</code>, <code>UpsertChartResult</code>, <code>ManageRibbonResult</code>, <code>ManageCommandResult</code>, <code>ManageRoleResult</code> luôn phát thải <code>"validated":false</code>, <code>"published":false</code>, <code>"isAddToSolution":false</code>, <code>"addToSolutionMethod":"none"</code> kể cả khi gọi <code>list</code>/<code>detail</code>.</li>
+    </ul>
+
+    <h3>3.2. Trùng lặp Dữ liệu Nội bộ (9 Intra-Channel Duplications — Lãng phí LLM Token Thật)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Tool / Resource</th>
+          <th>Source (File:Lines)</th>
+          <th>Mức lặp</th>
+          <th>Chi tiết trùng lặp &amp; Cách bỏ không mất context</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>manage_admin</code><br><code>user_setting detail</code></td>
+          <td><code>Tools/Admin/UserSettingsOperations.cs:95-107</code></td>
+          <td><span class="badge b-crit">3× Payload</span></td>
+          <td>Xuất <code>settings: { k: v }</code> <strong>VÀ</strong> <code>effectiveValues: [{ setting, userValue: v, effectiveValue: v, source }]</code> — <code>userValue</code> và <code>effectiveValue</code> trỏ cùng biến <code>pair.Value</code>! Giữ 1 dạng duy nhất.</td>
+        </tr>
+        <tr>
+          <td><code>inspect_automation</code><br><code>messages</code> (CustomAction)</td>
+          <td><code>GetMessagesTool.cs:237-258</code><br><code>CustomActionDetail.cs:71-73</code></td>
+          <td><span class="badge b-crit">3× AST</span></td>
+          <td>Vẫn serialize toàn bộ <code>List&lt;WorkflowStepNode&gt; Steps</code> với 3 bản sao mỗi biểu thức (<code>expression</code> + <code>rawExpression</code> + <code>expressionAst</code>), trong khi <code>WorkflowEntry</code> và <code>BusinessRuleDetailEntry</code> đã <code>[JsonIgnore]</code> <code>Steps</code> và dùng text DSL!</td>
+        </tr>
+        <tr>
+          <td><code>inspect_diagnostics</code><br><code>health_check</code></td>
+          <td><code>Tools/Diagnostics/HealthCheckInspector.cs:321-326</code></td>
+          <td><span class="badge b-crit">Up to 200×</span></td>
+          <td>Lặp nguyên văn đoạn hướng dẫn <strong>210 ký tự</strong> trên MỌI finding của <code>plugin_filtering</code> (tối đa 200× ≈ 10K tokens boilerplate giống hệt nhau) + lặp lại giá trị <code>metadata</code> trong <code>detail</code>. Đưa recommendation lên cấp root theo check type.</td>
+        </tr>
+        <tr>
+          <td><code>query_data</code><br><code>mode='sql'</code></td>
+          <td><code>ExecuteSqlTool.cs:85-87, 211-215, 291</code></td>
+          <td><span class="badge b-crit">2×–4× Default</span></td>
+          <td>Mặc định <code>detail_level="full"</code> + gửi <code>odata.include-annotations="*"</code> làm phình 2×–4× mọi query SQL (dù chính description khuyên dùng <code>compact</code>!), cộng thêm <code>request_url</code> lặp bản URL-encoded của <code>executed_sql</code>. Đổi default sang <code>"compact"</code> và bỏ <code>request_url</code>.</td>
+        </tr>
+        <tr>
+          <td><code>manage_ui</code><br><code>app detail</code></td>
+          <td><code>ManageAppTool.cs:441-442, 480-481</code></td>
+          <td><span class="badge b-warn">2× SiteMap</span></td>
+          <td>Trả cả <code>navigationTree</code> (text tree) <strong>LẪN</strong> <code>navigationAreas</code> (JSON tree) của cùng một SiteMap. Chỉ giữ 1 dạng (mặc định bỏ <code>navigationTree</code>).</td>
+        </tr>
+        <tr>
+          <td><code>manage_assets</code><br><code>report detail</code></td>
+          <td><code>ManageReportTool.cs:695-704</code></td>
+          <td><span class="badge b-warn">2× Links</span></td>
+          <td>Copy <code>reportLinks</code>, <code>parentReportId</code>, <code>parentReportName</code> lên cả root <code>ManageReportResult</code> lẫn <code>Reports[0]</code>. Chỉ giữ 1 nơi.</td>
+        </tr>
+        <tr>
+          <td><code>query_data</code><br><code>mode='fetchxml'</code></td>
+          <td><code>ExecuteFetchXmlTool.cs:229-260</code></td>
+          <td><span class="badge b-warn">Per-row</span></td>
+          <td>Lặp <code>_entity</code> trên mọi row (đã có <code>Entity</code> ở root) + lặp <code>_id</code> trùng với cột <code>&lt;entity&gt;id</code> + lookup mở rộng 3 key (và lặp GUID/logicalname khi thiếu FormattedValue).</td>
+        </tr>
+        <tr>
+          <td><code>manage_ui</code><br><code>chart detail</code> / <code>view create</code></td>
+          <td><code>ManageChartTool.cs:254-255</code><br><code>ManageViewTool.cs:499-524</code></td>
+          <td><span class="badge b-warn">2× XML</span></td>
+          <td><code>chart detail</code> luôn trả cả trường đã parse lẫn raw <code>dataDescription</code>/<code>presentationDescription</code> XML (thiếu toggle <code>include_xml</code>); <code>view create</code> echo lại toàn bộ <code>FetchXml</code>/<code>LayoutXml</code> mà caller vừa gửi.</td>
+        </tr>
+        <tr>
+          <td><code>get_context</code><br><code>action='whoami'</code></td>
+          <td><code>DevKitRuntimeInfo.cs:6-34</code><br><code>WhoAmITool.cs:234-256</code></td>
+          <td><span class="badge b-p2">3–4× Version</span></td>
+          <td>Phát 9 trường runtime trên mọi <code>whoami</code> (lặp 3–4 bản <code>4.44.44.44</code> + đường dẫn ổ đĩa + SHA-256 64 ký tự). Thu gọn mặc định còn <code>version</code>, <code>build</code>, <code>processId</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>3.3. Ma trận Lỗ hổng "Tràn" (Overflow) &amp; File Offload (14 Nhánh Cần Xử Lý)</h3>
+    <p>Hiện tại mới chỉ có <strong>7 nhánh</strong> thực sự offload file kèm <code>McpFileOffloadHint</code> (<code>fetchxml/sql auto</code>, <code>solution_components</code>, <code>flows definition</code>, <code>record read</code>*, <code>bulk upsert</code>, <code>deleted list</code>, <code>role detail/effective_privileges</code>). Các nhánh còn lại vẫn có nguy cơ tràn hàng chục đến hàng trăm nghìn tokens:</p>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Tool &amp; Nhánh</th>
+          <th>File:Lines</th>
+          <th>Vấn đề "Tràn" thực tế</th>
+          <th>Mức độ</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><code>manage_data</code> → <code>record read</code> <strong>(BUG)</strong></td>
+          <td><code>ManageRecordTool.cs:516-531</code></td>
+          <td>Khi record vượt 24 KB do <strong>nhiều cột cỡ trung bình</strong> (vd. 200 cột × 400 ký tự = 80 KB), mỗi cột đều <code>&lt;= 500</code> ký tự nên <strong>không cột nào bị cắt</strong> → toàn bộ 80 KB vẫn serialize inline song song với <code>filePath</code>!</td>
+          <td><span class="badge b-crit">P0 BUG</span></td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td><code>manage_data</code> → <code>deleted detail</code></td>
+          <td><code>ManageDeletedRecordsTool.cs:276-334</code></td>
+          <td>Query <code>&lt;all-attributes /&gt;</code> và đổ toàn bộ <code>Attributes</code> inline với <strong>0 byte cap, 0 offload</strong> (email/annotation/incident dễ tràn hàng trăm KB).</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td><code>execute_webapi</code></td>
+          <td><code>ExecuteWebApiTool.cs:251-271</code></td>
+          <td>Split theo <code>\n</code> (vô tác dụng với minified JSON 1 dòng!), cắt cứng ở 20,000 ký tự giữa chừng JSON, <strong>mất toàn bộ phần sau và 0 file offload</strong>! Lại còn double-escape <code>\"</code> (+10–25% token).</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td><code>query_data</code> → <code>fetchxml</code> &amp; <code>sql</code></td>
+          <td><code>QueryExportHelper.cs:21-22</code><br><code>ExecuteFetchXmlTool.cs:160</code><br><code>ExecuteSqlTool.cs:325</code></td>
+          <td><code>HardInlineRowLimit=500</code> &amp; <code>HardInlineByteLimit=64KB</code> là <strong>dead code không ai gọi</strong> → <code>export_format='none'</code> trả tới 50,000 dòng inline! Ngoài ra preview <code>Take(20)</code> không có byte cap (20 dòng Memo/XML &gt; 100 KB).</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>5</td>
+          <td><code>manage_ui</code> → <code>form</code> / <code>dashboard</code> / <code>dialog</code></td>
+          <td><code>ManageFormTool.cs:298,416</code><br><code>ManageDashboardTool.cs:546</code><br><code>DialogXmlReader.cs:218</code></td>
+          <td><code>form detail</code> gọi <code>PrettyPrintXml</code> (phình whitespace!) và trả OOB FormXml 80–250 KB inline, 0 offload. <code>dialog detail</code> cho phép tới 2 MB inline.</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>6</td>
+          <td><code>manage_commanding</code> → <code>ribbon detail</code> &amp; <code>command list</code></td>
+          <td><code>RibbonReadActions.cs:467-483</code><br><code>CommandListDetail.cs:91-196</code></td>
+          <td><code>ribbon detail</code> pretty-print <code>RibbonDiffXml</code> 50–300 KB inline, 0 offload. <code>command list</code> (<code>GetListRibbonStyle</code>) <strong>bỏ qua <code>max_records</code></strong>.</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>7</td>
+          <td><code>inspect_diagnostics</code> → <code>audit</code> / <code>plugin_traces</code> / <code>system_jobs</code></td>
+          <td><code>GetAuditHistoryTool.cs:671-701</code><br><code>GetPluginTraceLogsTool.cs:200-204</code><br><code>GetSystemJobsTool.cs:293-318</code></td>
+          <td>Các cột Memo (<code>oldValue</code>/<code>newValue</code>, <code>messageBlock</code>/<code>exceptionDetails</code>, <code>message</code> &amp; <code>friendlymessage</code> ngay cả trong <strong>list 500 system_jobs</strong>!) hoàn toàn không có truncation cap hay offload.</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>8</td>
+          <td><code>manage_admin</code> → <code>role compare</code> &amp; <code>field_security</code></td>
+          <td><code>RoleDiagnosticsOperations.cs:205-296</code><br><code>FieldSecurityInspection.cs:27-62</code></td>
+          <td><code>role compare</code> trả 1,500–3,000+ diff không cap/offload. <code>field_security</code> dùng <code>ReadPages</code> kéo toàn bộ permissions/users/teams không giới hạn.</td>
+          <td><span class="badge b-crit">P0</span></td>
+        </tr>
+        <tr>
+          <td>9</td>
+          <td><code>inspect_metadata</code> → <code>tables</code> / <code>custom_controls</code> / <code>dependencies</code> / <code>env_diff</code></td>
+          <td><code>GetTablesTool.cs:314-427</code><br><code>CustomControlCatalog.cs:16-48</code><br><code>DependencyInspector.cs:28</code><br><code>CrossEnvDiffTool.cs:113-432</code></td>
+          <td><code>tables</code> detail (account 300+ cột &amp; 200+ rels), <code>custom_controls</code> (bỏ qua <code>max_records</code>, dump 100–300+ PCF manifests), <code>dependencies</code>, <code>env_diff</code> đều 0 byte cap &amp; 0 offload.</td>
+          <td><span class="badge b-warn">P1</span></td>
+        </tr>
+        <tr>
+          <td>10</td>
+          <td><code>manage_schema</code> → <code>choice list</code> / <code>detail</code></td>
+          <td><code>ManageChoiceTool.cs:135-162, 822-851</code></td>
+          <td><code>RetrieveAllOptionSetsRequest()</code> đổ toàn bộ 300–1,000+ global choices inline (0 <code>max_records</code>, 0 offload) + lặp <code>"isGlobal":true</code> trên mọi item.</td>
+          <td><span class="badge b-warn">P1</span></td>
+        </tr>
+        <tr>
+          <td>11</td>
+          <td><code>manage_logic</code> → <code>custom_api</code> / <code>function</code> <code>invoke</code></td>
+          <td><code>CustomApiInvoker.cs:484-513</code><br><code>FunctionInvoker.cs:108-119</code></td>
+          <td>Serialize trực tiếp <code>EntityCollection</code>/JSON output tùy ý vào <code>outputs</code>, 0 byte cap &amp; 0 offload.</td>
+          <td><span class="badge b-warn">P1</span></td>
+        </tr>
+        <tr>
+          <td>12</td>
+          <td><code>manage_admin</code> → <code>env_var list</code> / <code>env_setting list_definitions</code> / <code>audit status</code></td>
+          <td><code>ManageEnvironmentVariableTool.cs:206</code><br><code>EnvironmentSettingDefinitions.cs:149</code><br><code>AuditConfigurationOperations.cs:84-137</code></td>
+          <td><code>env_var list</code> cho tới 5,000 rows + JSON value không cắt; <code>list_definitions</code> tới 500 defs (~150 KB); <code>audit status</code> trả toàn bộ audited tables/columns không cap.</td>
+          <td><span class="badge b-warn">P1</span></td>
+        </tr>
+        <tr>
+          <td>13</td>
+          <td><code>inspect_automation</code> → <code>plugins</code> / <code>flows runs</code> / <code>messages</code></td>
+          <td><code>GetPluginsTool.cs:820-826</code><br><code>GetFlowsTool.cs:462</code><br><code>GetMessagesTool.cs:327-347</code></td>
+          <td><code>plugins</code> (<code>include_images=true</code> mặc định, <code>UnsecureConfig</code>/<code>SecureConfig</code> không cap), <code>flows runs</code> (<code>ErrorMessage</code> không cap × 250 runs), <code>messages</code> (<code>supportedEntities</code> 500–1,000+ tên bảng).</td>
+          <td><span class="badge b-warn">P1</span></td>
+        </tr>
+        <tr>
+          <td>14</td>
+          <td><code>read_instruction</code> (single section) &amp; <code>query_data</code> (<code>search</code>)</td>
+          <td><code>ReadInstructionTool.cs:46, 246</code><br><code>SearchRecordsTool.cs:167-216</code></td>
+          <td><code>MaxCombinedBytesPerCall=16KiB</code> chỉ chạy khi <code>matched.Count &gt; 1</code> (1 section khổng lồ lọt qua!). <code>search</code> ghi file ở <code>full</code> nhưng quên gắn <code>McpFileOffloadHint</code> và bỏ cap khi <code>DryRun=true</code>.</td>
+          <td><span class="badge b-p2">P2</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- SECTION 4 -->
+  <section id="sec-per-tool">
+    <h2>4. Đánh giá Chi tiết 14/14 MCP Tools</h2>
+    <div class="filter-bar">
+      <span style="color:var(--muted);font-size:12.5px;margin-right:4px;">Lọc theo mức độ ưu tiên:</span>
+      <button class="filter-btn active" onclick="filterTools('all', this)">Tất cả (14)</button>
+      <button class="filter-btn" onclick="filterTools('p0', this)">P0 — Critical</button>
+      <button class="filter-btn" onclick="filterTools('p1', this)">P1 — High</button>
+      <button class="filter-btn" onclick="filterTools('p2', this)">P2 — Medium/Low</button>
+    </div>
+
+    <div class="tool-grid" id="toolGrid">
+
+      <!-- 1. manage_ui -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">1. manage_ui</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-in">Input #1</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 4,540 (22.1%)</span><span>desc: 856</span><span>in: 3,579</span><span>subProps: 103</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><code>payload.spec</code> = <strong>1,033 tok</strong> (<code>McpInputSchemaEnricher.cs:118-140,626-642</code>); <code>desc</code> = <strong>856 tok</strong> (liệt kê ~65 section names); 31 <code>grid</code> props = <strong>576 tok</strong>; <code>tiles</code> = <strong>205 tok</strong>.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tràn XML:</strong> <code>form detail</code> gọi <code>PrettyPrintXml</code> (80–250 KB OOB inline, 0 offload); <code>dashboard detail</code> &amp; <code>dialog detail</code> (tới 2 MB) không offload.</li>
+          <li><strong>Trùng lặp:</strong> <code>app detail</code> trả cả <code>navigationTree</code> lẫn <code>navigationAreas</code> (<code>ManageAppTool.cs:480-481</code>); <code>chart detail</code> luôn trả cả parsed fields + raw XML; <code>view create</code> echo lại XML vừa gửi.</li>
+          <li><strong>Nhiễu:</strong> <code>validated:false</code>, <code>published:false</code>, <code>addToSolutionMethod:"none"</code> trên read; anonymous <code>null</code> ở dashboard/theme/offline_profile.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Rút gọn <code>spec</code>/<code>desc</code>/<code>grid</code> props (-1,600–2,000 input tok). Offload XML &gt;16–24 KB + tắt <code>PrettyPrintXml</code> inline. Bỏ <code>navigationTree</code> mặc định; thêm <code>include_xml=false</code> cho <code>chart detail</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 2. manage_admin -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">2. manage_admin</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-in">Input #2</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 3,194 (15.5%)</span><span>desc: 689</span><span>in: 2,395</span><span>subProps: 103</span><span>offload: Partial (2/14)</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><code>desc</code> = <strong>689 tok</strong> (<code>ManageAdminTool.cs:90-108</code>); 60 action enum = <strong>183 tok</strong>; 103 flat payload props (~35 chỉ cho <code>user_setting</code>).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Trùng lặp 3×:</strong> <code>user_setting detail</code> (<code>UserSettingsOperations.cs:95-107</code>) xuất cả <code>settings</code> lẫn <code>effectiveValues</code> với <code>userValue === effectiveValue</code>.</li>
+          <li><strong>Tràn:</strong> <code>role compare</code> (1,500–3,000+ diff, 0 offload); <code>field_security detail/list</code> (<code>ReadPages</code> không giới hạn); <code>env_var list</code> (tới 5,000 rows + JSON không cắt); <code>env_setting list_definitions</code> (tới 500 defs ≈ 150 KB); <code>audit status</code> không cap; <code>list_locales</code> không upper clamp.</li>
+          <li><strong>Nhiễu:</strong> <code>ManageRoleResult</code> luôn phát <code>isAddToSolution:false</code>, <code>addToSolutionMethod:"none"</code>, <code>status:""</code>; anonymous <code>null</code> rộng khắp.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Chuyển prose trong <code>desc</code> sang instruction doc (-800–1,200 input tok). Bỏ trùng lặp 3× ở <code>user_setting detail</code>. Thêm offload &gt;200 items / &gt;24 KB cho <code>role compare</code>, <code>field_security</code>, <code>env_var list</code>, <code>list_definitions</code>, <code>audit status</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 3. manage_commanding -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">3. manage_commanding</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 1,254 (6.1%)</span><span>desc: 239</span><span>in: 949</span><span>subProps: 29</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Mô tả <code>javascript_parameters</code> lặp 2× (<code>Enricher:719, 740</code>); <code>items</code> (131) + <code>operations</code> (114).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Nhiễu nặng (35–45% output):</strong> <code>CommandEntry.cs:8-74</code> thiếu <code>WhenWritingNull</code>/<code>WhenWritingDefault</code> → ~100+ nút OOB trong <code>command list</code> đều phát 6 trường <code>null</code> + 2 <code>false</code>!</li>
+          <li><strong>Tràn:</strong> <code>ribbon detail</code> (<code>RibbonReadActions.cs:467-483</code>) pretty-print <code>RibbonDiffXml</code> 50–300 KB inline, 0 offload; <code>GetListRibbonStyle</code> bỏ qua <code>max_records</code>; <code>ribbon buttons</code> không lọc <code>surface</code>.</li>
+          <li><strong>Trùng lặp:</strong> <code>RibbonButtonInfo</code> phát <code>isOob</code>/<code>isCustom</code> trùng với <code>origin</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Thêm <code>WhenWritingNull</code>/<code>WhenWritingDefault</code> vào <code>CommandEntry</code> &amp; <code>RibbonButtonInfo</code>. Offload <code>RibbonDiffXml</code> &gt;16–24 KB + dùng <code>SaveOptions.DisableFormatting</code> khi inline. Tôn trọng <code>max_records</code> ở <code>command list</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 4. query_data -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">4. query_data</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 594 (2.9%)</span><span>desc: 122</span><span>in: 398</span><span>subProps: 0</span><span>offload: Partial (auto only)</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Schema rất gọn (594 tok). Mô tả <code>export_format</code> (<code>QueryDataTool.cs:41</code>) quên nhắc ngưỡng 24 KB.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Default phình 2×–4×:</strong> <code>mode='sql'</code> mặc định <code>detail_level="full"</code> + <code>odata.include-annotations="*"</code> (<code>ExecuteSqlTool.cs:85-87,211-215</code>) + lặp <code>request_url</code>.</li>
+          <li><strong>Dead code &amp; Tràn:</strong> <code>HardInlineRowLimit=500</code> / <code>HardInlineByteLimit=64KB</code> (<code>QueryExportHelper.cs:21-22</code>) không được dùng → <code>export_format='none'</code> xả tới 50,000 rows! Export preview <code>Take(20)</code> không giới hạn bytes.</li>
+          <li><strong>Trùng lặp per-row:</strong> <code>fetchxml</code> lặp <code>_entity</code> (đã có ở root) + <code>_id</code> (trùng PK) + lookup 3 keys; <code>import_json</code> lặp <code>importHint</code> + <code>PassToBulkUpsert</code>.</li>
+          <li><strong><code>search</code>:</strong> Thiếu <code>McpFileOffloadHint</code> khi ghi file; <code>highlights:{}</code> rỗng; bỏ cap khi <code>DryRun=true</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Đổi default <code>sql</code> <code>detail_level</code> → <code>"compact"</code>. Kích hoạt <code>HardInlineByteLimit</code> + byte-cap preview export (vd. 8 KB). Bỏ <code>_entity</code>/<code>_id</code> thừa ở <code>fetchxml</code>. Gắn <code>InspectFile</code> cho <code>search</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 5. execute_webapi -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">5. execute_webapi</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 636 (+62 out)</span><span>desc: 102</span><span>in: 481</span><span>subProps: 0</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><code>body</code> (218 tok) + <code>headers</code> (111 tok) ở <code>McpInputSchemaEnricher.cs:1140-1160</code> lặp mô tả <code>Target</code>/<code>@odata.type</code> và chứa dummy <code>RowProperties()</code>.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Cắt cụt &amp; 0 offload:</strong> <code>ExecuteWebApiTool.cs:251-271</code> cắt theo dòng <code>\n</code> (vô dụng với JSON 1 dòng), rồi cắt cứng 20,000 ký tự giữa chừng JSON và <strong>vứt bỏ hoàn toàn phần còn lại</strong> — không ghi file!</li>
+          <li><strong>Double-escaping:</strong> <code>ResponseBody</code> là <code>string</code> nên escape <code>\"</code> tốn thêm 10–25% tokens. <code>include_headers=true</code> nhồi header thô vào <code>summary</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Offload response &gt;16–24 KB ra <code>.devkit/{env}/webapi/</code> (pretty JSON / raw XML) + preview 2–4 KB + <code>McpFileOffloadHint.InspectFile</code>. Parse JSON body thành <code>JsonNode</code>. Gọt <code>body</code>/<code>headers</code> schema (-200 input tok).</li>
+        </ul>
+      </div>
+
+      <!-- 6. manage_data -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">6. manage_data</span>
+          <div><span class="badge b-p0">P0 BUG</span> <span class="badge b-out">Offload: Good (1 bug)</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 1,651 (8.0%)</span><span>desc: 253</span><span>in: 1,313</span><span>subProps: 43</span><span>offload: 4/5 resources</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>43 payload props; <code>fields_json</code>/<code>records_json</code> chứa dummy <code>RowProperties()</code>; <code>field_overrides</code> (98 tok).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>BUG ở <code>record read</code> (<code>ManageRecordTool.cs:516-531</code>):</strong> Khi tổng &gt;24 KB do nhiều cột <code>&lt;= 500</code> chars, vòng lặp không cắt cột nào → toàn bộ 80+ KB vẫn nằm inline cùng <code>filePath</code>!</li>
+          <li><strong>Tràn ở <code>deleted detail</code> (<code>ManageDeletedRecordsTool.cs:276-334</code>):</strong> <code>&lt;all-attributes /&gt;</code> trả toàn bộ inline, 0 cap/offload.</li>
+          <li><strong>Medium:</strong> <code>bulk delete</code> inline tới 100 records + toàn bộ <code>cascadeRelationships</code> (50–150+ tên); <code>DeletedRecordEntry.CanRestore</code> luôn <code>true</code>; <code>BulkRecordDelete</code> anonymous <code>null</code>s.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Sửa bug tổng byte inline sau offload của <code>record read</code> (budget ~8 KB). Tái sử dụng cùng cơ chế offload 24 KB cho <code>deleted detail</code>. Cap <code>cascadeRelationships</code> top 20 + count.</li>
+        </ul>
+      </div>
+
+      <!-- 7. inspect_diagnostics -->
+      <div class="tool-card" data-prio="p0">
+        <div class="tool-card-head">
+          <span class="tool-name">7. inspect_diagnostics</span>
+          <div><span class="badge b-p0">P0</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 841 (4.1%)</span><span>desc: 140</span><span>in: 620</span><span>subProps: 17</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Schema gọn và rõ ràng (841 tok), không cần cắt nhiều.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tràn Memo trên 3/6 resources:</strong> <code>audit</code> (<code>oldValue</code>/<code>newValue</code> không cap × 500 events), <code>plugin_traces</code> (<code>messageBlock</code>/<code>exceptionDetails</code> không cap), <code>system_jobs</code> (<strong><code>friendlymessage</code> không cap ngay ở list 500 jobs!</strong> + <code>message</code> tới 1 MB ở detail).</li>
+          <li><strong>Lặp 200× boilerplate:</strong> <code>health_check</code> (<code>HealthCheckInspector.cs:321-326</code>) lặp đoạn hướng dẫn 210 ký tự trên mọi unfiltered Update plugin finding (≈10K tokens rác) + 0 offload khi findings lên tới 850.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Cắt <code>friendlyMessage</code> list mode ở 300 chars; offload Memo &gt;4 KB / payload &gt;24 KB ra file với <code>McpFileOffloadHint.InspectFile</code>. Gom recommendation của <code>health_check</code> lên root map.</li>
+        </ul>
+      </div>
+
+      <!-- 8. inspect_metadata -->
+      <div class="tool-card" data-prio="p1">
+        <div class="tool-card-head">
+          <span class="tool-name">8. inspect_metadata</span>
+          <div><span class="badge b-p1">P1</span> <span class="badge b-in">Regex Bloat</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 1,363 (6.6%)</span><span>desc: 211</span><span>in: 1,068</span><span>subProps: 24</span><span>offload: 1/8 (sol_comp)</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><strong><code>component_type</code> = 388 tok</strong> (36.3% input schema!) do <code>ComponentTypeFilter()</code> (<code>Enricher:47-73</code>) lặp regex 10 nhánh Int32 hai lần.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tràn:</strong> <code>tables detail</code> (300+ cột &amp; 200+ rels, 0 offload); <code>custom_controls</code> (bỏ qua <code>max_records</code>, dump 100–300+ PCF manifests, 0 <code>WhenWritingNull</code>); <code>dependencies</code> &amp; <code>env_diff</code> (0 cap/offload).</li>
+          <li><strong>Nhiễu:</strong> <code>TableDetailEntry</code> phát 9 <code>capabilities</code> ngay ở <code>compact</code>; <code>TableAttributeEntry</code> phát <code>schemaName</code> khi trùng <code>logicalName</code> &amp; <code>sourceType:"Simple"</code>; <code>impact</code> phát empty <code>[]</code>/<code>null</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Đơn giản hóa regex <code>component_type</code> (-320 input tok). Thêm offload &gt;24 KB cho <code>tables detail</code>, <code>custom_controls</code>, <code>dependencies</code>, <code>env_diff</code>. Tôn trọng <code>max_records</code> + <code>WhenWritingNull</code> cho <code>custom_controls</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 9. inspect_automation -->
+      <div class="tool-card" data-prio="p1">
+        <div class="tool-card-head">
+          <span class="tool-name">9. inspect_automation</span>
+          <div><span class="badge b-p1">P1</span> <span class="badge b-out">Output Risk: High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 866 (4.2%)</span><span>desc: 184</span><span>in: 589</span><span>subProps: 18</span><span>offload: 1/8 (flows def)</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Gọn (866 tok). Các tool nội bộ không gắn <code>[McpServerTool]</code> nên không tốn input tokens.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Trùng lặp 3× AST:</strong> <code>CustomActionDetail.cs:71-73</code> vẫn serialize toàn bộ <code>Steps</code> AST (<code>expression</code> + <code>rawExpression</code> + <code>expressionAst</code>) dù <code>WorkflowEntry</code> &amp; <code>BusinessRuleDetailEntry</code> đã bỏ!</li>
+          <li><strong>Tràn:</strong> <code>messages</code> (<code>supportedEntities</code> 500–1,000+ tên bảng); <code>plugins</code> (<code>UnsecureConfig</code>/<code>SecureConfig</code> không cap; <code>include_images=true</code> mặc định); <code>flows runs</code> (<code>ErrorMessage</code> không cap × 250 runs); <code>business_rules</code> không clamp <code>max_records</code>.</li>
+          <li><strong>Nhiễu:</strong> <code>WorkflowEntry.Rank</code> thiếu <code>WhenWritingNull</code>; <code>FlowRunSummary</code> phát đủ 9 counter kể cả <code>0</code>; <code>WorkflowDependencies</code> phát 5 mảng <code>[]</code> rỗng.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Chuyển <code>CustomActionDetail</code> sang <code>WorkflowText</code> + <code>[JsonIgnore]</code> <code>Steps</code>. Cap/offload <code>supportedEntities</code> (&gt;50), plugin configs, và flow run <code>ErrorMessage</code> (&gt;1 KB).</li>
+        </ul>
+      </div>
+
+      <!-- 10. manage_schema -->
+      <div class="tool-card" data-prio="p1">
+        <div class="tool-card-head">
+          <span class="tool-name">10. manage_schema</span>
+          <div><span class="badge b-p1">P1</span> <span class="badge b-in">Input #3</span> <span class="badge b-out">Output Risk: Med-High</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 2,923 (14.2%)</span><span>desc: 315</span><span>in: 2,535</span><span>subProps: 102</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>102 payload props: 30 bool flags (453 tok) lặp mô tả <code>"table"</code>/<code>"capability"</code>; 3× <code>ChoiceOptions</code> (303 tok); 6× enum <code>cascade_*</code> giống hệt nhau (200 tok); <code>rollup</code>/<code>calculated</code> (234 tok).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tràn:</strong> <code>choice list</code> (<code>ManageChoiceTool.cs:135-162</code>) gọi <code>RetrieveAllOptionSetsRequest()</code> đổ toàn bộ 300–1,000+ global choices (0 <code>max_records</code>, 0 offload); <code>choice detail</code> không offload list 200–500+ options.</li>
+          <li><strong>Nhiễu:</strong> <code>ChoiceListItem</code> phát <code>"isGlobal":true</code> trên mọi item; <code>choice detail</code> lặp 3 tên (<code>optionSetName</code>, <code>schemaName</code>, <code>logicalName</code>).</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Gọt lặp enum/schema trong <code>Enricher</code> (-350–450 input tok). Thêm <code>max_records</code> + offload cho <code>choice list</code>/<code>detail</code>. Bỏ <code>isGlobal:true</code> &amp; <code>schemaName</code> trùng.</li>
+        </ul>
+      </div>
+
+      <!-- 11. manage_logic -->
+      <div class="tool-card" data-prio="p1">
+        <div class="tool-card-head">
+          <span class="tool-name">11. manage_logic</span>
+          <div><span class="badge b-p1">P1</span> <span class="badge b-out">Output Risk: High (invoke)</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 1,307 (6.4%)</span><span>desc: 157</span><span>in: 1,081</span><span>subProps: 22</span><span>offload: 0%</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><code>definition_json</code> (184) + <code>definition</code> (150) + lặp <code>CustomApiItems</code> trên <code>request_parameters</code>/<code>response_properties</code> (184).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tràn:</strong> <code>custom_api invoke</code> (<code>CustomApiInvoker.cs:484-513</code>) và <code>function invoke</code> (<code>FunctionInvoker.cs:108-119</code>) đổ <code>EntityCollection</code>/JSON output không cap, 0 offload.</li>
+          <li><strong>Thừa context:</strong> <code>function validate</code> (<code>ManageFunctionTool.cs:196-200</code>) trả toàn bộ raw <code>context</code>/<code>dependencies</code>/<code>expression</code> graph dù chỉ cần status &amp; issues.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Offload <code>invoke</code> outputs &gt;16 KB ra file với <code>InspectFile</code>. Rút gọn <code>function validate</code> chỉ trả validation result + issues (omit khi rỗng).</li>
+        </ul>
+      </div>
+
+      <!-- 12. manage_assets -->
+      <div class="tool-card" data-prio="p2">
+        <div class="tool-card-head">
+          <span class="tool-name">12. manage_assets</span>
+          <div><span class="badge b-p2">P2</span> <span class="badge b-ok">Content Offload: Good</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 853 (4.1%)</span><span>desc: 184</span><span>in: 607</span><span>subProps: 21</span><span>offload: Content OK / List No</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li><code>type</code> &amp; <code>type_filter</code> lặp enum 12 loại webresource (28 extra tok).</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Tốt:</strong> <code>webresource detail</code> luôn ghi file ra disk (không inline JS/base64); <code>report detail</code> không inline RDL <code>bodytext</code>.</li>
+          <li><strong>Trùng lặp 2×:</strong> <code>ManageReportTool.cs:695-704</code> copy <code>reportLinks</code>, <code>parentReportId</code>, <code>parentReportName</code> lên cả root và <code>Reports[0]</code>.</li>
+          <li><strong>Medium:</strong> <code>webresource list</code> / <code>report list</code> (tới 500 rows) và <code>list_datasets</code> (<code>fieldNames</code>/<code>referencePaths</code>) chưa có offload.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Xóa 2× duplication ở <code>report detail</code>. Thêm offload &gt;100 items / &gt;24 KB cho list &amp; <code>list_datasets</code>.</li>
+        </ul>
+      </div>
+
+      <!-- 13. get_context -->
+      <div class="tool-card" data-prio="p2">
+        <div class="tool-card-head">
+          <span class="tool-name">13. get_context</span>
+          <div><span class="badge b-p2">P2</span> <span class="badge b-ok">Input: Very Lean</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 303 (1.5%)</span><span>desc: 114</span><span>in: 122</span><span>subProps: 0</span><span>offload: N/A</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Rất gọn (303 tok). Chỉ lặp nhỏ giá trị enum <code>action</code> trong mô tả.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><code>whoami</code>: <code>DevKitRuntimeInfo</code> phát 9 trường (3–4 bản version giống nhau + path + SHA-256) trên mỗi lần gọi (~120–160 tok); <code>roles</code> không cap (20–50 roles = 400–1,000 tok).</li>
+          <li><code>connections</code>: <code>ConnectionGroupInfo</code> thiếu <code>WhenWritingNull</code> (6–8 trường <code>null</code>/<code>false</code> mỗi env); <code>ConnectionListResult.Summary</code> luôn <code>null</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Thêm <code>WhenWritingNull</code> vào <code>ConnectionGroupInfo</code>, xóa <code>ConnectionListResult.Summary</code>. Rút gọn <code>DevKitRuntimeInfo</code> mặc định (giữ <code>version</code>, <code>build</code>, <code>processId</code>) và compact <code>roles</code> thành <code>string[]</code> (tên role) khi không yêu cầu ID.</li>
+        </ul>
+      </div>
+
+      <!-- 14. read_instruction -->
+      <div class="tool-card" data-prio="p2">
+        <div class="tool-card-head">
+          <span class="tool-name">14. read_instruction</span>
+          <div><span class="badge b-p2">P2</span> <span class="badge b-ok">Input: Leanest</span></div>
+        </div>
+        <div class="tool-metrics">
+          <span>o200k: 233 (+98 out)</span><span>desc: 78</span><span>in: 106</span><span>subProps: 0</span><span>offload: None</span>
+        </div>
+        <h4>Input Issues</h4>
+        <ul>
+          <li>Nhẹ nhất catalog (233 tok). Lặp chữ <code>"Required."</code> 3 lần dù schema đã đặt <code>required</code>.</li>
+        </ul>
+        <h4>Output Issues</h4>
+        <ul>
+          <li><strong>Gap đơn-section:</strong> <code>MaxCombinedBytesPerCall = 16 KiB</code> (<code>ReadInstructionTool.cs:46, 246</code>) chỉ kiểm tra khi <code>matched.Count &gt; 1</code> → 1 section đơn lớn vẫn lọt qua không cap/offload.</li>
+          <li><strong>Nhiễu nhỏ:</strong> <code>kind:"instruction"</code>, <code>mode:"section"</code> là hằng số; lỗi <code>section_not_found</code> lặp danh sách section ở cả <code>[Hint]</code> lẫn <code>details</code>.</li>
+        </ul>
+        <h4>Khuyến nghị (0 mất context)</h4>
+        <ul>
+          <li>Áp dụng byte cap/offload (24–32 KB) cho cả single-section; bỏ hằng số <code>kind</code>/<code>mode</code>; không lặp danh sách section vào <code>[Hint]</code>.</li>
+        </ul>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- SECTION 5 -->
+  <section id="sec-roadmap">
+    <h2>5. Lộ trình Tối ưu hóa Đề xuất (Prioritized Roadmap — Zero Context Loss)</h2>
+    <p>Tất cả hạng mục dưới đây được sắp xếp theo <strong>ROI (tỷ lệ token tiết kiệm / rủi ro thay đổi)</strong> và đảm bảo <strong>không làm mất bất kỳ ngữ cảnh cần thiết nào của AI</strong> (dữ liệu lớn luôn được giữ nguyên vẹn trong file kèm <code>McpFileOffloadHint</code>).</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Đợt / Ưu tiên</th>
+          <th>Hạng mục</th>
+          <th>Target Files</th>
+          <th>Ước tính Tiết kiệm</th>
+          <th>Rủi ro</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge b-ok">Wave A — DONE ✓</span><br><em>Quick Wins (Wire + Bugs)</em></td>
+          <td>
+            1. <s>Bật <code>WhenWritingNull</code> toàn cục</s> → Giữ nguyên serializer toàn cục (bảo toàn semantic <code>null</code> ở <code>OrganizationSettings</code>/<code>FieldSecurity</code>/<code>health_check</code>) và áp dụng <code>WhenWritingNull</code>/<code>WhenWritingDefault</code> chọn lọc trên <code>CommandEntry</code>, <code>ConnectionGroupInfo</code>, <code>ConnectionListResult.Summary</code>, <code>CustomControlCatalog</code>.<br>
+            2. Đã sửa <strong>BUG <code>record read</code></strong> cumulative inline byte budget <code>8 KB</code> + <code>fieldsOmittedCount</code> (<code>ManageRecordTool.cs:516-567</code>).<br>
+            3. Đã đổi default <code>query_data(mode='sql')</code> <code>detail_level</code> → <code>"compact"</code> (chỉ gửi <code>odata.include-annotations="*"</code> khi <code>full</code> hoặc <code>import_json</code>; <code>compact</code> bỏ <code>request_url</code>).<br>
+            4. Đã đơn giản hóa regex <code>ComponentTypeFilter()</code> (<code>Enricher:47-66</code>).
+          </td>
+          <td><code>ManageRecordTool.cs</code>, <code>CrudResult.cs</code>, <code>ExecuteSqlTool.cs</code>, <code>QueryDataTool.cs</code>, <code>CommandEntry.cs</code>, <code>McpConnectionRegistry.cs</code>, <code>ConnectionListTool.cs</code>, <code>CustomControlCatalog.cs</code>, <code>McpInputSchemaEnricher.cs</code></td>
+          <td><strong>Đã đo thực tế:</strong><br><strong>Input:</strong> 20,820 → <strong>20,590</strong> o200k tok (<strong>-230 tok/turn</strong>)<br><strong>Output:</strong> SQL mặc định -50%–75%; <code>record read</code> chặn tràn 8 KB; <code>command list</code>/<code>connections</code>/<code>custom_controls</code> bỏ null rác.<br><strong>Tests:</strong> 9,573/9,573 PASS; CLI Release <code>14:08:52</code>.</td>
+          <td><span class="badge b-ok">Verified ✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Wave B — DONE ✓</span><br><em>Eliminate Duplications</em></td>
+          <td>
+            1. <code>user_setting detail</code> (<code>UserSettingsOperations.cs:95-101</code>): đã bỏ <code>effectiveValues</code> (loại bỏ trùng lặp 3×, giữ trọn vẹn <code>settings</code> map).<br>
+            2. <code>CustomActionDetail</code> (<code>CustomActionDetail.cs:71-76</code>, <code>GetMessagesTool.cs:237-259</code>): đã chuyển <code>Steps</code> AST 3× sang <code>workflowText</code> (<code>WorkflowTextRenderer.Render</code>) + <code>[JsonIgnore]</code> trên <code>Steps</code>.<br>
+            3. <code>health_check</code> (<code>HealthCheckInspector.cs:138-162, 327-332</code>): đã gom đoạn hướng dẫn 210 ký tự của <code>plugin_filtering</code> lên <code>recommendations</code> map ở root.<br>
+            4. <code>app detail</code> (<code>ManageAppTool.cs:480-481</code>): tự động bỏ <code>navigationTree</code> khi đã có <code>navigationAreas</code>.<br>
+            5. <code>report detail</code> (<code>ManageReportTool.cs:695-702</code>): bỏ trùng lặp 2× <code>reportLinks</code>/<code>parentReportId</code>/<code>parentReportName</code> ở root (giữ trên <code>reports[0]</code>).<br>
+            6. <code>fetchxml</code> (<code>ExecuteFetchXmlTool.cs:120-125, 235-272</code>): bỏ <code>_entity</code> trên từng row khi single-entity và bỏ <code>_id</code> khi cột PK <code>&lt;entity&gt;id</code> đã có mặt.
+          </td>
+          <td><code>UserSettingsOperations.cs</code>, <code>CustomActionDetail.cs</code>, <code>GetMessagesTool.cs</code>, <code>HealthCheckInspector.cs</code>, <code>ManageAppTool.cs</code>, <code>ManageReportTool.cs</code>, <code>ExecuteFetchXmlTool.cs</code></td>
+          <td><strong>Đã kiểm chứng:</strong><br><strong>Output:</strong> -40% đến -70% trên 6 action bị lặp (0 mất dữ liệu)<br><strong>Tests:</strong> 9,576/9,576 PASS (gồm 3 test mới trong <code>WaveBTokenOptimizationTests.cs</code>).</td>
+          <td><span class="badge b-ok">Verified ✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Wave C — DONE ✓</span><br><em>Close All Overflow ("Tràn") Gaps</em></td>
+          <td>
+            1. <code>execute_webapi</code> (<code>ExecuteWebApiTool.cs</code>, <code>WebApiResult.cs</code>): offload response &gt;16 KB ra file pretty JSON/XML + preview 2 KB + <code>McpFileOffloadHint.InspectFile</code> (bảo toàn 100% dữ liệu thay vì cắt cụt giữa chừng JSON ở 20K).<br>
+            2. <code>query_data</code> (<code>QueryExportHelper.TakeByteCappedPreview</code>, <code>ExecuteFetchXmlTool.cs</code>, <code>ExecuteSqlTool.cs</code>): byte-cap preview 20 dòng sau export ở <code>8 KB</code> (vẫn giữ <code>export_format='none'</code> opt-out theo test contract).<br>
+            3. <code>manage_ui</code> &amp; <code>manage_commanding</code> (<code>ManageFormTool.cs</code>, <code>RibbonReadActions.cs</code>): offload <code>FormXml</code> &amp; <code>RibbonDiffXml</code> &gt;24 KB ra file + <code>filePath</code> + <code>InspectFile</code>.<br>
+            4. <code>inspect_diagnostics</code> (<code>GetSystemJobsTool.cs</code>, <code>GetPluginTraceLogsTool.cs</code>, <code>GetAuditHistoryTool.cs</code>): cắt <code>friendlyMessage</code> list mode ở 300 chars, detail Memo ở 8K chars, <code>audit</code> old/new ở 2K chars.<br>
+            5. <code>manage_data</code> &amp; <code>manage_admin</code>: offload <code>deleted detail</code> (&gt;24 KB / 8 KB inline budget), <code>role compare</code> (&gt;200 diffs), <code>field_security detail</code> (&gt;150 items), <code>env_setting list_definitions</code> (&gt;100 defs), và cắt value dài &gt;500 chars ở <code>env_var list</code>.
+          </td>
+          <td><code>ExecuteWebApiTool.cs</code>, <code>WebApiResult.cs</code>, <code>QueryExportHelper.cs</code>, <code>ManageFormTool.cs</code>, <code>RibbonReadActions.cs</code>, <code>GetAuditHistoryTool.cs</code>, <code>GetPluginTraceLogsTool.cs</code>, <code>GetSystemJobsTool.cs</code>, <code>ManageDeletedRecordsTool.cs</code>, <code>RoleDiagnosticsOperations.cs</code>, <code>FieldSecurityInspection.cs</code>, <code>ManageEnvironmentVariableTool.cs</code>, <code>EnvironmentSettingDefinitions.cs</code></td>
+          <td><strong>Đã kiểm chứng:</strong><br><strong>Output:</strong> Chặn hoàn toàn spike 25K–100K+ tokens/call trên 11 nhánh lớn, bảo toàn 100% dữ liệu gốc trong file.<br><strong>Tests:</strong> 9,579/9,579 PASS (0 regression + 3 test mới trong <code>WaveCTokenOptimizationTests.cs</code>).</td>
+          <td><span class="badge b-ok">Verified ✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Wave D — DONE ✓</span><br><em>Input Catalog Diet (Contract-Safe)</em></td>
+          <td>
+            1. <code>manage_admin</code> (<code>ManageAdminTool.cs</code>, <code>Enricher:918-1020</code>): rút gọn prose + bỏ mô tả 1-từ lặp trên ~80 subProps tự hiểu (<strong>3,202 → 2,422 tok, -780 tok</strong>).<br>
+            2. <code>manage_schema</code> (<code>ManageSchemaTool.cs</code>, <code>Enricher:384-502</code>): bỏ mô tả 1-từ lặp trên 40+ flags &amp; rút gọn <code>ChoiceOptions</code> descriptions (<strong>2,931 → 2,558 tok, -373 tok</strong>).<br>
+            3. <code>manage_ui</code> (<code>ManageUiTool.cs</code>, <code>Enricher:549-578</code>): rút gọn cột bảng &amp; bỏ <code>"grid"</code> lặp trên 26 PCF props (<strong>4,548 → 4,256 tok, -292 tok</strong>).<br>
+            4. <code>manage_commanding</code>, <code>execute_webapi</code> (<code>BodyDescription</code>, <code>RowProperties</code>, <code>headers</code>), và <code>McpToolInvocation.EnvDescription</code> (13 tools).<br>
+            <em>Lưu ý contract:</em> Giữ nguyên 100% <code>Optional read_instruction (name | sections):</code>, <code>DialogSectionControls</code>, <code>allowed_transitions</code>/<code>color</code>, và mọi destructive guard theo bộ test contract (0 test bị nới lỏng).
+          </td>
+          <td><code>McpInputSchemaEnricher.cs</code>, <code>ManageUiTool.cs</code>, <code>ManageAdminTool.cs</code>, <code>ManageSchemaTool.cs</code>, <code>ExecuteWebApiTool.cs</code>, <code>McpToolInvocation.cs</code></td>
+          <td><strong>Đã đo thực tế (Wave A+D):</strong><br><strong>Input:</strong> 20,820 → <strong>18,806</strong> o200k tok (<strong>-2,014 tok/turn, -9.7%</strong>; excl. outputSchema: 20,560 → <strong>18,526</strong>; bytes: 91,844 → <strong>82,251 B</strong>)<br><strong>Tests:</strong> 9,579/9,579 PASS; CLI Release <code>14:29:23</code>.</td>
+          <td><span class="badge b-ok">Verified ✓</span></td>
+        </tr>
+        <tr>
+          <td><span class="badge b-ok">Wave E — DONE ✓</span><br><em>Remaining Long-Tail Hardening</em></td>
+          <td>
+            1. <code>inspect_metadata</code>: <code>GetCustomControlsTool</code> đã tôn trọng <code>max_records</code> + offload &gt;50 PCF controls (preview 25); <code>DependencyInspector</code> offload &gt;100 dependencies (preview 50); <code>CrossEnvDiffTool</code> offload solution diff &gt;200 items (preview 50/bucket).<br>
+            2. <code>manage_schema</code>: <code>ManageChoiceTool</code> offload <code>choice list</code> &gt;100 global choices (preview 50).<br>
+            3. <code>manage_logic</code>: <code>ManageCustomApiTool</code> &amp; <code>ManageFunctionTool</code> offload <code>invoke</code> outputs &gt;16 KB ra file kèm <code>filePath</code> + <code>McpFileOffloadHint.InspectFile</code>.<br>
+            4. <code>inspect_automation</code>: <code>GetMessagesTool</code> offload <code>supportedEntities</code> &gt;50 ra file (preview 50).<br>
+            5. <code>query_data(search)</code> &amp; <code>read_instruction</code>: gắn <code>InspectFile</code> khi <code>search</code>/<code>search_status</code> ghi file <code>full</code> + bỏ <code>highlights: {}</code> rỗng; cap single-section &gt;32 KB ở <code>ReadInstructionTool</code> bằng file offload.
+          </td>
+          <td><code>InspectMetadataTool.cs</code>, <code>GetCustomControlsTool.cs</code>, <code>DependencyInspector.cs</code>, <code>CrossEnvDiffTool.cs</code>, <code>ManageChoiceTool.cs</code>, <code>ManageCustomApiTool.cs</code>, <code>ManageFunctionTool.cs</code>, <code>GetMessagesTool.cs</code>, <code>SearchRecordsTool.cs</code>, <code>SearchRecordEntry.cs</code>, <code>ReadInstructionTool.cs</code></td>
+          <td><strong>Đã kiểm chứng:</strong><br><strong>Output:</strong> Đóng kín toàn bộ các nhánh long-tail enterprise quy mô lớn (0 mất dữ liệu gốc).<br><strong>Tests:</strong> 9,582/9,582 PASS (gồm 3 test mới trong <code>WaveETokenOptimizationTests.cs</code>).</td>
+          <td><span class="badge b-ok">Verified ✓</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout good">
+      <strong>Kết luận của Independent Auditor:</strong> Hệ thống MCP hiện đã có nền tảng tốt (14 consolidated routers, <code>McpFileOffloadHint</code>, Zero-XAML cho workflows/business rules, và 7 nhánh offload hoạt động). Tuy nhiên, cuộc kiểm toán độc lập trực tiếp từ source code cho thấy vẫn còn <strong>dư địa giảm cực lớn</strong> mà <strong>không làm mất context</strong>: <strong>-22% đến -30% Input tokens trên mọi turn</strong> (từ 20,820 xuống ~14.5K–16K <code>o200k_base</code>) và <strong>loại bỏ 9 điểm trùng lặp 2×–3× + 14 lỗ hổng tràn Output</strong> (đặc biệt là 1 bug offload ở <code>record read</code>, default <code>full</code> ở SQL, <code>execute_webapi</code> cắt cụt 20K, <code>CommandEntry</code> 40% null noise, và thiếu <code>WhenWritingNull</code> ở <code>McpToolResults.cs:80</code>).
+    </div>
+  </section>
+
+</div>
+
+<script>
+  function filterTools(prio, btn) {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('#toolGrid .tool-card').forEach(card => {
+      card.style.display = (prio === 'all' || card.dataset.prio === prio) ? '' : 'none';
+    });
+  }
+</script>
+</body>
+</html>

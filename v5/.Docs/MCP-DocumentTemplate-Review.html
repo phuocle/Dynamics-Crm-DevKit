@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Word &amp; Excel Template · DevKit MCP · aP review</title>
+<style>
+:root{--ink:#152d3e;--muted:#506578;--line:#d7e1e6;--teal:#00675a;--mint:#e2f3ee;--blue:#21579e;--sky:#e9f1ff;--gold:#875007;--cream:#fff3da;--navy:#102a3b;--bg:#f7f9fa;--mono:Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}html{scroll-padding-top:24px}body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.62 "Segoe UI",Arial,sans-serif}a{color:#075e80;text-underline-offset:3px}a:hover{color:var(--teal)}h1,h2,h3,p,ul,ol,pre,figure{margin:0}h1,h2,h3{line-height:1.25;letter-spacing:-.025em}h1{font-size:clamp(31px,4vw,52px);font-weight:680}h2{font-size:clamp(24px,2.6vw,32px);margin:7px 0 14px}h3{font-size:20px;margin-bottom:10px}p+p,ul+p,table+p,.scroll+p{margin-top:12px}ul,ol{padding-left:21px}li+li{margin-top:6px}code,pre{font: .91em/1.53 var(--mono)}code{color:#115469;background:#eef3f6;border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}strong,b{font-weight:650}button{font:inherit;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #e3a538;outline-offset:3px}
+.shell{max-width:1430px;margin:auto;display:grid;grid-template-columns:235px minmax(0,1fr);gap:clamp(26px,4vw,64px);padding:32px clamp(20px,4vw,66px) 64px}
+aside{position:sticky;align-self:start;top:24px;max-height:calc(100vh - 42px);overflow:auto}.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;margin:5px 0 27px}.mark{display:grid;place-items:center;width:37px;height:37px;color:white;border-radius:10px;background:var(--teal);font:700 17px var(--mono)}.cap{font-weight:700;font-size:12px;line-height:1.5;letter-spacing:.12em;text-transform:uppercase;color:var(--teal)}.sub{color:var(--muted);font-size:14px}nav{margin:10px 0 18px}nav a{display:flex;gap:12px;align-items:center;padding:9px 10px;color:var(--muted);text-decoration:none;font-size:14px;font-weight:550;border-radius:6px}nav a span{font:13px var(--mono)}nav a:hover,nav a[aria-current]{color:var(--teal);background:var(--mint)}.sidefoot{border-top:1px solid var(--line);padding:16px 4px;font-size:14px}.sidefoot a{font-weight:600;display:block;margin:0 0 11px}.sidefoot button{background:white;color:var(--ink);border:1px solid #bfcfd9;border-radius:6px;padding:6px 12px}
+main{min-width:0}header{background:var(--navy);padding:clamp(24px,4vw,44px);border-radius:16px;color:white;position:relative;overflow:hidden}header .cap{color:#89ddc7}header h1{margin:16px 0 12px}header p{max-width:710px;color:#d6e4ed;font-size:18px;line-height:1.55}header code,.console code{color:#a1f2db;background:none;padding:0}header strong{color:white}.meta{margin-top:25px;border-top:1px solid #395364;padding-top:16px;display:flex;gap:8px 22px;flex-wrap:wrap;color:#c3d4df;font-size:13px}
+section{padding:36px 0 38px;border-bottom:1px solid var(--line)}section:last-of-type{border:0}section>p{max-width:92ch}.lead{font-size:17px;color:var(--muted);margin-bottom:20px}.row{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin:18px 0}.row.three{grid-template-columns:repeat(3,minmax(0,1fr))}.box,.scroll,.inspect,.compare{background:white;border:1px solid var(--line);border-radius:12px;min-width:0}.box{padding:21px}.box p,.box li{font-size:15px}.box>h3{margin-top:8px}.tag{display:inline-block;vertical-align:middle;font-size:12px;font-weight:700;padding:3px 9px;line-height:1.5;border-radius:5px;color:var(--teal);background:var(--mint)}.blue{background:var(--sky);color:var(--blue)}.wait{background:var(--cream);color:var(--gold)}.call{background:#e5f3ef;border-left:4px solid var(--teal);padding:16px 20px;border-radius:0 8px 8px 0;font-size:15px;margin-top:18px}.call.alert{background:#fff4df;border-color:#ba771e;color:#67400a}
+.scroll{overflow:auto;margin:17px 0}table{width:100%;border-collapse:collapse;font-size:15px;text-align:left;line-height:1.5}th,td{padding:13px 15px;vertical-align:top;overflow-wrap:anywhere}th{color:#43586a;font-size:13px;background:#edf2f5;font-weight:650}tr+tr td,tbody tr:first-child td{border-top:1px solid var(--line)}td:first-child{font-weight:600}tbody tr:hover{background:#f6faf9}.ref{font-size:13px;line-height:1.6;font-weight:600;text-decoration:none;white-space:nowrap}.refs{display:flex;gap:7px 18px;flex-wrap:wrap;margin-top:14px}
+.flow{display:flex;align-items:stretch;gap:9px;margin:17px 0}.step{flex:1;min-width:0;border:1px solid #b6d8d0;background:#f2fcf9;border-radius:10px;padding:16px 12px;text-align:center}.step b{display:block;color:var(--teal);font-size:16px}.step span{font-size:13px;color:var(--muted);display:block;margin-top:4px}.arr{align-self:center;color:var(--teal);font-size:20px}
+.doc{display:flex;gap:13px;align-items:center;margin-bottom:14px}.doc h3{margin:0}.icon{display:grid;place-items:center;width:43px;height:49px;clip-path:polygon(0 0,70% 0,100% 25%,100% 100%,0 100%);border-radius:4px;color:white;background:var(--blue);font-size:22px;font-weight:700}.excel .icon{background:var(--teal)}.word{border-top:4px solid var(--blue)}.excel{border-top:4px solid var(--teal)}.check{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.inspect{margin:18px 0;overflow:hidden}.controls{display:flex;flex-wrap:wrap;gap:7px;padding:15px;border-bottom:1px solid var(--line)}.controls button{border:1px solid var(--line);padding:7px 12px;color:var(--ink);background:white;font:600 14px var(--mono);border-radius:6px}.controls button[aria-pressed=true]{background:var(--teal);color:white;border-color:var(--teal)}.example{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr)}.example[hidden]{display:none}.example article{padding:22px;min-width:0}.example h3{margin:10px 0}.example p{font-size:15px}.console{min-width:0;background:var(--navy);color:#d6f3e9;padding:19px;font-size:15px}.console .cap{color:#96c2cc;font-size:11px;margin-bottom:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}.links li{padding:6px 0}.links a{font-weight:600}.links span{display:block;font-size:14px;color:var(--muted)}footer{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;padding-top:18px;border-top:1px solid var(--line);font-size:14px}
+@media(max-width:1140px){.shell{grid-template-columns:205px minmax(0,1fr);gap:24px;padding:24px}.row.three{grid-template-columns:1fr}.row.three .box{padding:16px 20px}.step{padding:14px 7px}.flow{gap:6px}.arr{font-size:16px}}
+@media(max-width:960px){.shell{display:block;max-width:860px}aside{position:static;max-height:none;overflow:visible}.brand{margin:0 0 12px}.sidefoot,aside>.cap{display:none}nav{display:flex;overflow:auto;gap:2px;white-space:nowrap}nav a{padding:7px 10px;gap:6px}header{border-radius:12px}}
+@media(max-width:700px){.shell{padding:15px}header{padding:23px 18px}header p,.lead{font-size:16px}.row,.example{grid-template-columns:1fr}.box{padding:17px}.flow{display:grid;grid-template-columns:1fr 1fr;gap:9px}.arr{display:none}.step{text-align:left;padding:12px}.step b{font-size:15px}section{padding:27px 0}.scroll table{min-width:610px}.scroll{background:#fff}body{font-size:15px}.controls button{font-size:13px;padding:7px 10px}.meta{font-size:12px}h1{font-size:32px}.console{font-size:14px}}
+@media screen and (max-width:700px){
+.scroll.cards table,.cards tbody,.cards tr,.cards td{display:block;min-width:0;width:100%}
+.cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cards tbody tr td{border:0;padding:8px 15px}
+.cards tbody tr td:first-child{padding:12px 15px;background:#edf2f5}
+.cards tbody tr td:last-child{padding-bottom:16px}
+.cards td:not(:first-child)::before{content:attr(data-label);display:block;font-weight:650;font-size:13px;color:var(--teal);margin-bottom:3px}
+}
+@page{size:A4;margin:15mm}
+@media print{html{scroll-padding:0}body{background:white;font-size:10pt;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}.shell{display:block;padding:0}aside,.controls,footer{display:none}header{padding:22px}header h1{font-size:30px}header p,.lead{font-size:11pt}.row,.row.three{display:block}.box{margin-bottom:10px}.example[hidden],.example{display:grid!important;grid-template-columns:1fr 1fr;break-inside:avoid;border-bottom:1px solid var(--line)}.console,.example article{padding:12px}.console{background:#f2f6f8;color:#123}.console .cap{color:#264b5b}.inspect,.scroll{overflow:visible;border:0}.scroll table{min-width:0}h2,h3,.cap{break-after:avoid}tr,.box,.call,.flow,.links li{break-inside:avoid}td,th{padding:7px}table,.box p,.box li,.call,.example p,.console,.links span{font-size:9.5pt}section{padding:18px 0}.flow{display:flex}.step{padding:10px}.step b{font-size:13px}.step span{font-size:12px}a{color:#154b66}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside>
+<div class="brand"><span class="mark">DK</span> DevKit MCP</div>
+<div class="cap">Review · aP</div>
+<nav aria-label="Mục lục">
+<a href="#s1"><span>01</span>Đề xuất</a>
+<a href="#s2"><span>02</span>Chọn tool</a>
+<a href="#s3"><span>03</span>Dữ liệu Dataverse</a>
+<a href="#s4"><span>04</span>Word và Excel</a>
+<a href="#s5"><span>05</span>Hợp đồng MCP</a>
+<a href="#s6"><span>06</span>An toàn khi ghi</a>
+<a href="#s7"><span>07</span>Thiết kế trong CLI</a>
+<a href="#s8"><span>08</span>Tiêu chí duyệt</a>
+<a href="#s9"><span>09</span>Nguồn đối chiếu</a>
+</nav>
+<div class="sidefoot"><a href="MCP-DocumentTemplate-Implementation.md">Mở hướng dẫn cho AI ↗</a><button type="button" onclick="window.print()">In bản đầy đủ</button></div>
+</aside>
+<main>
+<header id="top">
+<div class="cap">DynamicsCrm.DevKit &nbsp; / &nbsp; Đề xuất kỹ thuật</div>
+<h1>Word &amp; Excel Template</h1>
+<p>Thêm <code>resource="document_template"</code> vào <strong>manage_assets</strong> để quản lý mẫu Dataverse của tổ chức và cá nhân. Giữ nguyên catalog 14 tool.</p>
+<div class="meta"><span>22/12/2026</span><span>CLI · .NET 10</span><span>Đang chờ aP duyệt</span><span>Chưa thử trên Dataverse Online</span></div>
+</header>
+<section id="s1">
+<div class="cap">01 &nbsp; / &nbsp; Quyết định sản phẩm</div>
+<h2>Bắt đầu từ mẫu đã có trong Dataverse</h2>
+<p class="lead">Ví dụ, aP muốn sửa biểu mẫu Word của Account. AI tìm đúng mẫu, tải file gốc về workspace, kiểm tra bản đã sửa và chỉ cập nhật sau khi có bản sao lưu. Mẫu Excel đi qua cùng quy trình, với bộ kiểm tra riêng.</p>
+<div class="flow" aria-label="Quy trình quản lý mẫu">
+<div class="step"><b>1 · Chọn mẫu</b><span>list → detail</span></div><span class="arr">→</span>
+<div class="step"><b>2 · Tải file gốc</b><span>download</span></div><span class="arr">→</span>
+<div class="step"><b>3 · Sửa và kiểm tra</b><span>Office → validate</span></div><span class="arr">→</span>
+<div class="step"><b>4 · Cập nhật</b><span>backup → update → đọc lại</span></div>
+</div>
+<div class="row three">
+<article class="box"><span class="tag">P1 · Ưu tiên</span><h3>Đọc và kiểm tra</h3><p>Liệt kê, xem chi tiết, tải bản gốc và kiểm tra file cục bộ cho cả hai loại mẫu, ở cả hai phạm vi.</p></article>
+<article class="box"><span class="tag blue">P2 · Cần thử Online</span><h3>Tạo và cập nhật</h3><p>Đăng ký phôi từ đúng môi trường hoặc cập nhật mẫu theo GUID. Đọc lại và kiểm tra mẫu dùng được trong ứng dụng.</p></article>
+<article class="box"><span class="tag wait">P3 · Có điều kiện</span><h3>Khôi phục và xóa</h3><p>Ưu tiên hoàn tác cập nhật. Chỉ mở xóa khi phục hồi được ID, chủ sở hữu, quyền và nội dung liên quan.</p></article>
+</div>
+<div class="call"><strong>Điểm cần aP duyệt</strong> &nbsp; Dùng một resource cho cả Word và Excel, bắt buộc chỉ rõ scope, triển khai P1 trước. Để việc tạo tài liệu đã điền dữ liệu từ một record và việc tạo phôi mới bằng mã sang nghiên cứu riêng.</div>
+</section>
+<section id="s2">
+<div class="cap">02 &nbsp; / &nbsp; Phân công trách nhiệm</div>
+<h2>Vì sao chọn <code>manage_assets</code>?</h2>
+<p>Trong mã nguồn, <code>ManageAssetsTool</code> đã định tuyến web resource và báo cáo SSRS. Cả hai đều cần phối hợp giữa bản ghi, nội dung file và workspace. Template có cùng nhu cầu, thêm yêu cầu riêng về liên kết dữ liệu Office.</p>
+<div class="scroll"><table><thead><tr><th>Tool hiện có</th><th>Phù hợp ở điểm nào?</th><th>Quyết định</th></tr></thead><tbody>
+<tr><td><code>manage_assets</code></td><td>Đã có file_path, download, backup, undo, hướng dẫn theo resource và worker nội bộ.</td><td><span class="tag">Chọn</span> Thêm nhánh độc lập. Giữ quy tắc RDL và webresource hiện tại.</td></tr>
+<tr><td><code>manage_data</code></td><td>CRUD dữ liệu và truyền file/image column.</td><td>Content ở đây là string cần kiểm tra Office, có thể chứa dữ liệu mẫu và liên kết với bảng.</td></tr>
+<tr><td><code>manage_ui</code></td><td>Mẫu xuất hiện trên command bar của ứng dụng.</td><td>Không cần chỉnh FormXML, view hay command bar để quản lý file mẫu.</td></tr>
+<tr><td><code>manage_admin</code></td><td>Quản trị viên quản lý mẫu dùng chung.</td><td>Phải hỗ trợ cả mẫu cá nhân. Việc quản lý nội dung khác với cấu hình môi trường.</td></tr>
+<tr><td><code>query_data</code> / <code>execute_webapi</code></td><td>Có thể hỗ trợ đối chiếu metadata hoặc dữ liệu thô theo quyền.</td><td>Không yêu cầu AI tự chuyển Base64 qua hội thoại, xử lý file hay viết quy trình backup cho từng lần gọi.</td></tr>
+</tbody></table></div>
+<p class="sub">Đã kiểm tra <code>devkit mcp --tools</code> trên CLI cài sẵn 4.44.44.44, build 22.12.2026 13:37:21. Mã làm việc dựa trên <code>0e47a73e5</code> có thay đổi cục bộ. Chưa thấy nhánh chuyên biệt cho hai bảng template trong CLI và test MCP. Không suy ra mọi thao tác CRUD chung đều bị chặn.</p>
+</section>
+<section id="s3">
+<div class="cap">03 &nbsp; / &nbsp; Microsoft Dataverse</div>
+<h2>Hai bảng lưu trữ, một hợp đồng sử dụng</h2>
+<p class="lead">Chọn đúng bảng bằng <code>payload.scope</code>. Trong mỗi bảng, chọn định dạng bằng <code>payload.document_type</code>. GUID chỉ có ý nghĩa khi đi cùng môi trường và phạm vi đã chọn.</p>
+<div class="row">
+<div class="box"><span class="tag blue">organization</span><h3>Mẫu tổ chức</h3><p><code>documenttemplate</code><br>Khóa <code>documenttemplateid</code><br>Web API <code>documenttemplates</code></p><p>Tổ chức sở hữu. Quyền trên Document Template kiểm soát việc truy cập. Không truyền owner.</p></div>
+<div class="box"><span class="tag">personal</span><h3>Mẫu cá nhân</h3><p><code>personaldocumenttemplate</code><br>Khóa <code>personaldocumenttemplateid</code><br>Web API <code>personaldocumenttemplates</code></p><p>User hoặc team có thể là owner. Danh sách tuân theo quyền đọc thực tế, kể cả mẫu được chia sẻ. Không tự lọc “chỉ của tôi”.</p></div>
+</div>
+<div class="scroll"><table><thead><tr><th>Cột chung</th><th>Điều đã biết</th><th>Hệ quả khi triển khai</th></tr></thead><tbody>
+<tr><td>documenttype</td><td>Choice <b>1 = Excel</b>, <b>2 = Word</b></td><td>Ánh xạ sang .xlsx và .docx, kiểm tra package thực tế.</td></tr>
+<tr><td>name / description</td><td>Chuỗi dài tối đa 256 / 100 ký tự.</td><td>Tên có thể trùng. Ghi theo GUID, không chọn bản đầu tiên.</td></tr>
+<tr><td>associatedentitytypecode</td><td>EntityName, metadata cho phép thiếu.</td><td>Đề xuất yêu cầu logical name khi tạo. Xác minh cách SDK Online nhận giá trị.</td></tr>
+<tr><td>languagecode</td><td>LCID kiểu số nguyên, SystemRequired.</td><td>Dùng ngôn ngữ đã provision, không mặc định mọi org đều là 1033.</td></tr>
+<tr><td>status</td><td>Boolean <b>false = Activated</b>, <b>true = Draft</b>.</td><td>Thiếu giá trị trả null. Không tự gọi SetStateRequest theo ví dụ cũ.</td></tr>
+<tr><td>content / clientdata</td><td>Hai trường string. Content bắt buộc. ClientData tùy chọn.</td><td>Chỉ lấy nội dung khi cần file hoặc backup. Kiểm chứng Base64 trên Online, giữ clientdata ngoài phản hồi.</td></tr>
+<tr><td>versionnumber</td><td>Phiên bản chỉ đọc.</td><td>Đối chiếu khi cập nhật. Kiểm tra hỗ trợ optimistic concurrency riêng từng bảng.</td></tr>
+</tbody></table></div>
+<div class="refs"><a class="ref" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/documenttemplate">Microsoft · DocumentTemplate ↗</a><a class="ref" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/personaldocumenttemplate">PersonalDocumentTemplate ↗</a><a class="ref" href="https://learn.microsoft.com/en-us/dynamics365/customerengagement/on-premises/developer/upload-manage-document-templates?view=op-9-1">Ví dụ SDK on-premises ↗</a></div>
+<div class="call alert"><strong>Giới hạn của bằng chứng.</strong> Danh mục Online có Create, Update, Delete và Retrieve. Danh mục này chưa chứng minh mọi trường đều được ghi ở cả hai thao tác, hay một file tải lên có thể điền dữ liệu đúng. Ví dụ Base64 của Microsoft dành cho on-premises. Cần thử trên Online trước khi mở P2.</div>
+</section>
+<section id="s4">
+<div class="cap">04 &nbsp; / &nbsp; Hai định dạng Office</div>
+<h2>Thế nào là một template dùng được?</h2>
+<p class="lead">Một file mở được trong Word hoặc Excel mới qua phần kiểm tra cấu trúc. Cần chạy từ ứng dụng với dữ liệu mới để chứng minh liên kết Dataverse còn đúng.</p>
+<div class="row">
+<article class="box word"><div class="doc"><span class="icon">W</span><div><h3>Word · .docx</h3><div class="sub">Biểu mẫu cho một bản ghi</div></div></div>
+<ol><li>Tải phôi từ Dataverse, chọn bảng Account và quan hệ đến Contact.</li><li>Trong Word, dùng Developer → XML Mapping Pane. Chọn schema bắt đầu bằng <code>urn:microsoft-crm/document-template/</code>. Gắn tên vào Plain Text hoặc ảnh vào Picture.</li><li>Đặt dòng Contact trong vùng Repeating. Microsoft nêu tối đa <strong>100 bản ghi liên quan cho mỗi quan hệ</strong>.</li><li>Kiểm tra main part <code>word/document.xml</code>, custom XML, content controls và data binding. Giữ nguyên mapping khi sửa bố cục.</li></ol>
+<div class="check"><b>Thử nghiệm đạt</b> khi tên Account thay đổi theo record và bảng Contact hiển thị đúng 0, 1, 2 dòng dữ liệu thử. <a href="https://learn.microsoft.com/en-us/power-platform/admin/using-word-templates-dynamics-365">Hướng dẫn Word</a></div></article>
+<article class="box excel"><div class="doc"><span class="icon">X</span><div><h3>Excel · .xlsx</h3><div class="sub">Phân tích danh sách bản ghi</div></div></div>
+<ol><li>Chọn bảng, view và cột cần phân tích. Microsoft nêu tối đa <strong>50 bản ghi mẫu khi tạo template</strong>. Con số này không mô tả số dòng xuất khi dùng mẫu.</li><li>Chỉnh bằng Excel desktop. Ưu tiên tham chiếu tên cột hoặc vùng dữ liệu, đặt phần phân tích ở sheet riêng.</li><li>Kiểm tra <code>xl/workbook.xml</code>, quan hệ đến sheet, bảng, cột, defined names và liên kết ngoài.</li><li>Kiểm tra cả sheet ẩn và pivot cache. Dữ liệu mẫu có thể còn hiện với người ít quyền.</li></ol>
+<div class="check"><b>Thử nghiệm đạt</b> khi dữ liệu mới theo view xuất hiện đúng cột, công thức vẫn hoạt động và không lộ dữ liệu mẫu. <a href="https://learn.microsoft.com/en-us/power-platform/admin/analyze-your-data-with-excel-templates">Hướng dẫn Excel</a></div></article>
+</div>
+<div class="call alert"><strong>Không chuyển mẫu giữa các môi trường.</strong> Microsoft giới hạn cả hai định dạng trong môi trường đã tải phôi. Nếu cần cùng thiết kế ở UAT và PROD, tải phôi riêng tại từng nơi, dựng lại phần trình bày và kiểm tra binding tại chỗ. Không coi backup là gói triển khai solution.</div>
+</section>
+<section id="s5">
+<div class="cap">05 &nbsp; / &nbsp; Hợp đồng đề xuất</div>
+<h2>Xem từng lời gọi <code>manage_assets</code></h2>
+<p class="lead">Chọn action để xem JSON và kết quả dự kiến. Các ví dụ độc lập, chỉ để review. Trang này không kết nối Dataverse. Bản in hiển thị cả tám ví dụ.</p>
+<div class="inspect">
+<div class="controls" role="group" aria-label="Chọn ví dụ" hidden></div>
+<div class="example" id="ex-list" data-action="list">
+<article><span class="tag ">P1 · Đề xuất</span><h3>Tìm mẫu theo tên</h3><p>Lọc mẫu Word gắn với account, thuộc tổ chức, LCID 1033. Mặc định trả 50 dòng, tối đa 200 theo đề xuất.</p><p><b>Đầu ra</b> &nbsp;items, returnedCount, truncated. Không lấy content hoặc clientdata.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; list</div><pre>{
+  "resource": "document_template",
+  "action": "list",
+  "name": "Account",
+  "payload": {
+    "scope": "organization",
+    "document_type": "word",
+    "entity_name": "account",
+    "language_code": 1033,
+    "max_records": 20
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-detail" data-action="detail">
+<article><span class="tag ">P1 · Đề xuất</span><h3>Đọc metadata</h3><p>Dùng GUID từ list. Không tự đổi scope khi thiếu quyền đọc.</p><p><b>Đầu ra</b> &nbsp;item với version, entityName, templateStatus và owner nếu là mẫu cá nhân.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; detail</div><pre>{
+  "resource": "document_template",
+  "action": "detail",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+    "scope": "organization"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-download" data-action="download">
+<article><span class="tag ">P1 · Đề xuất</span><h3>Tải mẫu đã lưu</h3><p>Đọc byte gốc một lần và lưu trong .devkit theo env và scope. Trả kèm manifest ghi nguồn nhằm tránh chọn nhầm file.</p><p><b>Đầu ra</b> &nbsp;filePath, sourcePath, sizeBytes và sha256. Không trả Base64.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; download</div><pre>{
+  "resource": "document_template",
+  "action": "download",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+    "scope": "organization"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-validate" data-action="validate">
+<article><span class="tag ">P1 · Đề xuất</span><h3>Kiểm tra file Excel</h3><p>Đọc file workspace, kiểm tra package và đối chiếu nguồn do người dùng khai báo. Không ghi Dataverse.</p><p><b>Đầu ra</b> &nbsp;valid, checks, issues, warnings, origin. File hợp lệ về cấu trúc vẫn có thể thiếu liên kết với view.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; validate</div><pre>{
+  "resource": "document_template",
+  "action": "validate",
+  "payload": {
+    "scope": "personal",
+    "document_type": "excel",
+    "entity_name": "account",
+    "file_path": "samples/Account.xlsx",
+    "source_host": "org.example.com"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-create" data-action="create">
+<article><span class="tag blue">P2 · Chờ kiểm chứng</span><h3>Tạo bản ghi mới</h3><p>Đăng ký mẫu Word từ phôi đã tạo trong chính môi trường này. Create sẽ ghi lên Dataverse khi P2 được mở.</p><p><b>Đầu ra</b> &nbsp;id, version, templateStatus, verified sau khi đọc lại. Không tự kích hoạt.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; create</div><pre>{
+  "resource": "document_template",
+  "action": "create",
+  "name": "DKTPL Account Summary",
+  "payload": {
+    "scope": "organization",
+    "document_type": "word",
+    "entity_name": "account",
+    "language_code": 1033,
+    "file_path": "samples/Account.docx",
+    "source_host": "org.example.com"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-update" data-action="update">
+<article><span class="tag blue">P2 · Chờ kiểm chứng</span><h3>Thay nội dung</h3><p>Đọc detail để lấy phiên bản. Kiểm tra nguồn và định dạng, xác nhận, sao lưu rồi cập nhật bản ghi hiện tại.</p><p><b>Đầu ra</b> &nbsp;changedFields, version mới, backupPath và verified. Có xung đột thì dừng.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; update</div><pre>{
+  "resource": "document_template",
+  "action": "update",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+    "scope": "organization",
+    "file_path": "samples/Account.docx",
+    "source_host": "org.example.com",
+    "expected_version": "4201"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-delete" data-action="delete">
+<article><span class="tag wait">P3 · Có điều kiện</span><h3>Xóa có khả năng hoàn tác</h3><p>Chỉ mở sau khi đã kiểm chứng phục hồi. Kiểm tra phiên bản, quyền và phụ thuộc trước khi xác nhận xóa.</p><p><b>Đầu ra</b> &nbsp;id và backupPath. Chặn xóa khi không thể lưu đủ dữ liệu hoặc bảo toàn quyền.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; delete</div><pre>{
+  "resource": "document_template",
+  "action": "delete",
+  "id": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+    "scope": "organization",
+    "expected_version": "4202"
+  }
+}</pre></div>
+</div>
+<div class="example" id="ex-undo" data-action="undo">
+<article><span class="tag wait">P3 · Có điều kiện</span><h3>Hoàn tác lần cập nhật</h3><p>Dùng backupPath do update trả về. Đối chiếu host, scope, ID, hash và phiên bản sau lần ghi. Với undo delete, bỏ expected_version.</p><p><b>Đầu ra</b> &nbsp;id, restoredAction và verified. Không ghi đè phiên bản mới hơn.</p></article>
+<div class="console"><div class="cap">manage_assets &nbsp; / &nbsp; undo</div><pre>{
+  "resource": "document_template",
+  "action": "undo",
+  "payload": {
+    "scope": "organization",
+    "backup_path": ".devkit/default/document_template/organization/backups/11111111111141118111111111111111-20261222143000-update.meta.json",
+    "expected_version": "4202"
+  }
+}</pre></div>
+</div>
+</div>
+<div class="scroll"><table><thead><tr><th>Quy ước</th><th>Đề xuất để AI gọi nhất quán</th></tr></thead><tbody>
+<tr><td>Định tuyến</td><td><code>resource</code>, <code>action</code> và <code>payload.scope</code> bắt buộc. <code>env</code> tùy chọn ở cấp ngoài. Không tìm tiếp ở scope khác.</td></tr>
+<tr><td>Định danh</td><td><code>id</code> là GUID. <code>name</code> dùng để lọc, tạo hoặc đổi tên. Update không đổi scope, format, LCID hay bảng.</td></tr>
+<tr><td>Nguồn file</td><td><code>file_path</code> trỏ vào workspace. Dùng manifest cạnh file hoặc <code>source_host</code> do người dùng khai báo khi tải phôi qua UI. Host minh họa phải được thay bằng nguồn thật.</td></tr>
+<tr><td>Tham số loại trừ</td><td>Không nhận <code>solution_name</code>, <code>publish</code>, <code>include_content</code>, <code>force</code> hoặc Base64. Không tự thêm tham số vào nhánh report/webresource.</td></tr>
+<tr><td>Giới hạn kết quả</td><td>Chỉ trả metadata cần thiết. Download ghi file vào <code>.devkit/{env}/document_template/{scope}/downloads/</code>. Backup nằm riêng trong <code>backups/</code>.</td></tr>
+</tbody></table></div>
+<p class="sub">Không nhầm <code>create</code> với tạo phôi trống, <code>download</code> với xuất dữ liệu đã điền, hay <code>validate</code> với xác nhận sử dụng được trong ứng dụng. Tên action này đang ở mức thiết kế.</p>
+</section>
+<section id="s6">
+<div class="cap">06 &nbsp; / &nbsp; Ngăn ghi nhầm</div>
+<h2>Các trường hợp phải dừng</h2>
+<div class="scroll"><table><thead><tr><th>Tình huống</th><th>Ứng xử đề xuất</th></tr></thead><tbody>
+<tr><td>Không rõ nguồn hoặc khác host</td><td>Validate báo cảnh báo. Chặn upload cho đến khi có nguồn khớp. Manifest và khai báo giúp tránh nhầm môi trường, không chứng minh xuất xứ tuyệt đối.</td></tr>
+<tr><td>File hỏng hoặc không an toàn</td><td>So đuôi, MIME, ZIP và main part. Chặn macro, XML chứa DTD, đường dẫn thoát workspace hoặc gói vượt ngưỡng. Không chạy Office hay truy cập liên kết ngoài.</td></tr>
+<tr><td>Thiếu mapping</td><td>Chặn Word thiếu dấu CRM. Với Excel, không suy ra binding từ cấu trúc workbook. Giữ upload ở trạng thái chờ nếu chưa nhận diện được mẫu hợp lệ.</td></tr>
+<tr><td>Đang ở dry-run</td><td>Trả kế hoạch. Không tạo file tải về, backup, yêu cầu xác nhận hoặc ghi dữ liệu. Chỉ dùng chính sách lúc khởi động.</td></tr>
+<tr><td>Người khác vừa sửa</td><td>So version từ detail và dùng IfRowVersionMatches khi bảng hỗ trợ. Nếu không hỗ trợ, đề xuất khóa thao tác cần chống ghi đè. Không retry vô điều kiện. <a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/optimistic-concurrency">Microsoft Learn</a></td></tr>
+<tr><td>Không tạo được backup</td><td>Dừng trước update/delete. Lưu cặp file gốc và .meta.json theo Envelope v2, kiểm tra đọc lại. Hoàn tác phải khớp host, scope, ID và phiên bản.</td></tr>
+<tr><td>Đã ghi nhưng xác minh lỗi</td><td>Trả Partial với ID, backupPath nếu có và cách đối chiếu. Khi mất kết nối chưa biết kết quả, kiểm tra trước khi thử lại để tránh tạo trùng.</td></tr>
+</tbody></table></div>
+<p><b>Giới hạn file đề xuất của DevKit</b> &nbsp; 10 MiB nén, 100 MiB sau giải nén, 2.000 entry và 16 MiB cho mỗi XML. Đo với file thật trước khi chốt. Microsoft không công bố các ngưỡng này trong tài liệu bảng được dẫn.</p>
+<div class="call"><strong>Quyền và dữ liệu nhạy cảm.</strong> Dùng đúng user của kết nối. Không tự cấp quyền hoặc thay owner. Giữ file và backup ngoài Git. Mẫu cá nhân có thể được chia sẻ nên việc tạo lại bản ghi không đủ để kết luận đã khôi phục được quyền.</div>
+</section>
+<section id="s7">
+<div class="cap">07 &nbsp; / &nbsp; Bản đồ thay đổi</div>
+<h2>Một nhánh mới bên trong CLI</h2>
+<p>Điểm vào là <code>DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAssetsTool.cs</code>. Đặt logic riêng dưới <code>Tools/DocumentTemplate/</code>. Worker nội bộ không có attribute đăng ký MCP.</p>
+<div class="scroll"><table><thead><tr><th>Vị trí</th><th>Việc cần làm</th></tr></thead><tbody>
+<tr><td>ManageAssetsTool</td><td>Mở guard, thêm nhánh và whitelist theo action trước đoạn suy ID từ name và nhánh mặc định report. Giữ nguyên chữ ký và hành vi RDL.</td></tr>
+<tr><td>McpInputSchemaEnricher</td><td>Thêm resource, validate và các key riêng. Scope bắt buộc trong nhánh template, tránh thay required của cả tool.</td></tr>
+<tr><td>McpToolInvocation</td><td>Dùng cơ chế chọn env hiện có. Truyền OrgServiceAsync, Options, Context, EnvironmentHost và EnvFolderName vào worker.</td></tr>
+<tr><td>Worker và helper</td><td>Đọc bằng ColumnSet tường minh, kiểm tra gói Office, lưu file qua DevKitWorkspaceHelper. Dùng InteractiveConfirmation, McpUndoPipeline và DataverseMutationExecutor cho các pha ghi.</td></tr>
+<tr><td>read_instruction</td><td>Nhúng guide <code>instructions_for_manage_document_template.md</code>, đăng ký GuideEntries và quảng bá các mục actions, local_files, word, excel. Số guide tăng một, số tool giữ nguyên.</td></tr>
+<tr><td>Kiểm thử hồi quy</td><td>Phase2RouterTests, McpInputSchemaEnricherTests, ReadInstructionToolTests, DryRunGatewayContractTests và test riêng cho file, SDK, backup. Kiểm tra CLI đã cài bằng <code>devkit mcp --tools</code>.</td></tr>
+</tbody></table></div>
+<p class="sub">Không sửa DisabledToolSet hoặc ToolResourceMap cho worker. Giữ nguyên đường CRUD chung và Web API trong P1. Nếu aP muốn bắt buộc mọi lệnh ghi đi qua nhánh chuyên biệt, cần đánh giá tương thích riêng sau khi hỗ trợ đủ thao tác.</p>
+</section>
+<section id="s8">
+<div class="cap">08 &nbsp; / &nbsp; Điều kiện phát hành</div>
+<h2>Thử bốn tổ hợp trên sandbox</h2>
+<p class="lead">Mỗi ô là một bài kiểm tra cần QA độc lập thực hiện khi được phép. Chưa có kết quả live. Dùng dữ liệu giả và tạo mẫu đối chứng qua UI trong chính môi trường đó.</p>
+<div class="scroll"><table><thead><tr><th>Phạm vi</th><th>Word · Account</th><th>Excel · View Account</th></tr></thead><tbody>
+<tr><td>Tổ chức</td><td>Ánh xạ tên và danh sách Contact. Kiểm tra quyền Document Template và kết quả sau khi sửa.</td><td>Đổi dữ liệu nguồn, kiểm tra thứ tự cột và công thức. Thử với user ít quyền để phát hiện dữ liệu cache.</td></tr>
+<tr><td>Cá nhân</td><td>Thử với owner, người được chia sẻ và người không có quyền. Đối chiếu owner sau update.</td><td>Đối chiếu đúng workbook, chủ sở hữu, view và cột. Xác nhận người không được cấp quyền không đọc được mẫu.</td></tr>
+</tbody></table></div>
+<ol>
+<li><b>P1 đạt</b> khi cả bốn mẫu được đọc đúng metadata, tải byte gốc không lộ nội dung qua MCP và validate phân biệt file hỏng, cảnh báo binding và nguồn khác host.</li>
+<li><b>P2 đạt theo từng tổ hợp</b> khi biết trường nào server nhận, cách xử lý clientdata và status, xác định hỗ trợ version, có backup và mẫu chạy đúng trong ứng dụng sau create/update. Kiểm tra cả file Office thường làm đối chứng âm.</li>
+<li><b>P3 đạt</b> khi undo không ghi đè thay đổi mới và có thể phục hồi an toàn. Tiếp tục khóa delete cho tổ hợp chưa chứng minh được điều này.</li>
+</ol>
+<div class="call"><strong>Khuyến nghị cho aP</strong> &nbsp; Duyệt P1 với cả hai scope. Ưu tiên kiểm chứng update cùng môi trường cho P2. Chưa cam kết xóa, chuyển môi trường hay sinh tài liệu đã điền dữ liệu. <a href="MCP-DocumentTemplate-Implementation.md">Xem các bước triển khai và test cho AI ↗</a></div>
+</section>
+<section id="s9">
+<div class="cap">09 &nbsp; / &nbsp; Nguồn đối chiếu</div>
+<h2>Tài liệu Microsoft và bằng chứng nội bộ</h2>
+<ol class="links">
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/upload-manage-document-templates">Các bảng template của Dataverse ↗</a><span>Phân biệt Office document với email, mail merge và mẫu bài viết.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/documenttemplate">Document Template ↗</a><span>Bảng tổ chức, message, cột, choice và Boolean status.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/personaldocumenttemplate">Personal Document Template ↗</a><span>Bảng cá nhân, owner, chia sẻ và quyền.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-platform/admin/using-word-templates-dynamics-365">Word templates ↗</a><span>Phôi theo môi trường, XML Mapping Pane, vùng lặp và số dòng liên quan.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-platform/admin/analyze-your-data-with-excel-templates">Excel templates ↗</a><span>View, cột, số dòng mẫu, quyền và rủi ro pivot cache.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/optimistic-concurrency">Optimistic concurrency ↗</a><span>Kiểm tra metadata và hành vi IfRowVersionMatches.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/dynamics365/customerengagement/on-premises/developer/upload-manage-document-templates?view=op-9-1">Ví dụ SDK cho Dynamics 365 on-premises ↗</a><span>Tham khảo Base64. Không dùng làm bằng chứng đầy đủ cho Online.</span></li>
+<li><a href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/org-service/use-messages">Thông điệp SDK được hỗ trợ ↗</a><span>Cần hợp đồng công khai trước khi đề xuất hành động sinh tài liệu.</span></li>
+</ol>
+<p class="sub">Nguồn nội bộ gồm catalog CLI đã cài, mã tại <code>DynamicsCrm.DevKit.Cli/Mcp/</code> và các test tại <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/</code>. Nghiên cứu này đọc mã và test, chưa chạy test chức năng hay sửa sản phẩm.</p>
+</section>
+<footer><a href="MCP-DocumentTemplate-Implementation.md">Tài liệu triển khai cho AI ↗</a><a href="#top">Về đầu trang ↑</a></footer>
+</main>
+</div>
+<script>
+document.querySelectorAll('.scroll table').forEach(table=>{
+ const labels=[...table.querySelectorAll('th')].map(th=>th.textContent);
+ table.querySelectorAll('tbody tr').forEach(row=>{
+  [...row.cells].forEach((cell,i)=>cell.dataset.label=labels[i]);
+ });
+ table.parentElement.classList.add('cards');
+});
+const controls=document.querySelector('.controls');
+const examples=[...document.querySelectorAll('.example')];
+function selectExample(i){
+ examples.forEach((el,j)=>{el.hidden=i!==j;controls.children[j].setAttribute('aria-pressed',String(i===j))});
+}
+examples.forEach((el,i)=>{
+ const b=document.createElement('button');b.type='button';b.textContent=el.dataset.action;
+ b.setAttribute('aria-controls',el.id);b.addEventListener('click',()=>selectExample(i));controls.appendChild(b);
+});
+controls.hidden=false;selectExample(0);
+const sections=[...document.querySelectorAll('main section')];
+const nav=[...document.querySelectorAll('nav a')];
+function follow(){
+ let i=sections.findLastIndex(s=>s.getBoundingClientRect().top<=window.innerHeight*.3);
+ if(window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-8)i=sections.length-1;
+ nav.forEach((a,j)=>{if(j===Math.max(i,0))a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')});
+}
+window.addEventListener('scroll',follow,{passive:true});follow();
+</script>
+</body></html>
