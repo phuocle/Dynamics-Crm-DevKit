@@ -23,6 +23,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             @"related_([a-zA-Z0-9_]+)#",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex RollupRelatedLinkedRegex = new(
+            @"relatedlinked_([^#""\]]+)#([^#""\]]+)#([^#""\]]+)#",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex PowerFxDotAccessRegex = new(
             @"(?:(?:'([^']+)')|([\p{L}_][\p{L}\p{Nd}_]*))\s*\.\s*(?:(?:'([^']+)')|([\p{L}_][\p{L}\p{Nd}_]*))",
             RegexOptions.Compiled);
@@ -69,7 +73,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
                 if (currentAttr.SourceType is 1 or 2)
                 {
-                    ExtractFromXaml(entityLogicalName, currentAttr.LogicalName, currentRaw, tableMap, localNewColumns, ref timeDependent);
+                    ExtractFromXaml(entityLogicalName, currentAttr.LogicalName, currentAttr.SourceType.Value, currentRaw, attrByName, tableMap, localNewColumns, ref timeDependent);
                 }
                 else if (currentAttr.SourceType == 3)
                 {
@@ -127,7 +131,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private static void ExtractFromXaml(
             string primaryEntity,
             string selfAttribute,
+            int sourceType,
             string xaml,
+            Dictionary<string, AttributeMetadata> attrByName,
             Dictionary<(string Table, string ViaLookup), HashSet<string>> tableMap,
             HashSet<string> localColumns,
             ref bool timeDependent)
@@ -140,6 +146,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     var localName = el.Name.LocalName;
                     if (string.Equals(localName, "SetEntityProperty", StringComparison.OrdinalIgnoreCase))
                         continue;
+
+                    if (sourceType == 2)
+                    {
+                        if (string.Equals(localName, "SetAttributeValue", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ExtractRollupParentLookup(primaryEntity, selfAttribute, el, tableMap, localColumns);
+                            continue;
+                        }
+
+                        if (string.Equals(localName, "Variable", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(el.Attribute("Name")?.Value, "HierarchicalRelationshipName", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var hierRel = el.Attribute("Default")?.Value?.Trim();
+                            if (!string.IsNullOrWhiteSpace(hierRel) &&
+                                !string.Equals(hierRel, "[Nothing]", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var selfParent = ResolveSelfParentLookup(primaryEntity, hierRel, attrByName);
+                                if (!string.IsNullOrWhiteSpace(selfParent) &&
+                                    !string.Equals(selfParent, selfAttribute, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    AddColumn(tableMap, primaryEntity, null, selfParent);
+                                    localColumns.Add(selfParent);
+                                }
+                            }
+                            continue;
+                        }
+                    }
 
                     if (string.Equals(localName, "ActivityReference", StringComparison.OrdinalIgnoreCase))
                     {
@@ -179,8 +212,95 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
             catch
             {
-                // Non-XML or malformed XAML: skip gracefully (rawFormulaDefinition is still returned)
+                // Non-XML or malformed XAML: skip gracefully
             }
+        }
+
+        private static void ExtractRollupParentLookup(
+            string primaryEntity,
+            string selfAttribute,
+            XElement setAttributeEl,
+            Dictionary<(string Table, string ViaLookup), HashSet<string>> tableMap,
+            HashSet<string> localColumns)
+        {
+            string childEntity = null;
+            string parentLookup = null;
+
+            var entityExpr = setAttributeEl.Attribute("Entity")?.Value ?? "";
+            var match = RollupRelatedLinkedRegex.Match(entityExpr);
+            if (match.Success)
+            {
+                parentLookup = match.Groups[2].Value.Trim();
+                childEntity = match.Groups[3].Value.Trim();
+            }
+            else
+            {
+                childEntity = setAttributeEl.Attribute("EntityName")?.Value?.Trim();
+                var disp = setAttributeEl.Attribute("DisplayName")?.Value?.Trim() ?? "";
+                var parts = disp.Split('.');
+                if (parts.Length == 3)
+                {
+                    if (string.IsNullOrWhiteSpace(childEntity))
+                        childEntity = parts[0].Trim();
+                    parentLookup = parts[1].Trim();
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(childEntity) || string.IsNullOrWhiteSpace(parentLookup))
+                return;
+
+            if (string.Equals(childEntity, primaryEntity, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(parentLookup, selfAttribute, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            AddColumn(tableMap, childEntity, null, parentLookup);
+            if (string.Equals(childEntity, primaryEntity, StringComparison.OrdinalIgnoreCase))
+                localColumns.Add(parentLookup);
+        }
+
+        private static string ResolveSelfParentLookup(
+            string primaryEntity,
+            string hierarchicalRelationshipName,
+            Dictionary<string, AttributeMetadata> attrByName)
+        {
+            if (string.IsNullOrWhiteSpace(primaryEntity) || attrByName == null || attrByName.Count == 0)
+                return null;
+
+            var selfLookups = attrByName.Values
+                .OfType<LookupAttributeMetadata>()
+                .Where(l => !string.IsNullOrWhiteSpace(l.LogicalName) &&
+                            l.Targets != null &&
+                            l.Targets.Any(t => string.Equals(t, primaryEntity, StringComparison.OrdinalIgnoreCase)))
+                .Distinct()
+                .ToList();
+
+            if (selfLookups.Count == 0)
+                return null;
+
+            // 1. Standard Dataverse self-parent naming convention (e.g. parentaccountid)
+            var standardParentName = $"parent{primaryEntity}id";
+            var standardMatch = selfLookups.FirstOrDefault(l =>
+                string.Equals(l.LogicalName, standardParentName, StringComparison.OrdinalIgnoreCase));
+            if (standardMatch != null)
+                return standardMatch.LogicalName;
+
+            // 2. Match lookup whose name appears inside the hierarchical relationship name
+            if (!string.IsNullOrWhiteSpace(hierarchicalRelationshipName))
+            {
+                var relMatch = selfLookups.FirstOrDefault(l =>
+                {
+                    var stem = l.LogicalName.EndsWith("id", StringComparison.OrdinalIgnoreCase) && l.LogicalName.Length > 2
+                        ? l.LogicalName.Substring(0, l.LogicalName.Length - 2)
+                        : l.LogicalName;
+                    return hierarchicalRelationshipName.Contains(l.LogicalName, StringComparison.OrdinalIgnoreCase) ||
+                           hierarchicalRelationshipName.Contains(stem, StringComparison.OrdinalIgnoreCase);
+                });
+                if (relMatch != null)
+                    return relMatch.LogicalName;
+            }
+
+            // 3. Unambiguous single self-lookup on the table
+            return selfLookups.Count == 1 ? selfLookups[0].LogicalName : null;
         }
 
         private static void ExtractFromPowerFx(
