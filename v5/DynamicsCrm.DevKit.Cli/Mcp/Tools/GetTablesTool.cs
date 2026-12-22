@@ -51,7 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
             [Description("Logical name → detail mode. Empty = list mode.")] string entity_name = "",
             [Description("LIST: keyword filter on entity. DETAIL: single value = prefix match on logical names; comma/pipe/semicolon-separated = word-boundary match on logical name + exact match on display name.")] string filter = "",
-            [Description("LIST: only custom entities.")] bool custom_only = false,
+            [Description("LIST: custom tables only; DETAIL: custom attributes only (IsCustomAttribute=true).")] bool custom_only = false,
             [Description("LIST: include N:N intersect entities.")] bool include_intersect = false,
             [Description("LIST: comma-separated logical names. Overrides filter/custom_only.")] string names = "",
             [Description("DETAIL: 'compact' (default), 'standard', or 'full'. Full includes cascadeConfiguration, isHierarchical, and associatedMenuConfiguration for 1:N and N:1 relationships.")] string detail_level = "compact",
@@ -69,7 +69,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public async Task<CallToolResult> get_tables(
             [Description("Logical name → detail mode. Empty = list mode.")] string entity_name = "",
             [Description("LIST: keyword filter on entity. DETAIL: single value = prefix match on logical names; comma/pipe/semicolon-separated = word-boundary match on logical name + exact match on display name.")] string filter = "",
-            [Description("LIST: only custom entities.")] bool custom_only = false,
+            [Description("LIST: custom tables only; DETAIL: custom attributes only (IsCustomAttribute=true).")] bool custom_only = false,
             [Description("LIST: include N:N intersect entities.")] bool include_intersect = false,
             [Description("LIST: comma-separated logical names. Overrides filter/custom_only.")] string names = "",
             [Description("DETAIL: 'compact' (default), 'standard', or 'full'.")] string detail_level = "compact",
@@ -89,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"'{table_type}' is not a valid table_type.", "Valid values: standard, virtual, elastic, activity.");
 
                 if (!string.IsNullOrWhiteSpace(entity_name))
-                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships);
+                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships, custom_only);
 
                 if (max_records <= 0) max_records = 100;
                 if (max_records > 500) max_records = 500;
@@ -102,7 +102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> GetEntityDetail(string entityName, string attributeFilter, string detailLevel,
-            bool includeRelationships = true)
+            bool includeRelationships = true, bool customOnly = false)
         {
             var entities = await _metadataService.GetEntitiesMetadataAsync(EntityFilters.Entity);
             var candidates = entities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
@@ -153,7 +153,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var metadata = await _metadataService.FetchEntityMetadataAsync(logicalName);
             var filterInfo = ParseDetailFilter(attributeFilter);
             var usedSubstringFallback = false;
-            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, out usedSubstringFallback);
+            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, customOnly, out usedSubstringFallback);
             // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
             // Only emit draftCapabilities and pendingPublish when unpublished capability changes exist.
             var pendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
@@ -172,9 +172,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Table = table
             };
             var attrCount = table?.Attributes?.Count ?? 0;
+            var scopeTag = customOnly ? $"detail={detailLevel}, custom_only=true" : $"detail={detailLevel}";
             var summary = attrCount > 0
-                ? $"{logicalName} (detail={detailLevel}): {attrCount} attributes."
-                : $"{logicalName} (detail={detailLevel}): 0 attributes matched filter '{attributeFilter}'.";
+                ? $"{logicalName} ({scopeTag}): {attrCount} attributes."
+                : filterInfo.HasFilter
+                    ? $"{logicalName} ({scopeTag}): 0 attributes matched filter '{attributeFilter}'."
+                    : $"{logicalName} ({scopeTag}): 0 custom attributes.";
 
             if (table.PendingPublish is { Length: > 0 })
                 summary += $" Draft capabilities not confirmed as published: {string.Join(", ", table.PendingPublish)}.";
@@ -312,17 +315,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             value.HasValue && value.Value != Guid.Empty ? value.Value : null;
 
         private static TableDetailEntry BuildTableDetail(EntityMetadata metadata, DetailFilterInfo filterInfo, string detailLevel,
-            bool includeRelationships, out bool usedSubstringFallback)
+            bool includeRelationships, bool customOnly, out bool usedSubstringFallback)
         {
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
             var isVirtualTable = string.Equals(summary.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
             var enforceStateTransitions = metadata.EnforceStateTransitions == true;
-            var matchedAttributes = FilterAttributesForOutput(metadata.Attributes, filterInfo).ToList();
+            var matchedAttributes = FilterAttributesForOutput(metadata.Attributes, filterInfo, customOnly: customOnly).ToList();
             usedSubstringFallback = false;
             if (matchedAttributes.Count == 0 && filterInfo.HasFilter && !filterInfo.IsMultiValue)
             {
-                var substringMatches = FilterAttributesForOutput(metadata.Attributes, filterInfo, substringFallback: true).ToList();
+                var substringMatches = FilterAttributesForOutput(metadata.Attributes, filterInfo, substringFallback: true, customOnly: customOnly).ToList();
                 if (substringMatches.Count > 0)
                 {
                     matchedAttributes = substringMatches;
@@ -436,7 +439,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         /// - Applies the optional logical-name prefix filter.
         /// </summary>
         private static IEnumerable<AttributeMetadata> FilterAttributesForOutput(
-            AttributeMetadata[] attributes, DetailFilterInfo filterInfo, bool substringFallback = false)
+            AttributeMetadata[] attributes, DetailFilterInfo filterInfo, bool substringFallback = false, bool customOnly = false)
         {
             var logicalNames = new HashSet<string>(
                 attributes.Select(a => a.LogicalName ?? ""),
@@ -455,6 +458,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 // Skip other virtual fields (AttributeOf set) unless they are image backing fields.
                 if (a.AttributeOf != null && a is not ImageAttributeMetadata)
+                    continue;
+
+                if (customOnly && a.IsCustomAttribute != true)
                     continue;
 
                 if (filterInfo.HasFilter)

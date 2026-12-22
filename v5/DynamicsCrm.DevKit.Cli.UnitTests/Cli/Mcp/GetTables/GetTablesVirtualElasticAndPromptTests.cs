@@ -250,4 +250,39 @@ public sealed class GetTablesVirtualElasticAndPromptTests
         Assert.IsFalse(virtRes.IsError == true, virtRes.GetText());
         Assert.AreEqual("customer_fk", AttributeEntry(Structured(virtRes), "dks_ext_customer_id").GetProperty("externalName").GetString());
     }
+
+    [TestMethod]
+    public async Task Detail_CustomOnly_ReturnsOnlyCustomAttributesAndCombinesWithFilter()
+    {
+        var sysCol = TestMetadata.String("createdby", "Created By");
+        typeof(AttributeMetadata).GetProperty(nameof(AttributeMetadata.IsCustomAttribute))!.SetValue(sysCol, (bool?)false);
+        var customV4 = TestMetadata.String("v4_code", "V4 Code");
+        typeof(AttributeMetadata).GetProperty(nameof(AttributeMetadata.IsCustomAttribute))!.SetValue(customV4, (bool?)true);
+        var customDevkit = TestMetadata.String("devkit_code", "DevKit Code");
+        typeof(AttributeMetadata).GetProperty(nameof(AttributeMetadata.IsCustomAttribute))!.SetValue(customDevkit, (bool?)true);
+
+        _entities.Add(TestMetadata.Entity("account", "Account", sysCol, customV4, customDevkit));
+
+        // custom_only=false returns all 3
+        var allRes = await NewTool().get_tables(entity_name: "account", detail_level: "full", custom_only: false, include_relationships: false);
+        Assert.IsFalse(allRes.IsError == true, allRes.GetText());
+        var allNames = Structured(allRes).GetProperty("table").GetProperty("attributes").EnumerateArray()
+            .Select(a => a.GetProperty("logicalName").GetString()!).ToArray();
+        CollectionAssert.AreEquivalent(new[] { "createdby", "v4_code", "devkit_code" }, allNames);
+
+        // custom_only=true returns only IsCustomAttribute==true across all prefixes
+        var customRes = await NewTool().get_tables(entity_name: "account", detail_level: "full", custom_only: true, include_relationships: false);
+        Assert.IsFalse(customRes.IsError == true, customRes.GetText());
+        StringAssert.Contains(customRes.GetText(), "custom_only=true");
+        var customNames = Structured(customRes).GetProperty("table").GetProperty("attributes").EnumerateArray()
+            .Select(a => a.GetProperty("logicalName").GetString()!).ToArray();
+        CollectionAssert.AreEquivalent(new[] { "v4_code", "devkit_code" }, customNames);
+
+        // custom_only=true combines with filter
+        var filteredRes = await NewTool().get_tables(entity_name: "account", filter: "devkit_", detail_level: "full", custom_only: true, include_relationships: false);
+        Assert.IsFalse(filteredRes.IsError == true, filteredRes.GetText());
+        var filteredNames = Structured(filteredRes).GetProperty("table").GetProperty("attributes").EnumerateArray()
+            .Select(a => a.GetProperty("logicalName").GetString()!).ToArray();
+        CollectionAssert.AreEquivalent(new[] { "devkit_code" }, filteredNames);
+    }
 }
