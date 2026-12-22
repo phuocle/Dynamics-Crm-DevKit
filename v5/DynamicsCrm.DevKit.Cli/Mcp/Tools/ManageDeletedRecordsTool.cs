@@ -316,6 +316,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var createdOn = entity.GetAttributeValue<DateTime?>("createdon");
             var recordName = entity.GetAttributeValue<string>(primaryName) ?? "";
 
+            const int detailInlineByteLimit = 24 * 1024;
+            const int detailFieldCharLimit = 4 * 1024;
+            const int detailFieldPreviewChars = 500;
+            const int detailInlinePreviewByteBudget = 8 * 1024;
+
+            var hasOversizedAttr = attributes.Values.Any(v => v != null && v.Length > detailFieldCharLimit);
+            var serializedAttrBytes = Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(attributes));
+            string detailFilePath = null;
+            string detailHint = null;
+            var inlineAttributes = attributes;
+
+            if (hasOversizedAttr || serializedAttrBytes > detailInlineByteLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "deleted_records", logicalName);
+                var fullJson = JsonSerializer.Serialize(new
+                {
+                    action = "detail",
+                    entityName = logicalName,
+                    entityDisplayName = displayName,
+                    recordId = entity.Id.ToString(),
+                    recordName,
+                    attributes
+                }, new JsonSerializerOptions { WriteIndented = true });
+                detailFilePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, entity.Id, "detail.json", fullJson);
+                detailHint = McpFileOffloadHint.InspectFile(detailFilePath);
+
+                inlineAttributes = new Dictionary<string, string>();
+                var charCap = serializedAttrBytes > detailInlineByteLimit ? detailFieldPreviewChars : detailFieldCharLimit;
+                var inlineBytes = 2;
+                foreach (var kv in attributes)
+                {
+                    var val = kv.Value != null && kv.Value.Length > charCap
+                        ? kv.Value.Substring(0, Math.Min(detailFieldPreviewChars, kv.Value.Length)) + $"... [truncated ({kv.Value.Length} chars), full value in file]"
+                        : kv.Value;
+                    var entryBytes = Encoding.UTF8.GetByteCount(kv.Key) + Encoding.UTF8.GetByteCount(val ?? "null") + 6;
+                    if (inlineAttributes.Count > 0 && inlineBytes + entryBytes > detailInlinePreviewByteBudget)
+                        break;
+                    inlineAttributes[kv.Key] = val;
+                    inlineBytes += entryBytes;
+                }
+            }
+
             var structured = new ManageDeletedRecordsResult
             {
                 Action = "detail",
@@ -327,10 +369,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 CreatedOn = FormatDate(createdOn),
                 ExpiresOn = FormatDate(modifiedOn?.AddDays(maxRetentionDays)),
                 TotalCount = 1,
-                Attributes = attributes.Count > 0 ? attributes : null
+                Attributes = inlineAttributes.Count > 0 ? inlineAttributes : null,
+                FilePath = detailFilePath
             };
 
-            return Success($"{logicalName} {entity.Id}: {attributes.Count} attributes from bin.", structured);
+            var detailText = detailFilePath != null
+                ? $"{logicalName} {entity.Id}: {attributes.Count} attributes from bin (full payload written to '{detailFilePath}', showing {inlineAttributes.Count} inline)."
+                : $"{logicalName} {entity.Id}: {attributes.Count} attributes from bin.";
+            return Success(detailText, structured, hint: detailHint);
         }
 
         private CallToolResult ExecuteUndo(string entityName, string recordId, string[] recordIds, string namePrefix)

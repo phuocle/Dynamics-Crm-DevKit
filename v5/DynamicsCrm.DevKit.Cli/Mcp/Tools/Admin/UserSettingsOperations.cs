@@ -96,12 +96,6 @@ internal static class UserSettingsOperations
                 return McpToolResults.Success($"Read personal settings for '{user.Id}'.", new
                 {
                     action = "detail", targetUser, impersonatedUser, warning, settings,
-                    effectiveValues = settings.Select(pair => new
-                    {
-                        setting = pair.Key, userValue = pair.Value, effectiveValue = pair.Value,
-                        // Organization regional defaults initialize new users, not a verified runtime fallback.
-                        source = pair.Value == null ? "unknown" : "user"
-                    }).ToArray(),
                     timeZoneLabel = zones.Label(settings["time_zone"]), timeZoneBias = detail.GetAttributeValue<int?>("timezonebias"),
                     localeLabel = LocaleLabel(settings["locale_id"])
                 }, warning);

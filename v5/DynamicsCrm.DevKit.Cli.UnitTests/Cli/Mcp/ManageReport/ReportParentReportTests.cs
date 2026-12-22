@@ -170,14 +170,16 @@ public sealed class ReportParentReportTests
         var backupBeforeSet = setJson.GetProperty("backupPath").GetString()!;
         Assert.IsTrue(File.Exists(backupBeforeSet));
 
-        // 2. detail returns parentReportId, parentReportName, and reportLinks
+        // 2. detail returns parentReportId, parentReportName, and reportLinks on reports[0] without duplicating at root
         var detailRes = await tool.manage_report(null!, action: "detail", report_id: childId.ToString("D"));
         Assert.IsFalse(detailRes.IsError == true, Text(detailRes));
         var detailJson = detailRes.StructuredContent!.Value;
-        Assert.AreEqual(parentId.ToString(), detailJson.GetProperty("parentReportId").GetString());
-        Assert.AreEqual("Invoice Master", detailJson.GetProperty("parentReportName").GetString());
-        Assert.AreEqual(parentId.ToString(), detailJson.GetProperty("reports")[0].GetProperty("parentReportId").GetString());
-        Assert.AreEqual(1, detailJson.GetProperty("reportLinks").GetArrayLength());
+        Assert.IsFalse(detailJson.TryGetProperty("parentReportId", out _));
+        Assert.IsFalse(detailJson.TryGetProperty("reportLinks", out _));
+        var detailEntry = detailJson.GetProperty("reports")[0];
+        Assert.AreEqual(parentId.ToString(), detailEntry.GetProperty("parentReportId").GetString());
+        Assert.AreEqual("Invoice Master", detailEntry.GetProperty("parentReportName").GetString());
+        Assert.AreEqual(1, detailEntry.GetProperty("reportLinks").GetArrayLength());
 
         // 3. Clear parent_report with "none" -> sets parentreportid = null and saves backup with previous parentId
         updates.Clear();

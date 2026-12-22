@@ -6,12 +6,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
     internal sealed class CommandEntry
     {
         [JsonPropertyName("commandId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string CommandId { get; set; }
 
         [JsonPropertyName("name")]
         public string Name { get; set; }
 
         [JsonPropertyName("uniqueName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string UniqueName { get; set; }
 
         [JsonPropertyName("buttonLabel")]
@@ -33,9 +35,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string Location { get; set; }
 
         [JsonPropertyName("type")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Type { get; set; }
 
         [JsonPropertyName("onClickEventType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string OnClickEventType { get; set; }
 
         [JsonPropertyName("javaScriptFunction")]
@@ -55,6 +59,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string VersionNumber { get; set; }
 
         [JsonPropertyName("visibilityType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string VisibilityType { get; set; }
 
         [JsonPropertyName("fontIcon")]
@@ -62,6 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string FontIcon { get; set; }
 
         [JsonPropertyName("origin")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Origin { get; set; }
 
         [JsonPropertyName("sequence")]
@@ -71,6 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public bool Hidden { get; set; }
 
         [JsonPropertyName("isDisabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IsDisabled { get; set; }
 
         [JsonPropertyName("parentCommandId")]

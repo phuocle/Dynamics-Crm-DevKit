@@ -201,8 +201,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     });
                 }
 
+                const int offloadThreshold = 100;
+                const int offloadPreviewCount = 50;
+                var sliced = items.Take(limit).ToArray();
+                string? filePath = null;
+                if (sliced.Length > offloadThreshold)
+                {
+                    var fullJson = System.Text.Json.JsonSerializer.Serialize(new
+                    {
+                        action = "list_definitions",
+                        status = "success",
+                        env = connection.EnvFolderName,
+                        filter = trimmedFilter,
+                        totalCount = items.Count,
+                        definitions = sliced
+                    }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, connection.EnvFolderName, "env_settings");
+                    filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "definitions.json", fullJson);
+                    sliced = sliced.Take(offloadPreviewCount).ToArray();
+                }
+
+                var summary = filePath != null
+                    ? $"Found {items.Count} environment-overridable setting definition(s) (written to '{filePath}', showing first {sliced.Length} inline)."
+                    : $"Found {items.Count} environment-overridable setting definition(s).";
+
                 return McpToolResults.Success(
-                    $"Found {items.Count} environment-overridable setting definition(s).",
+                    summary,
                     new
                     {
                         action = "list_definitions",
@@ -210,9 +234,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         env = connection.EnvFolderName,
                         filter = trimmedFilter,
                         totalCount = items.Count,
-                        truncated = items.Count > limit,
-                        definitions = items.Take(limit).ToArray()
-                    });
+                        truncated = items.Count > limit || filePath != null,
+                        filePath,
+                        definitions = sliced
+                    },
+                    filePath != null ? McpFileOffloadHint.InspectFile(filePath) : null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

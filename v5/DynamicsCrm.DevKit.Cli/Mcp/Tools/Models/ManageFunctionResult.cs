@@ -112,6 +112,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, object> InvocationOutputs { get; set; }
 
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FilePath { get; set; }
+
         [JsonPropertyName("durationMs")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public long? DurationMs { get; set; }

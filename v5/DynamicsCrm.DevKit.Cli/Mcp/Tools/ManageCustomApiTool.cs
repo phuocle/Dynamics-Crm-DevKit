@@ -455,6 +455,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             stopwatch.Stop();
 
             var outputs = CustomApiInvoker.MapResponse(response, responseProps, redaction);
+            string offloadPath = null;
+            var inlineOutputs = outputs;
+            if (outputs.Count > 0 && QueryExportHelper.EstimateUtf8Bytes(outputs) > 16 * 1024)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "custom_api");
+                var fullJson = JsonSerializer.Serialize(new { action = "invoke", uniqueName, outputs }, new JsonSerializerOptions { WriteIndented = true });
+                offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, customApiId, "invoke_outputs.json", fullJson);
+                inlineOutputs = null;
+            }
+
             var structured = new ManageCustomApiResult
             {
                 Action = "invoke",
@@ -467,7 +477,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Invoked = true,
                 RecordId = plan.TargetRecordId?.ToString("D"),
                 ElapsedMs = stopwatch.ElapsedMilliseconds,
-                Outputs = outputs,
+                Outputs = inlineOutputs,
+                FilePath = offloadPath,
                 Warnings = plan.Warnings.Count > 0 ? plan.Warnings : null
             };
 
@@ -475,8 +486,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var summary = $"Invoked Custom API {kind} '{uniqueName}'" +
                           (plan.ConvertedArguments.Count > 0 ? $" with {plan.ConvertedArguments.Count} argument(s)" : "") +
                           $" in {stopwatch.ElapsedMilliseconds} ms" +
-                          (outputs.Count > 0 ? $"; outputs: {string.Join(", ", outputs.Keys)}." : "; no outputs.");
-            return Success(summary, structured);
+                          (outputs.Count > 0 ? $"; outputs: {string.Join(", ", outputs.Keys)}" : "; no outputs") +
+                          (offloadPath != null ? $" (full outputs written to '{offloadPath}')." : ".");
+            return offloadPath != null
+                ? Success(summary, structured, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                : Success(summary, structured);
         }
 
         private List<Entity> FetchActiveChildRecords(string childEntityName, Guid customApiId, bool includeIsOptional)

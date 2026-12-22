@@ -85,14 +85,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
-            "- 'table': upsert (default), create, update, delete (custom unmanaged, dependency check + mandatory two-factor MCP Elicitation even with bypass), enable_capabilities (one-way, including is_sla_enabled) and new Activity tables require MCP Elicitation forms even when bypass is enabled, virtual_events (on_external_created/updated/deleted, solution_name for new metadata, asynchronous Post-Operation plugins or Power Automate only).\n" +
-            "- 'column': upsert (default), create, update, delete (custom unmanaged including lookup/customer, dependencies + MCP Elicitation + snapshot), undo (deleted local choice options or formula updates)\n" +
-            "- 'relationship': create_1n | create_nn | update | delete | add_target | remove_target\n" +
-            "- 'key': list (default) | detail | create (1–5 columns composite alternate key) | delete | undo | reactivate\n" +
-            "- 'choice': list | detail | create | update | delete | undo (unmanaged custom global choices or removed options)\n" +
+            "- table: upsert (default) | create | update | delete (two-factor MCP Elicitation) | enable_capabilities (one-way) | virtual_events\n" +
+            "- column: upsert (default) | create | update | delete | undo\n" +
+            "- relationship: create_1n | create_nn | update | delete | add_target | remove_target\n" +
+            "- key: list (default) | detail | create | delete | undo | reactivate\n" +
+            "- choice: list | detail | create | update | delete | undo\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
-            "Use inspect_metadata(resource='tables') to inspect existing schema and manage_admin(resource='publish', target='<table>', env='<env>') to publish a table.")]
+            "Inspect: inspect_metadata(resource='tables'). Publish: manage_admin(resource='publish').")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,

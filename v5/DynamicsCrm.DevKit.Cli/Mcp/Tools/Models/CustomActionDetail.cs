@@ -68,8 +68,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public WorkflowDependencies? Dependencies { get; set; }
 
-        [JsonPropertyName("steps")]
+        [JsonPropertyName("workflowText")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WorkflowText { get; set; }
+
+        [JsonIgnore]
         public List<WorkflowStepNode>? Steps { get; set; }
     }
 }

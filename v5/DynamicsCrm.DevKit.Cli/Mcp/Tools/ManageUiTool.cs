@@ -106,27 +106,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage model-driven app UI artifacts. Select a resource and its action.\n" +
-            "\n" +
-            "| Resource | Actions | Top-level parameters by action |\n" +
+            "Manage model-driven app UI artifacts.\n" +
+            "| Resource | Actions | Key params |\n" +
             "| --- | --- | --- |\n" +
-            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name for table forms/order. id for roles, state, delete, copy (+payload.new_name). Detail by id/name. |\n" +
-            "| dialog | list, detail, validate, create, publish, update, undo | Native systemform type 8. Omit entity_name. Validate/create/update use name + solution_name + payload.spec. Replacement adds id + payload.expected_version. Publish and undo use id + payload.expected_version with payload.expected_digest or payload.backup_path respectively. |\n" +
-            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | Create: name, omit entity_name for global interactive_single. Detail: id/name. Others: id (+name for rename). |\n" +
-            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | Classic: id/name. Modern: payload.webresource_name, optional solution_name. |\n" +
-            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name for list, create (+name), edit. id for copy/delete/share. Detail: id/name. Grid: id or entity_name + name/payload.view_type. |\n" +
-            "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name. Homepage and Associated Grids unless overridden. |\n" +
-            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name for list/create (+name). Detail: id/name. Delete: id. |\n" +
-            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | List filter: name. Create: solution_name + payload.display_name. Existing: id/name. Components may need entity_name. |\n" +
-            "| sitemap | delete | id of unmanaged, unreferenced, non-default SiteMap. |\n" +
-            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | Create: name. Existing: id/name. Entity edits require entity_name. |\n" +
+            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name; id/name |\n" +
+            "| dialog | list, detail, validate, create, publish, update, undo | type 8; omit entity_name; name+solution_name+spec; expected_version |\n" +
+            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | id/name; omit entity_name for global |\n" +
+            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
+            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
+            "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
+            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name |\n" +
+            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | id/name; create: solution_name+display_name |\n" +
+            "| sitemap | delete | id (unmanaged, unreferenced, non-default) |\n" +
+            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | id/name; entity_name for entity edits |\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_dialogxml | sections: intent, list_detail; spec, controls, parameters, events; lookup, wizard, pcf; validate, create, publish, update_undo; diagnostics, limitations, client_example\n" +
             "- docs://instructions_for_formxml | sections: create_form; read_roles, set_roles; set_order; set_state; delete_form; update=operation_contract, tabs_sections, tab_section_positioning; manage_fields, manage_subgrid; controls=form_webresource, form_pcf, related_navigation; libraries_events, specialized_controls; safety=backup, rollback; checks=verify_fields, before_changes, after_changes; naming_conventions, placement_rules; structure_reference, control_classids; dashboards\n" +
             "- docs://instructions_for_views | sections: fetchxml_query; quick_find; custom_icons; view_pcf; set_state; delete_view; share_personal_view; view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
             "- docs://instructions_for_manage_app | sections: create_app; update_app; nav_positions, nav_examples; app_roles; app_settings; app_components, pages_bpf_wiring; golden_rules, read_before_write; in_app_notifications; theme, offline_profile\n" +
             "- docs://schema_tools_guide | sections: chart\n" +
-            "XML schemas via resources/read: schema://dialogxml, schema://formxml, schema://layoutxml. Use manage_commanding for command bars; inspect_metadata(resource='pages'|'custom_controls') to discover Custom Pages & PCF controls.")]
+            "XML schemas: schema://dialogxml, schema://formxml, schema://layoutxml. Command bars: manage_commanding; Custom Pages/PCF: inspect_metadata.")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,

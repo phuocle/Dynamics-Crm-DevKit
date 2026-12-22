@@ -23,7 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public class ExecuteWebApiTool : McpToolBase
     {
-        internal const string BodyDescription = "Dataverse row fields as a JSON object for POST, PUT, or PATCH (use logical column names), or {\"Target\": {\"@odata.type\": \"Microsoft.Dynamics.CRM.<virtual_table>\", ...}} for virtual table external event actions (OnExternalCreated, OnExternalUpdated, OnExternalDeleted).";
+        internal const string BodyDescription = "JSON object for POST/PUT/PATCH, or {\"Target\":{\"@odata.type\":\"Microsoft.Dynamics.CRM.<virtual_table>\",...}} for virtual table events.";
 
         private readonly IWebApiExecutor _webApi;
         private readonly IMcpConnectionInfo _connectionInfo;
@@ -34,6 +34,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal IOrganizationService OrgService { private get; init; }
         internal Func<ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; init; }
+        internal string WorkspaceFolder { get; init; }
+        internal const int OffloadCharThreshold = 16 * 1024;
+        internal const int OffloadPreviewChars = 2048;
 
         public ExecuteWebApiTool(IWebApiExecutor webApi, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(webApi, options, context, connectionInfo, null) { }
 
@@ -249,25 +252,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 string structuredBody = null;
+                string offloadPath = null;
+                bool? truncated = null;
                 if (!string.IsNullOrWhiteSpace(responseBody))
                 {
                     const int MaxResponseChars = 20000;
-                    var lines = responseBody.Split('\n');
-                    string note = null;
-                    if (lines.Length > max_response_lines)
+                    if (responseBody.Length > OffloadCharThreshold && !_options.DryRun)
                     {
-                        structuredBody = string.Join("\n", lines.Take(max_response_lines));
-                        note = $"(truncated, showing first {max_response_lines} lines of {lines.Length} total)";
+                        var (contentToWrite, ext) = FormatWebApiOffloadContent(responseBody);
+                        var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "webapi");
+                        offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), $"{httpMethod.Method.ToLowerInvariant()}.{ext}", contentToWrite);
+                        structuredBody = responseBody.Substring(0, Math.Min(OffloadPreviewChars, responseBody.Length));
+                        truncated = true;
+                        sb.Append($" ({responseBody.Length:N0} chars; full response written to file, showing first {structuredBody.Length:N0} chars inline)");
                     }
-                    if (structuredBody == null)
-                        structuredBody = responseBody;
-                    if (structuredBody.Length > MaxResponseChars)
+                    else
                     {
-                        structuredBody = structuredBody.Substring(0, MaxResponseChars);
-                        note = $"(truncated, showing first {MaxResponseChars} chars of {responseBody.Length} total)";
+                        var lines = responseBody.Split('\n');
+                        string note = null;
+                        if (lines.Length > max_response_lines)
+                        {
+                            structuredBody = string.Join("\n", lines.Take(max_response_lines));
+                            note = $"(truncated, showing first {max_response_lines} lines of {lines.Length} total)";
+                            truncated = true;
+                        }
+                        if (structuredBody == null)
+                            structuredBody = responseBody;
+                        if (structuredBody.Length > MaxResponseChars)
+                        {
+                            structuredBody = structuredBody.Substring(0, MaxResponseChars);
+                            note = $"(truncated, showing first {MaxResponseChars} chars of {responseBody.Length} total)";
+                            truncated = true;
+                        }
+                        sb.Append($" ({structuredBody.Length:N0} chars)");
+                        if (note != null) sb.Append($" {note}");
                     }
-                    sb.Append($" ({structuredBody.Length:N0} chars)");
-                    if (note != null) sb.Append($" {note}");
                 }
 
                 var structured = new WebApiResult
@@ -277,15 +296,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     StatusCode = statusCode,
                     StatusText = reasonPhrase,
                     IsSuccess = response.IsSuccessStatusCode,
-                    ResponseBody = structuredBody
+                    ResponseBody = structuredBody,
+                    FilePath = offloadPath,
+                    Truncated = truncated
                 };
 
-                return Success(sb.ToString(), structured);
+                return offloadPath != null
+                    ? Success(sb.ToString(), structured, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                    : Success(sb.ToString(), structured);
             }
             catch (Exception ex)
             {
                 return ThrowExceptionFriendly(ex);
             }
+        }
+
+        private static (string Content, string Extension) FormatWebApiOffloadContent(string responseBody)
+        {
+            var trimmed = responseBody.TrimStart();
+            if (trimmed.StartsWith("{", StringComparison.Ordinal) || trimmed.StartsWith("[", StringComparison.Ordinal))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(responseBody);
+                    return (JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true }), "json");
+                }
+                catch (JsonException)
+                {
+                }
+            }
+            if (trimmed.StartsWith("<", StringComparison.Ordinal))
+                return (responseBody, "xml");
+            return (responseBody, "txt");
         }
 
         private static readonly (string UrlPattern, string RedirectTool, string Reason)[] BlockedEndpoints =

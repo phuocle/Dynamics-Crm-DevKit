@@ -290,13 +290,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 WorkflowName = NullIfEmpty(workflow?.Name),
                 RegardingRecord = regarding != null ? $"{regarding.LogicalName}/{regarding.Id}" : null,
                 PostponeUntil = postponeUntil?.ToString("yyyy-MM-dd HH:mm:ss"),
-                FriendlyMessage = NullIfEmpty(friendlyMessage)
+                FriendlyMessage = includeDetail
+                    ? CapMemo(friendlyMessage, 8000, "friendlyMessage")
+                    : CapMemo(friendlyMessage, 300, "friendlyMessage — use detail by job ID for full message")
             };
 
             if (includeDetail)
-                entry.Message = NullIfEmpty(message);
+                entry.Message = CapMemo(message, 8000, "message");
 
             return entry;
+        }
+
+        private static string CapMemo(string value, int maxChars, string label)
+        {
+            var normalized = NullIfEmpty(value);
+            if (normalized == null || normalized.Length <= maxChars)
+                return normalized;
+            return normalized.Substring(0, maxChars) + $"... [truncated {label} ({normalized.Length:N0} chars)]";
         }
 
         // ── FetchXML builder ──────────────────────────────────────────────────

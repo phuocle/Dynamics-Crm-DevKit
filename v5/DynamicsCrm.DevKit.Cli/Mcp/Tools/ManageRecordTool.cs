@@ -513,21 +513,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }, new JsonSerializerOptions { WriteIndented = true });
             var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, id, "read.json", fullPayloadJson);
 
+            const int readInlinePreviewByteBudget = 8 * 1024;
             var inlineFields = new Dictionary<string, string>(fields.Count, StringComparer.OrdinalIgnoreCase);
             var truncatedFields = new List<string>();
+            var omittedFieldsCount = 0;
+            var inlineBytes = 2;
             var charCap = serializedFieldsBytes > ReadInlineByteLimit ? ReadFieldPreviewChars : ReadFieldCharLimit;
             foreach (var kvp in fields)
             {
+                string inlineValue;
+                var wasTruncated = false;
                 if (kvp.Value != null && kvp.Value.Length > charCap)
                 {
                     var previewLen = Math.Min(ReadFieldPreviewChars, kvp.Value.Length);
-                    inlineFields[kvp.Key] = kvp.Value.Substring(0, previewLen) + $"... [truncated ({kvp.Value.Length} chars), full value in file]";
-                    truncatedFields.Add(kvp.Key);
+                    inlineValue = kvp.Value.Substring(0, previewLen) + $"... [truncated ({kvp.Value.Length} chars), full value in file]";
+                    wasTruncated = true;
                 }
                 else
                 {
-                    inlineFields[kvp.Key] = kvp.Value;
+                    inlineValue = kvp.Value;
                 }
+
+                var entryBytes = Encoding.UTF8.GetByteCount(kvp.Key) + Encoding.UTF8.GetByteCount(inlineValue ?? "null") + 6;
+                if (inlineFields.Count > 0 && inlineBytes + entryBytes > readInlinePreviewByteBudget)
+                {
+                    omittedFieldsCount++;
+                    continue;
+                }
+
+                inlineFields[kvp.Key] = inlineValue;
+                inlineBytes += entryBytes;
+                if (wasTruncated)
+                    truncatedFields.Add(kvp.Key);
             }
 
             var offloadedStructured = new CrudResult
@@ -538,9 +555,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "read",
                 Fields = inlineFields,
                 FilePath = filePath,
-                TruncatedFields = truncatedFields.Count > 0 ? truncatedFields : null
+                TruncatedFields = truncatedFields.Count > 0 ? truncatedFields : null,
+                FieldsOmittedCount = omittedFieldsCount > 0 ? omittedFieldsCount : null
             };
-            var summary = $"Read '{entityName}' record {id} ({fields.Count} field(s); full payload written to file, {truncatedFields.Count} oversized field(s) truncated inline).";
+            var detailParts = new List<string> { "full payload written to file" };
+            if (truncatedFields.Count > 0)
+                detailParts.Add($"{truncatedFields.Count} oversized field(s) truncated inline");
+            if (omittedFieldsCount > 0)
+                detailParts.Add($"{omittedFieldsCount} remaining field(s) omitted inline");
+            var summary = $"Read '{entityName}' record {id} ({fields.Count} field(s); {string.Join(", ", detailParts)}).";
             return Success(summary, offloadedStructured, hint: McpFileOffloadHint.InspectFile(filePath));
         }
 

@@ -40,5 +40,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("actionDetail")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public CustomActionDetail? ActionDetail { get; set; }
+
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? FilePath { get; set; }
     }
 }

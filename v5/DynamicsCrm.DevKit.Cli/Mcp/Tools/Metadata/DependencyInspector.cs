@@ -27,6 +27,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
 
                 var dependencies = response.Entities.Select(Describe).ToArray();
 
+                const int offloadThreshold = 100;
+                const int previewCount = 50;
+                if (dependencies.Length > offloadThreshold)
+                {
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "dependencies");
+                    var fullJson = System.Text.Json.JsonSerializer.Serialize(
+                        new { mode, componentType, objectId, count = dependencies.Length, hasMore = response.MoreRecords, dependencies },
+                        new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                    var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, objectId, $"{mode}.json", fullJson);
+                    var preview = dependencies.Take(previewCount).ToArray();
+                    return McpToolResults.Success(
+                        $"Found {dependencies.Length} dependencies for component {objectId:D} (type {componentType}, mode {mode}; full list written to '{filePath}', showing first {preview.Length} inline).",
+                        new { mode, componentType, objectId, count = dependencies.Length, hasMore = response.MoreRecords, truncated = true, filePath, dependencies = preview },
+                        hint: McpFileOffloadHint.InspectFile(filePath));
+                }
+
                 return McpToolResults.Success(
                     $"Found {dependencies.Length} dependencies for component {objectId:D} (type {componentType}, mode {mode}).",
                     new { mode, componentType, objectId, count = dependencies.Length, hasMore = response.MoreRecords, dependencies });

@@ -521,14 +521,13 @@ public sealed partial class UserSettingsOperationsTests
         using var p = new Probe();
         p.Values.Remove("currencydecimalprecision");
         var detail = Ok(await p.Call());
-        var values = detail.GetProperty("effectiveValues").EnumerateArray().ToDictionary(v => v.GetProperty("setting").GetString()!);
-        Assert.AreEqual(34, values.Count);
-        Assert.AreEqual("unknown", values["currency_decimal_precision"].GetProperty("source").GetString());
-        Assert.AreEqual(JsonValueKind.Null, values["currency_decimal_precision"].GetProperty("effectiveValue").ValueKind);
-        Assert.AreEqual("user", values["currency_format_code"].GetProperty("source").GetString());
-        Assert.AreEqual(0, values["currency_format_code"].GetProperty("effectiveValue").GetInt32());
-        Assert.IsFalse(values["is_send_as_allowed"].GetProperty("userValue").GetBoolean());
-        Assert.AreEqual(p.Usd, values["transaction_currency_id"].GetProperty("effectiveValue").GetGuid());
+        Assert.IsFalse(detail.TryGetProperty("effectiveValues", out _), "effectiveValues is omitted to avoid 3x duplication of settings.");
+        var settings = detail.GetProperty("settings");
+        Assert.AreEqual(34, settings.EnumerateObject().Count());
+        Assert.AreEqual(JsonValueKind.Null, settings.GetProperty("currency_decimal_precision").ValueKind);
+        Assert.AreEqual(0, settings.GetProperty("currency_format_code").GetInt32());
+        Assert.IsFalse(settings.GetProperty("is_send_as_allowed").GetBoolean());
+        Assert.AreEqual(p.Usd, settings.GetProperty("transaction_currency_id").GetGuid());
         p.AssertUntouched();
     }
 

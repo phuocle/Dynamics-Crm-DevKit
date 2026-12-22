@@ -117,6 +117,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 var records = ConvertEntities(rawEntities);
                 var singleEntity = GetSingleEntity(records);
+                if (singleEntity != null)
+                {
+                    foreach (var row in records)
+                        row.Remove("_entity");
+                }
                 var structured = new FetchXmlResult
                 {
                     Records = records,
@@ -156,8 +161,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         structured.AutoExported = true;
                     if (effectiveFormat == "import_json")
                         structured.ImportHint = QueryExportHelper.BuildImportHint(singleEntity, exportPath);
-                    if (records.Count > QueryExportHelper.InlinePreviewLimit)
-                        structured.Records = records.Take(QueryExportHelper.InlinePreviewLimit).ToList();
+                    if (records.Count > QueryExportHelper.InlinePreviewLimit || estimatedBytes > QueryExportHelper.InlinePreviewByteBudget)
+                        structured.Records = QueryExportHelper.TakeByteCappedPreview(records);
 
                     var exportSummary = autoExported
                         ? $"{structured.TotalReturned} records auto-exported ({effectiveFormat}) to '{exportPath}' ({exportReason}; showing first {structured.Records.Count} preview rows)."
@@ -228,9 +233,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var dict = new Dictionary<string, string>
                     {
-                        ["_entity"] = entity.LogicalName,
-                        ["_id"] = entity.Id.ToString()
+                        ["_entity"] = entity.LogicalName
                     };
+                    var idString = entity.Id.ToString();
+                    var pkKey = entity.LogicalName + "id";
                     foreach (var attr in entity.Attributes.OrderBy(x => x.Key))
                     {
                         if (attr.Value is DateTime dt)
@@ -258,6 +264,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             }
                         }
                     }
+                    if (!(dict.TryGetValue(pkKey, out var pkVal) && string.Equals(pkVal, idString, StringComparison.OrdinalIgnoreCase)))
+                        dict["_id"] = idString;
                     return dict;
                 })
                 .ToList();

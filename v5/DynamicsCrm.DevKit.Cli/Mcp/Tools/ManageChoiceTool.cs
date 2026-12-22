@@ -149,6 +149,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Type = os.OptionSetType?.ToString() ?? "",
                 IsGlobal = os.IsGlobal == true
             }).ToList();
+            const int offloadThreshold = 100;
+            const int previewCount = 50;
+            if (items.Count > offloadThreshold)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "choices");
+                var fullJson = System.Text.Json.JsonSerializer.Serialize(new { action = "list", totalCount = items.Count, items }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "choices.json", fullJson);
+                var preview = items.Take(previewCount).ToList();
+                var offloadSummary = string.IsNullOrWhiteSpace(filter)
+                    ? $"{items.Count} global option set(s) (full list written to '{filePath}', showing first {preview.Count} inline)."
+                    : $"{items.Count} global option set(s) matching '{filter}' (full list written to '{filePath}', showing first {preview.Count} inline).";
+                return Success(offloadSummary, new ManageChoiceResult
+                {
+                    Action = "list",
+                    TotalCount = items.Count,
+                    Items = preview,
+                    FilePath = filePath,
+                    Status = "ok"
+                }, hint: McpFileOffloadHint.InspectFile(filePath));
+            }
+
             var summary = string.IsNullOrWhiteSpace(filter)
                 ? $"{items.Count} global option set(s)."
                 : $"{items.Count} global option set(s) matching '{filter}'.";

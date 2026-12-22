@@ -282,7 +282,7 @@ public class SearchRecordsToolTests
     {
         var result = BuildSearchResultWithHighlights(null!);
         var hl = GetFirstRecordHighlights(result);
-        Assert.AreEqual(0, hl.Count);
+        Assert.IsTrue(hl == null || hl.Count == 0);
     }
 
     [TestMethod]
@@ -290,7 +290,7 @@ public class SearchRecordsToolTests
     {
         var result = BuildSearchResultWithHighlights(new Dictionary<string, string[]>());
         var hl = GetFirstRecordHighlights(result);
-        Assert.AreEqual(0, hl.Count);
+        Assert.IsTrue(hl == null || hl.Count == 0);
     }
 
     [TestMethod]

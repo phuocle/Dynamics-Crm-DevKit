@@ -153,9 +153,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             var dstVersion = dstSol?.GetAttributeValue<string>("version");
             var versionMatches = string.Equals(srcVersion, dstVersion, StringComparison.OrdinalIgnoreCase);
 
+            var inlineOnlyInSource = onlyInSource;
+            var inlineOnlyInTarget = onlyInTarget;
+            string? filePath = null;
+            bool? truncated = null;
+            if (onlyInSource.Length + onlyInTarget.Length > 200)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, src.EnvFolderName, "env_diff");
+                var fullJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    scope = "solution",
+                    target = solutionName,
+                    sourceEnv = src.EnvFolderName,
+                    compareEnv = dst.EnvFolderName,
+                    versionMatches,
+                    onlyInSourceCount = onlyInSource.Length,
+                    onlyInTargetCount = onlyInTarget.Length,
+                    onlyInSource,
+                    onlyInTarget,
+                    targetActiveLayersCount = targetActiveLayers.Count,
+                    targetActiveLayers
+                }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "solution_diff.json", fullJson);
+                truncated = true;
+                inlineOnlyInSource = onlyInSource.Take(50).ToArray();
+                inlineOnlyInTarget = onlyInTarget.Take(50).ToArray();
+            }
+
             var summary = $"Solution diff '{solutionName}' ({src.EnvFolderName} -> {dst.EnvFolderName}): " +
                           $"source={srcComps.Count} (v{srcVersion ?? "missing"}), target={dstComps.Count} (v{dstVersion ?? "missing"}), " +
-                          $"onlyInSource={onlyInSource.Length}, onlyInTarget={onlyInTarget.Length}, targetActiveLayers={targetActiveLayers.Count}.";
+                          $"onlyInSource={onlyInSource.Length}, onlyInTarget={onlyInTarget.Length}, targetActiveLayers={targetActiveLayers.Count}" +
+                          (filePath != null ? $" (full diff written to '{filePath}', showing up to 50 per bucket)." : ".");
 
             return McpToolResults.Success(summary, new
             {
@@ -182,12 +210,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 versionMatches,
                 onlyInSourceCount = onlyInSource.Length,
                 onlyInTargetCount = onlyInTarget.Length,
-                onlyInSource,
-                onlyInTarget,
+                onlyInSource = inlineOnlyInSource,
+                onlyInTarget = inlineOnlyInTarget,
                 targetActiveLayersCount = targetActiveLayers.Count,
                 targetActiveLayers,
+                filePath,
+                truncated,
                 warnings = activeLayerWarnings.Count > 0 ? activeLayerWarnings : null
-            });
+            }, filePath != null ? McpFileOffloadHint.InspectFile(filePath) : null);
         }
 
         private static CallToolResult DiffTable(ConnectionBundle src, ConnectionBundle dst, string tableName)

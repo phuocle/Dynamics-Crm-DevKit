@@ -133,11 +133,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "impact" => ImpactAnalysisTool.Inspect(conn, name, filter, payload, cancellationToken),
 
-                        _ => new GetCustomControlsTool(conn.OrgService).get_custom_controls(
+                        _ => new GetCustomControlsTool(conn.OrgService) { EnvironmentLabel = conn.EnvFolderName }.get_custom_controls(
                             name ?? "",
                             payload.GetString("name_match", "contains"),
                             payload.GetString("kind", ""),
-                            payload.GetString("data_type", ""))
+                            payload.GetString("data_type", ""),
+                            max_records)
                     };
                 }
                 catch (ArgumentException ex)

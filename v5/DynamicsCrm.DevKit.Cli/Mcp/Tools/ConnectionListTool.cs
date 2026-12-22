@@ -33,6 +33,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         [JsonPropertyName("startupEnv")] public string StartupEnv { get; init; }
         [JsonPropertyName("groups")] public IReadOnlyList<ConnectionGroupInfo> Groups { get; init; }
-        [JsonPropertyName("summary")] public string Summary { get; init; }
+        [JsonPropertyName("summary")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Summary { get; init; }
     }
 }

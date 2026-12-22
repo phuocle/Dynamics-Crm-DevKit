@@ -343,6 +343,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             stopwatch.Stop();
 
             var outputs = FunctionInvoker.MapResponse(response);
+            string offloadPath = null;
+            var inlineOutputs = outputs.Count > 0 ? outputs : null;
+            if (outputs.Count > 0 && QueryExportHelper.EstimateUtf8Bytes(outputs) > 16 * 1024)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "function");
+                var fullJson = JsonSerializer.Serialize(new { action = "invoke", functionName = uniqueName, outputs }, new JsonSerializerOptions { WriteIndented = true });
+                offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, graph.Api.Id, "invoke_outputs.json", fullJson);
+                inlineOutputs = null;
+            }
+
             var structured = new ManageFunctionResult
             {
                 Action = "invoke",
@@ -352,15 +362,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FxExpressionId = graph.Expression?.Id.ToString(),
                 Invoked = true,
                 Warnings = plan.Warnings.Count > 0 ? plan.Warnings : null,
-                InvocationOutputs = outputs.Count > 0 ? outputs : null,
+                InvocationOutputs = inlineOutputs,
+                FilePath = offloadPath,
                 DurationMs = stopwatch.ElapsedMilliseconds
             };
 
             var summary = $"Invoked function '{uniqueName}'" +
                           (plan.ConvertedArguments.Count > 0 ? $" with {plan.ConvertedArguments.Count} argument(s)" : "") +
                           $" in {stopwatch.ElapsedMilliseconds} ms" +
-                          (outputs.Count > 0 ? $"; outputs: {string.Join(", ", outputs.Keys.OrderBy(k => k, StringComparer.Ordinal))}." : "; no outputs.");
-            return Success(summary, structured);
+                          (outputs.Count > 0 ? $"; outputs: {string.Join(", ", outputs.Keys.OrderBy(k => k, StringComparer.Ordinal))}" : "; no outputs") +
+                          (offloadPath != null ? $" (full outputs written to '{offloadPath}')." : ".");
+            return offloadPath != null
+                ? Success(summary, structured, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                : Success(summary, structured);
         }
 
         private Entity _resolvedApi;

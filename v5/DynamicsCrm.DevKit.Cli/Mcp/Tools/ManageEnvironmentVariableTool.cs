@@ -247,8 +247,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     Name = schemaName,
                     Type = typeLbl,
-                    DefaultValue = string.IsNullOrEmpty(defaultVal) ? null : MaskIfSecret(typeLbl, defaultVal),
-                    CurrentValue = string.IsNullOrEmpty(curVal) ? null : MaskIfSecret(typeLbl, curVal)
+                    DefaultValue = string.IsNullOrEmpty(defaultVal) ? null : CapListValue(MaskIfSecret(typeLbl, defaultVal)),
+                    CurrentValue = string.IsNullOrEmpty(curVal) ? null : CapListValue(MaskIfSecret(typeLbl, curVal))
                 });
             }
 
@@ -264,6 +264,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"{definitions.Count} environment variable(s)."
                 : $"{definitions.Count} environment variable(s) in solution '{solutionName}'.";
             return Success(summary, structured);
+        }
+
+        private static string CapListValue(string value)
+        {
+            const int maxListValueChars = 500;
+            if (string.IsNullOrEmpty(value) || value.Length <= maxListValueChars)
+                return value;
+            return value.Substring(0, maxListValueChars) + $"... [truncated ({value.Length:N0} chars), use action='detail' for full value]";
         }
 
         private CallToolResult HandleDetail(string variableName)

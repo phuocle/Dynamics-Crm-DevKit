@@ -199,11 +199,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (includeDetail)
             {
-                entry.MessageBlock = NullIfEmpty(e.GetAttributeValue<string>("messageblock"));
-                entry.ExceptionDetails = NullIfEmpty(e.GetAttributeValue<string>("exceptiondetails"));
+                entry.MessageBlock = CapTraceMemo(e.GetAttributeValue<string>("messageblock"), 8000, "messageBlock");
+                entry.ExceptionDetails = CapTraceMemo(e.GetAttributeValue<string>("exceptiondetails"), 8000, "exceptionDetails");
             }
 
             return entry;
+        }
+
+        private static string CapTraceMemo(string value, int maxChars, string label)
+        {
+            var normalized = NullIfEmpty(value);
+            if (normalized == null || normalized.Length <= maxChars)
+                return normalized;
+            return normalized.Substring(0, maxChars) + $"... [truncated {label} ({normalized.Length:N0} chars)]";
         }
 
         // ── FetchXML builder ──────────────────────────────────────────────────

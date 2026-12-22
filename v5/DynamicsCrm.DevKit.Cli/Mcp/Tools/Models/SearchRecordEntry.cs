@@ -33,6 +33,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public Dictionary<string, object> Attributes { get; set; } = [];
 
         [JsonPropertyName("highlights")]
-        public Dictionary<string, string[]> Highlights { get; set; } = [];
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string[]> Highlights { get; set; }
     }
 }

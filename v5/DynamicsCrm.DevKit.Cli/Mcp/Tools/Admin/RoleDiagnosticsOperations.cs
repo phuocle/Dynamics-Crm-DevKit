@@ -274,9 +274,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var nameA = roleA.GetAttributeValue<string>("name") ?? roleA.Id.ToString("D");
             var nameB = roleB.GetAttributeValue<string>("name") ?? roleB.Id.ToString("D");
 
+            var totalReturnedItems = onlyInA.Length + onlyInB.Length + depthChanged.Length + (onlyDifferences ? 0 : unchanged.Length);
+            string? filePath = null;
+            bool? truncated = null;
+            var inlineOnlyInA = onlyInA;
+            var inlineOnlyInB = onlyInB;
+            var inlineDepthChanged = depthChanged;
+            var inlineUnchanged = onlyDifferences ? null : unchanged;
+
+            if (resolvedEntityLogical == null && totalReturnedItems > 200)
+            {
+                var fullPayload = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    action = "compare",
+                    roleA = new { roleId = roleA.Id, name = nameA },
+                    roleB = new { roleId = roleB.Id, name = nameB },
+                    onlyInRoleACount = onlyInA.Length,
+                    onlyInRoleBCount = onlyInB.Length,
+                    depthChangedCount = depthChanged.Length,
+                    unchangedCount = unchanged.Length,
+                    onlyInRoleA = onlyInA,
+                    onlyInRoleB = onlyInB,
+                    depthChanged,
+                    unchanged = onlyDifferences ? null : unchanged
+                }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "roles");
+                filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, roleA.Id, "compare.json", fullPayload);
+                truncated = true;
+                inlineOnlyInA = onlyInA.Take(25).ToArray();
+                inlineOnlyInB = onlyInB.Take(25).ToArray();
+                inlineDepthChanged = depthChanged.Take(25).ToArray();
+                if (inlineUnchanged != null)
+                    inlineUnchanged = inlineUnchanged.Take(25).ToArray();
+            }
+
             var summary = $"Role comparison '{nameA}' vs '{nameB}'" +
                           (resolvedEntityLogical != null ? $" on '{resolvedEntityLogical}'" : "") +
-                          $": onlyInRoleA={onlyInA.Length}, onlyInRoleB={onlyInB.Length}, depthChanged={depthChanged.Length}, unchanged={unchanged.Length}.";
+                          $": onlyInRoleA={onlyInA.Length}, onlyInRoleB={onlyInB.Length}, depthChanged={depthChanged.Length}, unchanged={unchanged.Length}" +
+                          (filePath != null ? $" (full diff written to '{filePath}', showing up to 25 preview items per bucket)." : ".");
+
+            var hint = filePath != null
+                ? McpFileOffloadHint.InspectFile(filePath) + " Or re-run with entity_name='<table_logical_name>' to filter inline."
+                : null;
 
             return McpToolResults.Success(summary, new
             {
@@ -288,11 +327,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 onlyInRoleBCount = onlyInB.Length,
                 depthChangedCount = depthChanged.Length,
                 unchangedCount = unchanged.Length,
-                onlyInRoleA = onlyInA,
-                onlyInRoleB = onlyInB,
-                depthChanged,
-                unchanged = onlyDifferences ? null : unchanged
-            });
+                onlyInRoleA = inlineOnlyInA,
+                onlyInRoleB = inlineOnlyInB,
+                depthChanged = inlineDepthChanged,
+                unchanged = inlineUnchanged,
+                filePath,
+                truncated
+            }, hint);
         }
 
         private static Entity? ResolveUser(IOrganizationService orgService, string input)

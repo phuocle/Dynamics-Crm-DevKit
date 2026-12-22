@@ -697,9 +697,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 Action = "detail",
                 TotalCount = 1,
-                ParentReportId = entry.ParentReportId,
-                ParentReportName = entry.ParentReportName,
-                ReportLinks = detailLinks,
                 Reports = [entry]
             };
             return Success($"Report '{entry.Name}' ({entry.ReportId}), language {entry.Language} ({entry.LanguageCode}).", structured);

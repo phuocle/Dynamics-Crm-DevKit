@@ -1,10 +1,12 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Form;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +17,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private readonly IOrganizationService _orgService;
         private readonly IMcpConnectionResolver _connections;
+        internal string EnvironmentLabel { get; init; } = "default";
+        internal string WorkspaceFolder { get; init; }
 
         public GetCustomControlsTool(IOrganizationService orgService) : this(orgService, null) { }
 
@@ -44,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Task.FromResult(new GetCustomControlsTool(conn.OrgService).get_custom_controls(name, name_match, kind, data_type)),
                 cancellationToken);
 
-        public CallToolResult get_custom_controls(string name = "", string name_match = "contains", string kind = "", string data_type = "")
+        public CallToolResult get_custom_controls(string name = "", string name_match = "contains", string kind = "", string data_type = "", int? max_records = null)
         {
             try
             {
@@ -63,7 +67,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         (string.IsNullOrWhiteSpace(data_type) || (control.Kind == "field" &&
                             control.Properties.Any(property => property.Usage == "bound" && property.Accepts(data_type.Trim()))))))
                     .ToArray();
-                return Success($"Found {controls.Length} PCF control(s).", new CustomControlsResult(controls.Length, controls));
+
+                var totalCount = controls.Length;
+                if (max_records.HasValue && max_records.Value > 0 && controls.Length > max_records.Value)
+                    controls = controls.Take(max_records.Value).ToArray();
+
+                const int offloadThreshold = 50;
+                const int previewCount = 25;
+                if (controls.Length > offloadThreshold)
+                {
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "custom_controls");
+                    var fullJson = JsonSerializer.Serialize(new CustomControlsResult(totalCount, controls), new JsonSerializerOptions { WriteIndented = true });
+                    var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "custom_controls.json", fullJson);
+                    var preview = controls.Take(previewCount).ToArray();
+                    return Success(
+                        $"Found {totalCount} PCF control(s) (full list written to '{filePath}', showing first {preview.Length} inline).",
+                        new CustomControlsResult(totalCount, preview, filePath, true),
+                        hint: McpFileOffloadHint.InspectFile(filePath));
+                }
+
+                return Success($"Found {totalCount} PCF control(s).", new CustomControlsResult(totalCount, controls));
             }
             catch (Exception ex)
             {
@@ -73,6 +96,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
     internal sealed record CustomControlsResult(
         [property: JsonPropertyName("totalCount")] int TotalCount,
-        [property: JsonPropertyName("customControls")] CustomControlDefinition[] CustomControls);
+        [property: JsonPropertyName("customControls")] CustomControlDefinition[] CustomControls,
+        [property: JsonPropertyName("filePath"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string FilePath = null,
+        [property: JsonPropertyName("truncated"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Truncated = null);
     }
 }

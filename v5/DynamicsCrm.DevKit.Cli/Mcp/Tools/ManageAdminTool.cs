@@ -88,31 +88,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse security, environment variables/settings, personal options, deployment and publishing.\n" +
-            "- 'role': list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
-            "- 'field_security': list (default) | detail | create | update | set_permissions | assign | unassign | delete | undo\n" +
-            "- 'masking_rule': list (default) | detail | create | update | delete | test (local regex) | bind (assign_column) | unbind (unassign_column) | list_bindings | undo. Confirm delete/unbind.\n" +
-            "- 'env_var': list | detail | create | update | delete | clear | undo\n" +
-            "- 'env_setting': list (default) | detail | set | list_definitions | undo\n" +
-            "- 'user_setting': detail (default, alias list), set, copy, compare, list_timezones, list_currencies, list_languages, list_locales, bulk_set, bulk_copy, export, import, list_presets, apply_preset, save_preset, delete_preset, reset_regional, preview, list_targets, bulk_compare, validate, prepare_batch, apply_batch, batch_status, resume_batch, batch_detail, history, undo. Use prepare_batch for all_users or over 100 users. Omit target for self on detail/set/reset_regional. copy/compare require target and payload.source_user. Use one bulk selector (targets, team_id, business_unit_id, role_id, role_name or fetch_xml). Changing is_send_as_allowed requires SysAdmin + Elicitation.\n" +
-            "- 'publisher': list (default) | detail | create | update | delete | undo\n" +
-            "- 'solution': list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer. Confirm import/remove_active_layer. Solution import always requires an MCP Elicitation form, even with bypass.\n" +
-            "- 'connection_ref': list (default) | detail | bind | delete | undo\n" +
-            "- 'audit': status (default), set_org, set_table, set_column (confirm disabling), delete_record_history, purge_logs. Both deletions require SysAdmin + 2FA.\n" +
-            "- 'diagnostics': cleanup old logs (SysAdmin + Elicitation, preview by default)\n" +
-            "- 'team': remove_members (non-default owner/AAD, Elicitation)\n" +
-            "- 'search_index': status (default), set_org (confirm disabling), set_table (enable requires published Change Tracking), set_find_columns (Quick Find)\n" +
-            "- 'publish': publish (default). Targeted PublishXml or PublishAll if no targets. Pending one-way flags require an MCP Elicitation form even with bypass.\n" +
+            "Dataverse security, env vars/settings, user settings, solutions, audit, search index and publishing.\n" +
+            "- role: list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
+            "- field_security: list (default) | detail | create | update | set_permissions | assign | unassign | delete | undo\n" +
+            "- masking_rule: list (default) | detail | create | update | delete | test | bind | unbind | list_bindings | undo\n" +
+            "- env_var: list | detail | create | update | delete | clear | undo\n" +
+            "- env_setting: list (default) | detail | set | list_definitions | undo\n" +
+            "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
+            "- publisher: list (default) | detail | create | update | delete | undo\n" +
+            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer\n" +
+            "- connection_ref: list (default) | detail | bind | delete | undo\n" +
+            "- audit: status (default) | set_org | set_table | set_column | delete_record_history | purge_logs\n" +
+            "- diagnostics: cleanup (preview by default)\n" +
+            "- team: remove_members\n" +
+            "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
+            "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
-            "Use get_context(action='whoami') to inspect the current user and direct roles, and inspect_diagnostics(resource='system_jobs') to monitor async publish jobs.")]
+            "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
             string? action = null,
-            [Description("Role/solution/connection_ref GUID or name, publisher also prefix. Profile/team/component (remove_active_layer) GUID. env_var schema name. env_setting key, orgdb_raw or setting:<UniqueName>. User GUID/email/domain. Table for audit/search_index, target_type for diagnostics, entity CSV for publish.")] string? target = null,
-            [Description("role detail/user/effective_privileges/compare, audit or search_index table, publish fallback list")] string? entity_name = null,
-            [Description("Unmanaged display/unique name for role, field_security, env_var, connection_ref or solution fallback")] string? solution_name = null,
+            [Description("Target GUID/name/key (role, solution, publisher, profile, user, env_var, env_setting, table, or publish entity CSV)")] string? target = null,
+            [Description("Table filter for role/audit/search_index or publish fallback")] string? entity_name = null,
+            [Description("Unmanaged solution name")] string? solution_name = null,
             JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)

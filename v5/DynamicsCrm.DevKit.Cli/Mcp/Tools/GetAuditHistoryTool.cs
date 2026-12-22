@@ -437,13 +437,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     LogicalName = field,
                     DisplayName = string.IsNullOrWhiteSpace(displayName) ? null : displayName,
-                    OldValue = hasOld ? FormatAttributeValue(oldRaw, attrAudit.OldValue, field, metadata) : null,
-                    NewValue = hasNew ? FormatAttributeValue(newRaw, attrAudit.NewValue, field, metadata) : null
+                    OldValue = hasOld ? CapAuditValue(FormatAttributeValue(oldRaw, attrAudit.OldValue, field, metadata)) : null,
+                    NewValue = hasNew ? CapAuditValue(FormatAttributeValue(newRaw, attrAudit.NewValue, field, metadata)) : null
                 };
                 changes.Add(change);
             }
 
             return changes;
+        }
+
+        private static string CapAuditValue(string value)
+        {
+            const int maxAuditValueChars = 2000;
+            if (string.IsNullOrEmpty(value) || value.Length <= maxAuditValueChars)
+                return value;
+            return value.Substring(0, maxAuditValueChars) + $"... [truncated ({value.Length:N0} chars)]";
         }
 
         /// <summary>

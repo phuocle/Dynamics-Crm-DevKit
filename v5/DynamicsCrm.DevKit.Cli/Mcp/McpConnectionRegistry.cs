@@ -59,17 +59,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
     public sealed class ConnectionGroupInfo
     {
         [JsonPropertyName("env")] public string Env { get; init; }
-        [JsonPropertyName("alias")] public string Alias { get; init; }
+        [JsonPropertyName("alias")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Alias { get; init; }
         [JsonPropertyName("isStartupDefault")] public bool IsStartupDefault { get; init; }
         [JsonPropertyName("connected")] public bool Connected { get; init; }
-        [JsonPropertyName("authType")] public string AuthType { get; init; }
-        [JsonPropertyName("url")] public string Url { get; init; }
-        [JsonPropertyName("clientId")] public string ClientId { get; init; }
-        [JsonPropertyName("username")] public string Username { get; init; }
+        [JsonPropertyName("authType")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string AuthType { get; init; }
+        [JsonPropertyName("url")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Url { get; init; }
+        [JsonPropertyName("clientId")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string ClientId { get; init; }
+        [JsonPropertyName("username")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Username { get; init; }
         [JsonPropertyName("dryRun")] public bool DryRun { get; init; }
-        [JsonPropertyName("asUser")] public string AsUser { get; init; }
-        [JsonPropertyName("impersonating")] public string Impersonating { get; init; }
-        [JsonPropertyName("source")] public string Source { get; init; }
+        [JsonPropertyName("asUser")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string AsUser { get; init; }
+        [JsonPropertyName("impersonating")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Impersonating { get; init; }
+        [JsonPropertyName("source")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string Source { get; init; }
     }
 
     internal sealed class McpConnectionSelectionException : Exception

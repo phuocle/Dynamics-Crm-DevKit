@@ -277,7 +277,7 @@ public sealed class ExecuteSqlBehaviorTests
         var result = await Tool().execute_sql("SELECT fullname FROM contact WHERE fullname = 'having'");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
-        StringAssert.StartsWith(Structured(result).GetProperty("request_url").GetString(), "contacts?sql=");
+        StringAssert.StartsWith(_webApi.Requests.Single().Url, "contacts?sql=");
     }
 
     [TestMethod]
@@ -440,7 +440,7 @@ public sealed class ExecuteSqlBehaviorTests
 
         var json = AssertSuccess(result, Math.Min(serverRows, cap), cap, getAll, expectedTruncated);
         Assert.HasCount(1, _webApi.Requests);
-        Assert.AreEqual(_webApi.Requests[0].Url, json.GetProperty("request_url").GetString());
+        Assert.IsFalse(json.TryGetProperty("request_url", out _), "default compact mode omits request_url");
         CollectionAssert.AreEqual(Enumerable.Range(1, Math.Min(serverRows, cap)).Select(i => $"a{i}").ToArray(),
             json.GetProperty("rows").EnumerateArray().Select(row => row.GetProperty("name").GetString()).ToArray());
     }
@@ -461,9 +461,9 @@ public sealed class ExecuteSqlBehaviorTests
         var json = AssertSuccess(result, expectedRows, 8000, true, truncated);
         Assert.HasCount(2, _webApi.Requests);
         Assert.AreEqual(continuation, _webApi.Requests[1].Url);
-        Assert.AreEqual(continuation, json.GetProperty("request_url").GetString());
+        Assert.IsFalse(json.TryGetProperty("request_url", out _), "default compact mode omits request_url");
         foreach (var request in _webApi.Requests)
-            CollectionAssert.AreEqual(new[] { "odata.maxpagesize=5000", "odata.include-annotations=\"*\"" }, request.Prefer);
+            CollectionAssert.AreEqual(new[] { "odata.maxpagesize=5000" }, request.Prefer);
         Assert.AreEqual("a5000", json.GetProperty("rows")[4999].GetProperty("name").GetString());
         Assert.AreEqual("b1", json.GetProperty("rows")[5000].GetProperty("name").GetString());
         Assert.AreEqual($"b{expectedRows - 5000}", json.GetProperty("rows")[expectedRows - 1].GetProperty("name").GetString());
@@ -484,7 +484,7 @@ public sealed class ExecuteSqlBehaviorTests
         var json = AssertSuccess(result, 2, 10, true, false);
         Assert.HasCount(2, _webApi.Requests);
         Assert.AreEqual(expected, _webApi.Requests[1].Url);
-        Assert.AreEqual(expected, json.GetProperty("request_url").GetString());
+        Assert.IsFalse(json.TryGetProperty("request_url", out _), "default compact mode omits request_url");
         Assert.IsTrue(_webApi.Requests.All(r => r.Prefer.Contains("odata.maxpagesize=10")));
     }
 
@@ -502,7 +502,7 @@ public sealed class ExecuteSqlBehaviorTests
         var json = AssertSuccess(result, 0, 5000, false, false);
         Assert.AreEqual(table, _metadataRequests.Single().LogicalName);
         Assert.AreEqual(entitySet + "?sql=" + Uri.EscapeDataString(sql), _webApi.Requests.Single().Url);
-        Assert.AreEqual(_webApi.Requests.Single().Url, json.GetProperty("request_url").GetString());
+        Assert.IsFalse(json.TryGetProperty("request_url", out _), "default compact mode omits request_url");
     }
 
     [TestMethod]
@@ -555,7 +555,7 @@ public sealed class ExecuteSqlBehaviorTests
         var result = await Tool().execute_sql(SelectNames);
 
         var json = AssertSuccess(result, 1, 5000, false, false);
-        CollectionAssert.AreEquivalent(new[] { "row_count", "max_records", "get_all", "result_truncated", "executed_sql", "request_url", "rows", "summary" },
+        CollectionAssert.AreEquivalent(new[] { "row_count", "max_records", "get_all", "result_truncated", "executed_sql", "rows", "summary" },
             json.EnumerateObject().Select(property => property.Name).ToArray());
         Assert.AreEqual(SelectNames, json.GetProperty("executed_sql").GetString());
         Assert.AreEqual(HttpMethod.Get, _webApi.Requests.Single().Method);
@@ -668,7 +668,9 @@ public sealed class ExecuteSqlBehaviorTests
             """;
         _webApi.Responses.Add(body);
 
-        var result = await Tool().execute_sql(SelectNames);
+        var result = await Tool().ExecuteWithExportAsync(
+            server: null, sql: SelectNames, max_records: 5000, get_all: false,
+            export_format: "none", include_id: true, detail_level: "full");
 
         var json = AssertSuccess(result, 1, 5000, false, false);
         using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(json));

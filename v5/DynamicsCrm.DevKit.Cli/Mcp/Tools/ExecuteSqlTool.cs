@@ -83,10 +83,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(exportError, "Valid export_format values: 'auto' (default, exports JSON when >500 rows), 'none', 'csv', 'json', or 'import_json'.");
 
                 var normalizedDetail = string.IsNullOrWhiteSpace(detail_level)
-                    ? "full"
+                    ? "compact"
                     : detail_level.Trim().ToLowerInvariant();
                 if (normalizedDetail is not ("compact" or "full"))
-                    return Error($"Invalid detail_level '{detail_level.Trim()}'.", "Valid detail_level values for sql: 'full' (default, preserves OData annotations) or 'compact' (strips @OData/@Microsoft.Dynamics.CRM annotations and @odata.etag).");
+                    return Error($"Invalid detail_level '{detail_level.Trim()}'.", "Valid detail_level values for sql: 'compact' (default, strips @OData/@Microsoft.Dynamics.CRM annotations and @odata.etag) or 'full' (preserves OData annotations).");
 
                 if (string.IsNullOrWhiteSpace(sql))
                     return Error("sql is required.",
@@ -202,17 +202,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
 
+                    var preferHeaders = new List<string> { $"odata.maxpagesize={pageSize}" };
+                    if (!isCompact || string.Equals(normalizedExport, "import_json", StringComparison.Ordinal))
+                        preferHeaders.Add("odata.include-annotations=\"*\"");
+
                     var response = await _webApi.ExecuteWebRequestAsync(
                         HttpMethod.Get,
                         requestUrl,
                         null,
                         new Dictionary<string, List<string>>
                         {
-                            ["Prefer"] = new List<string>
-                            {
-                                $"odata.maxpagesize={pageSize}",
-                                "odata.include-annotations=\"*\""
-                            }
+                            ["Prefer"] = preferHeaders
                         },
                         default);
 
@@ -322,8 +322,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         result.AutoExported = true;
                     if (effectiveFormat == "import_json")
                         result.ImportHint = Helper.QueryExportHelper.BuildImportHint(fromEntity, exportPath);
-                    if (rows.Count > Helper.QueryExportHelper.InlinePreviewLimit)
-                        result.Rows = rows.GetRange(0, Helper.QueryExportHelper.InlinePreviewLimit);
+                    if (rows.Count > Helper.QueryExportHelper.InlinePreviewLimit || estimatedBytes > Helper.QueryExportHelper.InlinePreviewByteBudget)
+                        result.Rows = Helper.QueryExportHelper.TakeByteCappedPreview(rows);
                     offloadHint = effectiveFormat == "import_json"
                         ? Helper.McpFileOffloadHint.PassToBulkUpsert(exportPath)
                         : Helper.McpFileOffloadHint.InspectFile(exportPath);

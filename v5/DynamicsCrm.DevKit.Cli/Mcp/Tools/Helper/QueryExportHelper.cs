@@ -21,6 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal const int HardInlineRowLimit = 500;
         internal const int HardInlineByteLimit = 64 * 1024;
         internal const int InlinePreviewLimit = 20;
+        internal const int InlinePreviewByteBudget = 8 * 1024;
 
         private static readonly JsonSerializerOptions IndentedJson = new()
         {
@@ -64,8 +65,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             return false;
         }
 
-        internal static int EstimateUtf8Bytes(object value) =>
+        internal static int EstimateUtf8Bytes(object? value) =>
             value == null ? 0 : Encoding.UTF8.GetByteCount(JsonSerializer.Serialize(value));
+
+        internal static List<T> TakeByteCappedPreview<T>(List<T> rows, int maxRows = InlinePreviewLimit, int maxBytes = InlinePreviewByteBudget)
+        {
+            if (rows == null || rows.Count == 0)
+                return new List<T>();
+
+            var limit = Math.Min(rows.Count, maxRows);
+            var preview = new List<T>(limit);
+            var usedBytes = 2;
+            for (var i = 0; i < limit; i++)
+            {
+                var rowBytes = EstimateUtf8Bytes(rows[i]) + 1;
+                if (preview.Count > 0 && usedBytes + rowBytes > maxBytes)
+                    break;
+                preview.Add(rows[i]);
+                usedBytes += rowBytes;
+            }
+            return preview;
+        }
 
         internal static bool ShouldExport(string normalizedFormat, int rowCount, out string effectiveFormat, out bool autoExported) =>
             ShouldExport(normalizedFormat, rowCount, 0, out effectiveFormat, out autoExported, out _);

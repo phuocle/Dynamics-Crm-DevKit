@@ -392,14 +392,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var description = form.GetAttributeValue<string>("description");
             var formXml = form.GetAttributeValue<string>("formxml") ?? "";
 
+            const int formXmlOffloadByteLimit = 24 * 1024;
+            string inlineFormXml = null;
+            string offloadPath = null;
+            if (includeFormXml && !string.IsNullOrEmpty(formXml))
+            {
+                var formattedXml = PrettyPrintXml(formXml);
+                if (Encoding.UTF8.GetByteCount(formattedXml) > formXmlOffloadByteLimit && !_options.DryRun)
+                {
+                    var resourceSubdir = entityName == null ? "dashboard" : objectTypeCode;
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "form", resourceSubdir);
+                    offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, formId, "formxml.xml", formattedXml);
+                }
+                else
+                {
+                    inlineFormXml = formattedXml;
+                }
+            }
+
             var scope = entityName == null ? "system dashboard" : $"'{objectTypeCode}' — {MapFormType(type)} form";
+            var xmlNote = offloadPath != null
+                ? $" formxml ({formXml.Length:N0} chars) written to '{offloadPath}'."
+                : (includeFormXml ? " formxml in structuredContent." : "");
             var text = $"'{name}' ({formId}) on {scope}, " +
                 $"{(activationState == 1 ? "active" : "inactive")}" +
                 (isDefault ? ", default" : "") +
                 (isManaged ? ", managed" : "") +
-                $", version {version}." + (includeFormXml ? " formxml in structuredContent." : "");
+                $", version {version}." + xmlNote;
 
-            return Success(text, new UpsertFormResult
+            var detailResult = new UpsertFormResult
             {
                 Action = "detail",
                 Entity = entityName == null ? null : objectTypeCode,
@@ -413,8 +434,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsManaged = isManaged,
                 Version = version,
                 Description = description,
-                FormXml = includeFormXml && !string.IsNullOrEmpty(formXml) ? PrettyPrintXml(formXml) : null
-            });
+                FormXml = inlineFormXml,
+                FilePath = offloadPath
+            };
+            return offloadPath != null
+                ? Success(text, detailResult, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                : Success(text, detailResult);
         }
 
         private CallToolResult HandleNavigationList(string entityName, string formId, EntityMetadata[] entityCatalog)

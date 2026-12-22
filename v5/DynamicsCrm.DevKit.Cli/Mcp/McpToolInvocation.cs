@@ -12,7 +12,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
     /// <summary>Resolve once, execute with invocation-local dependencies, then attribute existing output.</summary>
     internal static class McpToolInvocation
     {
-        internal const string EnvDescription = "Optional .env group id, alias, or 'default'. Omit for startup connection.";
+        internal const string EnvDescription = "Env ID/alias (omit=startup)";
 
         internal static async Task<CallToolResult> InvokeAsync(IMcpConnectionResolver connections, string env,
             Func<ConnectionBundle, Task<CallToolResult>> invoke, CancellationToken cancellationToken)

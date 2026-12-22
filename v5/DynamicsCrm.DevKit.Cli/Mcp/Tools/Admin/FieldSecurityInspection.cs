@@ -54,12 +54,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     profileId, cancellationToken);
                 var teams = Members(connection.OrgService, "team", "teamprofiles", "teamid", "name",
                     profileId, cancellationToken);
-                return McpToolResults.Success($"Read profile '{profile.GetAttributeValue<string>("name")}' with {permissions.Length} column permission(s), {users.Length} directly assigned user(s), and {teams.Length} team(s).",
-                    new
+                const int inlineSectionLimit = 50;
+                const int offloadTotalLimit = 150;
+                var totalDetailItems = permissions.Length + users.Length + teams.Length;
+                string? filePath = null;
+                bool? truncated = null;
+                var inlinePermissions = permissions;
+                var inlineUsers = users;
+                var inlineTeams = teams;
+                if (totalDetailItems > offloadTotalLimit)
+                {
+                    var fullJson = System.Text.Json.JsonSerializer.Serialize(new
                     {
                         resource = "field_security", action, env = connection.EnvFolderName, profile = Profile(profile),
                         permissions, permissionCount = permissions.Length, users, userCount = users.Length, teams, teamCount = teams.Length
-                    });
+                    }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, connection.EnvFolderName, "field_security");
+                    filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, profileId, "detail.json", fullJson);
+                    truncated = true;
+                    inlinePermissions = permissions.Take(inlineSectionLimit).ToArray();
+                    inlineUsers = users.Take(inlineSectionLimit).ToArray();
+                    inlineTeams = teams.Take(inlineSectionLimit).ToArray();
+                }
+
+                var summary = $"Read profile '{profile.GetAttributeValue<string>("name")}' with {permissions.Length} column permission(s), {users.Length} directly assigned user(s), and {teams.Length} team(s)" +
+                    (filePath != null ? $" (full detail written to '{filePath}', showing first {inlineSectionLimit} per section)." : ".");
+                return McpToolResults.Success(summary,
+                    new
+                    {
+                        resource = "field_security", action, env = connection.EnvFolderName, profile = Profile(profile),
+                        permissions = inlinePermissions, permissionCount = permissions.Length,
+                        users = inlineUsers, userCount = users.Length,
+                        teams = inlineTeams, teamCount = teams.Length,
+                        filePath, truncated
+                    },
+                    filePath != null ? McpFileOffloadHint.InspectFile(filePath) : null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

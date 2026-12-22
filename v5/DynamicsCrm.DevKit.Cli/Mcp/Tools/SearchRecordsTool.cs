@@ -175,7 +175,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 foreach (var record in structured.Records ?? [])
                     record.Attributes = null;
 
-            return Success(BuildSearchText(structured, sw.ElapsedMilliseconds), structured);
+            return structured.FilePath != null
+                ? Success(BuildSearchText(structured, sw.ElapsedMilliseconds), structured, hint: McpFileOffloadHint.InspectFile(structured.FilePath))
+                : Success(BuildSearchText(structured, sw.ElapsedMilliseconds), structured);
         }
 
         // ── Action: status ──────────────────────────────────────────────────────
@@ -213,7 +215,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 foreach (var entity in structured.Status.EntityStatusResults ?? [])
                     entity.IndexedFields = null;
 
-            return Success(BuildStatusText(structured), structured);
+            return structured.FilePath != null
+                ? Success(BuildStatusText(structured), structured, hint: McpFileOffloadHint.InspectFile(structured.FilePath))
+                : Success(BuildStatusText(structured), structured);
         }
 
         private string ExecuteStatusEndpoint(string endpoint)
@@ -300,7 +304,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ObjectTypeCode = GetObjectTypeCode(r),
                     Score = r.Score,
                     Attributes = r.Attributes ?? [],
-                    Highlights = r.Highlights ?? []
+                    Highlights = r.Highlights is { Count: > 0 } ? r.Highlights : null
                 }).ToList(),
                 QueryContext = results?.QueryContext == null ? null : new SearchQueryContextEntry
                 {

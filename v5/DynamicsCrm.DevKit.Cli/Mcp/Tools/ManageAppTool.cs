@@ -477,7 +477,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 WelcomePageName = welcomePageName,
                 SiteMapId = siteMapId?.ToString(),
                 NavigationOptions = navigationOptions,
-                NavigationTree = string.IsNullOrWhiteSpace(navigationTree) ? null : navigationTree,
+                NavigationTree = navigationAreas.Count > 0 || string.IsNullOrWhiteSpace(navigationTree) ? null : navigationTree,
                 NavigationAreas = navigationAreas.Count > 0 ? navigationAreas : null,
                 AppComponents = componentRefs.Count > 0 ? componentRefs : null
             });

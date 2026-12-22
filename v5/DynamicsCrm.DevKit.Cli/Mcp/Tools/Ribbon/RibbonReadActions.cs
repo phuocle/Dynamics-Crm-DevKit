@@ -472,6 +472,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var enableRuleCount = doc.Descendants("EnableRule").Count();
             var locLabelCount = doc.Descendants("LocLabel").Count();
 
+            const int ribbonXmlOffloadByteLimit = 24 * 1024;
+            if (Encoding.UTF8.GetByteCount(prettyXml) > ribbonXmlOffloadByteLimit && !_options.DryRun)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "ribbon", entityName);
+                var offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), "ribbondiff.xml", prettyXml);
+                return Success(
+                    $"manage_commanding(resource='ribbon') detail — {entityName}: {customActionCount} CustomAction, {commandCount} CommandDefinition, {enableRuleCount} EnableRule, {locLabelCount} LocLabel (RibbonDiffXml {prettyXml.Length:N0} chars written to '{offloadPath}').",
+                    new ManageRibbonResult
+                    {
+                        Action = "detail",
+                        EntityName = entityName,
+                        Status = "ok",
+                        FilePath = offloadPath
+                    },
+                    hint: McpFileOffloadHint.InspectFile(offloadPath));
+            }
+
             return Success(
                 $"manage_commanding(resource='ribbon') detail — {entityName}: {customActionCount} CustomAction, {commandCount} CommandDefinition, {enableRuleCount} EnableRule, {locLabelCount} LocLabel.",
                 new ManageRibbonResult

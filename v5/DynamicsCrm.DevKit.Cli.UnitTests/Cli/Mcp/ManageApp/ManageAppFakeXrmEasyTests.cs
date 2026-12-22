@@ -165,9 +165,9 @@ public sealed class ManageAppFakeXrmEasyTests
         Assert.AreEqual(appId.ToString(), structured.GetProperty("appModuleId").GetString());
         Assert.AreEqual(appUniqueId.ToString(), structured.GetProperty("appModuleIdUnique").GetString());
         Assert.AreEqual(siteMapId.ToString(), structured.GetProperty("siteMapId").GetString());
-        StringAssert.Contains(structured.GetProperty("navigationTree").GetString(), "Area: Workspace");
-        StringAssert.Contains(structured.GetProperty("navigationTree").GetString(), "Entity: account");
+        Assert.IsFalse(structured.TryGetProperty("navigationTree", out _), "navigationTree is omitted when navigationAreas is present.");
         Assert.AreEqual("Workspace", structured.GetProperty("navigationAreas")[0].GetProperty("title").GetString());
+        StringAssert.Contains(structured.GetProperty("navigationAreas").GetRawText(), "\"account\"");
     }
 
     [TestMethod]

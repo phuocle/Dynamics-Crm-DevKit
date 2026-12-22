@@ -185,6 +185,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var supportedEntities = GetSupportedEntities(msgId);
             var pluginStepCount = CountPluginSteps(msgId);
 
+            const int inlineEntityLimit = 50;
+            string offloadPath = null;
+            var inlineEntities = supportedEntities;
+            if (supportedEntities.Count > inlineEntityLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "messages");
+                var fullJson = System.Text.Json.JsonSerializer.Serialize(
+                    new { messageId = msgId.ToString(), name, supportedEntityCount = supportedEntities.Count, supportedEntities },
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, msgId, "supported_entities.json", fullJson);
+                inlineEntities = supportedEntities.Take(inlineEntityLimit).ToList();
+            }
+
             var detail = new SdkMessageDetail
             {
                 MessageId = msgId.ToString(),
@@ -192,7 +205,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsActive = isActive,
                 IsCustomAction = isCustomOperation,
                 Availability = AvailabilityMap.TryGetValue(availability, out var avail) ? avail : availability.ToString(),
-                SupportedEntities = supportedEntities.Count > 0 ? supportedEntities : null,
+                SupportedEntities = inlineEntities.Count > 0 ? inlineEntities : null,
                 PluginStepCount = pluginStepCount
             };
 
@@ -200,13 +213,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 TotalCount = 1,
                 Mode = "detail",
-                MessageDetail = detail
+                MessageDetail = detail,
+                FilePath = offloadPath
             };
 
             var label = isCustomOperation ? "custom action" : "SDK message";
-            return Success(
-                $"{label} '{name}': {pluginStepCount} plugin steps, {supportedEntities.Count} supported entities.",
-                structured);
+            var summary = offloadPath != null
+                ? $"{label} '{name}': {pluginStepCount} plugin steps, {supportedEntities.Count} supported entities (full list written to '{offloadPath}', showing first {inlineEntities.Count} inline)."
+                : $"{label} '{name}': {pluginStepCount} plugin steps, {supportedEntities.Count} supported entities.";
+            return offloadPath != null
+                ? Success(summary, structured, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                : Success(summary, structured);
         }
 
         private CallToolResult FormatCustomActionDetail(Entity workflow, Entity sdkMsg)
@@ -235,6 +252,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Category = "Custom Action"
             };
             WorkflowXamlDecompiler.Decompile(xaml, decompiled, _orgService);
+            var workflowText = WorkflowTextRenderer.Render(decompiled);
 
             var detail = new CustomActionDetail
             {
@@ -254,6 +272,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 XamlParseStatus = decompiled.XamlParseStatus,
                 ParseIssues = decompiled.ParseIssues,
                 Dependencies = decompiled.Dependencies,
+                WorkflowText = workflowText,
                 Steps = decompiled.Steps
             };
 

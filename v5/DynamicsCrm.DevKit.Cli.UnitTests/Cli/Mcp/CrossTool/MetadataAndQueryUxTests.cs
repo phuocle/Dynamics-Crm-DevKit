@@ -366,9 +366,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             var metadata = new MetadataService(fake.Client);
             var sqlTool = new ExecuteSqlTool(webApi, metadata) { _envFolder = "test_ux_sql" };
 
-            // 1. Default (full): decodes _x002e_, keeps annotations, avoids collision overwrite
+            // 1. Full: decodes _x002e_, keeps annotations, avoids collision overwrite
             webApi.Responses.Enqueue(payload);
-            var fullRes = await sqlTool.ExecuteWithExportAsync(null, "SELECT a.accountid, u.internalemailaddress FROM account a INNER JOIN systemuser u ON a.ownerid = u.systemuserid", 10, false, "none", true);
+            var fullRes = await sqlTool.ExecuteWithExportAsync(null, "SELECT a.accountid, u.internalemailaddress FROM account a INNER JOIN systemuser u ON a.ownerid = u.systemuserid", 10, false, "none", true, detail_level: "full");
             Assert.IsFalse(fullRes.IsError == true, GetText(fullRes));
             var fullRow = GetStructured(fullRes).GetProperty("rows")[0];
             Assert.AreEqual("ada@example.com", fullRow.GetProperty("u.internalemailaddress").GetString());

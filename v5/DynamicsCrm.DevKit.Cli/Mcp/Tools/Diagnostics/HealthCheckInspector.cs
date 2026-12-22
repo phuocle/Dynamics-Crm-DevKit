@@ -135,6 +135,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
 
                 if (!includeFindings) summary += " Findings omitted (include_findings=false).";
 
+                var recommendations = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (includeFindings && filtered.Any(f => f.Check == "plugin_filtering"))
+                    recommendations["plugin_filtering"] = "Set filteringattributes on active Update plugin steps to avoid firing on every column update. Use inspect_metadata(resource='tables', name='<entity>', detail_level='full') for formulaDependencies if targeting calculated/rollup/Power Fx fields.";
+
                 return McpToolResults.Success(summary, new
                 {
                     scope = solutionUniqueName != null ? "solution" : "organization",
@@ -143,6 +147,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                     counts = new { errors = errorCount, warnings = warningCount, info = infoCount, total = findings.Count },
                     checksRun = activeChecks.OrderBy(c => c).ToArray(),
                     severityFilter,
+                    recommendations = recommendations.Count > 0 ? recommendations : null,
                     findings = !includeFindings ? null : filtered.Select(f => new
                     {
                         check = f.Check,
@@ -322,7 +327,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                         "plugin_filtering",
                         "warning",
                         $"Unfiltered Update plugin step: {stepName}",
-                        $"Active Update step on '{entityCode ?? "unknown"}' has empty filteringattributes and fires on every column update. Use inspect_metadata(resource='tables', name='{entityCode ?? "<entity>"}', detail_level='full') for formulaDependencies if targeting calculated/rollup/Power Fx fields.",
+                        $"Active Update step on '{entityCode ?? "unknown"}' has empty filteringattributes.",
                         new { stepId = step.Id, stepName, entity = entityCode }));
                 }
             }

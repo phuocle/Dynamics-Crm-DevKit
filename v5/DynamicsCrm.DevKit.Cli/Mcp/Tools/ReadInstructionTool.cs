@@ -250,6 +250,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Request fewer section keys per call.",
                     details: new { code = "section_size_limit_exceeded", name = entry.Name, uri = entry.Uri, maxBytes = MaxCombinedBytesPerCall, actualBytes = combinedBytes, requestedKeys });
             }
+            const int maxSingleSectionBytes = 32 * 1024;
+            if (matched.Count == 1 && combinedBytes > maxSingleSectionBytes)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "instructions");
+                var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, Guid.NewGuid(), $"{entry.Name}_{matched[0].Key}.md", combined);
+                var preview = combined.Substring(0, Math.Min(4096, combined.Length)) + $"\n\n... [truncated ({combinedBytes:N0} bytes), full section written to '{filePath}']";
+                var offloadedPayload = new ReadInstructionResult
+                {
+                    Kind = "instruction",
+                    Mode = "section",
+                    Name = entry.Name,
+                    Title = entry.Title,
+                    Uri = entry.Uri,
+                    Lines = CountLines(combined),
+                    TotalLines = totalLines,
+                    MatchedSections = matched.Select(m => m.Key).ToList(),
+                    Content = preview
+                };
+                return McpToolResults.Success(
+                    $"Instruction '{entry.Name}' ({entry.Uri}): section [{matched[0].Key}] ({combinedBytes:N0} bytes) written to '{filePath}'.",
+                    offloadedPayload,
+                    hint: McpFileOffloadHint.InspectFile(filePath));
+            }
             var matchedLines = CountLines(combined);
             var matchedKeys = matched.Select(m => m.Key).ToList();
 

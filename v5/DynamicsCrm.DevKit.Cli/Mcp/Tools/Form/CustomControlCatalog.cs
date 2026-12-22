@@ -126,16 +126,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         [property: JsonPropertyName("compatibleDataTypes")] string[] CompatibleDataTypes,
         [property: JsonPropertyName("properties")] CustomControlProperty[] Properties,
         [property: JsonPropertyName("datasets")] CustomControlDataset[] Datasets,
-        [property: JsonPropertyName("manifestError")] string ManifestError);
+        [property: JsonPropertyName("manifestError"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string ManifestError);
 
     internal sealed record CustomControlProperty(
         [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("ofType")] string OfType,
-        [property: JsonPropertyName("ofTypeGroup")] string OfTypeGroup,
+        [property: JsonPropertyName("ofTypeGroup"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string OfTypeGroup,
         [property: JsonPropertyName("types")] string[] Types,
         [property: JsonPropertyName("usage")] string Usage,
-        [property: JsonPropertyName("required")] bool Required,
-        [property: JsonPropertyName("defaultValue")] string DefaultValue,
+        [property: JsonPropertyName("required"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Required,
+        [property: JsonPropertyName("defaultValue"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string DefaultValue,
         [property: JsonPropertyName("options")] string[] Options)
     {
         public bool Accepts(string type) => type != null && Types.Contains(type, StringComparer.OrdinalIgnoreCase);
@@ -143,6 +143,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
     internal sealed record CustomControlDataset(
         [property: JsonPropertyName("name")] string Name,
-        [property: JsonPropertyName("required")] bool Required,
+        [property: JsonPropertyName("required"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Required,
         [property: JsonPropertyName("propertySets")] CustomControlProperty[] PropertySets);
 }
