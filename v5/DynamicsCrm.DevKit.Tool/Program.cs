@@ -38,12 +38,6 @@ namespace DynamicsCrm.DevKit.Tool
                 var version = Assembly.GetExecutingAssembly().GetName().Version;
                 config.SetApplicationVersion($"{version} Build: {Const.Build}");
 
-                config.AddCommand<DocumentGeneratorCommand>("documentgenerator")
-                      .WithDescription("Generate Dataverse entity documentation (markdown)");
-
-                config.AddCommand<DocumentCodeGeneratorCommand>("documentcodegenerator")
-                      .WithDescription("Generate server-side code documentation from assemblies");
-
                 config.AddCommand<CoverageToXmlCommand>("coveragetoxml")
                       .WithDescription("Convert Visual Studio coverage file to XML");
 
@@ -101,16 +95,12 @@ namespace DynamicsCrm.DevKit.Tool
                     "[green]Usage:[/]\n" +
                     "  devkit-tool [cyan]<command>[/] [dim][[options]][/]\n\n" +
                     "[green]Commands:[/]\n" +
-                    "  [cyan]documentgenerator[/]      Generate Dataverse entity documentation (markdown)\n" +
-                    "  [cyan]documentcodegenerator[/]  Generate server-side code documentation from assemblies\n" +
                     "  [cyan]coveragetoxml[/]          Convert Visual Studio coverage file to XML\n" +
                     "  [cyan]nuglify[/]                Minify HTML, CSS, or JS files\n" +
                     "  [cyan]decrypt[/]                Decrypt an encrypted password string\n" +
                     "  [cyan]createentity[/]           Create a Dataverse entity with standard forms\n" +
                     "  [cyan]solutionlayer[/]          Check unmanaged active solution layers\n\n" +
                     "[green]Examples:[/]\n" +
-                    "  devkit-tool [cyan]documentgenerator[/] --conn [yellow]\"...\"[/] --solution [yellow]HsapCustomize[/] --folder [yellow]./docs[/]\n" +
-                    "  devkit-tool [cyan]documentcodegenerator[/] --folder [yellow]./bin/Debug[/] --output [yellow]./docs[/] --devops [yellow]AzureDevOps[/]\n" +
                     "  devkit-tool [cyan]coveragetoxml[/] --coverage [yellow]file.coverage[/] --xml [yellow]output.xml[/] --dlls [yellow]\"a.dll;b.dll\"[/]\n" +
                     "  devkit-tool [cyan]nuglify[/] --source [yellow]input.js[/] --destination [yellow]output.min.js[/]\n" +
                     "  devkit-tool [cyan]decrypt[/] --password [yellow]\"encrypted_string\"[/]\n" +

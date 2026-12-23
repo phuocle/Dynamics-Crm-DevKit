@@ -177,19 +177,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         }
 
         [TestMethod]
-        public void DocumentMethodAttribute_SetsAllProperties()
-        {
-            var attribute = new DocumentMethodAttribute("12", "desc", DocumentMethodStage.PostAsync, "account",
-                DocumentMethodMessage.Update, "a,b");
-            Assert.AreEqual("12", attribute.WI);
-            Assert.AreEqual("desc", attribute.Description);
-            Assert.AreEqual(DocumentMethodStage.PostAsync, attribute.Stage);
-            Assert.AreEqual("account", attribute.Entity);
-            Assert.AreEqual(DocumentMethodMessage.Update, attribute.Message);
-            Assert.AreEqual("a,b", attribute.Fields);
-        }
-
-        [TestMethod]
         public void Const_RuntimeFields_AreInitialized()
         {
             StringAssert.Contains(DynamicsCrm.DevKit.Shared.Const.VersionBuild, "4.44.44.44");

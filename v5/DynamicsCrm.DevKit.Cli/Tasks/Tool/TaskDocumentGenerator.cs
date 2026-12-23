@@ -1,28 +1,30 @@
-using DynamicsCrm.DevKit.Tool.Extensions;
-using Microsoft.PowerPlatform.Dataverse.Client;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
-using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 
-namespace DynamicsCrm.DevKit.Tool.Tasks
+namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 {
     internal class TaskDocumentGenerator
     {
         private const string NEW_LINE = "\r\n";
         private const string TAB = "\t";
 
-        private static readonly HashSet<string> BlackList = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "asyncoperation", "bulkdeletefailure", "mailboxtrackingfolder", "principalobjectattributeaccess", "processsession", "syncerror", "userentityinstancedata", "duplicaterecord",
-        "sharepointdocumentlocation", "sharepointdocument", "chat", "fax", "letter", "recurringappointmentmaster", "socialactivity", "activitypointer", "annotation", "slakpiinstance", "socialprofile", "postrole", "postregarding", "postfollow",
-        "customeraddress", "customerrelationship", "activityparty", "actioncard", "connection", "fileattachment", "owner", "createdby", "createdonbehalfby", "modifiedby", "modifiedonbehalfby"
+        private static readonly HashSet<string> BlackList = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "asyncoperation", "bulkdeletefailure", "mailboxtrackingfolder", "principalobjectattributeaccess", "processsession", "syncerror", "userentityinstancedata", "duplicaterecord",
+            "sharepointdocumentlocation", "sharepointdocument", "chat", "fax", "letter", "recurringappointmentmaster", "socialactivity", "activitypointer", "annotation", "slakpiinstance", "socialprofile", "postrole", "postregarding", "postfollow",
+            "customeraddress", "customerrelationship", "activityparty", "actioncard", "connection", "fileattachment", "owner", "createdby", "createdonbehalfby", "modifiedby", "modifiedonbehalfby"
         };
 
         private static void AppendErdClassDef(StringBuilder sb, EntityMetadata metadata)
@@ -35,8 +37,8 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (MetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
-                if (MetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
+                if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
+                if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
                 sb.Append($"{TAB}{TAB}+Lookup: {lookup.LogicalName}{NEW_LINE}");
             }
             sb.Append($"{TAB}}}{NEW_LINE}");
@@ -50,8 +52,8 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (MetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
-                if (MetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
+                if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
+                if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
                 foreach (var rel in metadata.ManyToOneRelationships
                     .Where(x => x.ReferencingAttribute == lookup.LogicalName)
                     .OrderBy(x => x.ReferencingAttribute, StringComparer.OrdinalIgnoreCase)
@@ -94,6 +96,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
         private HashSet<string> SolutionOptionSets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private List<string> entities = new List<string>();
         private Dictionary<string, EntityMetadata> metadataDict;
+        private DslOptionLabelResolver labelResolver;
         private Dictionary<string, List<BusinessRuleInfo>> businessRulesDict = new Dictionary<string, List<BusinessRuleInfo>>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, List<FormInfo>> formsDict = new Dictionary<string, List<FormInfo>>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, List<ViewInfo>> viewsDict = new Dictionary<string, List<ViewInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -105,6 +108,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             public string Description { get; set; }
             public string StatusCode { get; set; }
             public string Scope { get; set; }
+            public string RuleText { get; set; }
         }
 
         private class FormInfo
@@ -121,85 +125,9 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             public bool IsDefault { get; set; }
         }
 
-        private static string ParseFormulaXml(string xml, int sourceType)
-        {
-                if (sourceType == 2)
-                {
-                    var aggMatch = Regex.Match(xml, @"ExpressionOperator""\>(?<op>Sum|Count|Min|Max|Avg)\<");
-                    var aggOp = aggMatch.Success ? aggMatch.Groups["op"].Value.ToUpper() : "AGGREGATE";
-                    var targetMatch = Regex.Match(xml, @"DisplayName=""(?<rel>[^""]+)""\s+Entity=""\[CreatedEntities");
-                    var relatedEntity = "";
-                    if (targetMatch.Success)
-                    {
-                        var parts = targetMatch.Groups["rel"].Value.Split('.');
-                        relatedEntity = parts[0];
-                    }
-                    var srcAttrMatch = Regex.Match(xml, @"Aggregate.*?GetEntityProperty\s+Attribute=""(?<attr>[^""]+)"".*?EntityName=""(?<ent>[^""]+)""", RegexOptions.Singleline);
-                    var srcAttr = srcAttrMatch.Success ? srcAttrMatch.Groups["attr"].Value : "?";
-                    var srcEnt = srcAttrMatch.Success ? srcAttrMatch.Groups["ent"].Value : relatedEntity;
-                    if (!string.IsNullOrEmpty(srcEnt))
-                        return $"{aggOp}({srcEnt}.{srcAttr})";
-                    return $"{aggOp}({srcAttr})";
-                }
-
-                var getEntityMatches = Regex.Matches(xml, @"GetEntityProperty\s+Attribute=""(?<attr>[^""]+)""\s+Entity=""\[InputEntities\(\&quot;(?<ref>[^\&]+)\&");
-                var fieldRefs = new List<string>();
-                var constOperands = new List<string>();
-                var constMatches = Regex.Matches(xml, @"WorkflowPropertyType\.(?<type>\w+),\s*""(?<val>[^""]+)""");
-                foreach (Match cm in constMatches)
-                {
-                    if (cm.Groups["type"].Value == "Boolean") continue;
-                    constOperands.Add(cm.Groups["val"].Value);
-                }
-                foreach (Match m in getEntityMatches)
-                {
-                    var attrName = m.Groups["attr"].Value;
-                    var entityRef = m.Groups["ref"].Value;
-                    if (entityRef.StartsWith("related_"))
-                    {
-                        var relParts = entityRef.Replace("related_", "").Split('#');
-                        var lookupField = relParts[0];
-                        var relEntity = relParts.Length > 1 ? relParts[1] : "?";
-                        fieldRefs.Add($"{relEntity}({lookupField}).{attrName}");
-                    }
-                    else
-                    {
-                        fieldRefs.Add(attrName);
-                    }
-                }
-                var opMatches = Regex.Matches(xml, @"ExpressionOperator""\>(?<op>Multiply|Add|Subtract|Divide)\<");
-                var operators = new List<string>();
-                foreach (Match om in opMatches)
-                {
-                    var op = om.Groups["op"].Value;
-                    switch (op)
-                    {
-                        case "Multiply": operators.Add("*"); break;
-                        case "Add": operators.Add("+"); break;
-                        case "Subtract": operators.Add("-"); break;
-                        case "Divide": operators.Add("/"); break;
-                    }
-                }
-                if (fieldRefs.Count == 1 && operators.Count == 0)
-                    return fieldRefs[0];
-                var allOperands = new List<string>();
-                allOperands.AddRange(constOperands);
-                allOperands.AddRange(fieldRefs);
-                if (allOperands.Count >= 2 && operators.Count >= 1)
-                {
-                    var expr = allOperands[0];
-                    for (int opIdx = 0; opIdx < operators.Count && opIdx + 1 < allOperands.Count; opIdx++)
-                        expr += $" {operators[opIdx]} {allOperands[opIdx + 1]}";
-                    return expr;
-                }
-                if (allOperands.Count > 0)
-                    return string.Join(", ", allOperands);
-                return "See Dataverse UI";
-        }
-
         private static string GetToolName()
         {
-            return Assembly.GetExecutingAssembly().GetName().Name + ".DocumentGenerator";
+            return Assembly.GetExecutingAssembly().GetName().Name + ".Tool.Doc";
         }
 
         private static readonly HashSet<string> PlaceholderDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -216,6 +144,16 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             return trimmed;
         }
 
+        private static string FormatFormulaCell(string formula)
+        {
+            if (string.IsNullOrWhiteSpace(formula))
+                return "*Definition not available*";
+
+            var normalized = formula.Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+            var lines = normalized.Split('\n');
+            return string.Join("<br/>", lines.Select(line => $"`{line.Replace("|", "\\|")}`"));
+        }
+
         private static EntityMetadata[] ReadEntityMetadata(IOrganizationService service)
         {
             var request = new RetrieveAllEntitiesRequest()
@@ -226,11 +164,6 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             return response.EntityMetadata;
         }
 
-        /// <summary>
-        /// Resolves timezone offset. Priority:
-        /// 1. input.TimeZone override (e.g. "+7", "-6", "SE Asia Standard Time")
-        /// 2. WhoAmI user's timezone from Dataverse usersettings → timezonedefinition
-        /// </summary>
         private static TimeSpan ResolveTimeZoneOffset(string timeZoneInput, IOrganizationService service)
         {
             if (!string.IsNullOrWhiteSpace(timeZoneInput))
@@ -286,18 +219,6 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             }
         }
 
-        [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-        internal static void Run(string connectionString, string folder, string solution, string timeZone)
-        {
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Connecting to Dataverse...[/]");
-
-            var service = new ServiceClient(connectionString);
-            if (!service.IsReady)
-                throw new InvalidOperationException($"Cannot connect to Dataverse: {service.LastError}");
-
-            Run((IOrganizationService)service, folder, solution, timeZone);
-        }
-
         internal static void Run(IOrganizationService service, string folder, string solution, string timeZone)
         {
             if (!Path.IsPathRooted(folder))
@@ -308,28 +229,26 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             instance.Generate(service, folder, solution, timeZone);
         }
 
-        private string outputFolder;
-        private string solutionName;
-
         private void Generate(IOrganizationService service, string folder, string solution, string timeZone)
         {
-            outputFolder = folder;
-            solutionName = solution;
-
             userTimeZoneOffset = ResolveTimeZoneOffset(timeZone, service);
             var tzSign = userTimeZoneOffset >= TimeSpan.Zero ? "+" : "";
             var tzSource = string.IsNullOrWhiteSpace(timeZone) ? " (from WhoAmI user settings)" : $" (from input: {timeZone})";
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Timezone:[/] UTC{tzSign}{userTimeZoneOffset.Hours:D2}:{userTimeZoneOffset.Minutes:D2}{tzSource}");
+            SpectreLog.ActionWithLevel0("Timezone", $"UTC{tzSign}{userTimeZoneOffset.Hours:D2}:{userTimeZoneOffset.Minutes:D2}{tzSource}");
 
             EntityMetadata[] entityMetadatas = ReadEntityMetadata(service);
             metadataDict = entityMetadatas.ToDictionary(x => x.LogicalName.ToLower(), x => x);
+            labelResolver = new DslOptionLabelResolver(
+                primaryEntity: null,
+                entityLoader: entityName => metadataDict.TryGetValue(entityName.ToLowerInvariant(), out var found) ? found : null);
+
             entities = GetEntityBySolution(solution, service);
             SolutionOptionSets = GetOptionSetsBySolution(solution, service);
-            businessRulesDict = GetBusinessRules(service);
+            businessRulesDict = GetBusinessRules(service, labelResolver);
             formsDict = GetForms(service);
             viewsDict = GetViews(service);
 
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Solution:[/] {Markup.Escape(solution)} ({entities.Count} entities)");
+            SpectreLog.ActionWithLevel0("Solution", $"{solution} ({entities.Count} entities)");
 
             foreach (var entity in entities)
             {
@@ -338,13 +257,13 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                     continue;
                 var fileName = Path.Combine(folder, $"{entity}.md");
                 CreateDocumentFile(entity, fileName, entityMetadatas);
-                DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"  [dim]Generated:[/] {entity}.md");
+                SpectreLog.ActionWithLevel1("Generated", $"{entity}.md");
             }
             DocumentGlobalOptionSet(Path.Combine(folder, "GlobalOptionSet.md"));
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"  [dim]Generated:[/] GlobalOptionSet.md");
+            SpectreLog.ActionWithLevel1("Generated", "GlobalOptionSet.md");
             DocumentErd(Path.Combine(folder, "Erd.md"), entityMetadatas);
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"  [dim]Generated:[/] Erd.md");
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[green]Done![/] Output: {Markup.Escape(folder)}");
+            SpectreLog.ActionWithLevel1("Generated", "Erd.md");
+            SpectreLog.ActionWithLevel0("Done", folder);
         }
 
         private void DocumentErd(string file, EntityMetadata[] entityMetadatas)
@@ -538,20 +457,16 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                 foreach (var attr in calculatedOrRollup)
                 {
                     var typeLabel = attr.SourceType == 1 ? "Calculated" : "Rollup";
-                    var formula = string.Empty;
-                    var propInfo = attr.GetType().GetProperty("FormulaDefinition");
-                    if (propInfo != null)
+                    var rawFormula = FormulaColumnSpec.ReadDefinition(attr);
+                    var dsl = string.Empty;
+                    if (!string.IsNullOrWhiteSpace(rawFormula))
                     {
-                        var val = propInfo.GetValue(attr, null);
-                        if (val != null)
-                        {
-                            formula = val.ToString();
-                            if (formula.Contains("<?xml") || formula.Contains("<Activity"))
-                                formula = ParseFormulaXml(formula, attr.SourceType ?? 0);
-                        }
+                        if (attr.SourceType == 1)
+                            dsl = CalculatedColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entity.LogicalName).FormulaText;
+                        else if (attr.SourceType == 2)
+                            dsl = RollupColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entity.LogicalName).FormulaText;
                     }
-                    if (string.IsNullOrWhiteSpace(formula)) formula = "*Definition not available*";
-                    sb.Append($"|{attr.LogicalName}|{typeLabel}|`{formula}`|{NEW_LINE}");
+                    sb.Append($"|{attr.LogicalName}|{typeLabel}|{FormatFormulaCell(dsl)}|{NEW_LINE}");
                 }
             }
             else
@@ -674,18 +589,34 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
 
             sb.Append($"## Business Rules & Power Fx{NEW_LINE}");
             List<BusinessRuleInfo> rules;
-            if (businessRulesDict.TryGetValue(entityName, out rules) && rules.Count > 0)
+            var hasRules = businessRulesDict.TryGetValue(entityName, out rules) && rules.Count > 0;
+            if (hasRules)
             {
+                var orderedRules = rules
+                    .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r.Scope, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r.StatusCode, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r.Description, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
                 sb.Append($"### Business Rules{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Scope**|**Status**|**Description**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-{NEW_LINE}");
                 var brIdx = 1;
-                foreach (var rule in rules.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Scope, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.StatusCode, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Description, StringComparer.OrdinalIgnoreCase))
+                foreach (var rule in orderedRules)
                 {
                     sb.Append($"|{brIdx}|{rule.Name}|{rule.Scope}|```{rule.StatusCode}```|{rule.Description}{NEW_LINE}");
                     brIdx++;
                 }
                 sb.Append(NEW_LINE);
+
+                foreach (var rule in orderedRules.Where(r => !string.IsNullOrWhiteSpace(r.RuleText)))
+                {
+                    sb.Append($"<details><summary><b>{rule.Name}</b> — Logic (DSL)</summary>{NEW_LINE}{NEW_LINE}");
+                    sb.Append($"```text{NEW_LINE}");
+                    sb.Append(rule.RuleText.Replace("\r\n", "\n").Replace("\n", NEW_LINE));
+                    sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
+                }
             }
 
             var powerFxColumns = allAttributes.Where(a => a.SourceType == 3).OrderBy(a => a.LogicalName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -699,22 +630,15 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                 {
                     var pfDisplayName = attr.DisplayName.ToWikiString();
                     var attrType = GetAttributeType(attr);
-                    var formula = string.Empty;
-                    var propInfo = attr.GetType().GetProperty("FormulaDefinition");
-                    if (propInfo != null)
-                    {
-                        var val = propInfo.GetValue(attr, null);
-                        if (val != null) formula = val.ToString();
-                    }
-                    if (string.IsNullOrWhiteSpace(formula)) formula = "*Definition not available*";
-                    formula = formula.Replace("\r\n", " ").Replace("\n", " ").Replace("  ", " ").Trim();
-                    sb.Append($"|{pfIdx}|{attr.LogicalName}|{pfDisplayName}|{attrType}|`{formula}`{NEW_LINE}");
+                    var rawFormula = FormulaColumnSpec.ReadDefinition(attr);
+                    var dsl = PowerFxFormulaFormatter.Format(rawFormula, labelResolver, entity.LogicalName);
+                    sb.Append($"|{pfIdx}|{attr.LogicalName}|{pfDisplayName}|{attrType}|{FormatFormulaCell(dsl)}{NEW_LINE}");
                     pfIdx++;
                 }
                 sb.Append(NEW_LINE);
             }
 
-            if (!(businessRulesDict.TryGetValue(entityName, out _) && rules.Count > 0) && !powerFxColumns.Any())
+            if (!hasRules && !powerFxColumns.Any())
             {
                 sb.Append($"> *No business rules or Power Fx*{NEW_LINE}");
             }
@@ -856,6 +780,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             if (sourceType == 1) return "```Calculated```";
             if (sourceType == 2) return "```Rollup```";
             if (sourceType == 3) return "```Power-Fx```";
+            if (sourceType == 4) return "```AI Prompt```";
             return "```Simple```";
         }
 
@@ -1154,7 +1079,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             return dict;
         }
 
-        private static Dictionary<string, List<BusinessRuleInfo>> GetBusinessRules(IOrganizationService service)
+        private static Dictionary<string, List<BusinessRuleInfo>> GetBusinessRules(IOrganizationService service, DslOptionLabelResolver labelResolver)
         {
             var dict = new Dictionary<string, List<BusinessRuleInfo>>(StringComparer.OrdinalIgnoreCase);
             try
@@ -1167,6 +1092,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
     <attribute name=""primaryentity"" />
     <attribute name=""statuscode"" />
     <attribute name=""scope"" />
+    <attribute name=""xaml"" />
     <order attribute=""primaryentity"" />
     <filter>
       <condition attribute=""category"" operator=""eq"" value=""2"" />
@@ -1182,6 +1108,14 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                     var description = SanitizeDescription(row.GetAttributeValue<string>("description"));
                     var statusCode = row.FormattedValues.ContainsKey("statuscode") ? row.FormattedValues["statuscode"] : string.Empty;
                     var scope = row.FormattedValues.ContainsKey("scope") ? row.FormattedValues["scope"] : string.Empty;
+                    var xaml = row.GetAttributeValue<string>("xaml");
+                    string ruleText = null;
+                    if (!string.IsNullOrWhiteSpace(xaml))
+                    {
+                        var detail = new BusinessRuleDetailEntry { EntityName = primaryEntity, Name = name };
+                        BusinessRuleXamlDecompiler.Decompile(xaml, detail, null, labelResolver);
+                        ruleText = BusinessRuleTextRenderer.Render(detail.Steps);
+                    }
                     if (!dict.ContainsKey(primaryEntity))
                         dict[primaryEntity] = new List<BusinessRuleInfo>();
                     dict[primaryEntity].Add(new BusinessRuleInfo
@@ -1189,7 +1123,8 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                         Name = name,
                         Description = description.Replace("\r\n", " ").Replace("\n", " "),
                         StatusCode = statusCode,
-                        Scope = scope
+                        Scope = scope,
+                        RuleText = ruleText
                     });
                 }
             }

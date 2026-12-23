@@ -194,6 +194,19 @@ namespace DynamicsCrm.DevKit.Cli
                             .WithExample(new[] { "auth", "cert", "--name", "DevKit-SPN", "--out", "./certs", "--years", "2", "--password", "MyPfxPassword", "--install" });
                     });
 
+                    config.AddBranch("tool", tool =>
+                    {
+                        tool.SetDescription("Utility tools (Dataverse solution documentation, server-side code documentation)");
+                        tool.AddCommand<ToolDocCommand>("doc")
+                            .WithDescription("Generate Dataverse solution & entity documentation in Markdown (ERD, Global OptionSets, Business Rule/Calculated/Rollup/Power Fx DSL)")
+                            .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs" })
+                            .WithExample(new[] { "tool", "doc", "--conn", "...", "--solution", "MySolution", "--out", "./docs", "--timezone", "+7" });
+                        tool.AddCommand<ToolDocCodeCommand>("doc-code")
+                            .WithDescription("Generate server-side code documentation in Markdown from compiled assemblies ([[DocumentMethod]])")
+                            .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs" })
+                            .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject" });
+                    });
+
                     var mcp = config.AddCommand<McpCommand>("mcp");
                     // --plain is consumed before parsing, but still selects args-only mode.
                     mcp.WithData(plainRequested);

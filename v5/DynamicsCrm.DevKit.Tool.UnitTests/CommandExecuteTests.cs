@@ -23,22 +23,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         public int Invoke(CoverageToXmlSettings settings) => Execute(CommandContextFactory.Create(), settings, default);
     }
 
-    internal class DocumentGeneratorCommandHarness : DocumentGeneratorCommand
-    {
-        public bool StubCore;
-        public int Invoke(DocumentGeneratorSettings settings) => Execute(CommandContextFactory.Create(), settings, default);
-        internal override void RunTaskCore(DocumentGeneratorSettings settings)
-        {
-            if (StubCore) return;
-            base.RunTaskCore(settings);
-        }
-    }
-
-    internal class DocumentCodeGeneratorCommandHarness : DocumentCodeGeneratorCommand
-    {
-        public int Invoke(DocumentCodeGeneratorSettings settings) => Execute(CommandContextFactory.Create(), settings, default);
-    }
-
     internal class CreateEntityCommandHarness : CreateEntityCommand
     {
         public bool StubCore;
@@ -140,48 +124,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                 Coverage = Path.Combine(tempDir, "missing.coverage"),
                 Xml = Path.Combine(tempDir, "out.xml"),
                 Dlls = "d.dll"
-            }));
-        }
-
-        [TestMethod]
-        public void DocumentGeneratorCommand_StubCore_Returns0()
-        {
-            var harness = new DocumentGeneratorCommandHarness { StubCore = true };
-            Assert.AreEqual(0, harness.Invoke(new DocumentGeneratorSettings { Connection = "c", Folder = "f", Solution = "s" }));
-        }
-
-        [TestMethod]
-        public void DocumentGeneratorCommand_BadConnection_Returns1()
-        {
-            var harness = new DocumentGeneratorCommandHarness();
-            Assert.AreEqual(1, harness.Invoke(new DocumentGeneratorSettings
-            {
-                Connection = "bogus",
-                Folder = Path.Combine(tempDir, "docs"),
-                Solution = "s"
-            }));
-        }
-
-        [TestMethod]
-        public void DocumentCodeGeneratorCommand_EmptyFolder_Success_Returns0()
-        {
-            var output = Path.Combine(tempDir, "out");
-            var harness = new DocumentCodeGeneratorCommandHarness();
-            Assert.AreEqual(0, harness.Invoke(new DocumentCodeGeneratorSettings
-            {
-                Folder = tempDir,
-                Output = output
-            }));
-        }
-
-        [TestMethod]
-        public void DocumentCodeGeneratorCommand_MissingFolder_Returns1()
-        {
-            var harness = new DocumentCodeGeneratorCommandHarness();
-            Assert.AreEqual(1, harness.Invoke(new DocumentCodeGeneratorSettings
-            {
-                Folder = Path.Combine(tempDir, "missing"),
-                Output = Path.Combine(tempDir, "out")
             }));
         }
 

@@ -34,15 +34,18 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
 
+        private static void SetProp(object target, string name, object value) =>
+            target.GetType().GetProperty(name).SetValue(target, value);
+
         private static EntityMetadata MakeEntityMetadata(string logicalName, string schemaName,
             Guid? metadataId = null, AttributeMetadata[] attributes = null)
         {
             var metadata = new EntityMetadata { SchemaName = schemaName };
-            MetadataExtensionsTests.SetProp(metadata, "Attributes", attributes ?? Array.Empty<AttributeMetadata>());
-            MetadataExtensionsTests.SetProp(metadata, "ManyToManyRelationships", Array.Empty<ManyToManyRelationshipMetadata>());
-            MetadataExtensionsTests.SetProp(metadata, "ManyToOneRelationships", Array.Empty<OneToManyRelationshipMetadata>());
-            MetadataExtensionsTests.SetProp(metadata, "OneToManyRelationships", Array.Empty<OneToManyRelationshipMetadata>());
-            MetadataExtensionsTests.SetProp(metadata, "LogicalName", logicalName);
+            SetProp(metadata, "Attributes", attributes ?? Array.Empty<AttributeMetadata>());
+            SetProp(metadata, "ManyToManyRelationships", Array.Empty<ManyToManyRelationshipMetadata>());
+            SetProp(metadata, "ManyToOneRelationships", Array.Empty<OneToManyRelationshipMetadata>());
+            SetProp(metadata, "OneToManyRelationships", Array.Empty<OneToManyRelationshipMetadata>());
+            SetProp(metadata, "LogicalName", logicalName);
             if (metadataId.HasValue) metadata.MetadataId = metadataId;
             return metadata;
         }
@@ -57,7 +60,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                 ReferencedEntity = referencedEntity,
                 MetadataId = metadataId
             };
-            MetadataExtensionsTests.SetProp(relationship, "ReferencingEntity", "new_entity");
+            SetProp(relationship, "ReferencingEntity", "new_entity");
             return relationship;
         }
 
@@ -179,7 +182,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                         var activityEntity = MakeEntityMetadata("new_activity", "new_Activity");
                         var regardingRelationship = MakeRelationship("regarding", "regardingobjectid",
                             "new_parent", activityRelMetadataId);
-                        MetadataExtensionsTests.SetProp(activityEntity, "ManyToOneRelationships",
+                        SetProp(activityEntity, "ManyToOneRelationships",
                             new[] { regardingRelationship });
                         return FakeDataverseService.Response<RetrieveMetadataChangesResponse>(
                             "EntityMetadata", new EntityMetadataCollection { activityEntity });
@@ -190,11 +193,11 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                         stringAttribute.MetadataId = attributeMetadataId;
                         var fullEntity = MakeEntityMetadata("new_entity", "new_Entity", fullEntityId,
                             new AttributeMetadata[] { stringAttribute });
-                        MetadataExtensionsTests.SetProp(fullEntity, "ManyToOneRelationships",
+                        SetProp(fullEntity, "ManyToOneRelationships",
                             new[] { MakeRelationship("lookup_rel", "new_lookup", "account", Guid.NewGuid()) });
-                        MetadataExtensionsTests.SetProp(fullEntity, "OneToManyRelationships",
+                        SetProp(fullEntity, "OneToManyRelationships",
                             new[] { MakeRelationship("one_rel", "new_id", "contact", Guid.NewGuid()) });
-                        MetadataExtensionsTests.SetProp(fullEntity, "ManyToManyRelationships",
+                        SetProp(fullEntity, "ManyToManyRelationships",
                             new ManyToManyRelationshipMetadata[] { });
                         return FakeDataverseService.Response<RetrieveMetadataChangesResponse>(
                             "EntityMetadata", new EntityMetadataCollection { fullEntity });

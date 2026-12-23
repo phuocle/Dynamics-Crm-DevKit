@@ -86,6 +86,8 @@
 	  <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
 	  <!-- T4 Template Processing (standalone, no VS dependency) -->
 	  <PackageReference Include="Mono.TextTemplating" Version="3.0.0" />
+	  <!-- Assembly inspection for devkit tool doc-code -->
+	  <PackageReference Include="Mono.Cecil" Version="0.11.6" />
 	</ItemGroup>
 	<Import Project="..\DynamicsCrm.DevKit.Shared\DynamicsCrm.DevKit.Shared.projitems" Label="Shared" />
 </Project>

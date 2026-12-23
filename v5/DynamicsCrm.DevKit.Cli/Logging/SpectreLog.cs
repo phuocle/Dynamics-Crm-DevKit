@@ -90,6 +90,7 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]report[/]                 Work with reports (dataset, upload, download)
                   [cyan]server[/]                 Deploy plugins, workflows and data providers, or create a data source
                   [cyan]solution[/]               Extract or pack solutions using PAC CLI
+                  [cyan]tool[/]                   Utility tools (e.g. devkit tool doc, devkit tool doc-code)
                   [cyan]webresource[/]            Upload or download web resources
 
                 [green]Connection options[/]
@@ -131,6 +132,8 @@ namespace DynamicsCrm.DevKit.Cli
 
                 [green]Examples[/]
                   devkit [cyan]auth[/] [cyan]cert[/] [white]--name[/] [cyan]DevKit-SPN[/] [white]--out[/] [cyan]./certs[/] [white]--years[/] [cyan]2[/] [white]--install[/]
+                  devkit [cyan]tool[/] [cyan]doc[/] [white]--solution[/] [cyan]MySolution[/] [white]--out[/] [cyan]./docs[/]
+                  devkit [cyan]tool[/] [cyan]doc-code[/] [white]--folder[/] [cyan]./bin/Debug[/] [white]--out[/] [cyan]./docs[/]
                   devkit [cyan]server[/] [white]--auth[/] [cyan]FromPac[/] [white]--pacprofile[/] [cyan]PAC_PROFILE_NAME[/] [white]--json[/] [cyan]cli.json[/] [white]--profile[/] [cyan]PROFILE_NAME[/]
                   devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]--webresource[/] [cyan]contoso_/entities/Account.js[/]
                   devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]-wid[/] [cyan]00000000-0000-0000-0000-000000000000[/]

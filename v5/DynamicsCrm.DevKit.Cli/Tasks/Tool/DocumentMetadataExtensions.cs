@@ -4,9 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace DynamicsCrm.DevKit.Tool.Extensions
+namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 {
-    internal static class MetadataExtensions
+    internal static class DocumentMetadataExtensions
     {
         public static readonly List<string> ignoreAttributes = new List<string> { "createdby", "modifiedonbehalfby", "importsequencenumber", "utcconversiontimezonecode", "modifiedby", "versionnumber", "createdonbehalfby", "timezoneruleversionnumber", "modifiedon", "createdon", "overriddencreatedon" };
         public static readonly List<string> ignoreAttributes2 = new List<string> { "ownerid", "owningbusinessunit", "owningteam", "owninguser", "transactioncurrencyid", "bcc", "cc", "from", "to", "businessunitid", "defaultmailbox", "organizationid", "optionalattendees", "partners", "regardingobjectid", "requiredattendees", "sendermailboxid", "slaid", "slainvokedid", "calendarid", "mobileofflineprofileid", "parentsystemuserid", "territoryid", "queueid", "positionid", "organizer", "resources", "customers" };
@@ -38,6 +38,7 @@ namespace DynamicsCrm.DevKit.Tool.Extensions
 
         public static string ToWikiBooleanString(this AttributeRequiredLevelManagedProperty value)
         {
+            if (value == null) return "⬜";
             if (value.Value == AttributeRequiredLevel.ApplicationRequired) return "✅";
             if (value.Value == AttributeRequiredLevel.SystemRequired) return "✅";
             if (value.Value == AttributeRequiredLevel.Recommended) return "🔳";
