@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>DevKit MCP vs Dataverse — Phân tích tính năng đã có &amp; còn thiếu</title>
+  <style>
+    :root {
+      --ink: #162b3d;
+      --sub: #52677a;
+      --line: #d8e2eb;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --blue: #125cac;
+      --ok-bg: #e5f6ec;
+      --ok-fg: #136b3a;
+      --part-bg: #fff3db;
+      --part-fg: #8c5200;
+      --ro-bg: #e8eef8;
+      --ro-fg: #2b4c7e;
+      --miss-bg: #fceae8;
+      --miss-fg: #9c2b23;
+      --mono: Consolas, "Cascadia Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 68px; background: var(--bg); }
+    body {
+      margin: 0;
+      color: var(--ink);
+      font: 15px/1.55 "Segoe UI", Arial, sans-serif;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 20px 64px; }
+    header.hero {
+      background: #102d40;
+      color: #fff;
+      padding: 26px 28px;
+      border-radius: 14px;
+    }
+    header.hero h1 { margin: 0 0 8px; font-size: 1.6rem; line-height: 1.25; }
+    header.hero p { margin: 0; color: #cde0ec; font-size: .95rem; }
+    .meta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: .84rem; color: #9fc4d9; }
+    .meta code { background: #ffffff18; color: #eef8ff; }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 0;
+      margin: 14px 0 8px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+    .nav-link {
+      font-size: .85rem;
+      font-weight: 600;
+      color: var(--blue);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+    .nav-link:hover { background: #e3effc; }
+    button.flt {
+      font: 600 .84rem "Segoe UI", Arial, sans-serif;
+      border: 1px solid #c4d3e0;
+      background: #fff;
+      color: #364e63;
+      border-radius: 999px;
+      padding: 5px 12px;
+      cursor: pointer;
+    }
+    button.flt[aria-pressed="true"] {
+      background: #102d40;
+      border-color: #102d40;
+      color: #fff;
+    }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin: 14px 0 20px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi strong { display: block; font-size: 1.3rem; line-height: 1.2; color: var(--blue); }
+    .kpi.ok strong { color: var(--ok-fg); }
+    .kpi.part strong { color: var(--part-fg); }
+    .kpi.miss strong { color: var(--miss-fg); }
+    .kpi span { font-size: .82rem; color: var(--sub); }
+
+    h2.part-title {
+      margin: 26px 0 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 1.15rem;
+      background: #eaf1f8;
+      color: #102d40;
+      border-left: 5px solid var(--blue);
+    }
+    h2.part-title.miss-head {
+      background: #fdf0ee;
+      color: #7d1f19;
+      border-left-color: #c23934;
+    }
+
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 14px;
+    }
+    section.card.miss-card { border-left: 4px solid #c23934; }
+    section.card h3 {
+      margin: 0 0 10px;
+      font-size: 1.02rem;
+      color: #12344d;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    section.card h3 small { font-weight: 500; font-size: .84rem; color: var(--sub); }
+
+    ul { margin: 4px 0; padding-left: 20px; }
+    li { margin: 5px 0; }
+    ul ul { margin-top: 4px; margin-bottom: 6px; }
+    ul ul li { margin: 3px 0; font-size: .94rem; color: #273e52; }
+    .sub-miss { color: #8c261f; }
+    .sub-ok { color: #165c36; }
+
+    code {
+      font: .87em/1.35 var(--mono);
+      background: #eef3f8;
+      color: #1d3c57;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: .74rem;
+      font-weight: 700;
+      vertical-align: middle;
+      margin-left: 4px;
+      white-space: nowrap;
+    }
+    .t-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .t-part { background: var(--part-bg); color: var(--part-fg); }
+    .t-ro { background: var(--ro-bg); color: var(--ro-fg); }
+    .t-miss { background: var(--miss-bg); color: var(--miss-fg); }
+
+    [hidden] { display: none !important; }
+    footer { margin-top: 28px; font-size: .84rem; color: var(--sub); text-align: center; }
+
+    @media print {
+      .toolbar { display: none; }
+      body { background: #fff; font-size: 10pt; }
+      section.card { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <h1>DevKit MCP vs Dataverse — Phân tích tính năng đã có &amp; còn thiếu</h1>
+    <p>Rà soát trực tiếp trên mã nguồn 14 MCP tools hiện hành (<code>v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/</code>) để xác định điểm đã đủ, điểm còn thiếu bên trong từng tính năng và các mảng Dataverse chưa có.</p>
+    <div class="meta">
+      <span>Nhánh gốc: <code>v5.5</code> (commit <code>7bfb8e3</code>)</span>
+      <span>Ngày rà soát: <code>2026-12-23</code></span>
+      <span>Phạm vi: <code>14 MCP tools</code></span>
+    </div>
+  </header>
+
+  <div class="kpi-row">
+    <div class="kpi"><strong>14 tools</strong><span>Tổng số MCP tools đang bật</span></div>
+    <div class="kpi ok"><strong>Đủ</strong><span>Bao phủ đầy đủ thao tác cốt lõi</span></div>
+    <div class="kpi part"><strong>Có miss</strong><span>Đã có nhưng thiếu cờ / kiểu / action phụ</span></div>
+    <div class="kpi miss"><strong>Chỉ đọc / Chưa có</strong><span>Chưa có CRUD hoặc chưa triển khai</span></div>
+  </div>
+
+  <div class="toolbar" role="region" aria-label="Bộ lọc và điều hướng">
+    <button class="flt" data-filter="all" aria-pressed="true">Tất cả</button>
+    <button class="flt" data-filter="part" aria-pressed="false">Có miss</button>
+    <button class="flt" data-filter="ro" aria-pressed="false">Chỉ đọc</button>
+    <button class="flt" data-filter="miss" aria-pressed="false">Chưa có</button>
+    <button class="flt" data-filter="ok" aria-pressed="false">Đủ</button>
+    <span class="sep"></span>
+    <a class="nav-link" href="#hien-co">1. DevKit MCP hiện có</a>
+    <a class="nav-link" href="#dang-miss">2. Đang miss</a>
+  </div>
+
+  <!-- ========================================================= -->
+  <!-- PHẦN 1: DEVKIT MCP HIỆN CÓ                                -->
+  <!-- ========================================================= -->
+  <h2 class="part-title" id="hien-co">1. DevKit MCP hiện có — Đối chiếu đủ / còn miss</h2>
+
+  <!-- 1.1 SCHEMA & METADATA -->
+  <section class="card" data-group="schema">
+    <h3>Schema &amp; Metadata <small><code>manage_schema</code> · <code>inspect_metadata</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Tạo / sửa / xóa Bảng</strong> (<code>resource='table'</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li>Loại bảng &amp; Ownership: <code>Standard</code>, <code>Activity</code>, <code>Virtual</code>, <code>Elastic</code>; <code>User</code> / <code>Organization</code> <span class="tag t-ok">Đủ 4/4 loại</span> <span class="sub-miss">— miss nhỏ: <code>ActivityTypeMask</code> (custom activity menu), Elastic TTL/partition settings</span></li>
+          <li><strong>Bật cờ 1 lần</strong> (<code>enable_capabilities</code>): 9 cờ (<code>has_notes</code>, <code>has_activities</code>, <code>has_feedback</code>, <code>change_tracking</code>, <code>is_bpf_enabled</code>, <code>is_connections_enabled</code>, <code>is_queues_enabled</code>, <code>is_sending_email_enabled</code>, <code>is_sla_enabled</code>) <span class="tag t-part">Có miss</span> <span class="sub-miss">— miss: <code>IsKnowledgeManagementEnabled</code>, <code>AutoRouteToOwnerQueue</code>, <code>IsMSTeamsIntegrationEnabled</code> / <code>IsEnabledForExternalChannels</code>, <code>HasEmailAddresses</code>, archival flags</span></li>
+          <li><strong>Bật cờ 2 chiều &amp; metadata bảng</strong>: ~18 cờ (QuickCreate, Audit [create-only; update ở <code>manage_admin</code>], DuplicateDetection, AccessTeams, SharePoint DocMgmt, OneNote, MailMerge, CustomHelp, MobileOffline, AvailableOffline, VisibleInMobile/Client, ReadOnlyInMobile, Retention, InteractionCentric, EnforceStateTransitions + batch status transitions, SVG <code>icon_vector_name</code>, <code>virtual_events</code>) <span class="tag t-part">Có miss</span> <span class="sub-miss">— miss: <code>EntityColor</code>, icon PNG cũ (<code>IconSmall/Medium/Large</code>), <code>IsReadingPaneEnabled</code>, entity-level <code>IsValidForAdvancedFind</code>, Managed properties</span></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Tạo / sửa / xóa Columns</strong> (<code>resource='column'</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li>Kiểu cột (15 kiểu): <code>string</code>, <code>memo</code>, <code>integer</code> (đủ 5 format: None/Duration/TimeZone/Language/Locale), <code>bigint</code>, <code>decimal</code>, <code>money</code>, <code>float/double</code>, <code>boolean</code>, <code>datetime</code> (đủ 3 behavior), <code>lookup</code>, <code>polymorphic lookup</code>, <code>customer</code>, <code>picklist</code>, <code>multipicklist</code>, <code>image</code>, <code>file</code> <span class="tag t-part">Có miss</span>
+            <ul>
+              <li class="sub-miss">Miss format: <code>String</code> thiếu <code>Json</code>, <code>PhoneticGuide</code>, <code>VersionNumber</code>; <code>Memo</code> thiếu <code>Json</code>, <code>Email</code></li>
+              <li class="sub-miss">Miss loại cột: <strong>AI Prompt column</strong> (<code>SourceType=4</code>) chỉ đọc chưa tạo/sửa; <code>statecode</code> chưa sửa được nhãn (<code>UpdateStateValueRequest</code>)</li>
+              <li class="sub-miss">Miss thuộc tính: <code>ImeMode</code>, màu/mô tả option của <code>Boolean</code>, <code>Min/Max</code> của <code>BigInt</code>, xóa <code>default_value</code> Picklist về <code>-1</code>, <code>ExternalValue</code> cho Virtual Table picklist, đọc seed hiện tại (<code>GetAutoNumberSeed</code>), nhãn đa ngôn ngữ (chỉ base language)</li>
+            </ul>
+          </li>
+          <li><strong>AutoNumber</strong> (<code>auto_number_format</code>, <code>clear_auto_number</code>, <code>auto_number_seed</code>) <span class="tag t-ok">Đủ</span> <span class="sub-miss">— miss: đọc seed hiện tại</span></li>
+          <li><strong>Calculated Column</strong> (7 kiểu, 14 toán tử, 19 hàm, 1-level N:1, XAML round-trip, undo) <span class="tag t-ok">Đủ</span></li>
+          <li><strong>Rollup Column</strong> (4 kiểu, 5 hàm aggregate, 1:N &amp; hierarchy, filter, undo) <span class="tag t-part">Có miss</span> <span class="sub-miss">— miss: action gọi <code>CalculateRollupField</code> trực tiếp, chưa kiểm tra trước hạn mức 10/bảng</span></li>
+          <li><strong>Power Fx Formula Column</strong> (8 kiểu, create/update/read/undo) <span class="tag t-part">Có miss</span> <span class="sub-miss">— chặn <code>money</code>/<code>memo</code>, bắt buộc khai báo <code>attribute_type</code> thủ công, chưa validate Power Fx ở client</span></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Quan hệ (Relationships)</strong> (<code>resource='relationship'</code>: <code>create_1n</code>, <code>create_nn</code>, <code>update</code>, <code>delete</code>, <code>add_target</code>, <code>remove_target</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss hoàn toàn <strong>Relationship Column Mappings</strong> (<code>EntityMap</code> / <code>AttributeMap</code>)</li>
+          <li class="sub-miss">Miss ghi <code>CascadeConfiguration.Archive</code> &amp; <code>RollupView</code> (chỉ đọc)</li>
+          <li class="sub-miss">Miss <code>menu_label</code> khi chọn <code>UseLabel</code>; không tắt được <code>is_hierarchical</code> về <code>false</code>; N:N chưa chỉnh được <code>AssociatedMenuConfiguration</code>; thiếu <code>undo</code> sau delete</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Choices (Global &amp; Local OptionSet, Status Transitions)</strong> (<code>resource='choice'</code> + <code>column</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <strong>sắp xếp thứ tự option</strong> (<code>OrderOptionRequest</code>) trên cả Global Choice, Local Picklist và Status</li>
+          <li class="sub-miss">Miss <code>description</code> từng option trên Global Choice, <code>ExternalValue</code>, <code>UpdateStateValueRequest</code>; đổi tên option Global Choice chỉ match theo label (chưa theo integer value)</li>
+        </ul>
+      </li>
+
+      <li data-status="ok"><strong>Alternate Keys</strong> (<code>resource='key'</code>: <code>list</code>, <code>detail</code>, <code>create</code>, <code>delete</code>, <code>undo</code>, <code>reactivate</code>) <span class="tag t-ok">Đủ</span> <span class="sub-miss">— miss nhỏ: LCID cứng 1033, không poll async index</span></li>
+
+      <li data-status="part"><strong>Inspect Metadata</strong> (<code>inspect_metadata</code>: <code>tables</code>, <code>solution_components</code>, <code>component_layers</code>, <code>dependencies</code>, <code>custom_controls</code>, <code>pages</code>, <code>impact</code>, <code>env_diff</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss"><code>tables(detail_level='full')</code> chưa trả về ~18 cờ 2 chiều của bảng (QuickCreate, DuplicateDetection, DocMgmt, MobileOffline, IconVectorName, EntitySetName, MetadataId...)</li>
+          <li class="sub-miss"><code>component_layers</code> chưa trả <code>msdyn_changes</code> / <code>msdyn_componentjson</code>; thiếu list <code>entitydataprovider</code> / <code>entitydatasource</code> cho Virtual Table; thiếu đọc nhãn đa ngôn ngữ</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.2 UI & APP -->
+  <section class="card" data-group="ui">
+    <h3>UI &amp; Model-Driven Apps <small><code>manage_ui</code> · <code>inspect_metadata(pages, custom_controls)</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Forms</strong> (<code>resource='form'</code>: CRUD, 18 nhóm thao tác FormXML, roles, order, state, copy, undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss thao tác có cấu trúc cho <strong>Footer</strong> (phải sửa raw FormXML)</li>
+          <li class="sub-miss"><code>create</code>/<code>copy</code>/<code>delete</code>/<code>set_order</code> chỉ hỗ trợ Main, QuickView, QuickCreate, Card (miss <code>MainInteractive</code>/Preview/Mobile); <code>set_state</code> &amp; <code>roles</code> chỉ hỗ trợ Main Form; <code>manage_event</code> thiếu <code>update</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Dialogs Type 8</strong> (<code>resource='dialog'</code>: list/detail/validate/create/publish/update/undo, 25 control kinds) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <code>delete</code>, <code>copy</code>, <code>set_state</code>; chỉ hỗ trợ global dialog (chưa hỗ trợ entity-bound dialog)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Views</strong> (<code>resource='view'</code>: System &amp; Personal, layout/fetchxml, copy, share, custom control, undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss"><code>create</code> system view chỉ tạo được Public (<code>querytype=0</code>), chưa tạo được Lookup / Associated / QuickFind / AdvancedFind</li>
+          <li class="sub-miss">Personal view thiếu <code>set_state</code>, custom control, bulk share &amp; list shares</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Charts</strong> (<code>resource='chart'</code>: System Chart CRUD, 16 loại, multi-measure, undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <strong>Personal Charts</strong> (<code>userqueryvisualization</code>); chưa hỗ trợ raw <code>datadescription</code> XML</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Dashboards</strong> (<code>resource='dashboard'</code>: Standard + Interactive Multi/Single-Stream) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <strong>Power BI Embedded Dashboards</strong> (type 103 bị chặn), <strong>Personal Dashboards</strong> (<code>userform</code>) và <strong>Dashboard Security Roles</strong> (<code>get_roles</code>/<code>set_roles</code>)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Model-Driven Apps &amp; SiteMap</strong> (<code>resource='app'</code>, <code>resource='sitemap'</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">SiteMap thiếu <code>&lt;Privilege&gt;</code> rules, thiếu <code>rename</code>/<code>update</code> cho Area &amp; Group</li>
+          <li class="sub-miss"><code>resource='sitemap'</code> chỉ có <code>delete</code> — chưa có list/detail/update cho standalone/default org SiteMap; <code>app</code> thiếu <code>add_components</code> cho Web Resources</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>PCF / Custom Controls</strong> (<code>table_grid</code>, <code>view</code>, <code>form</code>, <code>inspect_metadata(custom_controls)</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li>Đủ tra cứu &amp; bind/update/unbind trên cả 3 cấp (Table Grid, View, Form)</li>
+          <li class="sub-miss">Miss deploy / upload / xóa PCF control (<code>customcontrol</code>)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Mobile Offline Profiles</strong> (<code>resource='offline_profile'</code>: list/detail/create/add_entity/remove_entity/publish/delete/undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <code>update</code> profile/filter item, gán Users/Teams (<code>mobileofflineprofileid</code>), và quan hệ đồng bộ <code>mobileofflineprofileitemassociation</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Themes</strong> (<code>resource='theme'</code>: Classic clone/update/publish/delete/undo + Modern <code>apply_modern</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <code>create</code> classic từ đầu và action inspect/reset riêng cho Modern Theme override</li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Custom Pages / Canvas Apps / Component Libraries</strong> (<code>inspect_metadata(resource='pages')</code>) <span class="tag t-ro">Chỉ đọc</span>
+        <ul>
+          <li class="sub-miss">Mới chỉ liệt kê danh sách — miss detail/download <code>.msapp</code>, CRUD, publish, share</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.3 COMMANDING -->
+  <section class="card" data-group="commanding">
+    <h3>Commanding <small><code>manage_commanding</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Classic Ribbon</strong> (<code>resource='ribbon'</code>: 15 thao tác button/flyout/split/hide/show, 7 loại rule, ApplicationRibbon) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss thao tác có cấu trúc cho Tabs, Groups, Scaling/MaxSize, <code>TabDisplayRules</code>, <code>&lt;Url&gt;</code> action, nested <code>OrRule</code> và ~15 loại rule nâng cao (<code>PageRule</code>, <code>EntityPropertyRule</code>, <code>MiscellaneousPrivilegeRule</code>, <code>CrmClientTypeRule</code>...)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Modern Command Bar</strong> (<code>resource='command'</code>: CRUD button/flyout/split/hide/show/revert cho JS) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss lớn: <strong>chưa authoring được Power Fx formula</strong> (chỉ set được enum <code>onclick_type='formula'</code>, không truyền được công thức hay Component Library)</li>
+          <li class="sub-miss">Miss authoring <code>appactionrule</code> &amp; Power Fx visibility formula (chỉ đọc); thiếu standalone Group CRUD</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.4 LOGIC & AUTOMATION -->
+  <section class="card" data-group="logic">
+    <h3>Logic &amp; Automation <small><code>manage_logic</code> · <code>inspect_automation</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Business Rules</strong> (<code>business_rule</code>: CRUD, validate, activate/deactivate, delete, undo; 3 scopes; 14 ops; 11 actions) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss: nested <code>IF</code>, điều kiện theo <strong>BPF Stage</strong>, và cột bảng liên kết (related entity)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Custom APIs</strong> (<code>custom_api</code>: CRUD API + Request/Response params + <code>invoke</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss tham số gắn/đổi <code>plugintypeid</code> khi <code>create</code> / <code>update</code></li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Dataverse Functions / Low-Code Plug-ins</strong> (<code>function</code>: list/detail/validate/invoke 6 kiểu scalar) <span class="tag t-ro">Chỉ đọc + Invoke</span>
+        <ul>
+          <li class="sub-miss"><code>create</code>/<code>update</code>/<code>delete</code> đang bị chặn; miss <strong>Automated Low-Code Plug-ins</strong>; <code>invoke</code> chưa hỗ trợ tham số non-scalar (<code>Entity</code>, <code>EntityReference</code>, <code>Money</code>, <code>Picklist</code>...)</li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Classic Workflows</strong> (<code>workflow</code>: list/detail + decompile XAML + activate/deactivate/delete/undo) <span class="tag t-ro">Chỉ đọc + State/Del</span>
+        <ul>
+          <li class="sub-miss">Miss <code>create</code> / <code>update</code> (authoring workflow)</li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Power Automate Cloud Flows</strong> (<code>flow</code>: list/detail + run history <code>flowsession</code> + activate/deactivate/delete/undo) <span class="tag t-ro">Chỉ đọc + State/Del</span>
+        <ul>
+          <li class="sub-miss">Miss <code>create</code> / <code>update</code> (<code>clientdata</code>), trigger / resubmit / cancel run, và xem input/output từng action</li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Business Process Flows (BPF)</strong> (<code>bpf</code>: list/detail stages + activate/deactivate/delete) <span class="tag t-ro">Chỉ đọc + State/Del</span>
+        <ul>
+          <li class="sub-miss">Miss <code>create</code> / <code>update</code> (stages/steps/branches), đọc chi tiết field/branch/security roles của BPF, và không có <code>undo</code></li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Classic Custom Actions</strong> (<code>inspect_automation(messages)</code>, category=3) <span class="tag t-ro">Chỉ đọc</span>
+        <ul>
+          <li class="sub-miss">Miss toàn bộ <code>create</code> / <code>update</code> / <code>delete</code> / <code>activate</code> / <code>deactivate</code></li>
+        </ul>
+      </li>
+
+      <li data-status="ro"><strong>Classic Plug-ins</strong> (<code>inspect_automation(plugins)</code>: inspect assembly/package/type/step/image + tải <code>.dll</code>/<code>.nupkg</code>) <span class="tag t-ro">Chỉ đọc</span>
+        <ul>
+          <li class="sub-miss">Miss toàn bộ đăng ký/sửa/xóa Assembly, NuGet PluginPackage, Steps, Images, bật/tắt step, secure/unsecure config</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.5 ASSETS -->
+  <section class="card" data-group="assets">
+    <h3>Assets &amp; Templates <small><code>manage_assets</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Web Resources</strong> (<code>webresource</code>: CRUD đủ 12/12 loại, auto-publish, undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss sửa <code>dependencyxml</code> và <code>languagecode</code> (cho file <code>RESX</code>)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>SSRS Reports</strong> (<code>report</code>: list/detail/download/update/delete/undo live + chỉnh <code>.rdl</code> local) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss tạo report mới trực tiếp lên Dataverse (<code>create</code> chỉ ghi file <code>.rdl</code> local), miss sửa <code>reportcategory</code>, <code>update</code> thiếu <code>solution_name</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Document Templates (Word &amp; Excel)</strong> (<code>document_template</code>: Org &amp; Personal, inspect/generate/validate/CRUD/undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <code>solution_name</code> (bị chặn), <code>activate</code>/<code>deactivate</code>, và <code>share</code>/<code>unshare</code> personal template</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.6 DATA & QUERY -->
+  <section class="card" data-group="data">
+    <h3>Data, Query &amp; Web API <small><code>manage_data</code> · <code>query_data</code> · <code>execute_webapi</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Record Operations</strong> (<code>record</code>: CRUD, <code>set_state</code>, <code>associate</code>/<code>disassociate</code>, <code>share</code>/<code>unshare</code>, <code>remove_from_access_team</code>, <code>remove_from_queue</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss: <code>assign</code> riêng, <code>merge</code> (<code>MergeRequest</code>), <code>calculate_rollup</code>, <code>execute_workflow</code>, <code>add_to_access_team</code>, <code>add_to_queue</code> / <code>pick</code> / <code>release</code> / <code>route</code></li>
+          <li class="sub-miss">Miss: <code>modify_access</code> (thu hẹp quyền share — hiện <code>share</code> chỉ cộng thêm), single-record <code>upsert</code>/đọc theo alternate key, và các action nghiệp vụ chuẩn (<code>QualifyLead</code>, <code>WinOpportunity</code>, <code>CloseIncident</code>, <code>SendEmail</code>...)</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Bulk Data</strong> (<code>bulk</code>: <code>upsert</code> ≤5k từ JSON/CSV, <code>delete</code> sync ≤100, <code>delete_job</code> async) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss: bulk partial <code>update</code>, bulk <code>associate</code>/<code>disassociate</code>, bulk <code>set_state</code>/<code>assign</code>, multi-entity <code>ExecuteTransaction</code></li>
+        </ul>
+      </li>
+
+      <li data-status="ok"><strong>File &amp; Image Columns</strong> (<code>file</code>: info/upload/download/delete/undo theo block 4 MB) <span class="tag t-ok">Đủ</span></li>
+      <li data-status="ok"><strong>Recycle Bin / Deleted Records</strong> (<code>deleted</code>: list/detail/undo restore/status/turn/set_retention/empty) <span class="tag t-ok">Đủ</span></li>
+      <li data-status="ok"><strong>Demo Data Generator</strong> (<code>demo</code>: sinh dữ liệu mẫu JSON theo metadata &amp; lookup thật) <span class="tag t-ok">Đủ</span></li>
+
+      <li data-status="part"><strong>Query Data</strong> (<code>query_data</code>: <code>fetchxml</code>, <code>sql</code>, <code>search</code>, <code>search_status</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss"><code>fetchxml</code> bị trần cứng 5.000 bản ghi (không có <code>paging_cookie</code> để đọc tiếp)</li>
+          <li class="sub-miss"><code>sql</code> dùng Web API <code>?sql=</code> (không dùng <strong>TDS SQL</strong> nên thiếu <code>HAVING</code>, CTE, <code>EXISTS</code>/subquery, <code>UNION</code>)</li>
+          <li class="sub-miss"><code>search</code> thiếu <code>skip</code>, <code>facets</code>, <code>orderby</code>, <code>suggest</code>/<code>autocomplete</code>; thiếu <code>RetrieveTotalRecordCount</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Raw Web API</strong> (<code>execute_webapi</code>: GET + row CRUD + Virtual Table external events) <span class="tag t-part">Có giới hạn chủ đích</span>
+        <ul>
+          <li class="sub-miss">Chặn <code>$batch</code>, chặn gọi arbitrary <code>POST</code> Bound/Unbound Actions, chặn <code>$ref</code> &amp; single-property <code>PUT</code> (chỉ cho phép row CRUD trên bảng ngoài <code>ProtectedSystemTables</code>)</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <!-- 1.7 ADMIN, SECURITY & DIAGNOSTICS -->
+  <section class="card" data-group="admin">
+    <h3>Admin, Security &amp; Diagnostics <small><code>manage_admin</code> · <code>inspect_diagnostics</code> · <code>get_context</code></small></h3>
+    <ul>
+      <li data-status="part"><strong>Security Roles</strong> (<code>role</code>: 12 actions — list/detail/user/effective_privileges/compare/assign/unassign/CRUD/copy/undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <strong>Miscellaneous (non-entity) privileges</strong> (vd. <code>prvExportToExcel</code>, <code>prvPublishCustomization</code>, <code>prvBulkDelete</code>)</li>
+          <li class="sub-miss">Miss <code>list_members</code> (ai đang giữ role), cờ <code>isinherited</code> (Team vs Direct User), và role con theo BU</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Field Security Profiles &amp; Masking Rules</strong> (<code>field_security</code>, <code>masking_rule</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li><code>masking_rule</code> (10 actions + test regex + bind/unbind + undo) <span class="tag t-ok">Đủ</span></li>
+          <li class="sub-miss"><code>field_security</code> miss batch assign/unassign, <code>copy</code>, <code>remove_permissions</code>, <code>effective_permissions</code> theo user; lỗi nhỏ: <code>undo</code> chưa khôi phục <code>canreadunmasked</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Solutions &amp; Publishers</strong> (<code>solution</code> 13 actions + <code>publisher</code> 6 actions) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <strong>Uninstall Managed Solution</strong> (<code>delete</code> chặn managed)</li>
+          <li class="sub-miss">Miss <strong>Apply Solution Upgrade</strong> (<code>DeleteAndPromote</code> / <code>StageAndUpgrade</code>) dù <code>import</code> đã hỗ trợ <code>holding_solution</code></li>
+          <li class="sub-miss">Miss deployment settings file khi <code>import</code>, cờ <code>Export*Settings</code> khi <code>export</code>, <strong>Solution History</strong> (<code>msdyn_solutionhistory</code>), <strong>Import Job Log</strong> (<code>importjob</code>), Solution Checker; Publisher thiếu thông tin liên hệ/website</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Connection References</strong> (<code>connection_ref</code>: list/detail/bind/delete/undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss <code>create</code> / <code>update</code> trong <code>manage_admin</code> và miss <code>unbind</code></li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Environment Variables</strong> (<code>env_var</code>: 7 actions, đủ 6 kiểu, undo) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss">Miss cấu hình <code>secretstore</code> (Azure Key Vault), <code>datasource</code> connection ref/parameter key, và bulk import/export JSON</li>
+        </ul>
+      </li>
+
+      <li data-status="ok"><strong>Environment Settings &amp; User Settings</strong> (<code>env_setting</code> 96 curated + generic <code>setting:</code> + <code>orgdb_raw</code>; <code>user_setting</code> 34 keys / 29 actions) <span class="tag t-ok">Đủ</span> <span class="sub-miss">— miss nhỏ: <code>env_setting</code> thiếu <code>reset</code> override; chưa có PPAC-level settings</span></li>
+
+      <li data-status="part"><strong>Audit Config &amp; Search Index &amp; Publish</strong> (<code>audit</code>, <code>search_index</code>, <code>publish</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss"><code>audit</code> miss <code>set_retention</code> (<code>auditretentionperiodv2</code>), <code>list_partitions</code>, và <code>isreadauditenabled</code></li>
+          <li class="sub-miss"><code>search_index</code> miss chỉnh cột hiển thị/lọc Quick Find View và trigger re-index</li>
+        </ul>
+      </li>
+
+      <li data-status="part"><strong>Diagnostics &amp; Health Check</strong> (<code>inspect_diagnostics</code>: <code>audit</code>, <code>plugin_traces</code>, <code>system_jobs</code>, <code>record_access</code>, <code>poa_report</code>, <code>health_check</code> + <code>diagnostics cleanup</code>) <span class="tag t-part">Có miss</span>
+        <ul>
+          <li class="sub-miss"><code>audit</code> không đọc được sự kiện User Access/Login &amp; Share/Unshare; thiếu <code>RetrieveAuditDetails</code> theo <code>auditid</code></li>
+          <li class="sub-miss"><code>plugin_traces</code> thiếu lọc <code>errors_only</code> / <code>min_duration_ms</code> / <code>pluginstepid</code></li>
+          <li class="sub-miss"><code>system_jobs</code> thiếu loại <code>duplicate_detection</code> / <code>rollup_calculate</code> và <strong>chưa cancel / pause / resume / retry job</strong></li>
+          <li class="sub-miss"><code>poa_report</code> chỉ chạy cho bảng Activity (chưa hỗ trợ bảng thường / top POA toàn org); <code>cleanup</code> chưa hỗ trợ lịch định kỳ</li>
+        </ul>
+      </li>
+
+      <li data-status="ok"><strong>Context &amp; Hạ tầng MCP</strong> (<code>get_context</code>: whoami/connections/parse_url; multi-env, dry-run, impersonation, Elicitation 2FA, Backup/Undo Envelope v2) <span class="tag t-ok">Đủ</span></li>
+    </ul>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- PHẦN 2: ĐANG MISS                                         -->
+  <!-- ========================================================= -->
+  <h2 class="part-title miss-head" id="dang-miss">2. Các tính năng Dataverse đang miss</h2>
+
+  <section class="card miss-card" data-group="miss-rules">
+    <h3>Enterprise Rules &amp; Customer Service</h3>
+    <ul>
+      <li data-status="ro"><strong>SLA &amp; SLA KPIs</strong> (<code>sla</code>, <code>slaitem</code>, <code>slakpi</code>) <span class="tag t-ro">Mới chỉ đọc</span> — thiếu CRUD, activate/deactivate, set default, quản lý SLA KPI</li>
+      <li data-status="ro"><strong>Duplicate Detection Rules &amp; Jobs</strong> (<code>duplicaterule</code>, <code>duplicaterulecondition</code>) <span class="tag t-ro">Mới chỉ đọc</span> — thiếu CRUD, publish/unpublish, chạy <code>BulkDetectDuplicates</code>, gọi <code>RetrieveDuplicates</code>, xem <code>duplicaterecord</code></li>
+      <li data-status="miss"><strong>Routing Rules</strong> (<code>routingrule</code>, <code>routingruleitem</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Record Creation &amp; Update Rules</strong> (<code>convertrule</code>, <code>convertruleitem</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Calendars / Holiday Schedules / Business Closures</strong> (<code>calendar</code>, <code>calendarrule</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Entitlements &amp; Knowledge Articles</strong> (<code>entitlement</code>, <code>knowledgearticle</code>) <span class="tag t-miss">Chưa có</span></li>
+    </ul>
+  </section>
+
+  <section class="card miss-card" data-group="miss-org">
+    <h3>Tổ chức, Bảo mật &amp; Phân quyền</h3>
+    <ul>
+      <li data-status="miss"><strong>Users</strong> (<code>systemuser</code>) <span class="tag t-miss">Chưa có</span> — enable/disable, đổi Business Unit (<code>SetBusinessSystemUser</code>), chuyển giao toàn bộ dữ liệu (<code>ReassignObjectsSystemUser</code>), tạo Application User</li>
+      <li data-status="part"><strong>Teams</strong> (<code>team</code>) <span class="tag t-part">Thiếu gần hết</span> — mới có duy nhất <code>remove_members</code>; thiếu list, detail, CRUD, <code>add_members</code>, <code>list_members</code>, liên kết Entra ID / AAD Group Team</li>
+      <li data-status="miss"><strong>Business Units</strong> (<code>businessunit</code>) <span class="tag t-miss">Chưa có</span> — CRUD, <code>SetParentBusinessUnit</code>, disable/delete</li>
+      <li data-status="part"><strong>Queues</strong> (<code>queue</code>, <code>queueitem</code>) <span class="tag t-part">Thiếu gần hết</span> — mới có <code>remove_from_queue</code>; thiếu Queue CRUD, members, <code>add_to_queue</code>, <code>pick</code>, <code>release</code>, <code>route</code></li>
+      <li data-status="part"><strong>Access Team Templates</strong> (<code>teamtemplate</code>) <span class="tag t-part">Thiếu gần hết</span> — mới có <code>remove_from_access_team</code>; thiếu CRUD template &amp; <code>add_user_to_record_team</code></li>
+      <li data-status="miss"><strong>Hierarchy Security &amp; Positions</strong> (<code>position</code>, cấu hình Manager/Position hierarchy) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Connections &amp; Connection Roles</strong> (<code>connectionrole</code>, <code>connection</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Currencies &amp; Exchange Rates</strong> (<code>transactioncurrency</code>) <span class="tag t-miss">Chưa có</span> — mới chỉ lookup trong <code>user_setting</code>, chưa tạo tiền tệ / cập nhật tỷ giá</li>
+      <li data-status="miss"><strong>Territories, Subjects &amp; Goals / Goal Metrics</strong> (<code>territory</code>, <code>subject</code>, <code>goal</code>, <code>metric</code>, <code>rollupquery</code>) <span class="tag t-miss">Chưa có</span></li>
+    </ul>
+  </section>
+
+  <section class="card miss-card" data-group="miss-templates">
+    <h3>Templates, Content &amp; Low-Code Platform</h3>
+    <ul>
+      <li data-status="miss"><strong>Email Templates &amp; Email Signatures</strong> (<code>template</code>, <code>emailsignature</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Mail Merge Templates</strong> (<code>mailmergetemplate</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="ro"><strong>Canvas Apps / Custom Pages / Component Libraries CRUD</strong> (<code>canvasapp</code>) <span class="tag t-ro">Mới chỉ đọc list</span> — thiếu detail/download <code>.msapp</code>, CRUD, publish, share</li>
+      <li data-status="miss"><strong>Power BI Embedded Dashboards, Personal Charts &amp; Personal Dashboards</strong> (type <code>103</code>, <code>userqueryvisualization</code>, <code>userform</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>AI Builder Models &amp; AI Prompt Columns authoring</strong> (<code>msdyn_aimodel</code>, <code>SourceType=4</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Copilot Studio Agents / Bots</strong> (<code>bot</code>, <code>botcomponent</code>) <span class="tag t-miss">Chưa có</span></li>
+    </ul>
+  </section>
+
+  <section class="card miss-card" data-group="miss-ext">
+    <h3>Extensibility, Integration, Data &amp; ALM</h3>
+    <ul>
+      <li data-status="ro"><strong>Plugin Registration CRUD</strong> (<code>pluginassembly</code>, <code>pluginpackage</code>, <code>sdkmessageprocessingstep</code>, <code>sdkmessageprocessingstepimage</code>) <span class="tag t-ro">Mới chỉ đọc</span> — chưa đăng ký/sửa/xóa/bật-tắt qua MCP</li>
+      <li data-status="miss"><strong>Service Endpoints &amp; Webhooks</strong> (<code>serviceendpoint</code> — Azure Service Bus, Event Hub, Webhook) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="ro"><strong>Managed Identities CRUD / Binding</strong> (<code>managedidentity</code>) <span class="tag t-ro">Mới chỉ đọc</span></li>
+      <li data-status="miss"><strong>Relationship Column Mappings</strong> (<code>entitymap</code>, <code>attributemap</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Email Server Profiles &amp; Server-Side Sync Mailboxes</strong> (<code>emailserverprofile</code>, <code>mailbox</code> — approve email, test &amp; enable, sync alerts/<code>tracelog</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>SharePoint Sites &amp; Document Locations</strong> (<code>sharepointsite</code>, <code>sharepointdocumentlocation</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Data Import Maps, Import Logs &amp; Dataflows</strong> (<code>importmap</code>, <code>import</code>, <code>importfile</code>, <code>importlog</code>) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Multi-language Translations Export / Import</strong> (<code>ExportTranslation</code> / <code>ImportTranslation</code>, chỉnh nhãn đa LCID) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Long-Term Data Retention Policies &amp; Recurring Bulk Delete Schedules</strong> <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Classic Workflow Execution Logs</strong> (<code>workflowlog</code>) &amp; <strong>System Job Control</strong> (cancel / pause / resume / retry) <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>Solution Upgrade (<code>DeleteAndPromote</code> / <code>StageAndUpgrade</code>), Managed Solution Uninstall &amp; Solution History</strong> <span class="tag t-miss">Chưa có</span></li>
+      <li data-status="miss"><strong>PPAC / Platform-level Admin</strong> (Environment lifecycle, Admin Mode, Capacity/Storage stats, Pipelines, Solution Checker) <span class="tag t-miss">Chưa có</span></li>
+    </ul>
+  </section>
+
+  <footer>
+    DynamicsCrm.DevKit v5.5 · Lưu tại <code>v5/.Docs/MCP-Dataverse-Coverage-Gap-Analysis.html</code>
+  </footer>
+</div>
+
+<script>
+  (function () {
+    const buttons = document.querySelectorAll('button.flt');
+    const items = document.querySelectorAll('li[data-status]');
+    const cards = document.querySelectorAll('section.card');
+
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.filter;
+        buttons.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        items.forEach(li => {
+          li.hidden = mode !== 'all' && li.dataset.status !== mode;
+        });
+        cards.forEach(card => {
+          const visible = card.querySelectorAll('li[data-status]:not([hidden])').length;
+          card.hidden = visible === 0;
+        });
+      });
+    });
+  })();
+</script>
+</body>
+</html>
