@@ -13,16 +13,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             ThrowInRunTask ? throw new Exception("boom") : base.RunTask(settings);
     }
 
-    internal class NUglifyCommandHarness : NUglifyCommand
-    {
-        public int Invoke(NUglifySettings settings) => Execute(CommandContextFactory.Create(), settings, default);
-    }
-
-    internal class CoverageToXmlCommandHarness : CoverageToXmlCommand
-    {
-        public int Invoke(CoverageToXmlSettings settings) => Execute(CommandContextFactory.Create(), settings, default);
-    }
-
     internal class CreateEntityCommandHarness : CreateEntityCommand
     {
         public bool StubCore;
@@ -75,56 +65,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         {
             var harness = new DecryptCommandHarness { ThrowInRunTask = true };
             Assert.AreEqual(1, harness.Invoke(new DecryptSettings { Password = "anything" }));
-        }
-
-        [TestMethod]
-        public void NUglifyCommand_Success_Returns0()
-        {
-            var source = Path.Combine(tempDir, "in.js");
-            var destination = Path.Combine(tempDir, "out.min.js");
-            File.WriteAllText(source, "var a = 1;");
-            var harness = new NUglifyCommandHarness();
-            Assert.AreEqual(0, harness.Invoke(new NUglifySettings { Source = source, Destination = destination }));
-            Assert.IsTrue(File.Exists(destination));
-        }
-
-        [TestMethod]
-        public void NUglifyCommand_MissingSource_Returns1()
-        {
-            var harness = new NUglifyCommandHarness();
-            Assert.AreEqual(1, harness.Invoke(new NUglifySettings
-            {
-                Source = Path.Combine(tempDir, "missing.js"),
-                Destination = Path.Combine(tempDir, "out.js")
-            }));
-        }
-
-        [TestMethod]
-        public void CoverageToXmlCommand_RealSuccess_Returns0()
-        {
-            var coverage = Path.Combine(tempDir, "input.coverage");
-            File.WriteAllText(coverage, "placeholder");
-            var xml = Path.Combine(tempDir, "out.xml");
-            var harness = new CoverageToXmlCommandHarness();
-            Assert.AreEqual(0, harness.Invoke(new CoverageToXmlSettings
-            {
-                Coverage = coverage,
-                Xml = xml,
-                Dlls = "d.dll"
-            }));
-            Assert.IsTrue(File.Exists(xml));
-        }
-
-        [TestMethod]
-        public void CoverageToXmlCommand_MissingCoverageFile_Returns1()
-        {
-            var harness = new CoverageToXmlCommandHarness();
-            Assert.AreEqual(1, harness.Invoke(new CoverageToXmlSettings
-            {
-                Coverage = Path.Combine(tempDir, "missing.coverage"),
-                Xml = Path.Combine(tempDir, "out.xml"),
-                Dlls = "d.dll"
-            }));
         }
 
         [TestMethod]

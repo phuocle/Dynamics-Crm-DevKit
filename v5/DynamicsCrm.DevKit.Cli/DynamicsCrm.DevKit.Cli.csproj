@@ -88,6 +88,8 @@
 	  <PackageReference Include="Mono.TextTemplating" Version="3.0.0" />
 	  <!-- Assembly inspection for devkit tool doc-code -->
 	  <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+	  <!-- HTML/CSS/JS minification for devkit tool nuglify -->
+	  <PackageReference Include="NUglify" Version="1.23.6" />
 	</ItemGroup>
 	<Import Project="..\DynamicsCrm.DevKit.Shared\DynamicsCrm.DevKit.Shared.projitems" Label="Shared" />
 </Project>

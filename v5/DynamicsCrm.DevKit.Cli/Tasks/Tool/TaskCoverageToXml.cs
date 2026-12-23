@@ -1,11 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using Spectre.Console;
 
-namespace DynamicsCrm.DevKit.Tool.Tasks
+namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 {
-    internal class TaskCoverageToXml
+    internal static class TaskCoverageToXml
     {
         internal static void Run(string coverage, string xml, string dlls)
         {
@@ -17,8 +16,8 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             if (!File.Exists(coverage))
                 throw new FileNotFoundException($"Coverage file not found: {coverage}");
 
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Coverage:[/] {Markup.Escape(coverage)}");
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Output:[/] {Markup.Escape(xml)}");
+            SpectreLog.ActionWithLevel0("Coverage", coverage);
+            SpectreLog.ActionWithLevel0("Output", xml);
 
             var xmlDir = Path.GetDirectoryName(xml);
             if (!string.IsNullOrEmpty(xmlDir) && !Directory.Exists(xmlDir))
@@ -43,7 +42,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                     $"dotnet-coverage failed (exit code {exitCode}): {msg.Trim()}");
             }
 
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[green]Done![/] Output: {Markup.Escape(xml)}");
+            SpectreLog.ActionWithLevel0("Done", xml);
         }
 
         internal static (int ExitCode, string Output, string Error) StartDotNetCoverage(ProcessStartInfo psi, Func<ProcessStartInfo, Process> processStarter = null)

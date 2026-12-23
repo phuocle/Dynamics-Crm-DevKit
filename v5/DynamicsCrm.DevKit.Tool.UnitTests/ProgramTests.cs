@@ -36,7 +36,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         [TestMethod]
         public void Main_FailingCommand_Returns1()
         {
-            Assert.AreEqual(1, InvokeMain(new[] { "nuglify", "--source", "missing-file.js", "--destination", "out.js" }));
+            Assert.AreEqual(1, InvokeMain(new[] { "solutionlayer", "--conn", "bogus", "--solutions", "a" }));
         }
     }
 }

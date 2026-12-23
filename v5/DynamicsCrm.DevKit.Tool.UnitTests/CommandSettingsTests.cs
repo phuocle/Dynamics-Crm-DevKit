@@ -49,24 +49,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         }
 
         [TestMethod]
-        public void NUglifySettings_SourceAndDestinationRequired()
-        {
-            Assert.IsFalse(new NUglifySettings().Validate().Successful);
-            Assert.AreEqual("--source is required", new NUglifySettings().Validate().Message);
-            Assert.AreEqual("--destination is required", new NUglifySettings { Source = "a" }.Validate().Message);
-            Assert.IsTrue(new NUglifySettings { Source = "a", Destination = "b" }.Validate().Successful);
-        }
-
-        [TestMethod]
-        public void CoverageToXmlSettings_AllRequired()
-        {
-            Assert.AreEqual("--coverage is required", new CoverageToXmlSettings().Validate().Message);
-            Assert.AreEqual("--xml is required", new CoverageToXmlSettings { Coverage = "a" }.Validate().Message);
-            Assert.AreEqual("--dlls is required", new CoverageToXmlSettings { Coverage = "a", Xml = "b" }.Validate().Message);
-            Assert.IsTrue(new CoverageToXmlSettings { Coverage = "a", Xml = "b", Dlls = "c" }.Validate().Successful);
-        }
-
-        [TestMethod]
         public void DataverseSettings_IgnoreMachineEnvironmentConnection()
         {
             Environment.SetEnvironmentVariable(ProjectEnvironment.AuthType, "ClientSecret");

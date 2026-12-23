@@ -196,7 +196,7 @@ namespace DynamicsCrm.DevKit.Cli
 
                     config.AddBranch("tool", tool =>
                     {
-                        tool.SetDescription("Utility tools (Dataverse solution documentation, server-side code documentation)");
+                        tool.SetDescription("Utility tools (documentation, minification, coverage conversion)");
                         tool.AddCommand<ToolDocCommand>("doc")
                             .WithDescription("Generate Dataverse solution & entity documentation in Markdown (ERD, Global OptionSets, Business Rule/Calculated/Rollup/Power Fx DSL)")
                             .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs" })
@@ -205,6 +205,12 @@ namespace DynamicsCrm.DevKit.Cli
                             .WithDescription("Generate server-side code documentation in Markdown from compiled assemblies ([[DocumentMethod]])")
                             .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs" })
                             .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject" });
+                        tool.AddCommand<ToolNUglifyCommand>("nuglify")
+                            .WithDescription("Minify HTML, CSS, or JS files using NUglify")
+                            .WithExample(new[] { "tool", "nuglify", "--source", "input.js", "--destination", "output.min.js" });
+                        tool.AddCommand<ToolCoverageToXmlCommand>("coverage-to-xml")
+                            .WithDescription("Convert a Visual Studio .coverage file to XML via dotnet-coverage")
+                            .WithExample(new[] { "tool", "coverage-to-xml", "--coverage", "file.coverage", "--xml", "output.xml" });
                     });
 
                     var mcp = config.AddCommand<McpCommand>("mcp");

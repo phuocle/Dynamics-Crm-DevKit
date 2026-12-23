@@ -90,7 +90,7 @@ namespace DynamicsCrm.DevKit.Cli
                   [cyan]report[/]                 Work with reports (dataset, upload, download)
                   [cyan]server[/]                 Deploy plugins, workflows and data providers, or create a data source
                   [cyan]solution[/]               Extract or pack solutions using PAC CLI
-                  [cyan]tool[/]                   Utility tools (e.g. devkit tool doc, devkit tool doc-code)
+                  [cyan]tool[/]                   Utility tools (doc, doc-code, nuglify, coverage-to-xml)
                   [cyan]webresource[/]            Upload or download web resources
 
                 [green]Connection options[/]

@@ -38,12 +38,6 @@ namespace DynamicsCrm.DevKit.Tool
                 var version = Assembly.GetExecutingAssembly().GetName().Version;
                 config.SetApplicationVersion($"{version} Build: {Const.Build}");
 
-                config.AddCommand<CoverageToXmlCommand>("coveragetoxml")
-                      .WithDescription("Convert Visual Studio coverage file to XML");
-
-                config.AddCommand<NUglifyCommand>("nuglify")
-                      .WithDescription("Minify HTML, CSS, or JS files");
-
                 config.AddCommand<DecryptCommand>("decrypt")
                       .WithDescription("Decrypt an encrypted password string");
 
@@ -95,14 +89,10 @@ namespace DynamicsCrm.DevKit.Tool
                     "[green]Usage:[/]\n" +
                     "  devkit-tool [cyan]<command>[/] [dim][[options]][/]\n\n" +
                     "[green]Commands:[/]\n" +
-                    "  [cyan]coveragetoxml[/]          Convert Visual Studio coverage file to XML\n" +
-                    "  [cyan]nuglify[/]                Minify HTML, CSS, or JS files\n" +
                     "  [cyan]decrypt[/]                Decrypt an encrypted password string\n" +
                     "  [cyan]createentity[/]           Create a Dataverse entity with standard forms\n" +
                     "  [cyan]solutionlayer[/]          Check unmanaged active solution layers\n\n" +
                     "[green]Examples:[/]\n" +
-                    "  devkit-tool [cyan]coveragetoxml[/] --coverage [yellow]file.coverage[/] --xml [yellow]output.xml[/] --dlls [yellow]\"a.dll;b.dll\"[/]\n" +
-                    "  devkit-tool [cyan]nuglify[/] --source [yellow]input.js[/] --destination [yellow]output.min.js[/]\n" +
                     "  devkit-tool [cyan]decrypt[/] --password [yellow]\"encrypted_string\"[/]\n" +
                     "  devkit-tool [cyan]createentity[/] --conn [yellow]\"...\"[/] --solution [yellow]MySolution[/] --entity [yellow]\"My Entity\"[/] --type [yellow]UserOwned[/]\n" +
                     "  devkit-tool [cyan]solutionlayer[/] --conn [yellow]\"...\"[/] --solutions [yellow]\"Core,Client\"[/] --output [yellow]./report.txt[/]\n\n" +
