@@ -232,6 +232,10 @@
     .live-summary summary { font-weight: 600 }
     .api-summary .live-summary { margin-top: 6px }
     @media (max-width: 650px) { .live-proof small { display: block; margin-top: 5px } }
+    tr.task-done, tr.task-done:hover { background: #e8f7ef !important; box-shadow: inset 5px 0 #12805c }
+    tr.ai-row.task-done > td { background: #e8f7ef !important; box-shadow: inset 5px 0 #12805c }
+    tr.ai-row.task-done .brief { background: #f2fbf6; border-color: #7bc7a4 }
+    .done-badge { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 5px; font-size: .8rem; font-weight: 700; color: #0b5d3f; background: #c5eed9; border: 1px solid #7bc7a4 }
   </style>
 </head>
 <body>
@@ -430,8 +434,8 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>105</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>30</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>52</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>32</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>50</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>4</span></button>
     <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>18</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>1</span></button>
@@ -1724,12 +1728,12 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             </div>
           </td>
         </tr>
-        <tr id="autonumber" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">AutoNumber và đọc seed<span class="tag part">Một phần</span></th>
-          <td data-label="MCP">Tạo hoặc đổi <code>auto_number_format</code>, bỏ bằng <code>clear_auto_number</code>, đặt <code>auto_number_seed</code> từ 1 sau khi lưu metadata.</td>
+        <tr id="autonumber" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">AutoNumber và đọc seed<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP">Tạo hoặc đổi <code>auto_number_format</code>, bỏ bằng <code>clear_auto_number</code>, đặt <code>auto_number_seed</code> từ 1 sau khi lưu metadata. Đọc seed hiện tại chỉ đọc qua <code>inspect_metadata(resource='tables', name='...', options={action:'get_auto_number_seed', attribute_name:'...'})</code> gọi <code>GetAutoNumberSeed</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="DevKit Tool"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Seed áp dụng theo môi trường. Web API có <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/getautonumberseed?view=dataverse-latest">GetAutoNumberSeed</a> để đọc seed đã đặt cho bảng và cột. Chưa thấy DevKit gọi action này. Seed không bảo đảm giá trị tiếp theo khi có ghi đồng thời.
+          <td data-label="Phạm vi">Seed áp dụng theo môi trường. Đã triển khai đọc seed qua <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/getautonumberseed?view=dataverse-latest">GetAutoNumberSeed</a> (kiểm tra metadata cột AutoNumber, phân biệt seed = 0, thiếu quyền và môi trường không hỗ trợ, không gửi lệnh ghi). Seed không bảo đảm giá trị tiếp theo khi có ghi đồng thời.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1740,11 +1744,11 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             <span class="origin-links">Dòng gốc <a href="#old-226">226</a> · <a href="#old-229">229</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="autonumber" data-mode="R" data-test-filter="FullyQualifiedName~ManageColumnAutoNumberTests|FullyQualifiedName~GetTablesAutoNumberTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="autonumber" data-mode="R" data-test-filter="FullyQualifiedName~ManageColumnAutoNumberTests|FullyQualifiedName~GetTablesAutoNumberTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-AUTONUMBER-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-AUTONUMBER-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-AUTONUMBER-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / tables</dd>
@@ -3173,11 +3177,11 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             </div>
           </td>
         </tr>
-        <tr id="runs" data-status="check" data-via="mcp" data-vsix="">
+        <tr id="runs" class="task-done" data-status="check" data-via="mcp" data-vsix="">
           <th scope="row">Lịch sử chạy cloud flow<span class="tag check">Cần xác minh</span></th>
-          <td data-label="MCP"><code>options.action=runs</code> truy vấn <code>flowsession</code>. Test dùng cùng bảng giả lập. <code>env_setting</code> có <code>flow_run_ttl_seconds</code>.</td>
+          <td data-label="MCP"><code>options.action=runs</code> truy vấn <code>flowsession</code>, trả thêm <code>sourceEntity: "flowsession"</code> và <code>runHistoryNote</code> giải thích rõ cửa sổ UTC, quyền và khác biệt với <code>flowrun</code> khi rỗng. <code>env_setting</code> có <code>flow_run_ttl_seconds</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Microsoft mô tả <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/dataverse/cloud-flow-run-metadata">FlowRun</a> cho cloud flow trong solution và <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/desktop-flows/how-to/delete-desktop-flow-run-history">FlowSession</a> cho desktop flow. DEVKITV4 có 3 cloud flow Draft, không có run mẫu để đối chiếu. Cần một run đã biết để xác nhận hành vi của DevKit trên môi trường đích. Kết quả rỗng chưa chứng minh flow chưa chạy.
+          <td data-label="Phạm vi">Microsoft mô tả <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/dataverse/cloud-flow-run-metadata">FlowRun</a> cho cloud flow trong solution và <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/desktop-flows/how-to/delete-desktop-flow-run-history">FlowSession</a> cho desktop flow. Đã bổ sung unit test đối chiếu offline (tách F1/F2 cùng thời điểm UTC, tách <code>flowrun</code> khỏi <code>flowsession</code>, thiếu quyền <code>prvReadflowsession</code>, giới hạn retention/<code>max_records</code>, chỉ đọc). Giữ <strong>Cần xác minh</strong> vì DEVKITV4 chưa có run cloud flow thật để đối chiếu live — cần kích hoạt 1 cloud flow trong solution và so sánh kết quả giữa <code>flowrun</code>, <code>flowsession</code> và API List Flow Runs.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3189,11 +3193,11 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             <span class="origin-links">Dòng gốc <a href="#old-381">381</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="runs" data-mode="X" data-test-filter="FullyQualifiedName~GetFlowsFakeSdkCoverageTests|FullyQualifiedName~GetFlowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="runs" data-mode="X" data-test-filter="FullyQualifiedName~GetFlowsFakeSdkCoverageTests|FullyQualifiedName~GetFlowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-RUNS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RUNS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RUNS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã xong (giữ Cần xác minh live)</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_automation / flows</dd>
@@ -3648,10 +3652,10 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             </details>
           </td>
         </tr>
-        <tr id="fetch" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">FetchXML và xuất dữ liệu<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>mode=fetchxml</code> mặc định lấy trang đầu. <code>get_all=true</code> tự lấy các trang tiếp theo bằng cookie nội bộ khi có, tối đa 5.000 dòng mỗi lần gọi. Có xuất file.</td>
-          <td data-label="Phạm vi">Chặn top, count, page và paging-cookie trong đầu vào. Chưa trả con trỏ để gọi tiếp. Trần tổng của tool khác kích thước từng trang trên <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/fetchxml/page-results">Dataverse</a>.
+        <tr id="fetch" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">FetchXML và xuất dữ liệu<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>mode=fetchxml</code> mặc định lấy trang đầu và trả <code>continuationToken</code> (tiền tố <code>fx1.</code>) cùng <code>page</code> khi <code>hasMore=true</code> để gọi trang tiếp theo qua <code>continuation_token</code>. <code>get_all=true</code> tự lấy các trang tiếp theo bằng cookie nội bộ khi có, tối đa 5.000 dòng mỗi lần gọi. Có xuất file.</td>
+          <td data-label="Phạm vi">Chặn <code>top</code>, <code>count</code>, <code>page</code> và <code>paging-cookie</code> thô trong đầu vào; con trỏ <code>continuation_token</code> ràng buộc theo hash truy vấn, môi trường và thời hạn (chặn kết hợp <code>get_all=true</code>, cảnh báo <code>pagingWarning</code> khi thiếu cookie hoặc thiếu <code>&lt;order&gt;</code>). Giữ giới hạn 5.000 dòng/lượt theo <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/fetchxml/page-results">Dataverse</a> và giữ nguyên giới hạn SQL qua Web API <code>?sql=</code>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3662,11 +3666,11 @@ devkit tool doc --solution MySolution --out ./docs</code></pre>
             <span class="origin-links">Dòng gốc <a href="#old-452">452</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="fetch" data-mode="R" data-test-filter="FullyQualifiedName~FetchXmlPagingHelperTests|FullyQualifiedName~ExecuteFetchXmlToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="fetch" data-mode="R" data-test-filter="FullyQualifiedName~FetchXmlPagingHelperTests|FullyQualifiedName~ExecuteFetchXmlToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-FETCH-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FETCH-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FETCH-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>query_data / fetchxml</dd>
