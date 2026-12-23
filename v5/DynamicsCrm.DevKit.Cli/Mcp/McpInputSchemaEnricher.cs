@@ -38,6 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             return obj;
         }
         private static JsonObject Bool(string? desc = null, bool? defaultValue = null) => Prop("boolean", desc, defaultValue);
+        private static JsonObject Num(string? desc = null) => Prop("number", desc);
         private static JsonObject Int(string? desc = null, int? defaultValue = null, int? minimum = null)
         {
             var obj = Prop("integer", desc, defaultValue);
@@ -258,6 +259,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["names"] = Str("tables: CSV logical names"),
                     ["table_type"] = StrEnum("tables", ["standard", "virtual", "elastic", "activity"]),
                     ["include_relationships"] = Bool("tables detail: false omits relationships", true),
+                    ["action"] = StrEnum("tables: omit for list/detail; 'get_auto_number_seed' reads an autonumber column's environment seed via GetAutoNumberSeed.", ["get_auto_number_seed"]),
+                    ["attribute_name"] = Str("tables (action='get_auto_number_seed'): autonumber column logical name"),
                     ["include_active_layers"] = Bool("solution_components/env_diff: unmanaged layers", false),
                     ["active_layers_only"] = Bool("solution_components", false),
                     ["component_type"] = ComponentTypeFilter(),
@@ -989,6 +992,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["type"] = StrEnum(null, ["string", "number", "boolean", "json", "datasource", "secret"]),
                     ["default_value"] = TypedValue("env_var default"),
                     ["description"] = Str(),
+                    ["is_required"] = Bool("env_var: require value on import"),
+                    ["hint"] = Str("env_var (string only): placeholder hint text, max 2000 chars"),
+                    ["learn_more_url"] = Str("env_var: documentation URL (http/https), max 2000 chars"),
+                    ["input_control_config"] = ObjectWith("env_var: OOB Dataverse inputcontrolconfig JSON ({inputcontroltype, control, validation})", new JsonObject
+                    {
+                        ["inputcontroltype"] = StrEnum(null, ["dropdown", "toggle", "textbox", "slider"]),
+                        ["control"] = ObjectWith(null, new JsonObject
+                        {
+                            ["minvalue"] = Num(),
+                            ["maxvalue"] = Num(),
+                            ["step"] = Num(),
+                            ["customerrormessage"] = Str()
+                        }),
+                        ["validation"] = ObjectWith(null, new JsonObject
+                        {
+                            ["minlength"] = Int(),
+                            ["maxlength"] = Int(),
+                            ["regex"] = Str(),
+                            ["minvalue"] = Num(),
+                            ["maxvalue"] = Num(),
+                            ["maxdecimalplaces"] = Int()
+                        })
+                    }, acceptString: true),
                     ["optionset_names"] = Str("publish CSV"),
                     ["include_ribbons"] = Bool(),
                     ["dashboards"] = Str("publish CSV"),

@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
@@ -84,6 +85,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             manage_environment_variable_async(action, variable_name, solution_name, max_records, display_name, type, default_value, value, description, CancellationToken.None)
                 .GetAwaiter().GetResult();
 
+        internal sealed class EnvVarAdvancedInput
+        {
+            public bool HasIsRequired { get; init; }
+            public bool? IsRequired { get; init; }
+            public bool HasHint { get; init; }
+            public string Hint { get; init; }
+            public bool HasLearnMoreUrl { get; init; }
+            public string LearnMoreUrl { get; init; }
+            public bool HasInputControlConfig { get; init; }
+            public string InputControlConfig { get; init; }
+        }
+
         internal async Task<CallToolResult> manage_environment_variable_async(
             string action = "",
             string variable_name = "",
@@ -95,7 +108,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string value = "",
             string description = "",
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            EnvVarAdvancedInput advanced = null)
         {
             try
             {
@@ -108,8 +122,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(solution_name, max_records),
                     "detail" => HandleDetail(variable_name),
-                    "create" => HandleCreateAction(variable_name, display_name, type, default_value, value, description, solution_name),
-                    "update" => HandleUpdateAction(variable_name, display_name, default_value, value, description),
+                    "create" => HandleCreateAction(variable_name, display_name, type, default_value, value, description, solution_name, advanced),
+                    "update" => HandleUpdateAction(variable_name, display_name, default_value, value, description, advanced),
                     "delete" => await HandleDeleteAsync(variable_name, cancellationToken).ConfigureAwait(false),
                     "clear" => await HandleClearAsync(variable_name, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name),
@@ -123,7 +137,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleCreateAction(string requestedName, string displayName, string type,
-            string defaultValue, string currentValue, string description, string solutionName)
+            string defaultValue, string currentValue, string description, string solutionName, EnvVarAdvancedInput advanced = null)
         {
             if (string.IsNullOrWhiteSpace(displayName))
                 return Error("display_name is required for 'create'.",
@@ -183,11 +197,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (existingByVariableName.Status == ResolveStatus.Ambiguous || existingByVariableName.Status == ResolveStatus.Error)
                 return Error(existingByVariableName.Error.Split("\r\n")[0], "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
 
-            return HandleCreate(variableName, displayName, type, defaultValue, currentValue, description, solResult.UniqueName);
+            return HandleCreate(variableName, displayName, type, defaultValue, currentValue, description, solResult.UniqueName, advanced);
         }
 
         private CallToolResult HandleUpdateAction(string variableName, string displayName,
-            string defaultValue, string currentValue, string description)
+            string defaultValue, string currentValue, string description, EnvVarAdvancedInput advanced = null)
         {
             if (string.IsNullOrWhiteSpace(variableName))
                 return Error("variable_name is required for 'update'.",
@@ -197,7 +211,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrEmpty(resolved.Error))
                 return Error(resolved.Error.Split("\r\n")[0], "Use manage_admin(resource='env_var', action='list') to see all environment variables.");
 
-            return HandleUpdate(resolved.Definition, resolved.SchemaName, displayName, defaultValue, currentValue, description);
+            return HandleUpdate(resolved.Definition, resolved.SchemaName, displayName, defaultValue, currentValue, description, advanced);
         }
 
         private CallToolResult HandleList(string solutionName, int maxRecords)
@@ -248,7 +262,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Name = schemaName,
                     Type = typeLbl,
                     DefaultValue = string.IsNullOrEmpty(defaultVal) ? null : CapListValue(MaskIfSecret(typeLbl, defaultVal)),
-                    CurrentValue = string.IsNullOrEmpty(curVal) ? null : CapListValue(MaskIfSecret(typeLbl, curVal))
+                    CurrentValue = string.IsNullOrEmpty(curVal) ? null : CapListValue(MaskIfSecret(typeLbl, curVal)),
+                    IsRequired = def.Contains("isrequired") ? def.GetAttributeValue<bool?>("isrequired") : null
                 });
             }
 
@@ -293,6 +308,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var typeLbl = GetVariableTypeLabel(def.GetAttributeValue<OptionSetValue>("type"));
             var defaultVal = def.GetAttributeValue<string>("defaultvalue") ?? "";
             var description = def.GetAttributeValue<string>("description") ?? "";
+            var isRequired = def.Contains("isrequired") ? def.GetAttributeValue<bool?>("isrequired") : null;
+            var hint = def.GetAttributeValue<string>("hint") ?? "";
+            var learnMoreUrl = def.GetAttributeValue<string>("learnmoreurl") ?? "";
+            var inputControlConfigRaw = def.GetAttributeValue<string>("inputcontrolconfig") ?? "";
             var curVal = currentVal ?? "";
 
             var structured = new ManageEnvironmentVariableResult
@@ -303,14 +322,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Type = typeLbl,
                 DefaultValue = string.IsNullOrEmpty(defaultVal) ? null : MaskIfSecret(typeLbl, defaultVal),
                 CurrentValue = string.IsNullOrEmpty(curVal) ? null : MaskIfSecret(typeLbl, curVal),
-                Description = string.IsNullOrEmpty(description) ? null : description
+                Description = string.IsNullOrEmpty(description) ? null : description,
+                IsRequired = isRequired,
+                Hint = string.IsNullOrEmpty(hint) ? null : hint,
+                LearnMoreUrl = string.IsNullOrEmpty(learnMoreUrl) ? null : learnMoreUrl,
+                InputControlConfig = ParseInputControlConfigElement(inputControlConfigRaw)
             };
 
             return Success($"Environment variable '{schemaName}' ({typeLbl}).", structured);
         }
 
         private CallToolResult HandleCreate(string variableName, string displayName, string type,
-            string defaultValue, string currentValue, string description, string solutionName)
+            string defaultValue, string currentValue, string description, string solutionName, EnvVarAdvancedInput advanced = null)
         {
             if (string.IsNullOrWhiteSpace(displayName))
                 return Error(
@@ -328,6 +351,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"Invalid type '{type}'.",
                     "Valid values: 'string', 'number', 'boolean', 'json', 'datasource', 'secret'.");
 
+            var effectiveIsRequired = advanced?.HasIsRequired == true ? advanced.IsRequired == true : false;
+            var advValidationError = ValidateAdvancedOptions(typeValue, effectiveIsRequired, advanced, out var normalizedConfigJson);
+            if (advValidationError != null)
+                return advValidationError;
+
             var newDef = new Entity("environmentvariabledefinition")
             {
                 ["schemaname"] = variableName,
@@ -338,6 +366,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 newDef["defaultvalue"] = defaultValue;
             if (!string.IsNullOrWhiteSpace(description))
                 newDef["description"] = description.Trim();
+            if (advanced?.HasIsRequired == true && advanced.IsRequired.HasValue)
+                newDef["isrequired"] = advanced.IsRequired.Value;
+            var trimmedHint = string.IsNullOrWhiteSpace(advanced?.Hint) ? null : advanced.Hint.Trim();
+            if (trimmedHint != null)
+                newDef["hint"] = trimmedHint;
+            var trimmedLearnMoreUrl = string.IsNullOrWhiteSpace(advanced?.LearnMoreUrl) ? null : advanced.LearnMoreUrl.Trim();
+            if (trimmedLearnMoreUrl != null)
+                newDef["learnmoreurl"] = trimmedLearnMoreUrl;
+            if (!string.IsNullOrWhiteSpace(normalizedConfigJson))
+                newDef["inputcontrolconfig"] = normalizedConfigJson;
 
             if (_options.DryRun)
                 return DryRun($"Would CREATE environment variable '{variableName}' (type: {GetTypeLabel(typeValue)}).", new ManageEnvironmentVariableResult
@@ -350,6 +388,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DefaultValue = MaskIfSecret(GetTypeLabel(typeValue), defaultValue),
                     CurrentValue = MaskIfSecret(GetTypeLabel(typeValue), currentValue),
                     Description = description,
+                    IsRequired = advanced?.HasIsRequired == true ? advanced.IsRequired : null,
+                    Hint = trimmedHint,
+                    LearnMoreUrl = trimmedLearnMoreUrl,
+                    InputControlConfig = ParseInputControlConfigElement(normalizedConfigJson),
                     SolutionName = solutionName,
                     CreateMode = "metadata",
                     IsAddToSolution = true,
@@ -386,6 +428,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Type = typeLbl,
                 DefaultValue = string.IsNullOrEmpty(defaultValue) ? null : MaskIfSecret(typeLbl, defaultValue),
                 CurrentValue = string.IsNullOrEmpty(curVal) ? null : MaskIfSecret(typeLbl, curVal),
+                IsRequired = advanced?.HasIsRequired == true ? advanced.IsRequired : null,
+                Hint = trimmedHint,
+                LearnMoreUrl = trimmedLearnMoreUrl,
+                InputControlConfig = ParseInputControlConfigElement(normalizedConfigJson),
                 SolutionName = string.IsNullOrEmpty(sol) ? null : sol,
                 CreateMode = SolutionComponentCreateMode.RecordCreateThenAddSolutionComponent.ToString(),
                 IsAddToSolution = addResult.IsAddToSolution,
@@ -401,12 +447,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleUpdate(Entity existingDef, string variableName, string displayName,
-            string defaultValue, string currentValue, string description)
+            string defaultValue, string currentValue, string description, EnvVarAdvancedInput advanced = null)
         {
             var defId = existingDef.Id;
             var existingDisplayName = existingDef.GetAttributeValue<string>("displayname") ?? "";
-            var existingType = GetVariableTypeLabel(existingDef.GetAttributeValue<OptionSetValue>("type"));
+            var existingTypeOption = existingDef.GetAttributeValue<OptionSetValue>("type");
+            var existingTypeCode = existingTypeOption?.Value ?? 100000000;
+            var existingType = GetVariableTypeLabel(existingTypeOption);
             var existingDefault = existingDef.GetAttributeValue<string>("defaultvalue") ?? "";
+            var existingIsRequired = existingDef.Contains("isrequired") ? existingDef.GetAttributeValue<bool?>("isrequired") : null;
+            var existingHint = existingDef.GetAttributeValue<string>("hint");
+            var existingLearnMoreUrl = existingDef.GetAttributeValue<string>("learnmoreurl");
+            var existingInputControlConfig = existingDef.GetAttributeValue<string>("inputcontrolconfig");
+
+            var effectiveIsRequired = advanced?.HasIsRequired == true
+                ? advanced.IsRequired == true
+                : (existingIsRequired ?? false);
+            var advValidationError = ValidateAdvancedOptions(existingTypeCode, effectiveIsRequired, advanced, out var normalizedConfigJson);
+            if (advValidationError != null)
+                return advValidationError;
 
             var update = new Entity("environmentvariabledefinition", defId);
             if (!string.IsNullOrWhiteSpace(displayName))
@@ -422,13 +481,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(description))
                 update["description"] = description.Trim();
 
+            var resultIsRequired = existingIsRequired;
+            var resultHint = existingHint;
+            var resultLearnMoreUrl = existingLearnMoreUrl;
+            var resultInputControlConfig = existingInputControlConfig;
+
+            if (advanced?.HasIsRequired == true && advanced.IsRequired.HasValue)
+            {
+                update["isrequired"] = advanced.IsRequired.Value;
+                resultIsRequired = advanced.IsRequired.Value;
+            }
+            if (advanced?.HasHint == true)
+            {
+                var nextHint = string.IsNullOrWhiteSpace(advanced.Hint) ? null : advanced.Hint.Trim();
+                update["hint"] = nextHint;
+                resultHint = nextHint;
+            }
+            if (advanced?.HasLearnMoreUrl == true)
+            {
+                var nextUrl = string.IsNullOrWhiteSpace(advanced.LearnMoreUrl) ? null : advanced.LearnMoreUrl.Trim();
+                update["learnmoreurl"] = nextUrl;
+                resultLearnMoreUrl = nextUrl;
+            }
+            if (advanced?.HasInputControlConfig == true)
+            {
+                var nextCfg = string.IsNullOrWhiteSpace(normalizedConfigJson) ? null : normalizedConfigJson;
+                update["inputcontrolconfig"] = nextCfg;
+                resultInputControlConfig = nextCfg;
+            }
+
             var hasDefChanges = update.Attributes.Count > 0;
             var hasValueChange = !string.IsNullOrWhiteSpace(currentValue);
 
             if (!hasDefChanges && !hasValueChange)
                 return Error(
                     $"Nothing to update for environment variable '{variableName}'.",
-                    "Provide at least one of: display_name, default_value, value, description. Empty value never clears the current value — use action='clear' to remove it.");
+                    "Provide at least one of: display_name, default_value, value, description, is_required, hint, learn_more_url, input_control_config. Empty value never clears the current value — use action='clear' to remove it.");
 
             var parts = new List<string>();
             if (hasDefChanges) parts.Add("definition");
@@ -445,6 +533,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DefaultValue = MaskIfSecret(existingType, defaultValue),
                     CurrentValue = MaskIfSecret(existingType, currentValue),
                     Description = description,
+                    IsRequired = advanced?.HasIsRequired == true ? resultIsRequired : null,
+                    Hint = advanced?.HasHint == true ? resultHint : null,
+                    LearnMoreUrl = advanced?.HasLearnMoreUrl == true ? resultLearnMoreUrl : null,
+                    InputControlConfig = advanced?.HasInputControlConfig == true ? ParseInputControlConfigElement(resultInputControlConfig) : null,
                     Published = false
                 });
 
@@ -469,7 +561,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 DisplayName = string.IsNullOrEmpty(existingDisplayName) ? null : existingDisplayName,
                 Type = existingType,
                 DefaultValue = string.IsNullOrEmpty(existingDefault) ? null : MaskIfSecret(existingType, existingDefault),
-                CurrentValue = string.IsNullOrEmpty(curVal) ? null : MaskIfSecret(existingType, curVal)
+                CurrentValue = string.IsNullOrEmpty(curVal) ? null : MaskIfSecret(existingType, curVal),
+                IsRequired = resultIsRequired,
+                Hint = string.IsNullOrEmpty(resultHint) ? null : resultHint,
+                LearnMoreUrl = string.IsNullOrEmpty(resultLearnMoreUrl) ? null : resultLearnMoreUrl,
+                InputControlConfig = ParseInputControlConfigElement(resultInputControlConfig)
             };
 
             return Success($"Updated environment variable '{variableName}' ({changeSummary}).", structured);
@@ -601,6 +697,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var existingType = GetVariableTypeLabel(def.GetAttributeValue<OptionSetValue>("type"));
             var existingDefault = def.GetAttributeValue<string>("defaultvalue") ?? "";
             var existingDescription = def.GetAttributeValue<string>("description") ?? "";
+            var existingIsRequired = def.Contains("isrequired") ? def.GetAttributeValue<bool?>("isrequired") : null;
+            var existingHint = def.GetAttributeValue<string>("hint") ?? "";
+            var existingLearnMoreUrl = def.GetAttributeValue<string>("learnmoreurl") ?? "";
+            var existingInputControlConfig = def.GetAttributeValue<string>("inputcontrolconfig") ?? "";
 
             // Fast-fail managed check BEFORE touching any value row, DryRun, or Elicitation.
             if (def.GetAttributeValue<bool?>("ismanaged") == true)
@@ -669,7 +769,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     description = existingDescription,
                     type = existingType,
                     defaultValue = MaskIfSecret(existingType, existingDefault),
-                    currentValue = MaskIfSecret(existingType, existingCurrentVal)
+                    currentValue = MaskIfSecret(existingType, existingCurrentVal),
+                    isRequired = existingIsRequired,
+                    hint = existingHint,
+                    learnMoreUrl = existingLearnMoreUrl,
+                    inputControlConfig = existingInputControlConfig
                 });
 
             var reporter = McpProgressContext.Current;
@@ -713,6 +817,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var typeLabel = McpUndoPipeline.GetString(data, "type") ?? "String";
             var defaultValue = McpUndoPipeline.GetString(data, "defaultValue");
             var currentValue = McpUndoPipeline.GetString(data, "currentValue");
+            var isRequired = GetOptionalBool(data, "isRequired");
+            var hint = McpUndoPipeline.GetString(data, "hint");
+            var learnMoreUrl = McpUndoPipeline.GetString(data, "learnMoreUrl");
+            var inputControlConfig = McpUndoPipeline.GetString(data, "inputControlConfig");
             var isSecret = string.Equals(typeLabel, "Secret", StringComparison.OrdinalIgnoreCase);
 
             if (string.IsNullOrWhiteSpace(schemaName))
@@ -779,6 +887,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             if (!string.IsNullOrEmpty(description)) defEntity["description"] = description;
             if (!isSecret && !string.IsNullOrEmpty(defaultValue)) defEntity["defaultvalue"] = defaultValue;
+            if (isRequired.HasValue) defEntity["isrequired"] = isRequired.Value;
+            if (!string.IsNullOrEmpty(hint)) defEntity["hint"] = hint;
+            if (!string.IsNullOrEmpty(learnMoreUrl)) defEntity["learnmoreurl"] = learnMoreUrl;
+            if (!string.IsNullOrEmpty(inputControlConfig)) defEntity["inputcontrolconfig"] = inputControlConfig;
 
             var createdDefId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
                 _context, _orgService, defEntity, defId,
@@ -817,6 +929,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Type = typeLabel,
                     DefaultValue = isSecret ? null : (string.IsNullOrEmpty(defaultValue) ? null : defaultValue),
                     CurrentValue = restoredValue ? currentValue : null,
+                    IsRequired = isRequired,
+                    Hint = string.IsNullOrEmpty(hint) ? null : hint,
+                    LearnMoreUrl = string.IsNullOrEmpty(learnMoreUrl) ? null : learnMoreUrl,
+                    InputControlConfig = ParseInputControlConfigElement(inputControlConfig),
                     BackupPath = loaded.ResolvedPath
                 });
         }
@@ -838,7 +954,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var query = new QueryExpression("environmentvariabledefinition")
             {
-                ColumnSet = new ColumnSet("schemaname", "displayname", "type", "defaultvalue", "description"),
+                ColumnSet = new ColumnSet("schemaname", "displayname", "type", "defaultvalue", "description", "isrequired", "hint", "learnmoreurl", "inputcontrolconfig"),
                 Criteria = new FilterExpression
                 {
                     Conditions =
@@ -974,6 +1090,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='displayname' />
     <attribute name='type' />
     <attribute name='defaultvalue' />
+    <attribute name='isrequired' />
     <order attribute='schemaname' />
   </entity>
 </fetch>";
@@ -985,6 +1102,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='displayname' />
     <attribute name='type' />
     <attribute name='defaultvalue' />
+    <attribute name='isrequired' />
     <order attribute='schemaname' />
     <link-entity name='solutioncomponent' from='objectid' to='environmentvariabledefinitionid'>
       <link-entity name='solution' from='solutionid' to='solutionid'>
@@ -995,6 +1113,250 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     </link-entity>
   </entity>
 </fetch>";
+        }
+
+        private CallToolResult ValidateAdvancedOptions(int typeCode, bool effectiveIsRequired, EnvVarAdvancedInput advanced, out string normalizedConfigJson)
+        {
+            normalizedConfigJson = null;
+            if (advanced == null)
+                return null;
+
+            if (advanced.HasIsRequired && !advanced.IsRequired.HasValue)
+                return Error("is_required must be a boolean (true or false).");
+
+            if (advanced.HasHint && !string.IsNullOrWhiteSpace(advanced.Hint))
+            {
+                var trimmedHint = advanced.Hint.Trim();
+                if (typeCode != 100000000)
+                    return Error("hint is only supported for 'string' environment variables.",
+                        "Omit hint for non-string types, or pass empty string/null on update to clear.");
+                if (trimmedHint.Length > 2000)
+                    return Error($"hint cannot exceed 2000 characters (got {trimmedHint.Length}).");
+            }
+
+            if (advanced.HasLearnMoreUrl && !string.IsNullOrWhiteSpace(advanced.LearnMoreUrl))
+            {
+                var trimmedUrl = advanced.LearnMoreUrl.Trim();
+                if (trimmedUrl.Length > 2000)
+                    return Error($"learn_more_url cannot exceed 2000 characters (got {trimmedUrl.Length}).");
+                if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                    return Error($"Invalid learn_more_url '{trimmedUrl}'.",
+                        "Provide an absolute http:// or https:// URL.");
+            }
+
+            if (advanced.HasInputControlConfig && !string.IsNullOrWhiteSpace(advanced.InputControlConfig))
+            {
+                var rawConfig = advanced.InputControlConfig.Trim();
+                if (rawConfig.Length > 10000)
+                    return Error($"input_control_config cannot exceed 10000 characters (got {rawConfig.Length}).");
+
+                JsonDocument doc;
+                try
+                {
+                    doc = JsonDocument.Parse(rawConfig);
+                }
+                catch (JsonException ex)
+                {
+                    return Error($"Invalid input_control_config JSON: {ex.Message}",
+                        "Provide a valid JSON object matching Dataverse inputcontrolconfig ({ inputcontroltype, control, validation }).");
+                }
+
+                using (doc)
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                        return Error("input_control_config must be a JSON object.",
+                            "Example: {\"control\":{\"customerrormessage\":\"...\"},\"validation\":{\"minlength\":1,\"regex\":\"^https://\"}}.");
+
+                    var root = doc.RootElement;
+                    string controlType = null;
+                    if (TryGetPropertyIgnoreCase(root, "inputcontroltype", out var ctEl) && ctEl.ValueKind != JsonValueKind.Null)
+                    {
+                        if (ctEl.ValueKind != JsonValueKind.String)
+                            return Error("input_control_config.inputcontroltype must be a string.");
+                        controlType = ctEl.GetString()?.Trim().ToLowerInvariant();
+                        if (typeCode == 100000002) // Boolean
+                        {
+                            if (controlType is not ("dropdown" or "toggle"))
+                                return Error($"Invalid inputcontroltype '{ctEl.GetString()}' for 'boolean' environment variable.",
+                                    "Valid values for boolean: 'dropdown', 'toggle'.");
+                        }
+                        else if (typeCode == 100000001) // Number
+                        {
+                            if (controlType is not ("textbox" or "slider"))
+                                return Error($"Invalid inputcontroltype '{ctEl.GetString()}' for 'number' environment variable.",
+                                    "Valid values for number: 'textbox', 'slider'.");
+                        }
+                        else
+                        {
+                            return Error($"inputcontroltype '{ctEl.GetString()}' is not supported for '{GetTypeLabel(typeCode)}' environment variables.",
+                                "inputcontroltype is supported for 'boolean' ('dropdown'/'toggle') and 'number' ('textbox'/'slider').");
+                        }
+                    }
+
+                    if (TryGetPropertyIgnoreCase(root, "validation", out var valEl) && valEl.ValueKind != JsonValueKind.Null)
+                    {
+                        if (valEl.ValueKind != JsonValueKind.Object)
+                            return Error("input_control_config.validation must be a JSON object.");
+
+                        int? minLength = null;
+                        int? maxLength = null;
+                        if (TryGetPropertyIgnoreCase(valEl, "minlength", out var minLenEl) && minLenEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (!TryGetNonNegativeInt(minLenEl, out var parsedMinLen))
+                                return Error("input_control_config.validation.minlength must be a non-negative integer.");
+                            minLength = parsedMinLen;
+                        }
+                        if (TryGetPropertyIgnoreCase(valEl, "maxlength", out var maxLenEl) && maxLenEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (!TryGetNonNegativeInt(maxLenEl, out var parsedMaxLen))
+                                return Error("input_control_config.validation.maxlength must be a non-negative integer.");
+                            maxLength = parsedMaxLen;
+                        }
+                        if (minLength.HasValue && maxLength.HasValue && minLength.Value > maxLength.Value)
+                            return Error($"input_control_config.validation.minlength ({minLength.Value}) cannot be greater than maxlength ({maxLength.Value}).");
+                        if (effectiveIsRequired && minLength == 0)
+                            return Error("A required environment variable cannot have validation.minlength of 0.",
+                                "Set validation.minlength to at least 1, or omit it.");
+
+                        if (TryGetPropertyIgnoreCase(valEl, "regex", out var regexEl) && regexEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (regexEl.ValueKind != JsonValueKind.String)
+                                return Error("input_control_config.validation.regex must be a string.");
+                            var pattern = regexEl.GetString();
+                            if (!string.IsNullOrEmpty(pattern))
+                            {
+                                try { _ = new Regex(pattern); }
+                                catch (ArgumentException ex)
+                                {
+                                    return Error($"Invalid regular expression in input_control_config.validation.regex: {ex.Message}");
+                                }
+                            }
+                        }
+
+                        double? valMin = null;
+                        double? valMax = null;
+                        if (TryGetPropertyIgnoreCase(valEl, "minvalue", out var vMinEl) && vMinEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (vMinEl.ValueKind != JsonValueKind.Number || !vMinEl.TryGetDouble(out var d))
+                                return Error("input_control_config.validation.minvalue must be a number.");
+                            valMin = d;
+                        }
+                        if (TryGetPropertyIgnoreCase(valEl, "maxvalue", out var vMaxEl) && vMaxEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (vMaxEl.ValueKind != JsonValueKind.Number || !vMaxEl.TryGetDouble(out var d))
+                                return Error("input_control_config.validation.maxvalue must be a number.");
+                            valMax = d;
+                        }
+                        if (valMin.HasValue && valMax.HasValue && valMin.Value > valMax.Value)
+                            return Error($"input_control_config.validation.minvalue ({valMin.Value}) cannot be greater than maxvalue ({valMax.Value}).");
+
+                        if (TryGetPropertyIgnoreCase(valEl, "maxdecimalplaces", out var decEl) && decEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (!TryGetNonNegativeInt(decEl, out _))
+                                return Error("input_control_config.validation.maxdecimalplaces must be a non-negative integer.");
+                        }
+                    }
+
+                    double? ctrlMin = null;
+                    double? ctrlMax = null;
+                    double? ctrlStep = null;
+                    if (TryGetPropertyIgnoreCase(root, "control", out var ctrlEl) && ctrlEl.ValueKind != JsonValueKind.Null)
+                    {
+                        if (ctrlEl.ValueKind != JsonValueKind.Object)
+                            return Error("input_control_config.control must be a JSON object.");
+
+                        if (TryGetPropertyIgnoreCase(ctrlEl, "minvalue", out var cMinEl) && cMinEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (cMinEl.ValueKind != JsonValueKind.Number || !cMinEl.TryGetDouble(out var d))
+                                return Error("input_control_config.control.minvalue must be a number.");
+                            ctrlMin = d;
+                        }
+                        if (TryGetPropertyIgnoreCase(ctrlEl, "maxvalue", out var cMaxEl) && cMaxEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (cMaxEl.ValueKind != JsonValueKind.Number || !cMaxEl.TryGetDouble(out var d))
+                                return Error("input_control_config.control.maxvalue must be a number.");
+                            ctrlMax = d;
+                        }
+                        if (TryGetPropertyIgnoreCase(ctrlEl, "step", out var cStepEl) && cStepEl.ValueKind != JsonValueKind.Null)
+                        {
+                            if (cStepEl.ValueKind != JsonValueKind.Number || !cStepEl.TryGetDouble(out var d) || d <= 0)
+                                return Error("input_control_config.control.step must be a positive number.");
+                            ctrlStep = d;
+                        }
+                        if (ctrlMin.HasValue && ctrlMax.HasValue && ctrlMin.Value > ctrlMax.Value)
+                            return Error($"input_control_config.control.minvalue ({ctrlMin.Value}) cannot be greater than maxvalue ({ctrlMax.Value}).");
+
+                        if (TryGetPropertyIgnoreCase(ctrlEl, "customerrormessage", out var errMsgEl) &&
+                            errMsgEl.ValueKind != JsonValueKind.Null && errMsgEl.ValueKind != JsonValueKind.String)
+                            return Error("input_control_config.control.customerrormessage must be a string.");
+                    }
+
+                    if (controlType == "slider")
+                    {
+                        if (!ctrlMin.HasValue || !ctrlMax.HasValue || !ctrlStep.HasValue)
+                            return Error("Slider inputcontroltype requires control.minvalue, control.maxvalue, and control.step.",
+                                "Example: {\"inputcontroltype\":\"slider\",\"control\":{\"minvalue\":0,\"maxvalue\":100,\"step\":5}}.");
+                        if (ctrlMin.Value >= ctrlMax.Value)
+                            return Error($"Slider control.minvalue ({ctrlMin.Value}) must be less than control.maxvalue ({ctrlMax.Value}).");
+                    }
+
+                    normalizedConfigJson = JsonSerializer.Serialize(root);
+                    if (normalizedConfigJson.Length > 10000)
+                        return Error($"input_control_config cannot exceed 10000 characters (got {normalizedConfigJson.Length}).");
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryGetPropertyIgnoreCase(JsonElement obj, string name, out JsonElement value)
+        {
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = prop.Value;
+                    return true;
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        private static bool TryGetNonNegativeInt(JsonElement el, out int value)
+        {
+            value = 0;
+            return el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out value) && value >= 0;
+        }
+
+        private static JsonElement? ParseInputControlConfigElement(string rawJson)
+        {
+            if (string.IsNullOrWhiteSpace(rawJson))
+                return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(rawJson);
+                return doc.RootElement.Clone();
+            }
+            catch (JsonException)
+            {
+                return JsonSerializer.SerializeToElement(rawJson);
+            }
+        }
+
+        private static bool? GetOptionalBool(JsonElement data, string propertyName)
+        {
+            if (data.ValueKind != JsonValueKind.Object)
+                return null;
+            if (!data.TryGetProperty(propertyName, out var prop))
+                return null;
+            return prop.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null
+            };
         }
 
         // Rule: secret-type values never appear in Content/structured output

@@ -194,13 +194,13 @@ Role mutations require System Administrator. Live role deletion fast-fails on ma
 
 ## `env_var` — Environment variable
 
-For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional `payload.description` is a string on create or update.
+For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional definition fields on `create` or `update`: `payload.description` (string), `payload.is_required` (boolean), `payload.hint` (string, `string` type only, max 2000 chars), `payload.learn_more_url` (http/https URL, max 2000 chars), and `payload.input_control_config` (OOB Dataverse `inputcontrolconfig` JSON object or string, max 10000 chars — supports `inputcontroltype` (`dropdown`/`toggle` for `boolean`, `textbox`/`slider` for `number`), `control` (`minvalue`, `maxvalue`, `step`, `customerrormessage`), and `validation` (`minlength`, `maxlength`, `regex`, `minvalue`, `maxvalue`, `maxdecimalplaces`)). On `update`, omitting these optional fields keeps their existing values; passing `""` or `null` for `hint`, `learn_more_url`, or `input_control_config` clears them.
 
 Create
 
 ```json
 {"resource":"env_var","action":"create","solution_name":"MySolution",
- "target":"ReviewEnabled","payload":{"display_name":"Review Feature Enabled","type":"boolean","default_value":"false","value":"true"}}
+ "target":"SharePointSiteUrl","payload":{"display_name":"SharePoint Site URL","type":"string","is_required":true,"hint":"https://contoso.sharepoint.com/sites/hr","learn_more_url":"https://docs.contoso.com/env-vars","input_control_config":{"control":{"customerrormessage":"Enter a full SharePoint site URL"},"validation":{"minlength":30,"maxlength":200,"regex":"^https://[a-z0-9-]+\\.sharepoint\\.com/sites/[^/]+/?$"}}}}
 ```
 
 `type` accepts `string`, `number`, `boolean`, `json`, `datasource`, and `secret`. Use strings for `default_value` and `value`.

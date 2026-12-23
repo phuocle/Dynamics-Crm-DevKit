@@ -346,7 +346,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
             {
                 var defQuery = new QueryExpression("environmentvariabledefinition")
                 {
-                    ColumnSet = new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "defaultvalue", "secretstore"),
+                    ColumnSet = new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "defaultvalue", "secretstore", "isrequired"),
                     TopCount = 500
                 };
                 var defs = (IEnumerable<Entity>?)orgService.RetrieveMultiple(defQuery)?.Entities ?? Array.Empty<Entity>();
@@ -371,12 +371,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics
                     if (!hasDefault && !hasCurrent)
                     {
                         var schema = d.GetAttributeValue<string>("schemaname") ?? d.Id.ToString("D");
+                        var isRequired = d.GetAttributeValue<bool?>("isrequired") == true;
                         findings.Add(new HealthFinding(
                             "env_vars",
-                            "warning",
-                            $"Environment variable without value: {schema}",
-                            $"'{d.GetAttributeValue<string>("displayname") ?? schema}' has neither defaultvalue nor current environmentvariablevalue.",
-                            new { definitionId = d.Id, schemaName = schema }));
+                            isRequired ? "error" : "warning",
+                            isRequired ? $"Required environment variable without value: {schema}" : $"Environment variable without value: {schema}",
+                            isRequired
+                                ? $"'{d.GetAttributeValue<string>("displayname") ?? schema}' is marked required (isrequired=true) and has neither defaultvalue nor current environmentvariablevalue."
+                                : $"'{d.GetAttributeValue<string>("displayname") ?? schema}' has neither defaultvalue nor current environmentvariablevalue.",
+                            new { definitionId = d.Id, schemaName = schema, isRequired }));
                     }
                 }
             }

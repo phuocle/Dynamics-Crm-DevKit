@@ -365,13 +365,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
 
             var missingCurrentInCompare = new List<object>();
             var differentValues = new List<object>();
+            var differentConfig = new List<object>();
 
             foreach (var key in srcVars.Keys.Intersect(dstVars.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
             {
                 var a = srcVars[key];
                 var b = dstVars[key];
                 if (string.IsNullOrEmpty(b.CurrentValue) && string.IsNullOrEmpty(b.DefaultValue))
-                    missingCurrentInCompare.Add(new { schemaName = key, displayName = b.DisplayName, type = b.Type });
+                    missingCurrentInCompare.Add(new { schemaName = key, displayName = b.DisplayName, type = b.Type, isRequired = b.IsRequired });
                 if (!string.Equals(a.CurrentValue ?? "", b.CurrentValue ?? "", StringComparison.Ordinal) ||
                     !string.Equals(a.DefaultValue ?? "", b.DefaultValue ?? "", StringComparison.Ordinal))
                 {
@@ -386,11 +387,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                         compareCurrent = b.CurrentValue
                     });
                 }
+
+                if ((a.IsRequired ?? false) != (b.IsRequired ?? false) ||
+                    !string.Equals(a.Hint ?? "", b.Hint ?? "", StringComparison.Ordinal) ||
+                    !string.Equals(a.LearnMoreUrl ?? "", b.LearnMoreUrl ?? "", StringComparison.Ordinal) ||
+                    !string.Equals(a.InputControlConfig ?? "", b.InputControlConfig ?? "", StringComparison.Ordinal))
+                {
+                    differentConfig.Add(new
+                    {
+                        schemaName = key,
+                        displayName = a.DisplayName,
+                        type = a.Type,
+                        sourceIsRequired = a.IsRequired,
+                        compareIsRequired = b.IsRequired,
+                        sourceHint = a.Hint,
+                        compareHint = b.Hint,
+                        sourceLearnMoreUrl = a.LearnMoreUrl,
+                        compareLearnMoreUrl = b.LearnMoreUrl,
+                        sourceInputControlConfig = a.InputControlConfig,
+                        compareInputControlConfig = b.InputControlConfig
+                    });
+                }
             }
 
             var summary = $"Environment variables diff ({src.EnvFolderName} -> {dst.EnvFolderName}): " +
                           $"onlyInSource={onlyInSource.Length}, onlyInCompare={onlyInTarget.Length}, " +
-                          $"differentValues={differentValues.Count}, missingValueInCompare={missingCurrentInCompare.Count}.";
+                          $"differentValues={differentValues.Count}, differentConfig={differentConfig.Count}, missingValueInCompare={missingCurrentInCompare.Count}.";
 
             return McpToolResults.Success(summary, new
             {
@@ -401,7 +423,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                 onlyInSource,
                 onlyInCompare = onlyInTarget,
                 missingValueInCompare = missingCurrentInCompare,
-                differentValues
+                differentValues,
+                differentConfig
             });
         }
 
@@ -543,13 +566,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
             return set;
         }
 
-        private sealed record EnvVarSnapshot(string SchemaName, string? DisplayName, string Type, string? DefaultValue, string? CurrentValue);
+        private sealed record EnvVarSnapshot(
+            string SchemaName,
+            string? DisplayName,
+            string Type,
+            string? DefaultValue,
+            string? CurrentValue,
+            bool? IsRequired = null,
+            string? Hint = null,
+            string? LearnMoreUrl = null,
+            string? InputControlConfig = null);
 
         private static Dictionary<string, EnvVarSnapshot> ReadEnvVars(IOrganizationService orgService, string filter)
         {
             var defQuery = new QueryExpression("environmentvariabledefinition")
             {
-                ColumnSet = new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "secretstore"),
+                ColumnSet = new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "secretstore", "isrequired", "hint", "learnmoreurl", "inputcontrolconfig"),
                 TopCount = 500
             };
             var defs = (IEnumerable<Entity>?)orgService.RetrieveMultiple(defQuery)?.Entities ?? Array.Empty<Entity>();
@@ -588,7 +620,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     d.GetAttributeValue<string>("displayname"),
                     typeCode.ToString(),
                     isSecret && !string.IsNullOrEmpty(defVal) ? "***" : defVal,
-                    isSecret && !string.IsNullOrEmpty(curVal) ? "***" : curVal);
+                    isSecret && !string.IsNullOrEmpty(curVal) ? "***" : curVal,
+                    d.Contains("isrequired") ? d.GetAttributeValue<bool?>("isrequired") : null,
+                    d.GetAttributeValue<string>("hint"),
+                    d.GetAttributeValue<string>("learnmoreurl"),
+                    d.GetAttributeValue<string>("inputcontrolconfig"));
             }
             return result;
         }

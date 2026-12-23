@@ -29,7 +29,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] EnvVarKeys =
         [
-            "display_name", "type", "default_value", "value", "description", "max_records", "backup_path"
+            "display_name", "type", "default_value", "value", "description",
+            "is_required", "hint", "learn_more_url", "input_control_config",
+            "max_records", "backup_path"
         ];
 
         private static readonly string[] PublishKeys =
@@ -440,6 +442,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             };
                             if (normalizedAction is "delete" or "clear" or "undo")
                                 envVarWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                            var advanced = ParseEnvVarAdvancedInput(p, out var advancedError);
+                            if (advancedError != null)
+                                return advancedError;
                             return await envVarWorker.manage_environment_variable_async(
                                 action ?? "",
                                 varName,
@@ -451,7 +456,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("value"),
                                 p.GetString("description"),
                                 cancellationToken,
-                                backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                                backup_path: p.GetString("backup_path"),
+                                advanced: advanced).ConfigureAwait(false);
                         }
 
                         default:
@@ -475,6 +481,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(ex.Message, "Check payload types and retry.");
                 }
             }, cancellationToken);
+        }
+
+        private ManageEnvironmentVariableTool.EnvVarAdvancedInput? ParseEnvVarAdvancedInput(McpPayload p, out CallToolResult? error)
+        {
+            error = null;
+            var hasIsRequired = p.HasKey("is_required");
+            var hasHint = p.HasKey("hint");
+            var hasLearnMoreUrl = p.HasKey("learn_more_url");
+            var hasInputControlConfig = p.HasKey("input_control_config");
+            if (!hasIsRequired && !hasHint && !hasLearnMoreUrl && !hasInputControlConfig)
+                return null;
+
+            bool? isRequired = null;
+            if (hasIsRequired)
+            {
+                isRequired = p.GetNullableBool("is_required");
+                if (!isRequired.HasValue)
+                {
+                    error = Error("payload.is_required must be a boolean (true or false).");
+                    return null;
+                }
+            }
+
+            string? inputControlConfig = null;
+            if (hasInputControlConfig && p.TryGetNode("input_control_config", out var cfgNode) && cfgNode != null)
+            {
+                if (cfgNode is JsonObject cfgObj)
+                    inputControlConfig = cfgObj.ToJsonString();
+                else if (cfgNode is JsonValue cfgVal && cfgVal.TryGetValue<string>(out var cfgStr))
+                    inputControlConfig = cfgStr;
+                else
+                {
+                    error = Error("payload.input_control_config must be a JSON object, a JSON object string, or null/empty string to clear.");
+                    return null;
+                }
+            }
+
+            return new ManageEnvironmentVariableTool.EnvVarAdvancedInput
+            {
+                HasIsRequired = hasIsRequired,
+                IsRequired = isRequired,
+                HasHint = hasHint,
+                Hint = p.GetNullableString("hint"),
+                HasLearnMoreUrl = hasLearnMoreUrl,
+                LearnMoreUrl = p.GetNullableString("learn_more_url"),
+                HasInputControlConfig = hasInputControlConfig,
+                InputControlConfig = inputControlConfig
+            };
         }
     }
 }

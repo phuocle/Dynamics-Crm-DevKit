@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
@@ -47,6 +48,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("description")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Description { get; set; }
+
+        [JsonPropertyName("isRequired")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsRequired { get; set; }
+
+        [JsonPropertyName("hint")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Hint { get; set; }
+
+        [JsonPropertyName("learnMoreUrl")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LearnMoreUrl { get; set; }
+
+        [JsonPropertyName("inputControlConfig")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public JsonElement? InputControlConfig { get; set; }
 
         [JsonPropertyName("valueCleared")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
