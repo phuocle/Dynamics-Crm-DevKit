@@ -125,6 +125,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private Dictionary<string, List<ViewInfo>> viewsDict = new Dictionary<string, List<ViewInfo>>(StringComparer.OrdinalIgnoreCase);
         private List<EntityDocSummary> entitySummaries = new List<EntityDocSummary>();
         private List<string> serverCodeFiles = new List<string>();
+        private Dictionary<string, string> entityIconFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private SolutionDocsSummary solutionDocs = new SolutionDocsSummary();
         private TimeSpan userTimeZoneOffset = TimeSpan.Zero;
         private bool useAzdoMermaid;
@@ -138,6 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             public string SchemaName { get; set; }
             public string LogicalName { get; set; }
             public string FileName { get; set; }
+            public string IconRelativePath { get; set; }
             public string EntityType { get; set; }
             public string Ownership { get; set; }
             public int CustomColumnsCount { get; set; }
@@ -258,21 +260,40 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
+        internal static string BuildSolutionFilterXml(IReadOnlyList<string> solutions)
+        {
+            if (solutions == null || solutions.Count == 0)
+                return string.Empty;
+            if (solutions.Count == 1)
+                return $"<condition attribute=\"uniquename\" operator=\"eq\" value=\"{System.Security.SecurityElement.Escape(solutions[0])}\" />";
+            var values = string.Join("", solutions.Select(s => $"<value>{System.Security.SecurityElement.Escape(s)}</value>"));
+            return $"<condition attribute=\"uniquename\" operator=\"in\">{values}</condition>";
+        }
+
+        internal static string FormatSolutionsTitle(IReadOnlyList<string> solutions)
+        {
+            if (solutions == null || solutions.Count == 0) return string.Empty;
+            return string.Join(", ", solutions.Select(s => $"`{s}`"));
+        }
+
         internal static void Run(
             IOrganizationService service,
             string folder,
-            string solution,
+            string solutionsInput,
             string timeZone,
             string wikiFormat = "github",
             string codeFolders = null,
             string devOps = null,
             string org = null,
-            string project = null,
-            bool cleanOrphans = false)
+            string project = null)
         {
             if (!Path.IsPathRooted(folder))
                 folder = Path.GetFullPath(folder);
             Directory.CreateDirectory(folder);
+
+            var solutions = Commands.ToolDocCommand.ParseSolutions(solutionsInput);
+            if (solutions.Count == 0 && !string.IsNullOrWhiteSpace(solutionsInput))
+                solutions.Add(solutionsInput.Trim());
 
             var generatedCodeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrWhiteSpace(codeFolders))
@@ -293,17 +314,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             {
                 useAzdoMermaid = string.Equals(wikiFormat?.Trim(), "azdo", StringComparison.OrdinalIgnoreCase)
             };
-            instance.Generate(service, folder, solution, timeZone, generatedCodeFiles, !string.IsNullOrWhiteSpace(codeFolders), cleanOrphans);
+            instance.Generate(service, folder, solutions, timeZone, generatedCodeFiles, !string.IsNullOrWhiteSpace(codeFolders));
         }
 
         private void Generate(
             IOrganizationService service,
             string folder,
-            string solution,
+            IReadOnlyList<string> solutions,
             string timeZone,
             HashSet<string> generatedCodeFiles,
-            bool codeFoldersProvided,
-            bool cleanOrphans)
+            bool codeFoldersProvided)
         {
             userTimeZoneOffset = ResolveTimeZoneOffset(timeZone, service);
             var tzSign = userTimeZoneOffset >= TimeSpan.Zero ? "+" : "";
@@ -316,11 +336,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 primaryEntity: null,
                 entityLoader: entityName => metadataDict.TryGetValue(entityName.ToLowerInvariant(), out var found) ? found : null);
 
-            entities = GetEntityBySolution(solution, service);
-            SolutionOptionSets = GetOptionSetsBySolution(solution, service);
+            entities = GetEntityBySolutions(solutions, service);
+            SolutionOptionSets = GetOptionSetsBySolutions(solutions, service);
             businessRulesDict = GetBusinessRules(service, labelResolver);
             formsDict = GetForms(service);
             viewsDict = GetViews(service);
+            entityIconFiles = ExportEntityIcons(service, folder, entities, metadataDict);
 
             var expectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -347,7 +368,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             foreach (var sc in serverCodeFiles)
                 expectedFiles.Add(sc);
 
-            SpectreLog.ActionWithLevel0("Solution", $"{solution} ({entities.Count} entities)");
+            SpectreLog.ActionWithLevel0("Solutions", $"{string.Join(", ", solutions)} ({entities.Count} entities)");
 
             foreach (var entity in entities)
             {
@@ -368,7 +389,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             solutionDocs = TaskDocumentSolutionDocs.GenerateAll(
                 service,
                 folder,
-                solution,
+                solutions,
                 entities,
                 metadataDict,
                 GetToolName(),
@@ -380,16 +401,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             foreach (var docFile in solutionDocs.GeneratedFiles)
                 expectedFiles.Add(docFile);
 
-            DocumentIndex(Path.Combine(folder, "README.md"), solution);
+            DocumentIndex(Path.Combine(folder, "README.md"), solutions);
             SpectreLog.ActionWithLevel1("Generated", "README.md");
 
-            var orphans = FindAndHandleOrphans(folder, expectedFiles, cleanOrphans);
-            if (orphans.Count > 0)
-            {
-                var actionLabel = cleanOrphans ? "Removed orphan" : "Orphan (use --clean to remove)";
-                foreach (var orphan in orphans)
-                    SpectreLog.ActionWithLevel1(actionLabel, orphan);
-            }
+            var orphans = CleanOrphanDocs(folder, expectedFiles, entityIconFiles.Values);
+            foreach (var orphan in orphans)
+                SpectreLog.ActionWithLevel1("Cleaned orphan", orphan);
 
             SpectreLog.ActionWithLevel0("Done", folder);
         }
@@ -399,8 +416,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             try
             {
                 if (!File.Exists(filePath)) return false;
-                var firstLine = File.ReadLines(filePath).FirstOrDefault() ?? string.Empty;
-                if (firstLine.Trim().Equals("# Document Methods", StringComparison.OrdinalIgnoreCase))
+                var lines = File.ReadLines(filePath).Take(3).ToList();
+                if (lines.Count > 0 && lines[0].Trim().Equals("# Document Methods", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (lines.Any(l => l.IndexOf("· Assembly: `", StringComparison.OrdinalIgnoreCase) >= 0))
                     return true;
                 var text = File.ReadAllText(filePath);
                 return text.IndexOf(".Tool.DocCode", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -417,7 +436,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             {
                 if (!File.Exists(filePath)) return false;
                 var text = File.ReadAllText(filePath);
-                return text.IndexOf(">This file generated by tool ***", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                return text.IndexOf(">***This file modified on:***", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                       text.IndexOf(">This file generated by tool ***", StringComparison.OrdinalIgnoreCase) >= 0 ||
                        text.IndexOf(">Generated by tool", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch
@@ -426,10 +446,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        internal static List<string> FindAndHandleOrphans(string folder, HashSet<string> expectedFiles, bool cleanOrphans)
+        internal static List<string> CleanOrphanDocs(string folder, HashSet<string> expectedFiles, IEnumerable<string> expectedIconRelPaths = null)
         {
-            var orphans = new List<string>();
-            if (!Directory.Exists(folder)) return orphans;
+            var removed = new List<string>();
+            if (!Directory.Exists(folder)) return removed;
 
             foreach (var path in Directory.GetFiles(folder, "*.md", SearchOption.TopDirectoryOnly)
                 .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
@@ -440,16 +460,46 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 if (!IsDevKitGeneratedDocFile(path))
                     continue;
 
-                orphans.Add(fileName);
-                if (cleanOrphans)
+                try
                 {
-                    try { File.Delete(path); } catch { /* best-effort cleanup */ }
+                    File.Delete(path);
+                    removed.Add(fileName);
+                }
+                catch { /* best-effort cleanup */ }
+            }
+
+            // Also clean stale entity icons inside icons/ that are no longer referenced
+            var iconsDir = Path.Combine(folder, "icons");
+            if (Directory.Exists(iconsDir))
+            {
+                var expectedIcons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (expectedIconRelPaths != null)
+                {
+                    foreach (var rel in expectedIconRelPaths)
+                    {
+                        var name = Path.GetFileName(rel);
+                        if (!string.IsNullOrWhiteSpace(name)) expectedIcons.Add(name);
+                    }
+                }
+                foreach (var iconPath in Directory.GetFiles(iconsDir, "*.*", SearchOption.TopDirectoryOnly)
+                    .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase))
+                {
+                    var iconName = Path.GetFileName(iconPath);
+                    if (string.IsNullOrWhiteSpace(iconName) || expectedIcons.Contains(iconName))
+                        continue;
+                    try
+                    {
+                        File.Delete(iconPath);
+                        removed.Add($"icons/{iconName}");
+                    }
+                    catch { /* best-effort icon cleanup */ }
                 }
             }
-            return orphans;
+
+            return removed;
         }
 
-        private void DocumentIndex(string file, string solutionName)
+        private void DocumentIndex(string file, IReadOnlyList<string> solutions)
         {
             var tzSign = userTimeZoneOffset >= TimeSpan.Zero ? "+" : "";
             var tzText = $"UTC{tzSign}{userTimeZoneOffset.Hours:D2}:{userTimeZoneOffset.Minutes:D2}";
@@ -459,7 +509,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 .ToList();
 
             var sb = new StringBuilder();
-            sb.Append($"# Solution Documentation — `{solutionName}`{NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Solution Documentation — {FormatSolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
             var metaStats = new List<string>
             {
                 $"**Entities:** {orderedEntities.Count}",
@@ -473,27 +523,62 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 metaStats.Add($"**Security Roles:** {solutionDocs.SecurityRolesCount}");
             if (solutionDocs.CustomApisCount > 0)
                 metaStats.Add($"**Custom APIs:** {solutionDocs.CustomApisCount}");
+            if (solutionDocs.AppsCount > 0)
+                metaStats.Add($"**Apps:** {solutionDocs.AppsCount}");
+            if (solutionDocs.WebResourcesCount > 0)
+                metaStats.Add($"**Web Resources:** {solutionDocs.WebResourcesCount}");
+            if (solutionDocs.PluginStepsCount > 0 || solutionDocs.PluginAssembliesCount > 0)
+                metaStats.Add($"**Plugin Steps:** {solutionDocs.PluginStepsCount}");
+            if (solutionDocs.TotalReportsAndDashboardsCount > 0)
+                metaStats.Add($"**Reports/Dashboards:** {solutionDocs.TotalReportsAndDashboardsCount}");
+            if (solutionDocs.FieldSecurityProfilesCount > 0)
+                metaStats.Add($"**Field Security:** {solutionDocs.FieldSecurityProfilesCount}");
+            if (solutionDocs.ConnectionReferencesCount > 0)
+                metaStats.Add($"**Connection Refs:** {solutionDocs.ConnectionReferencesCount}");
             metaStats.Add($"**Server-Side Assemblies:** {serverCodeFiles.Count}");
             metaStats.Add($"**Timezone:** {tzText}");
             sb.Append($"> {string.Join(" · ", metaStats)}{NEW_LINE}{NEW_LINE}");
 
             sb.Append($"## Quick Navigation{NEW_LINE}");
-            var navLinks = new List<string>
+            var solutionNavItems = new List<(string Label, string File)>
             {
-                "[Entity Relationship Diagram](Erd.md)",
-                "[Global OptionSets](GlobalOptionSet.md)"
+                ("Entity Relationship Diagram", "Erd.md"),
+                ("Global OptionSets", "GlobalOptionSet.md")
             };
+            if (solutionDocs.AppsCount > 0)
+                solutionNavItems.Add(($"Apps ({solutionDocs.AppsCount})", TaskDocumentSolutionDocs.AppsFileName));
             if (solutionDocs.TotalAutomationsCount > 0)
-                navLinks.Add($"[Automations ({solutionDocs.TotalAutomationsCount})]({TaskDocumentSolutionDocs.AutomationsFileName})");
-            if (solutionDocs.EnvironmentVariablesCount > 0)
-                navLinks.Add($"[Environment Variables ({solutionDocs.EnvironmentVariablesCount})]({TaskDocumentSolutionDocs.EnvironmentVariablesFileName})");
-            if (solutionDocs.SecurityRolesCount > 0)
-                navLinks.Add($"[Security Roles ({solutionDocs.SecurityRolesCount})]({TaskDocumentSolutionDocs.SecurityRolesFileName})");
+                solutionNavItems.Add(($"Automations ({solutionDocs.TotalAutomationsCount})", TaskDocumentSolutionDocs.AutomationsFileName));
+            if (solutionDocs.ConnectionReferencesCount > 0)
+                solutionNavItems.Add(($"Connection References ({solutionDocs.ConnectionReferencesCount})", TaskDocumentSolutionDocs.ConnectionReferencesFileName));
             if (solutionDocs.CustomApisCount > 0)
-                navLinks.Add($"[Custom APIs ({solutionDocs.CustomApisCount})]({TaskDocumentSolutionDocs.CustomApisFileName})");
-            foreach (var sc in serverCodeFiles)
-                navLinks.Add($"[{Path.GetFileNameWithoutExtension(sc)}]({sc})");
-            sb.Append($"> {string.Join(" · ", navLinks)}{NEW_LINE}{NEW_LINE}");
+                solutionNavItems.Add(($"Custom APIs ({solutionDocs.CustomApisCount})", TaskDocumentSolutionDocs.CustomApisFileName));
+            if (solutionDocs.EnvironmentVariablesCount > 0)
+                solutionNavItems.Add(($"Environment Variables ({solutionDocs.EnvironmentVariablesCount})", TaskDocumentSolutionDocs.EnvironmentVariablesFileName));
+            if (solutionDocs.FieldSecurityProfilesCount > 0)
+                solutionNavItems.Add(($"Field Security ({solutionDocs.FieldSecurityProfilesCount})", TaskDocumentSolutionDocs.FieldSecurityProfilesFileName));
+            if (solutionDocs.PluginStepsCount > 0 || solutionDocs.PluginAssembliesCount > 0)
+                solutionNavItems.Add(($"Plugin Steps ({solutionDocs.PluginStepsCount})", TaskDocumentSolutionDocs.PluginStepsFileName));
+            if (solutionDocs.TotalReportsAndDashboardsCount > 0)
+                solutionNavItems.Add(($"Reports & Dashboards ({solutionDocs.TotalReportsAndDashboardsCount})", TaskDocumentSolutionDocs.ReportsAndDashboardsFileName));
+            if (solutionDocs.SecurityRolesCount > 0)
+                solutionNavItems.Add(($"Security Roles ({solutionDocs.SecurityRolesCount})", TaskDocumentSolutionDocs.SecurityRolesFileName));
+            if (solutionDocs.WebResourcesCount > 0)
+                solutionNavItems.Add(($"Web Resources ({solutionDocs.WebResourcesCount})", TaskDocumentSolutionDocs.WebResourcesFileName));
+
+            var orderedSolutionLinks = solutionNavItems
+                .OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase)
+                .Select(x => $"[{x.Label}]({x.File})");
+            sb.Append($"- **Solution:** {string.Join(" · ", orderedSolutionLinks)}{NEW_LINE}");
+
+            if (serverCodeFiles.Count > 0)
+            {
+                var orderedServerLinks = serverCodeFiles
+                    .OrderBy(sc => Path.GetFileNameWithoutExtension(sc), StringComparer.OrdinalIgnoreCase)
+                    .Select(sc => $"[{Path.GetFileNameWithoutExtension(sc)}]({sc})");
+                sb.Append($"- **Server Code:** {string.Join(" · ", orderedServerLinks)}{NEW_LINE}");
+            }
+            sb.Append(NEW_LINE);
 
             sb.Append($"## Entities Summary ({orderedEntities.Count}){NEW_LINE}");
             sb.Append($"|**#**|**Entity**|**Schema**|**Type**|**Ownership**|**Custom Cols**|**BR**|**Calculated**|**Rollup**|**Power Fx**|**Forms**|**Views**|**Server Code**|{NEW_LINE}");
@@ -501,11 +586,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             for (var idx = 0; idx < orderedEntities.Count; idx++)
             {
                 var e = orderedEntities[idx];
-                sb.Append($"|{idx + 1}|[{e.DisplayName}]({e.FileName})|`{e.SchemaName}`|`{e.EntityType}`|`{e.Ownership}`|{e.CustomColumnsCount}|{e.BusinessRulesCount}|{e.CalculatedCount}|{e.RollupCount}|{e.PowerFxCount}|{e.FormsCount}|{e.ViewsCount}|{e.ServerCodeCount}|{NEW_LINE}");
+                var iconHtml = !string.IsNullOrWhiteSpace(e.IconRelativePath)
+                    ? $"<img src=\"{e.IconRelativePath}\" width=\"18\" height=\"18\" alt=\"\" /> "
+                    : string.Empty;
+                sb.Append($"|{idx + 1}|{iconHtml}[{e.DisplayName}]({e.FileName})|`{e.SchemaName}`|`{e.EntityType}`|`{e.Ownership}`|{e.CustomColumnsCount}|{e.BusinessRulesCount}|{e.CalculatedCount}|{e.RollupCount}|{e.PowerFxCount}|{e.FormsCount}|{e.ViewsCount}|{e.ServerCodeCount}|{NEW_LINE}");
             }
             sb.Append(NEW_LINE);
 
-            sb.Append($"## Business Logic Index{NEW_LINE}");
             var brEntities = orderedEntities.Where(e => e.BusinessRulesCount > 0).ToList();
             var calcEntities = orderedEntities.Where(e => e.CalculatedCount > 0).ToList();
             var rollupEntities = orderedEntities.Where(e => e.RollupCount > 0).ToList();
@@ -516,12 +603,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var totalRollup = rollupEntities.Sum(e => e.RollupCount);
             var totalFx = fxEntities.Sum(e => e.PowerFxCount);
 
-            if (totalBr == 0 && totalCalc == 0 && totalRollup == 0 && totalFx == 0)
+            if (totalBr > 0 || totalCalc > 0 || totalRollup > 0 || totalFx > 0)
             {
-                sb.Append($"> *No declarative business logic (Business Rules / Calculated / Rollup / Power Fx) found*{NEW_LINE}");
-            }
-            else
-            {
+                sb.Append($"## Business Logic Index{NEW_LINE}");
                 if (totalBr > 0)
                     sb.Append($"- **Business Rules ({totalBr}):** {string.Join(" · ", brEntities.Select(e => $"[{e.DisplayName} ({e.BusinessRulesCount})]({e.FileName}#business-rules)"))}{NEW_LINE}");
                 if (totalCalc > 0)
@@ -532,19 +616,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append($"- **Power Fx Columns ({totalFx}):** {string.Join(" · ", fxEntities.Select(e => $"[{e.DisplayName} ({e.PowerFxCount})]({e.FileName}#power-fx-columns)"))}{NEW_LINE}");
             }
 
-            sb.Append($"{NEW_LINE}---{NEW_LINE}>This file generated by tool ***{GetToolName()}***{NEW_LINE}");
-            sb.Append($"---{NEW_LINE}");
+            sb.Append($"{NEW_LINE}---{NEW_LINE}");
             var wikiResult = sb.ToString();
-            if (!IsTheSame(file, wikiResult, out var lastLine))
+            if (!IsTheSame(file, wikiResult, out _))
             {
                 wikiResult += $">***This file modified on:*** ";
                 wikiResult += $"```{DateTime.Now.ToString("yyyy-MMM-dd HH:mm:ss")}```";
+                File.WriteAllText(file, wikiResult, Encoding.UTF8);
             }
-            else
-            {
-                wikiResult += lastLine;
-            }
-            File.WriteAllText(file, wikiResult, Encoding.UTF8);
         }
 
         private void DocumentErd(string file, EntityMetadata[] entityMetadatas)
@@ -608,19 +687,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
 
             sb.Append($"{MermaidClose}{NEW_LINE}");
-            sb.Append($"{NEW_LINE}---{NEW_LINE}>This file generated by tool ***{GetToolName()}***{NEW_LINE}");
-            sb.Append($"---{NEW_LINE}");
+            sb.Append($"{NEW_LINE}---{NEW_LINE}");
             var wikiResult = sb.ToString();
-            if (!IsTheSame(file, wikiResult, out var lastLine))
+            if (!IsTheSame(file, wikiResult, out _))
             {
                 wikiResult += $">***This file modified on:*** ";
                 wikiResult += $"```{DateTime.Now.ToString("yyyy-MMM-dd HH:mm:ss")}```";
+                File.WriteAllText(file, wikiResult, Encoding.UTF8);
             }
-            else
-            {
-                wikiResult += lastLine;
-            }
-            File.WriteAllText(file, wikiResult, Encoding.UTF8);
         }
 
         private void DocumentGlobalOptionSet(string file)
@@ -631,26 +705,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             foreach (var attribute in GlobalOptionSet.OrderBy(x => x.OptionSet.Name, StringComparer.OrdinalIgnoreCase))
             {
                 var optionset = (EnumAttributeMetadata)attribute;
+                var optCount = optionset.OptionSet.Options.Count;
                 sb.Append($"## {optionset.OptionSet.Name}{NEW_LINE}");
+                sb.Append($"<details><summary>{optionset.OptionSet.Name} ({optCount})</summary>{NEW_LINE}{NEW_LINE}");
                 if (GlobalOptionSetUsage.TryGetValue(optionset.OptionSet.Name, out var usedBy) && usedBy.Count > 0)
                     sb.Append($"> **Used by:** {string.Join(", ", usedBy.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))}{NEW_LINE}{NEW_LINE}");
                 foreach (var item in optionset.OptionSet.Options.OrderBy(x => x.Label.ToWikiString(), StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Value))
                     sb.Append($"  * {item.Label.ToWikiString()} [{item.Value}]{NEW_LINE}");
-                sb.Append($"{NEW_LINE}");
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
-            sb.Append($"{NEW_LINE}---{NEW_LINE}>This file generated by tool ***{GetToolName()}***{NEW_LINE}");
             sb.Append($"---{NEW_LINE}");
             var wiki = sb.ToString();
-            if (!IsTheSame(file, wiki, out var lastLine))
+            if (!IsTheSame(file, wiki, out _))
             {
                 wiki += $">***This file modified on:*** ";
                 wiki += $"```{DateTime.Now.ToString("yyyy-MMM-dd HH:mm:ss")}```";
+                File.WriteAllText(file, wiki, Encoding.UTF8);
             }
-            else
-            {
-                wiki += lastLine;
-            }
-            File.WriteAllText(file, wiki, Encoding.UTF8);
         }
 
         private void CreateDocumentFile(string entityName, string file, EntityMetadata[] entityMetadatas)
@@ -688,7 +759,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var (allServerLines, serverCodeClassCount) = CollectServerSideCode(entity, file);
 
-            sb.Append($"# {displayName} - {entity.SchemaName} - {entity.LogicalName}{NEW_LINE}");
+            entityIconFiles.TryGetValue(entity.LogicalName, out var iconRelPath);
+            var h1Icon = !string.IsNullOrWhiteSpace(iconRelPath)
+                ? $"<img src=\"{iconRelPath}\" width=\"28\" height=\"28\" alt=\"\" /> "
+                : string.Empty;
+
+            sb.Append($"# {h1Icon}{displayName} - {entity.SchemaName} - {entity.LogicalName}{NEW_LINE}");
             var description = entity.Description.ToWikiString();
             if (string.IsNullOrWhiteSpace(description))
                 sb.Append($"> *No description provided*{NEW_LINE}");
@@ -696,11 +772,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 sb.Append($">{description}{NEW_LINE}");
             sb.Append(NEW_LINE);
 
-            // Compact 2-line Navigation Bar (standard Markdown)
+            // Compact 2-line Navigation Bar (all 13 sections always present)
             sb.Append($"- **Schema:** [← Index](README.md) · [Settings](#settings) · [Diagram](#entity-diagram) · [Custom ({customColumns.Count})](#custom-columns) · [System ({systemColumns.Count})](#system-columns) · [Keys ({keysList.Count})](#keys) · [Relationships ({totalRelationships})](#relationships){NEW_LINE}");
             sb.Append($"- **UI & Logic:** [Forms ({formsCount})](#forms) · [Views ({viewsCount})](#views) · [Business Rules ({rulesCount})](#business-rules) · [Calculated ({calculatedColumns.Count})](#calculated-columns) · [Rollup ({rollupColumns.Count})](#rollup-columns) · [Power Fx ({powerFxColumns.Count})](#power-fx-columns) · [Server Code ({serverCodeClassCount})](#server-side-code){NEW_LINE}");
             sb.Append(NEW_LINE);
 
+            // 1. Settings (always visible)
             sb.Append($"## Settings{NEW_LINE}");
             sb.Append($"|**Setting**|**Value**|**Setting**|**Value**{NEW_LINE}");
             sb.Append($"|:-|:-|:-|:-{NEW_LINE}");
@@ -709,10 +786,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"|Ownership|**```{entity.GetOwnershipTypeName()}```**|Entity Type|**```{entity.GetEntityTypeName()}```**{NEW_LINE}");
             sb.Append($"|Created On|**```{entity.CreatedOn.Value.ToWikiString()}```**| | {NEW_LINE}");
             sb.Append(NEW_LINE);
-
             sb.Append($"{entity.IsActivity.ToWikiBooleanString()}Activity {entity.IsAuditEnabled.ToWikiBooleanString()}Auditing {entity.IsActivityParty.ToWikiBooleanString()}Regarding {entity.IsQuickCreateEnabled.ToWikiBooleanString()}Quick Create {entity.IsBusinessProcessEnabled?.ToWikiBooleanString()}Process {entity.HasNotes.ToWikiBooleanString()}Notes {entity.HasEmailAddresses.ToWikiBooleanString()}OOB Email {entity.IsDocumentManagementEnabled.ToWikiBooleanString()}Documents {entity.IsDuplicateDetectionEnabled.ToWikiBooleanString()}Duplicate {entity.IsReadOnlyInMobileClient.ToWikiBooleanString()}Read-Only {entity.ChangeTrackingEnabled.ToWikiBooleanString()} Tracking {entity.IsElasticEntity().ToWikiBooleanString()}Elastic {entity.IsVirtualEntity().ToWikiBooleanString()}Virtual{NEW_LINE}");
             sb.Append(NEW_LINE);
 
+            // 2. Entity Diagram (always visible)
             sb.Append($"## Entity Diagram{NEW_LINE}");
             sb.Append($"{MermaidOpen}{NEW_LINE}");
             sb.Append($"classDiagram{NEW_LINE}");
@@ -723,38 +800,56 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             AppendErdEdges(sb, entity, entity.SchemaName, metadataDict, miniLookups, solutionEntitySet);
             sb.Append($"{MermaidClose}{NEW_LINE}{NEW_LINE}");
 
-            sb.Append($"## Custom Columns{NEW_LINE}");
-            sb.Append($"|**#**|**Logical Name**|**Schema Name**|**Display Name**|**Type**|**Field Type**|**Required**|**Searchable**|**Audit**|**Description**|**Created On**{NEW_LINE}");
-            sb.Append($"|:-:|:-|:-|:-|:-|:-|:-:|:-:|:-:|:-|:-{NEW_LINE}");
+            // 3. Custom Columns (always visible)
             var i = 1;
-            foreach (var attribute in customColumns)
+            sb.Append($"## Custom Columns{NEW_LINE}");
+            if (customColumns.Count > 0)
             {
-                AddGlobalOptionSets(attribute, entityName);
-                sb.Append(FormatColumnRow(attribute, i) + NEW_LINE);
-                i++;
+                sb.Append($"|**#**|**Logical Name**|**Schema Name**|**Display Name**|**Type**|**Field Type**|**Required**|**Searchable**|**Audit**|**Description**|**Created On**{NEW_LINE}");
+                sb.Append($"|:-:|:-|:-|:-|:-|:-|:-:|:-:|:-:|:-|:-{NEW_LINE}");
+                i = 1;
+                foreach (var attribute in customColumns)
+                {
+                    AddGlobalOptionSets(attribute, entityName);
+                    sb.Append(FormatColumnRow(attribute, i) + NEW_LINE);
+                    i++;
+                }
+                sb.Append($"{NEW_LINE}> **Total: {customColumns.Count} custom columns**{NEW_LINE}{NEW_LINE}");
             }
-            sb.Append($"{NEW_LINE}> **Total: {customColumns.Count} custom columns**{NEW_LINE}");
-
-            sb.Append(NEW_LINE);
-            sb.Append($"## System Columns{NEW_LINE}");
-            sb.Append($"<details><summary>Show System Columns ({systemColumns.Count})</summary>{NEW_LINE}{NEW_LINE}");
-            sb.Append($"|**#**|**Logical Name**|**Schema Name**|**Display Name**|**Type**|**Field Type**|**Required**|**Searchable**|**Audit**|**Description**|**Created On**{NEW_LINE}");
-            sb.Append($"|:-:|:-|:-|:-|:-|:-|:-:|:-:|:-:|:-|:-{NEW_LINE}");
-            i = 1;
-            foreach (var attribute in systemColumns)
+            else
             {
-                AddGlobalOptionSets(attribute, entityName);
-                sb.Append(FormatColumnRow(attribute, i) + NEW_LINE);
-                i++;
+                sb.Append($"> *No custom columns*{NEW_LINE}{NEW_LINE}");
+            }
+
+            // 4. System Columns (always collapsed)
+            sb.Append($"## System Columns{NEW_LINE}");
+            sb.Append($"<details><summary>System Columns ({systemColumns.Count})</summary>{NEW_LINE}{NEW_LINE}");
+            if (systemColumns.Count > 0)
+            {
+                sb.Append($"|**#**|**Logical Name**|**Schema Name**|**Display Name**|**Type**|**Field Type**|**Required**|**Searchable**|**Audit**|**Description**|**Created On**{NEW_LINE}");
+                sb.Append($"|:-:|:-|:-|:-|:-|:-|:-:|:-:|:-:|:-|:-{NEW_LINE}");
+                i = 1;
+                foreach (var attribute in systemColumns)
+                {
+                    AddGlobalOptionSets(attribute, entityName);
+                    sb.Append(FormatColumnRow(attribute, i) + NEW_LINE);
+                    i++;
+                }
+            }
+            else
+            {
+                sb.Append($"> *No system columns*{NEW_LINE}");
             }
             sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
-            i = 1;
+            // 5. Keys (always collapsed)
             sb.Append($"## Keys{NEW_LINE}");
+            sb.Append($"<details><summary>Keys ({keysList.Count})</summary>{NEW_LINE}{NEW_LINE}");
             if (keysList.Any())
             {
                 sb.Append($"|**#**|**Display Name**|**Logical Name**|**Columns**|**Status**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-{NEW_LINE}");
+                i = 1;
                 foreach (var key in keysList)
                 {
                     var line = $"|{i}|{key.DisplayName.ToWikiString()}|{ConvertToFixed25(key.LogicalName)}|{string.Join(",", key.KeyAttributes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))}|```{key.EntityKeyIndexStatus.ToString()}```";
@@ -766,76 +861,69 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             {
                 sb.Append($"> *No keys*{NEW_LINE}");
             }
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
-            sb.Append(NEW_LINE);
+            // 6. Relationships (always collapsed)
             sb.Append($"## Relationships{NEW_LINE}");
+            sb.Append($"<details><summary>Relationships ({totalRelationships})</summary>{NEW_LINE}{NEW_LINE}");
             if (totalRelationships > 0)
             {
-                sb.Append($"<details><summary>Show Relationships ({totalRelationships})</summary>{NEW_LINE}{NEW_LINE}");
-                sb.Append($"### 1-N{NEW_LINE}");
-                i = 1;
                 if (oneToMany.Any())
                 {
+                    sb.Append($"### 1-N ({oneToMany.Count}){NEW_LINE}");
                     sb.Append($"|**#**|**1**|**N**|**Schema Name**{NEW_LINE}");
                     sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    i = 1;
                     foreach (var relationship in oneToMany)
                     {
                         var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
                         sb.Append(line + NEW_LINE);
                         i++;
                     }
-                }
-                else
-                {
-                    sb.Append($"> *No 1-N relationships*{NEW_LINE}");
+                    sb.Append(NEW_LINE);
                 }
 
-                sb.Append($"{NEW_LINE}### N-1{NEW_LINE}");
-                i = 1;
                 if (manyToOne.Any())
                 {
+                    sb.Append($"### N-1 ({manyToOne.Count}){NEW_LINE}");
                     sb.Append($"|**#**|**N**|**1**|**Schema Name**{NEW_LINE}");
                     sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    i = 1;
                     foreach (var relationship in manyToOne)
                     {
                         var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
                         sb.Append(line + NEW_LINE);
                         i++;
                     }
-                }
-                else
-                {
-                    sb.Append($"> *No N-1 relationships*{NEW_LINE}");
+                    sb.Append(NEW_LINE);
                 }
 
-                sb.Append($"{NEW_LINE}### N-N{NEW_LINE}");
-                i = 1;
                 if (manyToMany.Any())
                 {
+                    sb.Append($"### N-N ({manyToMany.Count}){NEW_LINE}");
                     sb.Append($"|**#**|**N**|**N**|**Schema Name**{NEW_LINE}");
                     sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    i = 1;
                     foreach (var relationship in manyToMany)
                     {
                         var line = $"|{i}|{EntityWikiLink(relationship.Entity1LogicalName)}.{relationship.Entity1IntersectAttribute}|{EntityWikiLink(relationship.Entity2LogicalName)}.{relationship.Entity2IntersectAttribute}|{relationship.SchemaName}";
                         sb.Append(line + NEW_LINE);
                         i++;
                     }
+                    sb.Append(NEW_LINE);
                 }
-                else
-                {
-                    sb.Append($"> *No N-N relationships*{NEW_LINE}");
-                }
-                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No relationships*{NEW_LINE}{NEW_LINE}");
             }
+            sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
 
+            // 7. Forms (always collapsed)
             sb.Append($"## Forms{NEW_LINE}");
+            sb.Append($"<details><summary>Forms ({formsCount})</summary>{NEW_LINE}{NEW_LINE}");
             if (forms != null && forms.Count > 0)
             {
-                sb.Append($"<details><summary>Show Forms ({forms.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Form Type**|**Description**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
                 var fIdx = 1;
@@ -844,18 +932,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append($"|{fIdx}|{form.Name}|```{form.FormType}```|{form.Description}{NEW_LINE}");
                     fIdx++;
                 }
-                sb.Append($"{NEW_LINE}</details>{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No forms*{NEW_LINE}");
             }
-            sb.Append(NEW_LINE);
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
+            // 8. Views (always collapsed)
             sb.Append($"## Views{NEW_LINE}");
+            sb.Append($"<details><summary>Views ({viewsCount})</summary>{NEW_LINE}{NEW_LINE}");
             if (views != null && views.Count > 0)
             {
-                sb.Append($"<details><summary>Show Views ({views.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Default**|**Description**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-:|:-{NEW_LINE}");
                 var vIdx = 1;
@@ -864,17 +952,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append($"|{vIdx}|{view.Name}|{view.IsDefault.ToWikiBooleanString()}|{view.Description}{NEW_LINE}");
                     vIdx++;
                 }
-                sb.Append($"{NEW_LINE}</details>{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No views*{NEW_LINE}");
             }
-            sb.Append(NEW_LINE);
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
-            // 4 dedicated Logic sections matching the 4 DSL engines (default collapsed)
-            sb.Append($"## Business Rules{NEW_LINE}");
+            // 9. Business Rules (always collapsed)
             var orderedRuleNames = new List<string>();
+            sb.Append($"## Business Rules{NEW_LINE}");
+            sb.Append($"<details><summary>Business Rules ({rulesCount})</summary>{NEW_LINE}{NEW_LINE}");
             if (rules != null && rules.Count > 0)
             {
                 var orderedRules = rules
@@ -885,7 +973,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     .ToList();
                 orderedRuleNames = orderedRules.Select(r => r.Name).ToList();
 
-                sb.Append($"<details><summary>Show Business Rules ({orderedRules.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Scope**|**Status**|**Description**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|{NEW_LINE}");
                 var brIdx = 1;
@@ -903,13 +990,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append(rule.RuleText.Replace("\r\n", "\n").Replace("\n", NEW_LINE));
                     sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}");
                 }
-                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No business rules*{NEW_LINE}{NEW_LINE}");
             }
+            sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
 
+            // 10. Calculated Columns (always collapsed)
             AppendFormulaSection(
                 sb,
                 "Calculated Columns",
@@ -924,6 +1012,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         : string.Empty;
                 });
 
+            // 11. Rollup Columns (always collapsed)
             AppendFormulaSection(
                 sb,
                 "Rollup Columns",
@@ -938,6 +1027,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         : string.Empty;
                 });
 
+            // 12. Power Fx Columns (always collapsed)
             AppendFormulaSection(
                 sb,
                 "Power Fx Columns",
@@ -946,18 +1036,19 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 powerFxColumns,
                 attr => PowerFxFormulaFormatter.Format(FormulaColumnSpec.ReadDefinition(attr), labelResolver, entity.LogicalName));
 
+            // 13. Server-Side Code (always collapsed)
             sb.Append($"## Server-Side Code{NEW_LINE}");
+            sb.Append($"<details><summary>Server-Side Code ({serverCodeClassCount})</summary>{NEW_LINE}{NEW_LINE}");
             if (allServerLines.Count > 0)
             {
-                sb.Append($"<details><summary>Show Server-Side Code ({serverCodeClassCount})</summary>{NEW_LINE}{NEW_LINE}");
                 foreach (var l in allServerLines)
                     sb.Append(l + NEW_LINE);
-                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No server-side code registered*{NEW_LINE}");
             }
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
             entitySummaries.Add(new EntityDocSummary
             {
@@ -965,6 +1056,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 SchemaName = entity.SchemaName,
                 LogicalName = entity.LogicalName,
                 FileName = Path.GetFileName(file),
+                IconRelativePath = iconRelPath,
                 EntityType = entity.GetEntitySummaryType(),
                 Ownership = entity.GetShortOwnershipName(),
                 CustomColumnsCount = customColumns.Count,
@@ -980,21 +1072,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             sb.Append($"---{NEW_LINE}");
             sb.Append($">Latest entity: ***{entity.LogicalName}*** modified on: ***{entity.ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}{NEW_LINE}");
-            sb.Append($"{NEW_LINE}");
-            sb.Append($">Latest field: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().LogicalName}*** modified on: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}");
-            sb.Append($"{NEW_LINE}{NEW_LINE}>This file generated by tool ***{GetToolName()}***{NEW_LINE}");
-            sb.Append($"{NEW_LINE}");
+            sb.Append($">Latest field: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().LogicalName}*** modified on: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}{NEW_LINE}");
             var wiki = sb.ToString();
-            if (!IsTheSame(file, wiki, out var lastLine))
+            if (!IsTheSame(file, wiki, out _))
             {
                 wiki += $">***This file modified on:*** ";
                 wiki += $"```{DateTime.Now.ToString("yyyy-MMM-dd HH:mm:ss")}```";
+                File.WriteAllText(file, wiki, Encoding.UTF8);
             }
-            else
-            {
-                wiki += lastLine;
-            }
-            File.WriteAllText(file, wiki, Encoding.UTF8);
         }
 
         private string FormatColumnRow(AttributeMetadata attribute, int index)
@@ -1198,9 +1283,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             Func<AttributeMetadata, string> resolveDsl)
         {
             sb.Append($"## {title}{NEW_LINE}");
+            sb.Append($"<details><summary>{title} ({columns.Count})</summary>{NEW_LINE}{NEW_LINE}");
             if (columns.Any())
             {
-                sb.Append($"<details><summary>Show {title} ({columns.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Logical Name**|**Display Name**|**Type**|**Dependencies**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|{NEW_LINE}");
                 var dslEntries = new List<(string LogicalName, string DisplayName, string Dsl)>();
@@ -1233,12 +1318,141 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}");
                     }
                 }
-                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
                 sb.Append($"> *No {emptyLabel}*{NEW_LINE}{NEW_LINE}");
             }
+            sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
+        }
+
+        private const string DefaultSystemIconSvg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#3b82f6\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><line x1=\"3\" y1=\"9\" x2=\"21\" y2=\"9\"/><line x1=\"9\" y1=\"9\" x2=\"9\" y2=\"20\"/></svg>";
+
+        private const string DefaultCustomIconSvg =
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#64748b\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z\"/></svg>";
+
+        private static Dictionary<string, string> ExportEntityIcons(
+            IOrganizationService service,
+            string folder,
+            List<string> solutionEntities,
+            Dictionary<string, EntityMetadata> metadataDict)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (solutionEntities == null || metadataDict == null)
+                return result;
+
+            var iconsDir = Path.Combine(folder, "icons");
+            try
+            {
+                // Map icon webresource name -> list of entity logical names using it
+                var iconNameToEntities = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ent in solutionEntities)
+                {
+                    if (!metadataDict.TryGetValue(ent.ToLowerInvariant(), out var meta)) continue;
+                    if (meta.IsIntersect ?? false) continue;
+                    var iconName = !string.IsNullOrWhiteSpace(meta.IconVectorName) ? meta.IconVectorName
+                        : !string.IsNullOrWhiteSpace(meta.IconMediumName) ? meta.IconMediumName
+                        : !string.IsNullOrWhiteSpace(meta.IconSmallName) ? meta.IconSmallName
+                        : null;
+                    if (string.IsNullOrWhiteSpace(iconName)) continue;
+
+                    if (!iconNameToEntities.TryGetValue(iconName, out var list))
+                    {
+                        list = new List<string>();
+                        iconNameToEntities[iconName] = list;
+                    }
+                    list.Add(meta.LogicalName);
+                }
+
+                if (service != null && iconNameToEntities.Count > 0)
+                {
+                    var valuesXml = string.Join("", iconNameToEntities.Keys.Select(n => $"<value>{System.Security.SecurityElement.Escape(n)}</value>"));
+                    var fetchXml = $@"<fetch>
+  <entity name=""webresource"">
+    <attribute name=""name"" />
+    <attribute name=""webresourcetype"" />
+    <attribute name=""content"" />
+    <filter>
+      <condition attribute=""name"" operator=""in"">
+        {valuesXml}
+      </condition>
+    </filter>
+  </entity>
+</fetch>";
+                    var rows = service.RetrieveMultiple(new FetchExpression(fetchXml));
+                    foreach (var row in rows.Entities)
+                    {
+                        var name = row.GetAttributeValue<string>("name");
+                        var base64 = row.GetAttributeValue<string>("content");
+                        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(base64)) continue;
+                        if (!iconNameToEntities.TryGetValue(name, out var targetEntities)) continue;
+
+                        byte[] bytes;
+                        try { bytes = Convert.FromBase64String(base64); }
+                        catch { continue; }
+                        if (bytes.Length == 0) continue;
+
+                        var wrType = row.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 11;
+                        var ext = wrType switch
+                        {
+                            5 => ".png",
+                            6 => ".jpg",
+                            7 => ".gif",
+                            10 => ".ico",
+                            11 => ".svg",
+                            _ => Path.GetExtension(name) is { Length: > 0 } e ? e.ToLowerInvariant() : ".svg"
+                        };
+
+                        Directory.CreateDirectory(iconsDir);
+                        foreach (var logicalName in targetEntities)
+                        {
+                            var iconFileName = $"{logicalName}{ext}";
+                            var iconPath = Path.Combine(iconsDir, iconFileName);
+                            if (!File.Exists(iconPath) || !File.ReadAllBytes(iconPath).SequenceEqual(bytes))
+                                File.WriteAllBytes(iconPath, bytes);
+                            result[logicalName] = $"icons/{iconFileName}";
+                        }
+                    }
+                }
+            }
+            catch { /* best-effort custom icon export */ }
+
+            // Fallback default icons: puzzle piece for Custom entities without icon, table icon for System/OOB entities
+            var wroteDefaultSystem = false;
+            var wroteDefaultCustom = false;
+            foreach (var ent in solutionEntities)
+            {
+                if (!metadataDict.TryGetValue(ent.ToLowerInvariant(), out var meta)) continue;
+                if (meta.IsIntersect ?? false) continue;
+                if (result.ContainsKey(meta.LogicalName)) continue;
+
+                Directory.CreateDirectory(iconsDir);
+                if (meta.IsCustomEntity ?? false)
+                {
+                    if (!wroteDefaultCustom)
+                    {
+                        var path = Path.Combine(iconsDir, "_default_custom.svg");
+                        if (!File.Exists(path) || !string.Equals(File.ReadAllText(path), DefaultCustomIconSvg, StringComparison.Ordinal))
+                            File.WriteAllText(path, DefaultCustomIconSvg, Encoding.UTF8);
+                        wroteDefaultCustom = true;
+                    }
+                    result[meta.LogicalName] = "icons/_default_custom.svg";
+                }
+                else
+                {
+                    if (!wroteDefaultSystem)
+                    {
+                        var path = Path.Combine(iconsDir, "_default_system.svg");
+                        if (!File.Exists(path) || !string.Equals(File.ReadAllText(path), DefaultSystemIconSvg, StringComparison.Ordinal))
+                            File.WriteAllText(path, DefaultSystemIconSvg, Encoding.UTF8);
+                        wroteDefaultSystem = true;
+                    }
+                    result[meta.LogicalName] = "icons/_default_system.svg";
+                }
+            }
+
+            return result;
         }
 
         private static string FormatFormulaDependenciesCell(EntityMetadata entity, AttributeMetadata attr)
@@ -1377,14 +1591,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        private static List<string> GetEntityBySolution(string solutionName, IOrganizationService service)
+        private static List<string> GetEntityBySolutions(IReadOnlyList<string> solutions, IOrganizationService service)
         {
             var fetchXml = $@"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch version=""1.0"" output-format=""xml-platform"" mapping=""logical"" distinct=""true"">
   <entity name=""solutioncomponent"">
     <link-entity name=""solution"" from=""solutionid"" to=""solutionid"">
       <filter>
-        <condition attribute=""uniquename"" operator=""eq"" value=""{solutionName}"" />
+        {BuildSolutionFilterXml(solutions)}
       </filter>
     </link-entity>
     <link-entity name=""entity"" from=""entityid"" to=""objectid"" alias=""entity"">
@@ -1394,16 +1608,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
   </entity>
 </fetch>";
             var list = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rows = service.RetrieveMultiple(new FetchExpression(fetchXml));
             foreach (var row in rows.Entities)
             {
                 var entityName = row.GetAttributeValue<AliasedValue>("entity.name").Value.ToString();
-                list.Add(entityName);
+                if (!string.IsNullOrWhiteSpace(entityName) && seen.Add(entityName))
+                    list.Add(entityName);
             }
             return list;
         }
 
-        private static HashSet<string> GetOptionSetsBySolution(string solutionName, IOrganizationService service)
+        private static HashSet<string> GetOptionSetsBySolutions(IReadOnlyList<string> solutions, IOrganizationService service)
         {
             var fetchXml = $@"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch>
@@ -1413,7 +1629,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     </filter>
     <link-entity name=""solution"" from=""solutionid"" to=""solutionid"">
       <filter>
-        <condition attribute=""uniquename"" operator=""eq"" value=""{solutionName}"" />
+        {BuildSolutionFilterXml(solutions)}
       </filter>
     </link-entity>
     <link-entity name=""optionset"" from=""optionsetid"" to=""objectid"" alias=""optionset"">

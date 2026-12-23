@@ -22,12 +22,22 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         public int EnvironmentVariablesCount { get; set; }
         public int SecurityRolesCount { get; set; }
         public int CustomApisCount { get; set; }
+        public int AppsCount { get; set; }
+        public int WebResourcesCount { get; set; }
+        public int PluginAssembliesCount { get; set; }
+        public int PluginStepsCount { get; set; }
+        public int ReportsCount { get; set; }
+        public int DashboardsCount { get; set; }
+        public int CanvasAppsCount { get; set; }
+        public int FieldSecurityProfilesCount { get; set; }
+        public int ConnectionReferencesCount { get; set; }
 
         public int TotalAutomationsCount => ClassicWorkflowsCount + CloudFlowsCount + BusinessProcessFlowsCount;
+        public int TotalReportsAndDashboardsCount => ReportsCount + DashboardsCount + CanvasAppsCount;
         public List<string> GeneratedFiles { get; } = new List<string>();
     }
 
-    internal static class TaskDocumentSolutionDocs
+    internal static partial class TaskDocumentSolutionDocs
     {
         private const string NEW_LINE = "\r\n";
 
@@ -35,6 +45,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         internal const string EnvironmentVariablesFileName = "EnvironmentVariables.md";
         internal const string SecurityRolesFileName = "SecurityRoles.md";
         internal const string CustomApisFileName = "CustomApis.md";
+        internal const string AppsFileName = "Apps.md";
+        internal const string WebResourcesFileName = "WebResources.md";
+        internal const string PluginStepsFileName = "PluginSteps.md";
+        internal const string ReportsAndDashboardsFileName = "ReportsAndDashboards.md";
+        internal const string FieldSecurityProfilesFileName = "FieldSecurityProfiles.md";
+        internal const string ConnectionReferencesFileName = "ConnectionReferences.md";
 
         private static readonly Dictionary<int, string> EnvVarTypeMap = new Dictionary<int, string>
         {
@@ -94,35 +110,47 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         internal static SolutionDocsSummary GenerateAll(
             IOrganizationService service,
             string folder,
-            string solutionName,
+            IReadOnlyList<string> solutions,
             IReadOnlyList<string> solutionEntities,
             IReadOnlyDictionary<string, EntityMetadata> metadataDict,
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent)
         {
             var summary = new SolutionDocsSummary();
-            if (service == null || string.IsNullOrWhiteSpace(solutionName))
+            if (service == null || solutions == null || solutions.Count == 0)
                 return summary;
 
-            GenerateAutomations(service, folder, solutionName, toolName, compareContent, summary);
-            GenerateEnvironmentVariables(service, folder, solutionName, toolName, compareContent, summary);
-            GenerateSecurityRoles(service, folder, solutionName, solutionEntities, metadataDict, toolName, compareContent, summary);
-            GenerateCustomApis(service, folder, solutionName, toolName, compareContent, summary);
+            GenerateAutomations(service, folder, solutions, toolName, compareContent, summary);
+            GenerateEnvironmentVariables(service, folder, solutions, toolName, compareContent, summary);
+            GenerateSecurityRoles(service, folder, solutions, solutionEntities, metadataDict, toolName, compareContent, summary);
+            GenerateCustomApis(service, folder, solutions, toolName, compareContent, summary);
+            GenerateApps(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
+            GenerateWebResources(service, folder, solutions, solutionEntities, metadataDict, toolName, compareContent, summary);
+            GeneratePluginSteps(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
+            GenerateReportsAndDashboards(service, folder, solutions, toolName, compareContent, summary);
+            GenerateFieldSecurityProfiles(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
+            GenerateConnectionReferences(service, folder, solutions, toolName, compareContent, summary);
 
             return summary;
         }
+
+        private static string SolutionFilterXml(IReadOnlyList<string> solutions) =>
+            TaskDocumentGenerator.BuildSolutionFilterXml(solutions);
+
+        private static string SolutionsTitle(IReadOnlyList<string> solutions) =>
+            TaskDocumentGenerator.FormatSolutionsTitle(solutions);
 
         // ── 1. Automations.md ─────────────────────────────────────────────────────────
 
         private static void GenerateAutomations(
             IOrganizationService service,
             string folder,
-            string solutionName,
+            IReadOnlyList<string> solutions,
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent,
             SolutionDocsSummary summary)
         {
-            var workflows = FetchSolutionWorkflows(service, solutionName);
+            var workflows = FetchSolutionWorkflows(service, solutions);
             var classicWorkflows = workflows.Where(w => w.Category == 0)
                 .OrderBy(w => w.PrimaryEntity, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
@@ -145,14 +173,20 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var bpfStages = bpfs.Count > 0 ? FetchBpfStages(service, bpfs) : new Dictionary<Guid, List<string>>();
 
             var sb = new StringBuilder();
-            sb.Append($"# Automations — `{solutionName}`{NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Automations — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
             sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
-            sb.Append($"- **Sections:** [Classic Workflows ({classicWorkflows.Count})](#classic-workflows) · [Cloud Flows ({cloudFlows.Count})](#cloud-flows) · [Business Process Flows ({bpfs.Count})](#business-process-flows){NEW_LINE}{NEW_LINE}");
+            var navSections = new List<string>();
+            if (classicWorkflows.Count > 0) navSections.Add($"[Classic Workflows ({classicWorkflows.Count})](#classic-workflows)");
+            if (cloudFlows.Count > 0) navSections.Add($"[Cloud Flows ({cloudFlows.Count})](#cloud-flows)");
+            if (bpfs.Count > 0) navSections.Add($"[Business Process Flows ({bpfs.Count})](#business-process-flows)");
+            if (navSections.Count > 0)
+                sb.Append($"- **Sections:** {string.Join(" · ", navSections)}{NEW_LINE}{NEW_LINE}");
 
             // Classic Workflows
-            sb.Append($"## Classic Workflows{NEW_LINE}");
             if (classicWorkflows.Count > 0)
             {
+                sb.Append($"## Classic Workflows{NEW_LINE}");
+                sb.Append($"<details><summary>Classic Workflows ({classicWorkflows.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Entity**|**Mode**|**Scope**|**Triggers**|**Status**|**Description**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|:-|:-|:-|{NEW_LINE}");
                 for (var i = 0; i < classicWorkflows.Count; i++)
@@ -164,21 +198,19 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
                 foreach (var wf in classicWorkflows.Where(w => !string.IsNullOrWhiteSpace(w.DslText)))
                 {
-                    sb.Append($"<details><summary><b>{EscapeHtml(wf.Name)}</b> — Logic (DSL)</summary>{NEW_LINE}{NEW_LINE}");
+                    sb.Append($"### {EscapeCell(wf.Name)}{NEW_LINE}{NEW_LINE}");
                     sb.Append($"```text{NEW_LINE}");
                     sb.Append(wf.DslText.Replace("\r\n", "\n").Replace("\n", NEW_LINE));
-                    sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
+                    sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}");
                 }
-            }
-            else
-            {
-                sb.Append($"> *No classic workflows in this solution*{NEW_LINE}{NEW_LINE}");
+                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
 
             // Cloud Flows
-            sb.Append($"## Cloud Flows{NEW_LINE}");
             if (cloudFlows.Count > 0)
             {
+                sb.Append($"## Cloud Flows{NEW_LINE}");
+                sb.Append($"<details><summary>Cloud Flows ({cloudFlows.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Trigger**|**Actions**|**Connection Refs**|**Status**|**Description**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-:|:-|:-|:-|{NEW_LINE}");
                 for (var i = 0; i < cloudFlows.Count; i++)
@@ -187,17 +219,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     var parsed = ParseCloudFlowSummary(flow.ClientData);
                     sb.Append($"|{i + 1}|{EscapeCell(flow.Name)}|{EscapeCell(parsed.Trigger)}|{parsed.ActionCount}|{EscapeCell(parsed.ConnectionRefs)}|`{flow.Status}`|{EscapeCell(flow.Description)}|{NEW_LINE}");
                 }
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
-            else
-            {
-                sb.Append($"> *No cloud flows in this solution*{NEW_LINE}");
-            }
-            sb.Append(NEW_LINE);
 
             // Business Process Flows
-            sb.Append($"## Business Process Flows{NEW_LINE}");
             if (bpfs.Count > 0)
             {
+                sb.Append($"## Business Process Flows{NEW_LINE}");
+                sb.Append($"<details><summary>Business Process Flows ({bpfs.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Primary Entity**|**Stages**|**Status**|**Description**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|:-|{NEW_LINE}");
                 for (var i = 0; i < bpfs.Count; i++)
@@ -207,10 +236,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     var stageText = stages != null && stages.Count > 0 ? string.Join(" → ", stages) : "*No stages*";
                     sb.Append($"|{i + 1}|{EscapeCell(bpf.Name)}|`{bpf.PrimaryEntity}`|{EscapeCell(stageText)}|`{bpf.Status}`|{EscapeCell(bpf.Description)}|{NEW_LINE}");
                 }
-            }
-            else
-            {
-                sb.Append($"> *No business process flows in this solution*{NEW_LINE}");
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
 
             WriteDocFile(Path.Combine(folder, AutomationsFileName), sb, toolName, compareContent);
@@ -218,7 +244,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             SpectreLog.ActionWithLevel1("Generated", AutomationsFileName);
         }
 
-        private static List<WorkflowDocRow> FetchSolutionWorkflows(IOrganizationService service, string solutionName)
+        private static List<WorkflowDocRow> FetchSolutionWorkflows(IOrganizationService service, IReadOnlyList<string> solutions)
         {
             var rows = new List<WorkflowDocRow>();
             try
@@ -251,7 +277,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     <link-entity name=""solutioncomponent"" from=""objectid"" to=""workflowid"" alias=""sc"">
       <link-entity name=""solution"" from=""solutionid"" to=""solutionid"" alias=""sol"">
         <filter>
-          <condition attribute=""uniquename"" operator=""eq"" value=""{EscapeXml(solutionName)}"" />
+          {SolutionFilterXml(solutions)}
         </filter>
       </link-entity>
     </link-entity>
@@ -499,18 +525,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private static void GenerateEnvironmentVariables(
             IOrganizationService service,
             string folder,
-            string solutionName,
+            IReadOnlyList<string> solutions,
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent,
             SolutionDocsSummary summary)
         {
-            var vars = FetchSolutionEnvironmentVariables(service, solutionName);
+            var vars = FetchSolutionEnvironmentVariables(service, solutions);
             summary.EnvironmentVariablesCount = vars.Count;
             if (vars.Count == 0)
                 return;
 
             var sb = new StringBuilder();
-            sb.Append($"# Environment Variables — `{solutionName}`{NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Environment Variables — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
             sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
             sb.Append($"|**#**|**Schema Name**|**Display Name**|**Type**|**Default Value**|**Current Value**|**Description**|{NEW_LINE}");
             sb.Append($"|:-:|:-|:-|:-|:-|:-|:-|{NEW_LINE}");
@@ -539,7 +565,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             return $"`{cleaned}`";
         }
 
-        private static List<EnvVarDocRow> FetchSolutionEnvironmentVariables(IOrganizationService service, string solutionName)
+        private static List<EnvVarDocRow> FetchSolutionEnvironmentVariables(IOrganizationService service, IReadOnlyList<string> solutions)
         {
             var rows = new List<EnvVarDocRow>();
             try
@@ -556,7 +582,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     <link-entity name=""solutioncomponent"" from=""objectid"" to=""environmentvariabledefinitionid"" alias=""sc"">
       <link-entity name=""solution"" from=""solutionid"" to=""solutionid"" alias=""sol"">
         <filter>
-          <condition attribute=""uniquename"" operator=""eq"" value=""{EscapeXml(solutionName)}"" />
+          {SolutionFilterXml(solutions)}
         </filter>
       </link-entity>
     </link-entity>
@@ -626,14 +652,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private static void GenerateSecurityRoles(
             IOrganizationService service,
             string folder,
-            string solutionName,
+            IReadOnlyList<string> solutions,
             IReadOnlyList<string> solutionEntities,
             IReadOnlyDictionary<string, EntityMetadata> metadataDict,
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent,
             SolutionDocsSummary summary)
         {
-            var roles = FetchSolutionSecurityRoles(service, solutionName);
+            var roles = FetchSolutionSecurityRoles(service, solutions);
             summary.SecurityRolesCount = roles.Count;
             if (roles.Count == 0)
                 return;
@@ -641,11 +667,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var solutionEntitySet = new HashSet<string>(solutionEntities ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
 
             var sb = new StringBuilder();
-            sb.Append($"# Security Roles — `{solutionName}`{NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Security Roles — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
             sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
             sb.Append($"> **Legend:** 🌐 Organization · 🏢 Parent:Child BU · 🏠 Business Unit · 👤 User · — None{NEW_LINE}{NEW_LINE}");
 
-            sb.Append($"## Roles Overview ({roles.Count}){NEW_LINE}");
+            sb.Append($"## Roles Overview{NEW_LINE}");
+            sb.Append($"<details><summary>Roles Overview ({roles.Count})</summary>{NEW_LINE}{NEW_LINE}");
             sb.Append($"|**#**|**Role Name**|**Solution Tables with Access**|**Total Privileges**|{NEW_LINE}");
             sb.Append($"|:-:|:-|:-:|:-:|{NEW_LINE}");
 
@@ -659,11 +686,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var anchor = ToMarkdownAnchor(role.Name);
                 sb.Append($"|{i + 1}|[{EscapeCell(role.Name)}](#{anchor})|{matrix.Count}|{privs.Count}|{NEW_LINE}");
             }
-            sb.Append(NEW_LINE);
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
             foreach (var (role, matrix, totalPrivs) in roleMatrices)
             {
                 sb.Append($"## {EscapeCell(role.Name)}{NEW_LINE}");
+                sb.Append($"<details><summary>{EscapeCell(role.Name)} ({matrix.Count} tables)</summary>{NEW_LINE}{NEW_LINE}");
                 if (matrix.Count > 0)
                 {
                     sb.Append($"|**Entity**|**Create**|**Read**|**Write**|**Delete**|**Append**|**AppendTo**|**Assign**|**Share**|{NEW_LINE}");
@@ -681,7 +709,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 {
                     sb.Append($"> *No table privileges matching solution entities ({totalPrivs} total privileges on other/system tables)*{NEW_LINE}");
                 }
-                sb.Append(NEW_LINE);
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
 
             WriteDocFile(Path.Combine(folder, SecurityRolesFileName), sb, toolName, compareContent);
@@ -689,7 +717,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             SpectreLog.ActionWithLevel1("Generated", SecurityRolesFileName);
         }
 
-        private static List<RoleDocRow> FetchSolutionSecurityRoles(IOrganizationService service, string solutionName)
+        private static List<RoleDocRow> FetchSolutionSecurityRoles(IOrganizationService service, IReadOnlyList<string> solutions)
         {
             var rows = new List<RoleDocRow>();
             try
@@ -706,7 +734,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     <link-entity name=""solutioncomponent"" from=""objectid"" to=""roleid"" alias=""sc"">
       <link-entity name=""solution"" from=""solutionid"" to=""solutionid"" alias=""sol"">
         <filter>
-          <condition attribute=""uniquename"" operator=""eq"" value=""{EscapeXml(solutionName)}"" />
+          {SolutionFilterXml(solutions)}
         </filter>
       </link-entity>
     </link-entity>
@@ -848,21 +876,22 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private static void GenerateCustomApis(
             IOrganizationService service,
             string folder,
-            string solutionName,
+            IReadOnlyList<string> solutions,
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent,
             SolutionDocsSummary summary)
         {
-            var apis = FetchSolutionCustomApis(service, solutionName);
+            var apis = FetchSolutionCustomApis(service, solutions);
             summary.CustomApisCount = apis.Count;
             if (apis.Count == 0)
                 return;
 
             var sb = new StringBuilder();
-            sb.Append($"# Custom APIs — `{solutionName}`{NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Custom APIs — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
             sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
 
-            sb.Append($"## Overview ({apis.Count}){NEW_LINE}");
+            sb.Append($"## Overview{NEW_LINE}");
+            sb.Append($"<details><summary>Overview ({apis.Count})</summary>{NEW_LINE}{NEW_LINE}");
             sb.Append($"|**#**|**Unique Name**|**Display Name**|**Kind**|**Binding**|**Bound Entity**|**Processing**|**Private**|**Description**|{NEW_LINE}");
             sb.Append($"|:-:|:-|:-|:-|:-|:-|:-|:-:|:-|{NEW_LINE}");
             for (var i = 0; i < apis.Count; i++)
@@ -874,17 +903,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var privIcon = api.IsPrivate ? "✅" : "⬜";
                 sb.Append($"|{i + 1}|[`{EscapeCell(api.UniqueName)}`](#{anchor})|{EscapeCell(api.DisplayName)}|`{kind}`|`{api.BindingType}`|{bound}|`{api.AllowedProcessing}`|{privIcon}|{EscapeCell(api.Description)}|{NEW_LINE}");
             }
-            sb.Append(NEW_LINE);
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
             foreach (var api in apis)
             {
                 sb.Append($"## {EscapeCell(api.UniqueName)}{NEW_LINE}");
+                sb.Append($"<details><summary>{EscapeCell(api.UniqueName)} ({api.RequestParameters.Count} in · {api.ResponseProperties.Count} out)</summary>{NEW_LINE}{NEW_LINE}");
                 if (!string.IsNullOrWhiteSpace(api.Description))
                     sb.Append($"> {EscapeCell(api.Description)}{NEW_LINE}{NEW_LINE}");
 
-                sb.Append($"### Request Parameters ({api.RequestParameters.Count}){NEW_LINE}");
                 if (api.RequestParameters.Count > 0)
                 {
+                    sb.Append($"### Request Parameters ({api.RequestParameters.Count}){NEW_LINE}");
                     sb.Append($"|**#**|**Unique Name**|**Display Name**|**Type**|**Required**|**Entity**|**Description**|{NEW_LINE}");
                     sb.Append($"|:-:|:-|:-|:-|:-:|:-|:-|{NEW_LINE}");
                     for (var i = 0; i < api.RequestParameters.Count; i++)
@@ -894,16 +924,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         var ent = string.IsNullOrWhiteSpace(p.LogicalEntityName) ? "—" : $"`{p.LogicalEntityName}`";
                         sb.Append($"|{i + 1}|`{EscapeCell(p.UniqueName)}`|{EscapeCell(p.DisplayName)}|`{p.Type}`|{reqIcon}|{ent}|{EscapeCell(p.Description)}|{NEW_LINE}");
                     }
+                    sb.Append(NEW_LINE);
                 }
-                else
-                {
-                    sb.Append($"> *No request parameters*{NEW_LINE}");
-                }
-                sb.Append(NEW_LINE);
 
-                sb.Append($"### Response Properties ({api.ResponseProperties.Count}){NEW_LINE}");
                 if (api.ResponseProperties.Count > 0)
                 {
+                    sb.Append($"### Response Properties ({api.ResponseProperties.Count}){NEW_LINE}");
                     sb.Append($"|**#**|**Unique Name**|**Display Name**|**Type**|**Entity**|**Description**|{NEW_LINE}");
                     sb.Append($"|:-:|:-|:-|:-|:-|:-|{NEW_LINE}");
                     for (var i = 0; i < api.ResponseProperties.Count; i++)
@@ -912,12 +938,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         var ent = string.IsNullOrWhiteSpace(p.LogicalEntityName) ? "—" : $"`{p.LogicalEntityName}`";
                         sb.Append($"|{i + 1}|`{EscapeCell(p.UniqueName)}`|{EscapeCell(p.DisplayName)}|`{p.Type}`|{ent}|{EscapeCell(p.Description)}|{NEW_LINE}");
                     }
+                    sb.Append(NEW_LINE);
                 }
-                else
-                {
-                    sb.Append($"> *No response properties*{NEW_LINE}");
-                }
-                sb.Append(NEW_LINE);
+                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
 
             WriteDocFile(Path.Combine(folder, CustomApisFileName), sb, toolName, compareContent);
@@ -925,7 +948,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             SpectreLog.ActionWithLevel1("Generated", CustomApisFileName);
         }
 
-        private static List<CustomApiDocRow> FetchSolutionCustomApis(IOrganizationService service, string solutionName)
+        private static List<CustomApiDocRow> FetchSolutionCustomApis(IOrganizationService service, IReadOnlyList<string> solutions)
         {
             var rows = new List<CustomApiDocRow>();
             try
@@ -946,7 +969,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     <link-entity name=""solutioncomponent"" from=""objectid"" to=""customapiid"" alias=""sc"">
       <link-entity name=""solution"" from=""solutionid"" to=""solutionid"" alias=""sol"">
         <filter>
-          <condition attribute=""uniquename"" operator=""eq"" value=""{EscapeXml(solutionName)}"" />
+          {SolutionFilterXml(solutions)}
         </filter>
       </link-entity>
     </link-entity>
@@ -1065,20 +1088,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             string toolName,
             Func<string, string, (bool Same, string LastLine)> compareContent)
         {
-            sb.Append($"{NEW_LINE}---{NEW_LINE}>This file generated by tool ***{toolName}***{NEW_LINE}");
-            sb.Append($"---{NEW_LINE}");
+            sb.Append($"{NEW_LINE}---{NEW_LINE}");
             var wikiResult = sb.ToString();
-            var (same, lastLine) = compareContent(filePath, wikiResult);
+            var (same, _) = compareContent(filePath, wikiResult);
             if (!same)
             {
                 wikiResult += $">***This file modified on:*** ";
                 wikiResult += $"```{DateTime.Now:yyyy-MMM-dd HH:mm:ss}```";
+                File.WriteAllText(filePath, wikiResult, Encoding.UTF8);
             }
-            else
-            {
-                wikiResult += lastLine;
-            }
-            File.WriteAllText(filePath, wikiResult, Encoding.UTF8);
         }
 
         private static string SanitizeDescription(string description)

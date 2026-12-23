@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         {
             var rows = new List<string[]>
             {
-                new[] { "           --solution", settings.Solution ?? "" },
+                new[] { "           --solutions", settings.Solutions ?? "" },
                 new[] { "           --out", settings.Output ?? "" }
             };
             if (!string.IsNullOrWhiteSpace(settings.TimeZone))
@@ -35,15 +35,27 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 rows.Add(new[] { "           --org", settings.Org });
             if (!string.IsNullOrWhiteSpace(settings.Project))
                 rows.Add(new[] { "           --project", settings.Project });
-            if (settings.Clean)
-                rows.Add(new[] { "           --clean", "true" });
             return rows;
+        }
+
+        internal static List<string> ParseSolutions(string solutions)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrWhiteSpace(solutions)) return list;
+            var seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in solutions.Split(new[] { ',', ';' }, System.StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = raw.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+                    list.Add(trimmed);
+            }
+            return list;
         }
 
         internal static string ValidateArgs(ToolDocCommandArgs settings)
         {
             if (settings == null) return "Settings are required.";
-            if (string.IsNullOrWhiteSpace(settings.Solution)) return "--solution is required.";
+            if (ParseSolutions(settings.Solutions).Count == 0) return "--solutions is required.";
             if (string.IsNullOrWhiteSpace(settings.Output)) return "--out is required.";
             var fmt = (settings.WikiFormat ?? "github").Trim();
             if (!fmt.Equals("github", System.StringComparison.OrdinalIgnoreCase) &&
@@ -70,14 +82,13 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             TaskDocumentGenerator.Run(
                 (IOrganizationService)settings.ServiceClient,
                 settings.Output,
-                settings.Solution,
+                settings.Solutions,
                 settings.TimeZone,
                 settings.WikiFormat,
                 settings.CodeFolders,
                 settings.DevOps,
                 settings.Org,
-                settings.Project,
-                settings.Clean);
+                settings.Project);
             return Task.CompletedTask;
         }
     }

@@ -6,9 +6,9 @@ namespace DynamicsCrm.DevKit.Cli.Models
 {
     public sealed class ToolDocCommandArgs : DevKitCommandArgs
     {
-        [CommandOption("--solution <SOLUTION>")]
-        [Description("Dataverse solution unique name")]
-        public string Solution { get; set; }
+        [CommandOption("--solutions <SOLUTIONS>")]
+        [Description("Dataverse solution unique name(s), separated by ',' or ';' (e.g. 'Core,WebResources')")]
+        public string Solutions { get; set; }
 
         [CommandOption("--out|-o <FOLDER>")]
         [Description("Output folder for generated markdown files")]
@@ -37,9 +37,5 @@ namespace DynamicsCrm.DevKit.Cli.Models
         [CommandOption("--project <PROJECT>")]
         [Description("DevOps project name for --devops WI links")]
         public string Project { get; set; }
-
-        [CommandOption("--clean")]
-        [Description("Delete orphan DevKit-generated .md files in --out that no longer belong to the solution")]
-        public bool Clean { get; set; }
     }
 }
