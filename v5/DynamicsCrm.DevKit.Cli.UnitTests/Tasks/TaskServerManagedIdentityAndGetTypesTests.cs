@@ -456,9 +456,12 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
 
         await NewTask().RunAsync();
 
-        Assert.IsFalse(_executes.OfType<CreateRequest>().Any(r =>
-                r.Target.LogicalName is "plugintype" or "pluginassembly"),
-            "the unloadable assembly produced no registrations.");
+        Assert.IsTrue(_executes.OfType<CreateRequest>().Any(r =>
+                r.Target.LogicalName == "pluginassembly"),
+            "Mono.Cecil inspects metadata without loading missing dependency DLLs and registers the assembly.");
+        Assert.IsTrue(_executes.OfType<CreateRequest>().Any(r =>
+                r.Target.LogicalName == "plugintype"),
+            "Mono.Cecil reads [CrmPluginRegistration] even when base-class dependency DLL is absent.");
     }
 
     // ── DataProvider registration loop ──────────────────────────────────
@@ -624,7 +627,7 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
 
         var task = NewTask();
         var getTypes = typeof(TaskServer).GetMethod("GetTypes", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var types = (List<System.Reflection.TypeInfo>)getTypes.Invoke(task, new object?[] { dllPath })!;
+        var types = (List<DynamicsCrm.DevKit.Cli.Tasks.Server.InspectedPluginType>)getTypes.Invoke(task, new object?[] { dllPath })!;
         Assert.AreEqual(1, types.Count, "the workflow type is the only registered type");
 
         var isValid = typeof(TaskServer).GetMethod("IsValidTypes", BindingFlags.NonPublic | BindingFlags.Instance)!;

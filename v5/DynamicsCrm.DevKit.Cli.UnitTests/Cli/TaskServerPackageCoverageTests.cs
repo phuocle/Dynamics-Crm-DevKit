@@ -1,6 +1,8 @@
 using DynamicsCrm.DevKit.Cli.Tasks;
+using DynamicsCrm.DevKit.Cli.Tasks.Server;
 using DynamicsCrm.DevKit.Shared.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Mono.Cecil;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,7 +31,7 @@ public sealed class TaskServerPackageCoverageTests
     }
 
     [TestMethod]
-    public void NugetPackageHelper_ExtractsAndSelectsAssemblyOffline()
+    public void NugetPackageHelper_InspectsAndSelectsAssemblyInMemoryOffline()
     {
         var repositoryRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
         var package = Path.Combine(repositoryRoot, "DynamicsCrm.DevKit.Tests", "TestAllInOne", "Dev.AllInOne.SolutionPackager", "all_in_one", "Both", "pluginpackages", "all_Dev.AllInOne.Package", "package", "all_Dev.AllInOne.Package.nupkg");
@@ -39,13 +41,15 @@ public sealed class TaskServerPackageCoverageTests
         {
             servers = new List<JsonServer> { new() { profile = "p", folder = "plugins", solution = "solution" } }
         }) { CurrentDirectory = _root };
-        var method = typeof(TaskServer).GetMethod("GetDllFileFromNugetPackage", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var dll = (string)method.Invoke(task, new object[] { package })!;
+        var method = typeof(TaskServer).GetMethod("InspectNugetIntoCache", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var inspected = (InspectedAssemblyInfo)method.Invoke(task, new object[] { package })!;
 
-        Assert.IsFalse(string.IsNullOrEmpty(dll));
-        Assert.AreEqual("Dev.AllInOne.Package.dll", Path.GetFileName(dll));
-        Assert.IsTrue(File.Exists(dll));
-        Assert.IsTrue(Directory.GetFiles(_root, "*.dll", SearchOption.AllDirectories).Length > 0);
+        Assert.IsNotNull(inspected);
+        Assert.AreEqual("Dev.AllInOne.Package.dll", Path.GetFileName(inspected.FilePath));
+        Assert.AreEqual("Dev.AllInOne.Package", inspected.Name);
+        Assert.IsNotNull(inspected.RawBytes);
+        Assert.IsTrue(inspected.RawBytes.Length > 0);
+        Assert.IsFalse(Directory.Exists(Path.Combine(_root, "plugins", "DynamicsCrm.DevKit.Cli.Temp")));
     }
 
     [TestMethod]
@@ -58,6 +62,10 @@ public sealed class TaskServerPackageCoverageTests
         var debugDir = Path.Combine(projectDir, "bin", "Debug");
         Directory.CreateDirectory(debugDir);
         var nupkgPath = Path.Combine(debugDir, "Abiz.UnionHub.Server3.1.0.0.nupkg");
+
+        var mainDllBytes = CreateMinimalAssemblyBytes("Abiz.UnionHub.Server3", new Version(1, 0, 0, 0));
+        var dep1Bytes = CreateMinimalAssemblyBytes("SixLabors.ImageSharp", new Version(1, 0, 0, 0));
+        var dep2Bytes = CreateMinimalAssemblyBytes("SixLabors.Fonts", new Version(1, 0, 0, 0));
 
         using (var archive = ZipFile.Open(nupkgPath, ZipArchiveMode.Create))
         {
@@ -72,10 +80,10 @@ public sealed class TaskServerPackageCoverageTests
                   </metadata>
                 </package>
                 """);
-            AddEntry(archive, "lib/net462/Abiz.UnionHub.Server3.dll", "fake-main-dll");
+            AddBytesEntry(archive, "lib/net462/Abiz.UnionHub.Server3.dll", mainDllBytes);
             AddEntry(archive, "lib/net462/Abiz.UnionHub.Server3.pdb", "fake-pdb");
-            AddEntry(archive, "lib/net462/SixLabors.ImageSharp.dll", "fake-dep-1");
-            AddEntry(archive, "lib/net462/SixLabors.Fonts.dll", "fake-dep-2");
+            AddBytesEntry(archive, "lib/net462/SixLabors.ImageSharp.dll", dep1Bytes);
+            AddBytesEntry(archive, "lib/net462/SixLabors.Fonts.dll", dep2Bytes);
         }
 
         var task = new TaskServer(new CommandLineArgs { Type = "servers", Profile = "DEBUG" }, new Json
@@ -83,12 +91,21 @@ public sealed class TaskServerPackageCoverageTests
             servers = new List<JsonServer> { new() { profile = "DEBUG", folder = @"bin\Debug", solution = "abiz_union_hub" } }
         }) { CurrentDirectory = projectDir };
 
-        var method = typeof(TaskServer).GetMethod("GetDllFileFromNugetPackage", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var dll = (string)method.Invoke(task, new object[] { nupkgPath })!;
+        var method = typeof(TaskServer).GetMethod("InspectNugetIntoCache", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var inspected = (InspectedAssemblyInfo)method.Invoke(task, new object[] { nupkgPath })!;
 
-        Assert.IsFalse(string.IsNullOrEmpty(dll));
-        Assert.AreEqual("Abiz.UnionHub.Server3.dll", Path.GetFileName(dll));
-        Assert.IsTrue(File.Exists(dll));
+        Assert.IsNotNull(inspected);
+        Assert.AreEqual("Abiz.UnionHub.Server3.dll", Path.GetFileName(inspected.FilePath));
+        Assert.AreEqual("Abiz.UnionHub.Server3", inspected.Name);
+        Assert.IsFalse(Directory.Exists(Path.Combine(debugDir, "DynamicsCrm.DevKit.Cli.Temp")));
+    }
+
+    private static byte[] CreateMinimalAssemblyBytes(string name, Version version)
+    {
+        using var asm = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(name, version), name, ModuleKind.Dll);
+        using var ms = new MemoryStream();
+        asm.Write(ms);
+        return ms.ToArray();
     }
 
     private static void AddEntry(ZipArchive archive, string entryName, string content)
@@ -96,5 +113,12 @@ public sealed class TaskServerPackageCoverageTests
         var entry = archive.CreateEntry(entryName);
         using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
         writer.Write(content);
+    }
+
+    private static void AddBytesEntry(ZipArchive archive, string entryName, byte[] content)
+    {
+        var entry = archive.CreateEntry(entryName);
+        using var stream = entry.Open();
+        stream.Write(content, 0, content.Length);
     }
 }

@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Tasks;
+using DynamicsCrm.DevKit.Cli.Tasks.Server;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
@@ -56,8 +57,8 @@ public sealed class TaskServerHelperCoverageTests
     {
         var task = NewTask();
         var method = typeof(TaskServer).GetMethod("IsValidTypesAsync", PrivateInstance)!;
-        var nuget = (Task<bool>)method.Invoke(task, new object?[] { "sample.nupkg", new List<TypeInfo>(), DeployFileType.Nuget })!;
-        var dll = (Task<bool>)method.Invoke(task, new object?[] { "sample.dll", new List<TypeInfo>(), DeployFileType.Dll })!;
+        var nuget = (Task<bool>)method.Invoke(task, new object?[] { "sample.nupkg", new List<InspectedPluginType>(), DeployFileType.Nuget })!;
+        var dll = (Task<bool>)method.Invoke(task, new object?[] { "sample.dll", new List<InspectedPluginType>(), DeployFileType.Dll })!;
         Assert.IsFalse(await nuget);
         Assert.IsFalse(await dll);
     }
@@ -86,41 +87,21 @@ public sealed class TaskServerHelperCoverageTests
         Assert.IsTrue((bool)Invoke(task, "HasPluginImage", new CrmPluginRegistrationAttribute { Image2Name = "post" }));
         Assert.IsTrue((bool)Invoke(task, "HasPluginImage", new CrmPluginRegistrationAttribute { Image3Name = "x" }));
         Assert.IsTrue((bool)Invoke(task, "HasPluginImage", new CrmPluginRegistrationAttribute { Image4Name = "x" }));
-        Assert.IsFalse((bool)Invoke(task, "IsWorkflowType", typeof(string)));
-        Assert.IsFalse((bool)Invoke(task, "IsWorkflowType", new object?[] { null }));
+        Assert.IsFalse(CecilAssemblyInspector.IsWorkflowType(null));
     }
 
     [TestMethod]
     public void TaskServer_InvalidAssemblyAndTypes_AreHandled()
     {
         var task = NewTask();
-        Assert.IsNull(Invoke(task, "LoadAssemblyIntoCache", "does-not-exist.dll"));
-        var types = (List<TypeInfo>)Invoke(task, "GetTypes", "does-not-exist.dll");
+        Assert.IsNull(Invoke(task, "InspectAssemblyIntoCache", "does-not-exist.dll"));
+        var types = (List<InspectedPluginType>)Invoke(task, "GetTypes", "does-not-exist.dll");
         Assert.IsEmpty(types);
-        var testTypes = (List<TypeInfo>)Invoke(task, "GetTypes", typeof(TaskServerHelperCoverageTests).Assembly.Location);
+        var testTypes = (List<InspectedPluginType>)Invoke(task, "GetTypes", typeof(TaskServerHelperCoverageTests).Assembly.Location);
         Assert.IsNotNull(testTypes);
-        var loaded = (Assembly)Invoke(task, "LoadAssemblyIntoCache", typeof(TaskServerHelperCoverageTests).Assembly.Location);
+        var loaded = (InspectedAssemblyInfo)Invoke(task, "InspectAssemblyIntoCache", typeof(TaskServerHelperCoverageTests).Assembly.Location);
         Assert.IsNotNull(loaded);
-        var resolver = typeof(TaskServer).GetMethod("CurrentDomain_AssemblyResolve", PrivateInstance)!;
-        var assemblyCache = (Dictionary<string, Assembly>)typeof(TaskServer).GetField("_assemblyCache", PrivateInstance)!.GetValue(task)!;
-        assemblyCache["Cached.dll"] = loaded;
-        Assert.AreSame(loaded, resolver.Invoke(task, new object?[] { task, new ResolveEventArgs("Cached, Version=1.0.0.0") }));
-        var localDirectory = Path.Combine(Path.GetTempPath(), $"devkit-resolve-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(localDirectory);
-        try
-        {
-            File.Copy(typeof(TaskServerHelperCoverageTests).Assembly.Location, Path.Combine(localDirectory, "LocalCoverage.dll"));
-            typeof(TaskServer).GetField("_currentAssemblyDirectory", PrivateInstance)!.SetValue(task, localDirectory);
-            var local = resolver.Invoke(task, new object?[] { task, new ResolveEventArgs("LocalCoverage, Version=1.0.0.0") });
-            Assert.IsNotNull(local);
-        }
-        finally
-        {
-            Directory.Delete(localDirectory, true);
-        }
-        Assert.IsNull(resolver.Invoke(task, new object?[] { task, new ResolveEventArgs(null!) }));
-        Assert.IsTrue((bool)Invoke(task, "IsValidTypes", new List<TypeInfo>()));
-        Assert.IsEmpty(TaskServer.GetCrmPluginRegistrationAttributes(typeof(string).GetTypeInfo()));
+        Assert.IsTrue((bool)Invoke(task, "IsValidTypes", new List<InspectedPluginType>()));
     }
 
     [TestMethod]
@@ -196,7 +177,7 @@ public sealed class TaskServerHelperCoverageTests
         var task = NewTask();
         task.OrgServiceAsync = service;
         var method = typeof(TaskServer).GetMethod("IsValidTypesWithCDSAsync", PrivateInstance)!;
-        var valid = (Task<bool>)method.Invoke(task, new object?[] { new List<TypeInfo>(), "assembly" })!;
+        var valid = (Task<bool>)method.Invoke(task, new object?[] { new List<InspectedPluginType>(), "assembly" })!;
         Assert.IsTrue(await valid);
 
         var registered = new Entity("sdkmessageprocessingstep")
@@ -205,17 +186,17 @@ public sealed class TaskServerHelperCoverageTests
         };
         A.CallTo(() => service.RetrieveMultipleAsync(A<QueryBase>.Ignored))
             .ReturnsLazily(_ => Task.FromResult(new EntityCollection(new[] { registered })));
-        var invalid = (Task<bool>)method.Invoke(task, new object?[] { new List<TypeInfo>(), "assembly" })!;
+        var invalid = (Task<bool>)method.Invoke(task, new object?[] { new List<InspectedPluginType>(), "assembly" })!;
         Assert.IsFalse(await invalid);
 
         registered["plugintype.typename"] = new AliasedValue("plugintype", "typename", typeof(DecoratedPlugin).FullName);
         var matching = (Task<bool>)method.Invoke(task, new object?[]
-            { new List<TypeInfo> { typeof(DecoratedPlugin).GetTypeInfo() }, "assembly" })!;
+            { new List<InspectedPluginType> { new() { FullName = typeof(DecoratedPlugin).FullName!, Name = nameof(DecoratedPlugin) } }, "assembly" })!;
         Assert.IsTrue(await matching);
 
         var validTypesMethod = typeof(TaskServer).GetMethod("IsValidTypesAsync", PrivateInstance)!;
         var invalidAssemblyTypes = (Task<bool>)validTypesMethod.Invoke(task, new object?[]
-            { "assembly.dll", new List<TypeInfo> { typeof(TaskServerHelperCoverageTests).GetTypeInfo() }, DeployFileType.Dll })!;
+            { "assembly.dll", new List<InspectedPluginType> { new() { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) } }, DeployFileType.Dll })!;
         Assert.IsFalse(await invalidAssemblyTypes);
     }
 
@@ -311,7 +292,7 @@ public sealed class TaskServerHelperCoverageTests
         var task = NewTask();
         task.OrgServiceAsync = service;
         var method = typeof(TaskServer).GetMethod("DeployPluginStepAsync", PrivateInstance)!;
-        var type = typeof(TaskServerHelperCoverageTests).GetTypeInfo();
+        var type = new InspectedPluginType { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) };
         var create = new CrmPluginRegistrationAttribute
         {
             Message = "Create",
@@ -498,25 +479,21 @@ public sealed class TaskServerHelperCoverageTests
     [TestMethod]
     public void TaskServer_ManagedIdentityAttributeReader_MapsAssemblyProperties()
     {
-        var attributeType = typeof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute);
-        var assemblyName = new AssemblyName("CoverageManagedIdentityAssembly");
-        var assembly = AssemblyBuilder.DefineDynamicAssembly(assemblyName, AssemblyBuilderAccess.Run);
-        var attribute = new CustomAttributeBuilder(
-            attributeType.GetConstructor(Type.EmptyTypes)!,
-            Array.Empty<object>(),
-            new[]
-            {
-                attributeType.GetProperty(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.TenantId))!,
-                attributeType.GetProperty(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.CertificateFileName))!,
-                attributeType.GetProperty(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.CertificatePassword))!,
-                attributeType.GetProperty(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.ApplicationIds))!
-            },
-            new object[] { "tenant", "cert.pfx", "secret", Guid.NewGuid().ToString("D") });
-        assembly.SetCustomAttribute(attribute);
+        using var asm = Mono.Cecil.AssemblyDefinition.CreateAssembly(
+            new Mono.Cecil.AssemblyNameDefinition("CoverageManagedIdentityAssembly", new Version(1, 0, 0, 0)),
+            "CoverageManagedIdentityAssembly",
+            Mono.Cecil.ModuleKind.Dll);
+        var module = asm.MainModule;
+        var attrCtor = module.ImportReference(typeof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute).GetConstructor(Type.EmptyTypes)!);
+        var stringType = module.TypeSystem.String;
+        var ca = new Mono.Cecil.CustomAttribute(attrCtor);
+        ca.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.TenantId), new Mono.Cecil.CustomAttributeArgument(stringType, "tenant")));
+        ca.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.CertificateFileName), new Mono.Cecil.CustomAttributeArgument(stringType, "cert.pfx")));
+        ca.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.CertificatePassword), new Mono.Cecil.CustomAttributeArgument(stringType, "secret")));
+        ca.Properties.Add(new Mono.Cecil.CustomAttributeNamedArgument(nameof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute.ApplicationIds), new Mono.Cecil.CustomAttributeArgument(stringType, Guid.NewGuid().ToString("D"))));
+        asm.CustomAttributes.Add(ca);
 
-        var task = NewTask();
-        var method = typeof(TaskServer).GetMethod("GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute", PrivateInstance)!;
-        var result = (DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute)method.Invoke(task, new object?[] { assembly })!;
+        var result = CecilAssemblyInspector.ReadManagedIdentityAttribute(asm)!;
         Assert.AreEqual("tenant", result.TenantId);
         Assert.AreEqual("cert.pfx", result.CertificateFileName);
         Assert.AreEqual("secret", result.CertificatePassword);
@@ -582,7 +559,7 @@ public sealed class TaskServerHelperCoverageTests
         A.CallTo(() => service.DeleteAsync(A<string>.Ignored, A<Guid>.Ignored)).Returns(Task.CompletedTask);
         var task = NewTask();
         task.OrgServiceAsync = service;
-        var type = typeof(TaskServerHelperCoverageTests).GetTypeInfo();
+        var type = new InspectedPluginType { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) };
         var attribute = new CrmPluginRegistrationAttribute { Message = "Create", Name = "Plugin" };
         var method = typeof(TaskServer).GetMethod("UnregisterPluginTypeAsync", PrivateInstance)!;
         var missing = (Task<bool?>)method.Invoke(task, new object?[] { Guid.NewGuid(), type, attribute, DeployFileType.Dll })!;
@@ -698,7 +675,7 @@ public sealed class TaskServerHelperCoverageTests
             task.OrgServiceAsync = service;
             var attribute = new CrmPluginRegistrationAttribute { Message = "Create", EntityLogicalName = "account", Name = "Step", PluginType = PluginType.Plugin };
             var method = typeof(TaskServer).GetMethod("DeployPluginStepAsync", PrivateInstance)!;
-            var result = (Task<Guid?>)method.Invoke(task, new object?[] { Guid.NewGuid(), typeof(TaskServerHelperCoverageTests).GetTypeInfo(), attribute })!;
+            var result = (Task<Guid?>)method.Invoke(task, new object?[] { Guid.NewGuid(), new InspectedPluginType { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) }, attribute })!;
             Assert.IsNull(await result);
         }
     }
@@ -744,10 +721,13 @@ public sealed class TaskServerHelperCoverageTests
             new() { PluginType = PluginType.Plugin },
             new() { PluginType = PluginType.CustomApi }
         }));
-        var valid = (bool)Invoke(task, "IsValidTypes", new List<TypeInfo> { typeof(TaskServerHelperCoverageTests).GetTypeInfo() });
+        var valid = (bool)Invoke(task, "IsValidTypes", new List<InspectedPluginType> { new() { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) } });
         Assert.IsFalse(valid);
-        Assert.HasCount(1, TaskServer.GetCrmPluginRegistrationAttributes(typeof(DecoratedPlugin).GetTypeInfo()));
-        Assert.IsFalse((bool)Invoke(task, "IsWorkflowType", typeof(DerivedObject)));
+        var inspected = CecilAssemblyInspector.Inspect(typeof(DecoratedPlugin).Assembly.Location)!;
+        var decorated = inspected.PluginTypes.Find(t => t.FullName == typeof(DecoratedPlugin).FullName);
+        Assert.IsNotNull(decorated);
+        Assert.HasCount(1, decorated.Attributes);
+        Assert.IsFalse(decorated.IsWorkflow);
     }
 
     [TestMethod]
@@ -766,7 +746,7 @@ public sealed class TaskServerHelperCoverageTests
         var task = NewTask();
         task.OrgServiceAsync = service;
         var method = typeof(TaskServer).GetMethod("DeployPluginStepAsync", PrivateInstance)!;
-        var type = typeof(TaskServerHelperCoverageTests).GetTypeInfo();
+        var type = new InspectedPluginType { FullName = typeof(TaskServerHelperCoverageTests).FullName!, Name = nameof(TaskServerHelperCoverageTests) };
         var first = new CrmPluginRegistrationAttribute { Message = "Update", EntityLogicalName = "account", Name = "UpdateStep", FilteringAttributes = "name", PluginType = PluginType.Plugin };
         await (Task<Guid?>)method.Invoke(task, new object?[] { Guid.NewGuid(), type, first })!;
 

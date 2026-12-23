@@ -199,7 +199,7 @@ public sealed class TaskServerDeployAssemblyFakeSdkTests
         {
             SpectreLog.IsPlain = true;
             Console.SetOut(writer);
-            var valid = await (Task<bool>)method.Invoke(task, [new List<TypeInfo>(), "TestAssembly"])!;
+            var valid = await (Task<bool>)method.Invoke(task, [new List<DynamicsCrm.DevKit.Cli.Tasks.Server.InspectedPluginType>(), "TestAssembly"])!;
             Assert.IsFalse(valid);
         }
         finally

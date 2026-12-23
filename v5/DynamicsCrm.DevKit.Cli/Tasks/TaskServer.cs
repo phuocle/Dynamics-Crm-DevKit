@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.CodeSigning;
+using DynamicsCrm.DevKit.Cli.Tasks.Server;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Services;
@@ -11,9 +12,7 @@ using NuGet.Packaging;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Tasks
@@ -22,8 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
     {
         const int PACK = 50;
         private const string SPACE = "  ";
-        private readonly Dictionary<string, Assembly> _assemblyCache = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
-        private string _currentAssemblyDirectory = null;
+        private readonly Dictionary<string, InspectedAssemblyInfo> _assemblyCache = new Dictionary<string, InspectedAssemblyInfo>(StringComparer.OrdinalIgnoreCase);
 
         private DeploymentService _deploymentService;
         private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
@@ -138,14 +136,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     var fileNuget = file;
                     SpectreLog.ActionWithLevel1(CliAction.FILE, Path.GetFileName(fileNuget));
-                    var fileNugetDll = GetDllFileFromNugetPackage(fileNuget);
-                    if (string.IsNullOrWhiteSpace(fileNugetDll))
+                    var inspected = InspectNugetIntoCache(fileNuget);
+                    if (inspected == null)
                     {
                         SpectreLog.ActionError($"Could not locate plugin assembly inside package '{Path.GetFileName(fileNuget)}'.");
                         continue;
                     }
                     // Extract types first to check for workflow
-                    var types = GetTypes(fileNugetDll);
+                    var types = PopulateTypesFromInfo(inspected);
                     // Check if package contains Workflow activities - NOT supported by Dataverse Plugin Packages
                     // See: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/dependent-assembly-plugins
                     var workflowTypes = _AttributesCache
@@ -165,7 +163,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         continue;
                     }
                     var providerEvents = await PrepareDataProvidersAsync();
-                    (IS_MANAGED_IDENTITY, ERROR) = IsNeedSignAssembly(fileNugetDll);
+                    (IS_MANAGED_IDENTITY, ERROR) = IsNeedSignAssembly(inspected.FilePath);
                     if (IS_MANAGED_IDENTITY && ERROR.Length == 0)
                     {
                         (OK, ERROR) = await CodeSigner.SignNugetAsync(fileNuget, Path.Combine(CurrentDirectory, ManagedIdentityAttribute.CertificateFileName), ManagedIdentityAttribute.CertificatePassword);
@@ -193,8 +191,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         SpectreLog.ActionError($"Package {Path.GetFileName(fileNuget)} deployment failed.");
                         continue;
                     }
-                    // DeployDllAsync uses types from _AttributesCache, which was already populated by GetTypes above
-                    await DeployFileAsync(fileNugetDll, types, DeployFileType.Nuget, providerEvents);
+                    // DeployFileAsync uses types from _AttributesCache, which was already populated above
+                    await DeployFileAsync(inspected.FilePath, types, DeployFileType.Nuget, providerEvents);
                 }
                 else
                     SpectreLog.ActionError($"Not support file extension: {new FileInfo(file).Extension}");
@@ -340,9 +338,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
                 return ("Database", 0);
             }
-            var assembly = LoadAssemblyIntoCache(file);
-            var assemblyProperties = assembly.GetName().FullName.Split(",= ".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-            var assemblyName = assemblyProperties[0];
+            var assemblyInfo = InspectAssemblyIntoCache(file);
+            var assemblyName = assemblyInfo.Name;
             var fetchData = new
             {
                 name = assemblyName
@@ -369,15 +366,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     return null;
                 }
             }
-            var newContent = Convert.ToBase64String(File.ReadAllBytes(file));
+            var assemblyBytes = deployFileType == DeployFileType.Nuget && assemblyInfo.RawBytes != null
+                ? assemblyInfo.RawBytes
+                : File.ReadAllBytes(file);
+            var newContent = Convert.ToBase64String(assemblyBytes);
             Guid pluginAssemblyId = Guid.NewGuid();
             var plugin = new Entity("pluginassembly")
             {
                 ["content"] = newContent,
-                ["name"] = assemblyProperties[0],
-                ["culture"] = assemblyProperties[4],
-                ["version"] = assemblyProperties[2],
-                ["publickeytoken"] = assemblyProperties[6],
+                ["name"] = assemblyInfo.Name,
+                ["culture"] = assemblyInfo.Culture,
+                ["version"] = assemblyInfo.Version,
+                ["publickeytoken"] = assemblyInfo.PublicKeyToken,
             };
             var (name_IsolationMode, value_IsolationMode) = GetIsolationMode(file);
             var (name_SourceType, value_SourceType) = GetSourceType(file);
@@ -462,8 +462,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
         private (bool needSign, string error) IsNeedSignAssembly(string file)
         {
-            var assembly = LoadAssemblyIntoCache(file);
-            ManagedIdentityAttribute = GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute(assembly);
+            var assemblyInfo = InspectAssemblyIntoCache(file);
+            ManagedIdentityAttribute = assemblyInfo?.ManagedIdentityAttribute;
             if (ManagedIdentityAttribute == null) return (false, string.Empty);
             if (string.IsNullOrEmpty(ManagedIdentityAttribute.TenantId))
             {
@@ -546,41 +546,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return (_ManagedIdentityId.Value, _ApplicationId.Value);
         }
-        private DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute(Assembly assembly)
-        {
-            // Support both old (typo) and new (correct) attribute names for backward compatibility
-            var attributeData = CustomAttributeData.GetCustomAttributes(assembly)
-                .Where(data => data.AttributeType.FullName.Contains("PluginManagedIdentityAssemblyAttribute"))
-                .FirstOrDefault();
-            if (attributeData == null) return null;
-            var attribute = new DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute();
-            var properties = typeof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute).GetProperties();
-            foreach (var namedArgument in attributeData.NamedArguments)
-            {
-                string propertyName = namedArgument.MemberName;
-                object rawValue = namedArgument.TypedValue.Value;
-                var targetProperty = properties.FirstOrDefault(p => p.Name == propertyName);
-
-                if (targetProperty != null)
-                {
-                    object finalValue = rawValue;
-                    if (targetProperty.PropertyType.IsGenericType && targetProperty.PropertyType.GetGenericTypeDefinition() == typeof(Nullable<>))
-                    {
-                        Type underlyingType = Nullable.GetUnderlyingType(targetProperty.PropertyType);
-                        if (underlyingType != null && underlyingType.IsEnum)
-                        {
-                            finalValue = Enum.ToObject(underlyingType, rawValue);
-                        }
-                    }
-                    else if (targetProperty.PropertyType.IsEnum)
-                    {
-                        finalValue = Enum.ToObject(targetProperty.PropertyType, rawValue);
-                    }
-                    targetProperty.SetValue(attribute, finalValue);
-                }
-            }
-            return attribute;
-        }
         public async Task<bool> IsValidAsync()
         {
             if (Json == null)
@@ -605,65 +570,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return false;
             }
             return true;
-        }
-        private string GetDllFileFromNugetPackage(string file)
-        {
-            var tempFile = Path.Combine(Path.GetTempPath(), Path.GetFileName(file));
-            Helper.TryDeleteFile(tempFile);
-            File.Copy(file, tempFile);
-            using PackageArchiveReader packageArchiveReader = new(tempFile);
-            var folder = Path.Combine(CurrentFolder, "DynamicsCrm.DevKit.Cli.Temp");
-            Helper.TryDeleteDirectory(folder);
-            ExtractZip(packageArchiveReader, folder);
-            var currentDllFiles = Directory.GetFiles(CurrentFolder, "*.dll", SearchOption.AllDirectories);
-            foreach (var dllFile in currentDllFiles)
-            {
-                var destFile = Path.Combine(folder, Path.GetFileName(dllFile));
-                if (!File.Exists(destFile))
-                {
-                    File.Copy(dllFile, destFile);
-                }
-            }
-            var dllFiles = Directory.GetFiles(folder, "*.dll").ToList();
-            var packageId = packageArchiveReader.NuspecReader.GetId();
-            var expectedDllName = $"{packageId}.dll";
-            var returnFile = dllFiles.FirstOrDefault(x =>
-                string.Equals(Path.GetFileName(x), expectedDllName, StringComparison.OrdinalIgnoreCase));
-
-            if (returnFile == null)
-            {
-                var fileNameWithoutExtension = Path.GetFileNameWithoutExtension(file);
-                var nugetVersion = packageArchiveReader.NuspecReader.GetVersion();
-                var versionSuffixes = new[]
-                {
-                    "." + nugetVersion.ToFullString(),
-                    "." + nugetVersion.ToNormalizedString(),
-                    "." + nugetVersion.Version.ToString()
-                }.Distinct(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var suffix in versionSuffixes)
-                {
-                    if (fileNameWithoutExtension.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                    {
-                        var candidateDllName = fileNameWithoutExtension.Substring(0, fileNameWithoutExtension.Length - suffix.Length) + ".dll";
-                        returnFile = dllFiles.FirstOrDefault(x =>
-                            string.Equals(Path.GetFileName(x), candidateDllName, StringComparison.OrdinalIgnoreCase));
-                        if (returnFile != null) break;
-                    }
-                }
-            }
-
-            if (!string.IsNullOrEmpty(returnFile))
-            {
-                foreach (var _file in dllFiles)
-                {
-                    if (string.Equals(_file, returnFile, StringComparison.OrdinalIgnoreCase)) continue;
-                    LoadAssemblyIntoCache(_file);
-                }
-                LoadAssemblyIntoCache(returnFile);
-                return returnFile;
-            }
-            return string.Empty;
         }
         private async Task DeployDllAsync(string file, DeployFileType deployFileType = DeployFileType.Dll)
         {
@@ -955,7 +861,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
             }
         }
-        private async Task DeployFileAsync(string file, List<TypeInfo> types, DeployFileType deployFileType,
+        private async Task DeployFileAsync(string file, List<InspectedPluginType> types, DeployFileType deployFileType,
             Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent> providerEvents)
         {
             if (!Arg.OnlyUpdateAssembly)
@@ -1018,7 +924,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
                 var pluginTypeId = await DeployPluginTypeAsync(pluginAssemblyId.Value, type, attributes[0], deployFileType);
                 if (pluginTypeId == null) return;
-                if (IsWorkflowType(type)) continue;
+                if (type.IsWorkflow) continue;
                 foreach (var attribute in attributes)
                 {
                     switch (attribute.PluginType)
@@ -1347,7 +1253,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return true;
             return false;
         }
-        private async Task<Guid?> DeployPluginStepAsync(Guid pluginTypeId, TypeInfo type, CrmPluginRegistrationAttribute attribute)
+        private async Task<Guid?> DeployPluginStepAsync(Guid pluginTypeId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute)
         {
             if (Helper.IsMessageUpdate(attribute?.Message))
             {
@@ -1715,7 +1621,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 };
             }
         }
-        private async Task<bool?> UnregisterPluginTypeAsync(Guid pluginAssemblyId, TypeInfo type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
+        private async Task<bool?> UnregisterPluginTypeAsync(Guid pluginAssemblyId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
         {
             var rows = _PluginTypesCache.Where(x => x.Key == type.FullName).Select(x => x.Value).ToList();
             if (rows.Count != 1) return null;
@@ -1761,7 +1667,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
             }
         }
-        private async Task<Guid?> DeployPluginTypeAsync(Guid pluginAssemblyId, TypeInfo type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
+        private async Task<Guid?> DeployPluginTypeAsync(Guid pluginAssemblyId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
         {
             var rows = _PluginTypesCache.Where(x => x.Key == type.FullName).Select(x => x.Value).ToList();
             if (rows.Count > 0)
@@ -1827,7 +1733,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return rows[0].Id;
         }
-        private async Task<bool> IsValidTypesAsync(string file, List<TypeInfo> types, DeployFileType deployFileType)
+        private async Task<bool> IsValidTypesAsync(string file, List<InspectedPluginType> types, DeployFileType deployFileType)
         {
             if (types.Count == 0 && deployFileType == DeployFileType.Nuget)
                 return false;
@@ -1846,7 +1752,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        private async Task<bool> IsValidTypesWithCDSAsync(List<TypeInfo> types, string fileNameWithoutExtension)
+        private async Task<bool> IsValidTypesWithCDSAsync(List<InspectedPluginType> types, string fileNameWithoutExtension)
         {
             var fetchData = new
             {
@@ -1880,14 +1786,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        private bool IsValidTypes(List<TypeInfo> types)
+        private bool IsValidTypes(List<InspectedPluginType> types)
         {
             foreach (var type in types)
             {
                 var attributes = _AttributesCache.FirstOrDefault(x => x.Key == type.FullName).Value;
                 if (attributes != null && attributes.Count() > 1)
                 {
-                    if (IsWorkflowType(type))
+                    if (type.IsWorkflow)
                     {
                         SpectreLog.ActionError($"Type '{type.FullName}' has multi attribute CrmPluginRegistration. Deploy stopped.");
                         return false;
@@ -1904,170 +1810,54 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        internal static List<CrmPluginRegistrationAttribute> GetCrmPluginRegistrationAttributes(TypeInfo type)
+        private InspectedAssemblyInfo InspectAssemblyIntoCache(string file)
         {
-            var list = new List<CrmPluginRegistrationAttribute>();
-            var attributes = type.GetCustomAttributesData()
-                .Where(attribute => attribute.AttributeType.Name == typeof(CrmPluginRegistrationAttribute).Name);
-            foreach (var attribute in attributes)
-                list.Add(Helper.ConvertAttributeToCrmPluginRegistration(attribute));
-            return list;
-        }
-        private Assembly LoadAssemblyIntoCache(string file)
-        {
-            var normalizedPath = Path.GetFullPath(file);
-            string fileName = Path.GetFileName(file);
-            if (_assemblyCache.TryGetValue(fileName, out var cachedAssembly))
-            {
-                return cachedAssembly;
-            }
-            Assembly assembly = null;
+            if (string.IsNullOrWhiteSpace(file))
+                return null;
+            var fileName = Path.GetFileName(file);
+            if (_assemblyCache.TryGetValue(fileName, out var cachedInfo))
+                return cachedInfo;
+
             try
             {
-                _currentAssemblyDirectory = Path.GetDirectoryName(file);
-                var assemblyBytes = File.ReadAllBytes(file);
-                AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
-                assembly = Assembly.Load(assemblyBytes);
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                if (assembly != null)
-                {
-                    _assemblyCache[fileName] = assembly;
-                }
-            }
-            catch
-            {
-                // Silently continue - this is expected for dependency DLLs that may not load
-                // (e.g., Microsoft.Xrm.Sdk.Workflow.dll in packages with Workflow activities)
-            }
-            return assembly;
-        }
-        private List<TypeInfo> GetTypes(string file)
-        {
-            _currentAssemblyDirectory = Path.GetDirectoryName(file);
-            var assembly = LoadAssemblyIntoCache(file);
-            if (assembly == null) return new List<TypeInfo>();
-            var types = new List<TypeInfo>();
-            try
-            {
-                AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
-                var allTypes = assembly.DefinedTypes;
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                foreach (var type in allTypes)
-                {
-                    try
-                    {
-                        var attributes = type?.GetCustomAttributesData();
-                        if (attributes.Any(a => a.AttributeType.Name == typeof(CrmPluginRegistrationAttribute).Name))
-                            types.Add(type);
-                    }
-                    catch { /* skip types that fail attribute inspection (e.g. missing dependencies) */ }
-                }
-            }
-            catch (ReflectionTypeLoadException ex)
-            {
-                // Handle case where some types cannot be loaded (e.g., Workflow types with System.Activities dependency)
-                // Use ex.Types to get types that were successfully loaded
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                var loadedTypes = ex.Types?.Where(t => t != null).OfType<TypeInfo>().ToList() ?? new List<TypeInfo>();
-                foreach (var type in loadedTypes)
-                {
-                    try
-                    {
-                        var attributes = type?.GetCustomAttributesData();
-                        if (attributes != null && attributes.Any(a => a.AttributeType.Name == typeof(CrmPluginRegistrationAttribute).Name))
-                            types.Add(type);
-                    }
-                    catch { }
-                }
+                var inspected = CecilAssemblyInspector.Inspect(file);
+                if (inspected != null)
+                    _assemblyCache[fileName] = inspected;
+                return inspected;
             }
             catch (Exception ex)
             {
                 SpectreLog.ActionError($"Failed to read types from assembly {file}: {ex.Message}");
+                return null;
             }
-            types = [.. types.OrderBy(x => x.FullName)];
-            _AttributesCache.Clear();
-            foreach (var type in types)
-            {
-                var attributes = GetCrmPluginRegistrationAttributes(type);
-                _AttributesCache.Add(new KeyValuePair<string, List<CrmPluginRegistrationAttribute>>(type.FullName, attributes));
-            }
-            return types;
         }
-        private Assembly CurrentDomain_AssemblyResolve(object sender, ResolveEventArgs args)
+        private InspectedAssemblyInfo InspectNugetIntoCache(string fileNuget)
         {
             try
             {
-                var parts = args.Name.Split(',');
-                var assemblyName = parts[0].Trim();
-
-                // Check if already cached
-                if (_assemblyCache.TryGetValue(assemblyName + ".dll", out var cachedAssembly))
-                {
-                    return cachedAssembly;
-                }
-
-                // Try to load from current assembly directory first
-                if (!string.IsNullOrEmpty(_currentAssemblyDirectory))
-                {
-                    var localPath = Path.Combine(_currentAssemblyDirectory, assemblyName + ".dll");
-                    if (File.Exists(localPath))
-                    {
-                        var assemblyBytes = File.ReadAllBytes(localPath);
-                        var loaded = Assembly.Load(assemblyBytes);
-                        _assemblyCache[assemblyName + ".dll"] = loaded;
-                        return loaded;
-                    }
-                }
-
-                // Try to load from .NET Framework 4.x directory for WF4 assemblies (e.g., System.Activities)
-                // This is required for loading Workflow types that extend CodeActivity
-                var netFxPaths = new[]
-                {
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319"),
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework\v4.0.30319")
-                };
-
-                foreach (var netFxPath in netFxPaths)
-                {
-                    if (Directory.Exists(netFxPath))
-                    {
-                        var netFxAssemblyPath = Path.Combine(netFxPath, assemblyName + ".dll");
-                        if (File.Exists(netFxAssemblyPath))
-                        {
-                            var assemblyBytes = File.ReadAllBytes(netFxAssemblyPath);
-                            var loaded = Assembly.Load(assemblyBytes);
-                            _assemblyCache[assemblyName + ".dll"] = loaded;
-                            return loaded;
-                        }
-                    }
-                }
-
-                // Cannot resolve - return null (do NOT call Assembly.Load(args.Name) as it triggers infinite recursion)
-                return null;
+                var inspected = CecilAssemblyInspector.InspectNuget(fileNuget, CurrentFolder);
+                if (inspected != null)
+                    _assemblyCache[Path.GetFileName(inspected.FilePath)] = inspected;
+                return inspected;
             }
-            catch
+            catch (Exception ex)
             {
+                SpectreLog.ActionError($"Failed to inspect package {fileNuget}: {ex.Message}");
                 return null;
             }
         }
-        private bool IsWorkflowType(Type type)
+        private List<InspectedPluginType> PopulateTypesFromInfo(InspectedAssemblyInfo info)
         {
-            if (type?.FullName == "System.Activities.CodeActivity") return true;
-            if (type?.BaseType != null) return IsWorkflowType(type?.BaseType);
-            return false;
+            _AttributesCache.Clear();
+            if (info == null) return new List<InspectedPluginType>();
+            foreach (var type in info.PluginTypes)
+                _AttributesCache.Add(new KeyValuePair<string, List<CrmPluginRegistrationAttribute>>(type.FullName, type.Attributes));
+            return info.PluginTypes;
         }
-        private void ExtractZip(PackageArchiveReader packageArchiveReader, string folder)
+        private List<InspectedPluginType> GetTypes(string file)
         {
-            Helper.TryDeleteDirectory(folder);
-            if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-            var libFiles = packageArchiveReader.GetFiles("lib")
-                .OrderBy(f => f.StartsWith("lib/net462/", StringComparison.OrdinalIgnoreCase) || f.StartsWith("lib\\net462\\", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
-            foreach (var libFile in libFiles)
-            {
-                var zip = packageArchiveReader.GetEntry(libFile);
-                if (zip == null || string.IsNullOrEmpty(zip.Name)) continue;
-                zip.ExtractToFile(Path.Combine(folder, zip.Name), true);
-            }
+            var info = InspectAssemblyIntoCache(file);
+            return PopulateTypesFromInfo(info);
         }
         private int? GetObjectTypeCode(string entityName)
         {

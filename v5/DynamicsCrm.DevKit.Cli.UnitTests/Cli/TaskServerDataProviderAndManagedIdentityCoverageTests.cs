@@ -210,12 +210,9 @@ public sealed class TaskServerDataProviderAndManagedIdentityCoverageTests
     [TestMethod]
     public void GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute_NullWhenNoAttribute()
     {
-        var server = CreateTaskServer();
-        var getAttrMethod = typeof(TaskServer).GetMethod("GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute", BindingFlags.NonPublic | BindingFlags.Instance)!;
-
-        var currentAssembly = Assembly.GetExecutingAssembly();
-        var attr = getAttrMethod.Invoke(server, new object[] { currentAssembly });
-        Assert.IsNull(attr);
+        var inspected = DynamicsCrm.DevKit.Cli.Tasks.Server.CecilAssemblyInspector.Inspect(Assembly.GetExecutingAssembly().Location);
+        Assert.IsNotNull(inspected);
+        Assert.IsNull(inspected.ManagedIdentityAttribute);
     }
 
     [TestMethod]

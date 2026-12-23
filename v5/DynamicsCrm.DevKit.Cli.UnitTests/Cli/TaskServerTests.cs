@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.Tasks;
+using DynamicsCrm.DevKit.Cli.Tasks.Server;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -20,7 +21,10 @@ public class TaskServerTests
     [TestMethod]
     public void GetCrmPluginRegistrationAttributes_IgnoresOtherAttributes()
     {
-        var attributes = TaskServer.GetCrmPluginRegistrationAttributes(typeof(PluginWithOtherAttribute).GetTypeInfo());
+        var inspected = CecilAssemblyInspector.Inspect(typeof(PluginWithOtherAttribute).Assembly.Location)!;
+        var type = inspected.PluginTypes.Find(t => t.FullName == typeof(PluginWithOtherAttribute).FullName);
+        Assert.IsNotNull(type);
+        var attributes = type.Attributes;
 
         Assert.HasCount(1, attributes);
         Assert.AreEqual("Update", attributes[0].Message);
@@ -81,20 +85,19 @@ public class TaskServerTests
     }
 
     [TestMethod]
-    public void TypeAndAssemblyHelpers_ExerciseOfflineReflectionPaths()
+    public void TypeAndAssemblyHelpers_ExerciseOfflineCecilPaths()
     {
         var task = CreateServer(ServerJson());
-        Assert.IsFalse(Invoke<bool>(task, "IsWorkflowType", (object)null!));
-        Assert.IsFalse(Invoke<bool>(task, "IsWorkflowType", typeof(object)));
+        Assert.IsFalse(CecilAssemblyInspector.IsWorkflowType(null));
 
         var assemblyPath = typeof(TaskServerTests).Assembly.Location;
-        var first = Invoke<Assembly>(task, "LoadAssemblyIntoCache", assemblyPath);
-        var second = Invoke<Assembly>(task, "LoadAssemblyIntoCache", assemblyPath);
+        var first = Invoke<InspectedAssemblyInfo>(task, "InspectAssemblyIntoCache", assemblyPath);
+        var second = Invoke<InspectedAssemblyInfo>(task, "InspectAssemblyIntoCache", assemblyPath);
         Assert.IsNotNull(first);
         Assert.AreSame(first, second);
-        Assert.IsNull(Invoke<Assembly>(task, "LoadAssemblyIntoCache", Path.Combine(Path.GetTempPath(), "not-an-assembly.dll")));
+        Assert.IsNull(Invoke<InspectedAssemblyInfo>(task, "InspectAssemblyIntoCache", Path.Combine(Path.GetTempPath(), "not-an-assembly.dll")));
 
-        var types = Invoke<List<TypeInfo>>(task, "GetTypes", assemblyPath);
+        var types = Invoke<List<InspectedPluginType>>(task, "GetTypes", assemblyPath);
         Assert.IsTrue(types.Exists(t => t.FullName == typeof(PluginWithOtherAttribute).FullName));
     }
 
@@ -102,19 +105,19 @@ public class TaskServerTests
     public void IsValidTypes_RejectsConflictingAttributesButAllowsSamePluginKind()
     {
         var task = CreateServer(ServerJson());
-        var type = typeof(PluginWithOtherAttribute).GetTypeInfo();
+        var type = new InspectedPluginType { FullName = typeof(PluginWithOtherAttribute).FullName!, Name = nameof(PluginWithOtherAttribute) };
         AddCache(task, "_AttributesCache", type.FullName!, new List<CrmPluginRegistrationAttribute>
         {
             new() { PluginType = PluginType.Plugin }, new() { PluginType = PluginType.CustomAction }
         });
-        Assert.IsFalse(Invoke<bool>(task, "IsValidTypes", new List<TypeInfo> { type }));
+        Assert.IsFalse(Invoke<bool>(task, "IsValidTypes", new List<InspectedPluginType> { type }));
 
         var sameTypeTask = CreateServer(ServerJson());
         AddCache(sameTypeTask, "_AttributesCache", type.FullName!, new List<CrmPluginRegistrationAttribute>
         {
             new() { PluginType = PluginType.Plugin }, new() { PluginType = PluginType.Plugin }
         });
-        Assert.IsTrue(Invoke<bool>(sameTypeTask, "IsValidTypes", new List<TypeInfo> { type }));
+        Assert.IsTrue(Invoke<bool>(sameTypeTask, "IsValidTypes", new List<InspectedPluginType> { type }));
     }
 
     [TestMethod]
@@ -138,16 +141,16 @@ public class TaskServerTests
         var task = CreateServer(ServerJson());
         await InvokeTask(task, "DeployFilesAsync", new List<string> { Path.Combine(Path.GetTempPath(), "unsupported.txt") });
 
-        var empty = new List<TypeInfo>();
+        var empty = new List<InspectedPluginType>();
         Assert.IsFalse(await InvokeTask<bool>(task, "IsValidTypesAsync", "empty.dll", empty, DeployFileType.Dll));
         Assert.IsFalse(await InvokeTask<bool>(task, "IsValidTypesAsync", "empty.nupkg", empty, DeployFileType.Nuget));
 
-        var conflicting = typeof(PluginWithOtherAttribute).GetTypeInfo();
+        var conflicting = new InspectedPluginType { FullName = typeof(PluginWithOtherAttribute).FullName!, Name = nameof(PluginWithOtherAttribute) };
         AddCache(task, "_AttributesCache", conflicting.FullName!, new List<CrmPluginRegistrationAttribute>
         {
             new() { PluginType = PluginType.Plugin }, new() { PluginType = PluginType.CustomAction }
         });
-        Assert.IsFalse(await InvokeTask<bool>(task, "IsValidTypesAsync", "conflict.dll", new List<TypeInfo> { conflicting }, DeployFileType.Dll));
+        Assert.IsFalse(await InvokeTask<bool>(task, "IsValidTypesAsync", "conflict.dll", new List<InspectedPluginType> { conflicting }, DeployFileType.Dll));
     }
 
     [TestMethod]
@@ -160,30 +163,16 @@ public class TaskServerTests
     }
 
     [TestMethod]
-    public void AssemblyResolverAndPackageExtraction_UseCacheAndExtractLibFilesOffline()
+    public void NugetInspection_ReadsPackageInMemoryWithoutExtractingToDisk()
     {
-        var task = CreateServer(ServerJson());
-        var cache = (Dictionary<string, Assembly>)typeof(TaskServer).GetField("_assemblyCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(task)!;
-        var assembly = typeof(TaskServerTests).Assembly;
-        cache["cached-test.dll"] = assembly;
-        var resolved = Invoke<Assembly>(task, "CurrentDomain_AssemblyResolve", this, new ResolveEventArgs("cached-test, Version=1.0.0.0"));
-        Assert.AreSame(assembly, resolved);
-
         var repositoryRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
         var package = Path.Combine(repositoryRoot, "DynamicsCrm.DevKit.Tests", "TestAllInOne", "Dev.AllInOne.SolutionPackager", "all_in_one", "Both", "pluginpackages", "all_Dev.AllInOne.Package", "package", "all_Dev.AllInOne.Package.nupkg");
         Assert.IsTrue(File.Exists(package), "Expected checked-in package fixture was not found.");
-        var target = Path.Combine(Path.GetTempPath(), $"TaskServerTests-{Guid.NewGuid():N}");
-        try
-        {
-            using var reader = new PackageArchiveReader(package);
-            Invoke<object>(task, "ExtractZip", reader, target);
-            Assert.IsTrue(Directory.Exists(target));
-            Assert.IsTrue(Directory.GetFiles(target).Length > 0);
-        }
-        finally
-        {
-            if (Directory.Exists(target)) Directory.Delete(target, true);
-        }
+
+        var inspected = CecilAssemblyInspector.InspectNuget(package);
+        Assert.IsNotNull(inspected);
+        Assert.AreEqual("Dev.AllInOne.Package", inspected.Name);
+        Assert.IsTrue(inspected.PluginTypes.Count > 0);
     }
 
     private static Json ServerJson(string folder = "folder", string solution = "solution") => new()
