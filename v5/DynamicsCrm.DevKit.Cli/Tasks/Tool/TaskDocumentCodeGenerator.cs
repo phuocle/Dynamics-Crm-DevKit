@@ -124,7 +124,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             for (var i = 1; i < lines.Length && i < 20; i++)
             {
                 var trimmed = lines[i].TrimStart();
-                if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+                if (trimmed.StartsWith("## ", StringComparison.Ordinal) &&
+                    !trimmed.Equals("## Quick Navigation", StringComparison.OrdinalIgnoreCase))
                 {
                     bodyStartIndex = i;
                     break;
@@ -193,6 +194,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var sb = new StringBuilder();
             sb.AppendLine($"# {assemblyRootName}");
             sb.AppendLine();
+            sb.AppendLine("## Quick Navigation");
             sb.AppendLine("- **Home:** [Home](README.md)");
             sb.AppendLine();
 

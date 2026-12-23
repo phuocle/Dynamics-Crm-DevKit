@@ -562,6 +562,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private string BuildNavigationMarkdown(SolutionDocsSummary summary, bool includeHome)
         {
             var sb = new StringBuilder();
+            sb.Append($"## Quick Navigation{NEW_LINE}");
             if (includeHome)
                 sb.Append($"- **Home:** [Home](README.md){NEW_LINE}");
 
@@ -612,8 +613,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private void DocumentIndex(string file, IReadOnlyList<string> solutions)
         {
-            var tzSign = userTimeZoneOffset >= TimeSpan.Zero ? "+" : "";
-            var tzText = $"UTC{tzSign}{userTimeZoneOffset.Hours:D2}:{userTimeZoneOffset.Minutes:D2}";
             var orderedEntities = entitySummaries
                 .OrderBy(e => e.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(e => e.LogicalName, StringComparer.OrdinalIgnoreCase)
@@ -621,36 +620,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.Append($"# Solution Documentation — {FormatSolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
-            var metaStats = new List<string>
-            {
-                $"**Entities:** {orderedEntities.Count}",
-                $"**Global OptionSets:** {GlobalOptionSet.Count}"
-            };
-            if (solutionDocs.TotalAutomationsCount > 0)
-                metaStats.Add($"**Automations:** {solutionDocs.TotalAutomationsCount}");
-            if (solutionDocs.EnvironmentVariablesCount > 0)
-                metaStats.Add($"**Env Vars:** {solutionDocs.EnvironmentVariablesCount}");
-            if (solutionDocs.SecurityRolesCount > 0)
-                metaStats.Add($"**Security Roles:** {solutionDocs.SecurityRolesCount}");
-            if (solutionDocs.CustomApisCount > 0)
-                metaStats.Add($"**Custom APIs:** {solutionDocs.CustomApisCount}");
-            if (solutionDocs.AppsCount > 0)
-                metaStats.Add($"**Apps:** {solutionDocs.AppsCount}");
-            if (solutionDocs.WebResourcesCount > 0)
-                metaStats.Add($"**Web Resources:** {solutionDocs.WebResourcesCount}");
-            if (solutionDocs.PluginStepsCount > 0 || solutionDocs.PluginAssembliesCount > 0)
-                metaStats.Add($"**Plugin Steps:** {solutionDocs.PluginStepsCount}");
-            if (solutionDocs.TotalReportsAndDashboardsCount > 0)
-                metaStats.Add($"**Reports/Dashboards:** {solutionDocs.TotalReportsAndDashboardsCount}");
-            if (solutionDocs.FieldSecurityProfilesCount > 0)
-                metaStats.Add($"**Field Security:** {solutionDocs.FieldSecurityProfilesCount}");
-            if (solutionDocs.ConnectionReferencesCount > 0)
-                metaStats.Add($"**Connection Refs:** {solutionDocs.ConnectionReferencesCount}");
-            metaStats.Add($"**Server-Side Assemblies:** {serverCodeFiles.Count}");
-            metaStats.Add($"**Timezone:** {tzText}");
-            sb.Append($"> {string.Join(" · ", metaStats)}{NEW_LINE}{NEW_LINE}");
 
-            sb.Append($"## Quick Navigation{NEW_LINE}");
             sb.Append(BuildNavigationMarkdown(solutionDocs, includeHome: false));
             sb.Append(NEW_LINE);
 
@@ -855,7 +825,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 sb.Append($">{description}{NEW_LINE}");
             sb.Append(NEW_LINE);
 
-            // Compact 2-line Navigation Bar (all 13 sections always present)
+            // Compact 2-line Quick Navigation Bar (all 13 sections always present)
+            sb.Append($"## Quick Navigation{NEW_LINE}");
             sb.Append($"- **Schema:** [← Home](README.md) · [Settings](#settings) · [Diagram](#entity-diagram) · [Custom ({customColumns.Count})](#custom-columns) · [System ({systemColumns.Count})](#system-columns) · [Keys ({keysList.Count})](#keys) · [Relationships ({totalRelationships})](#relationships){NEW_LINE}");
             sb.Append($"- **UI & Logic:** [Forms ({formsCount})](#forms) · [Views ({viewsCount})](#views) · [Business Rules ({rulesCount})](#business-rules) · [Calculated ({calculatedColumns.Count})](#calculated-columns) · [Rollup ({rollupColumns.Count})](#rollup-columns) · [Power Fx ({powerFxColumns.Count})](#power-fx-columns) · [Server Code ({serverCodeClassCount})](#server-side-code){NEW_LINE}");
             sb.Append(NEW_LINE);
