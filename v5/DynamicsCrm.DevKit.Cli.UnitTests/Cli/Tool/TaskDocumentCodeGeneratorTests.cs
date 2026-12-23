@@ -73,7 +73,7 @@ public sealed class TaskDocumentCodeGeneratorTests
         var md = Path.Combine(output, "TestCodeGenPlugin.md");
         Assert.IsTrue(File.Exists(md));
         var content = File.ReadAllText(md);
-        StringAssert.Contains(content, "# Document Methods");
+        StringAssert.Contains(content, "# TestCodeGenPlugin");
         StringAssert.Contains(content, "[← Index](README.md)");
         StringAssert.Contains(content, "Assembly: `TestCodeGenPlugin.dll`");
         StringAssert.Contains(content, "| **Class** | **Methods** |");
@@ -83,7 +83,7 @@ public sealed class TaskDocumentCodeGeneratorTests
         StringAssert.Contains(content, "https://dev.azure.com/myorg/my%20project/_workitems/edit/3");
         StringAssert.Contains(content, "https://dev.azure.com/myorg/my%20project/_workitems/edit/5");
         StringAssert.Contains(content, "`field_a`, `field_b`");
-        StringAssert.Contains(content, "Target Entity: `account`");
+        StringAssert.Contains(content, "Target Entity: [account](account.md)");
         StringAssert.Contains(content, "escaped \\| pipe");
         StringAssert.Contains(content, "## [TestCodeGenPlugin.Plugin](../TestCodeGenPlugin/Plugin.cs)");
         StringAssert.Contains(content, "Tool.DocCode");

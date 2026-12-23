@@ -129,13 +129,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 return null;
 
             var groups = rows
-                .OrderBy(r => r.TypeFullName)
-                .ThenBy(r => r.MethodName)
                 .GroupBy(r => r.TypeFullName)
+                .OrderBy(g => GetGroupParentPrefix(g.Key), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(g => GetGroupPipelineOrder(g))
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
             var sb = new StringBuilder();
-            sb.AppendLine("# Document Methods");
+            sb.AppendLine($"# {assemblyRootName}");
             sb.AppendLine("> [← Index](README.md) · Assembly: `" + fileName + "` · **" + rows.Count + "** methods across **" + groups.Count + "** classes");
             sb.AppendLine();
 
@@ -149,7 +150,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var methodsList = string.Join(", ", classGroup
                     .OrderBy(x => GetWiSortKey(x.WI))
                     .ThenBy(x => x.MethodName, StringComparer.OrdinalIgnoreCase)
-                    .Select(r => $"`{EscapePipes(r.MethodName)}`"));
+                    .Select(r => r.MethodName)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Select(m => $"`{EscapePipes(m)}`"));
                 sb.AppendLine($"| [{display}](#{anchor}) | {methodsList} |");
             }
             sb.AppendLine();
@@ -168,20 +171,40 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
                 var entityTag = group.Select(r => r.Entity).FirstOrDefault(e => !string.IsNullOrEmpty(e));
                 if (!string.IsNullOrEmpty(entityTag))
-                    sb.AppendLine($"> Target Entity: `{entityTag}`");
+                {
+                    var entityFile = ResolveEntityDocFileName(entityTag, outputDirectory);
+                    sb.AppendLine($"> Target Entity: [{entityTag}]({entityFile})");
+                }
 
+                var hasWi = group.Any(r => !string.IsNullOrWhiteSpace(r.WI));
                 sb.AppendLine();
-                sb.AppendLine("| **Method** | **Stage** | **Message** | **WI** | **Fields** | **Description** |");
-                sb.AppendLine("|:-|:-|:-|:-|:-|:-|");
+                if (hasWi)
+                {
+                    sb.AppendLine("| **Method** | **Stage** | **Message** | **WI** | **Fields** | **Description** |");
+                    sb.AppendLine("|:-|:-|:-|:-|:-|:-|");
+                }
+                else
+                {
+                    sb.AppendLine("| **Method** | **Stage** | **Message** | **Fields** | **Description** |");
+                    sb.AppendLine("|:-|:-|:-|:-|:-|");
+                }
 
                 foreach (var r in group
                     .OrderBy(x => GetWiSortKey(x.WI))
-                    .ThenBy(x => x.MethodName, StringComparer.OrdinalIgnoreCase))
+                    .ThenBy(x => x.MethodName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(x => x.Message, StringComparer.OrdinalIgnoreCase))
                 {
-                    var wiCell = FormatWi(r.WI, devOps, org, project);
                     var desc = EscapePipes(r.Description);
                     var fieldsCell = FormatFields(r.Fields);
-                    sb.AppendLine($"| `{r.MethodName}` | `{r.Stage}` | `{r.Message}` | {wiCell} | {fieldsCell} | {desc} |");
+                    if (hasWi)
+                    {
+                        var wiCell = FormatWi(r.WI, devOps, org, project);
+                        sb.AppendLine($"| `{r.MethodName}` | `{r.Stage}` | `{r.Message}` | {wiCell} | {fieldsCell} | {desc} |");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"| `{r.MethodName}` | `{r.Stage}` | `{r.Message}` | {fieldsCell} | {desc} |");
+                    }
                 }
                 sb.AppendLine();
             }
@@ -418,6 +441,55 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.AppendLine();
             AppendFooter(sb);
             return sb.ToString();
+        }
+
+        private static string GetGroupParentPrefix(string typeFullName)
+        {
+            if (string.IsNullOrEmpty(typeFullName)) return string.Empty;
+            var lastDot = typeFullName.LastIndexOf('.');
+            return lastDot > 0 ? typeFullName.Substring(0, lastDot) : typeFullName;
+        }
+
+        private static int GetGroupPipelineOrder(IGrouping<string, Row> group)
+        {
+            var min = int.MaxValue;
+            foreach (var r in group)
+            {
+                var rank = GetStageRank(r.Stage, group.Key);
+                if (rank < min) min = rank;
+            }
+            return min;
+        }
+
+        private static int GetStageRank(string stage, string typeFullName)
+        {
+            var s = (stage ?? string.Empty).Trim();
+            if (s.Equals("PreValidation", StringComparison.OrdinalIgnoreCase)) return 10;
+            if (s.Equals("Pre", StringComparison.OrdinalIgnoreCase) || s.Equals("PreOperation", StringComparison.OrdinalIgnoreCase)) return 20;
+            if (s.Equals("PostSync", StringComparison.OrdinalIgnoreCase) || s.Equals("Post", StringComparison.OrdinalIgnoreCase) || s.Equals("PostOperation", StringComparison.OrdinalIgnoreCase)) return 40;
+            if (s.Equals("PostAsync", StringComparison.OrdinalIgnoreCase)) return 45;
+            if (!string.IsNullOrEmpty(typeFullName))
+            {
+                if (typeFullName.EndsWith(".PreValidation", StringComparison.OrdinalIgnoreCase)) return 10;
+                if (typeFullName.EndsWith(".Pre", StringComparison.OrdinalIgnoreCase)) return 20;
+                if (typeFullName.EndsWith(".Post", StringComparison.OrdinalIgnoreCase)) return 40;
+                if (typeFullName.EndsWith(".PostAsync", StringComparison.OrdinalIgnoreCase)) return 45;
+            }
+            return 99;
+        }
+
+        private static string ResolveEntityDocFileName(string entityTag, string outputDirectory)
+        {
+            var defaultName = $"{entityTag}.md";
+            if (!string.IsNullOrEmpty(outputDirectory) && Directory.Exists(outputDirectory))
+            {
+                var match = Directory.GetFiles(outputDirectory, "*.md", SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName)
+                    .FirstOrDefault(f => string.Equals(f, defaultName, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrEmpty(match))
+                    return match;
+            }
+            return defaultName;
         }
 
         private static string EscapePipes(string input)

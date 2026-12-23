@@ -391,4 +391,60 @@ public sealed class TaskDocumentSolutionDocsTests
         Assert.IsFalse(File.Exists(Path.Combine(_tempDir, "SecurityRoles.md")));
         Assert.IsFalse(File.Exists(Path.Combine(_tempDir, "CustomApis.md")));
     }
+
+    [TestMethod]
+    public void Run_ErdOptionA_GroupsMultipleLookupsWithLabels_ExcludesNonSolutionTargets_AndShowsStereotypes()
+    {
+        var bank = MakeSimpleEntity("abiz_bank", "abiz_bank");
+        var tx = TestMetadata.Entity("abiz_bank_transaction", "abiz_bank_transaction",
+            TestMetadata.String("name", "Name"),
+            TestMetadata.Lookup("abiz_source_account_id", "Source", "abiz_bank"),
+            TestMetadata.Lookup("abiz_beneficiary_account_id", "Beneficiary", "abiz_bank"),
+            TestMetadata.Lookup("abiz_external_id", "External", "externalparty"));
+        SetProp(tx, nameof(EntityMetadata.PrimaryIdAttribute), "abiz_bank_transactionid");
+        SetProp(tx, nameof(EntityMetadata.PrimaryNameAttribute), "name");
+        SetProp(tx, nameof(EntityMetadata.DisplayCollectionName), TestMetadata.Lbl("Transactions"));
+        SetProp(tx, nameof(EntityMetadata.CreatedOn), (DateTime?)new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        SetProp(tx, nameof(EntityMetadata.ModifiedOn), (DateTime?)new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc));
+        SetProp(tx, nameof(EntityMetadata.OwnershipType), (OwnershipTypes?)OwnershipTypes.UserOwned);
+        SetProp(tx, nameof(EntityMetadata.Keys), Array.Empty<EntityKeyMetadata>());
+        SetProp(tx, nameof(EntityMetadata.OneToManyRelationships), Array.Empty<OneToManyRelationshipMetadata>());
+        SetProp(tx, nameof(EntityMetadata.ManyToManyRelationships), Array.Empty<ManyToManyRelationshipMetadata>());
+        SetProp(tx, nameof(EntityMetadata.ManyToOneRelationships), new[]
+        {
+            new OneToManyRelationshipMetadata { SchemaName = "rel_source", ReferencingEntity = "abiz_bank_transaction", ReferencingAttribute = "abiz_source_account_id", ReferencedEntity = "abiz_bank", ReferencedAttribute = "abiz_bankid" },
+            new OneToManyRelationshipMetadata { SchemaName = "rel_beneficiary", ReferencingEntity = "abiz_bank_transaction", ReferencingAttribute = "abiz_beneficiary_account_id", ReferencedEntity = "abiz_bank", ReferencedAttribute = "abiz_bankid" },
+            new OneToManyRelationshipMetadata { SchemaName = "rel_external", ReferencingEntity = "abiz_bank_transaction", ReferencingAttribute = "abiz_external_id", ReferencedEntity = "externalparty", ReferencedAttribute = "externalpartyid" }
+        });
+        foreach (var a in tx.Attributes)
+            SetProp(a, nameof(AttributeMetadata.ModifiedOn), (DateTime?)new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc));
+
+        var external = MakeSimpleEntity("externalparty", "ExternalParty");
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { bank, tx, external } } },
+            _ => throw new InvalidOperationException($"Unexpected request '{request.RequestName}'")
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var fetch = ((FetchExpression)query).Query;
+            if (fetch.Contains("<entity name=\"solutioncomponent\">") && fetch.Contains("entityid"))
+            {
+                var e1 = new Entity("solutioncomponent") { ["entity.name"] = new AliasedValue("entity", "name", "abiz_bank") };
+                var e2 = new Entity("solutioncomponent") { ["entity.name"] = new AliasedValue("entity", "name", "abiz_bank_transaction") };
+                return new EntityCollection(new[] { e1, e2 });
+            }
+            return new EntityCollection();
+        };
+
+        TaskDocumentGenerator.Run(fake.Client, _tempDir, "BankSol", "+7");
+
+        var erd = File.ReadAllText(Path.Combine(_tempDir, "Erd.md"));
+        StringAssert.Contains(erd, "direction LR");
+        StringAssert.Contains(erd, "<<Custom · User>>");
+        StringAssert.Contains(erd, "Abizbanktransaction \"N\" --> \"1\" Abizbank : abiz_beneficiary_account_id, abiz_source_account_id");
+        Assert.IsFalse(erd.Contains("ExternalParty", StringComparison.OrdinalIgnoreCase), "Non-solution entity must not appear as an ERD edge target.");
+    }
 }

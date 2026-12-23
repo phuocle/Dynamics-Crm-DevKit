@@ -265,11 +265,16 @@ public sealed class TaskDocumentGeneratorDslTests
         StringAssert.Contains(md, "<details><summary>Show System Columns (");
         StringAssert.Contains(md, "Boolean<ul><li>Male [1]</li><li>Female [0]</li></ul>");
 
-        // 4 Dedicated Logic Sections
+        // 4 Dedicated Logic Sections (default collapsed <details>)
         StringAssert.Contains(md, "## Business Rules");
+        StringAssert.Contains(md, "<details><summary>Show Business Rules (3)</summary>");
         StringAssert.Contains(md, "## Calculated Columns");
+        StringAssert.Contains(md, "<details><summary>Show Calculated Columns (3)</summary>");
         StringAssert.Contains(md, "## Rollup Columns");
+        StringAssert.Contains(md, "<details><summary>Show Rollup Columns (1)</summary>");
         StringAssert.Contains(md, "## Power Fx Columns");
+        StringAssert.Contains(md, "<details><summary>Show Power Fx Columns (1)</summary>");
+        StringAssert.Contains(md, "<details><summary>Show Server-Side Code (1)</summary>");
 
         // 1. Calculated Columns: Boolean (Yes / Male / Female), Duplicate vs Unique OptionSet, Related entity (Do Not Allow), Dependencies, fenced ```text
         StringAssert.Contains(md, "### `devkit_calc_d01_bool`");
@@ -314,7 +319,9 @@ public sealed class TaskDocumentGeneratorDslTests
         StringAssert.Contains(globalOs, "[account](account.md).`v4_optionset`");
         StringAssert.Contains(erd, "[← Index](README.md)");
         StringAssert.Contains(erd, "```mermaid");
+        StringAssert.Contains(erd, "direction LR");
         StringAssert.Contains(erd, "class Account");
+        StringAssert.Contains(erd, "<<Custom · User>>");
 
         // 6. Verify --wiki-format azdo switches Mermaid fences to :::mermaid
         var azdoDir = Path.Combine(_tempDir, "azdo");

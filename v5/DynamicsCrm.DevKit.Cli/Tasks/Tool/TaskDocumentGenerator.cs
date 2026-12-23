@@ -27,33 +27,48 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             "customeraddress", "customerrelationship", "activityparty", "actioncard", "connection", "fileattachment", "owner", "createdby", "createdonbehalfby", "modifiedby", "modifiedonbehalfby"
         };
 
-        private static void AppendErdClassDef(StringBuilder sb, EntityMetadata metadata)
+        private static bool ShouldIncludeErdLookup(EntityMetadata metadata, LookupAttributeMetadata lookup, HashSet<string> solutionEntitySet)
         {
-            sb.Append($"{TAB}class {metadata.SchemaName} {{ {NEW_LINE}");
+            if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) return false;
+            if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) return false;
+            if (solutionEntitySet == null || (metadata.IsCustomEntity ?? false))
+                return true;
+            if (lookup.IsCustomAttribute ?? false)
+                return true;
+            // For System entities in solution ERD, keep OOB lookups only when they point to another entity in the solution (skip OOB self-loops & external noise)
+            return metadata.ManyToOneRelationships != null && metadata.ManyToOneRelationships.Any(r =>
+                string.Equals(r.ReferencingAttribute, lookup.LogicalName, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(r.ReferencedEntity, metadata.LogicalName, StringComparison.OrdinalIgnoreCase) &&
+                !BlackList.Contains(r.ReferencedEntity) &&
+                solutionEntitySet.Contains(r.ReferencedEntity));
+        }
+
+        private static void AppendErdClassDef(StringBuilder sb, EntityMetadata metadata, HashSet<string> solutionEntitySet = null)
+        {
+            sb.Append($"{TAB}class {metadata.SchemaName} {{{NEW_LINE}");
+            sb.Append($"{TAB}{TAB}<<{metadata.GetEntitySummaryType()} · {metadata.GetShortOwnershipName()}>>{NEW_LINE}");
             sb.Append($"{TAB}{TAB}+Guid: {metadata.PrimaryIdAttribute}{NEW_LINE}");
             sb.Append($"{TAB}{TAB}+string: {metadata.PrimaryNameAttribute}{NEW_LINE}");
             foreach (var lookup in metadata.Attributes
-                .Where(x => x is LookupAttributeMetadata)
+                .OfType<LookupAttributeMetadata>()
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
-                if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
+                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet)) continue;
                 sb.Append($"{TAB}{TAB}+Lookup: {lookup.LogicalName}{NEW_LINE}");
             }
             sb.Append($"{TAB}}}{NEW_LINE}");
         }
 
-        private static HashSet<string> CollectLookupSchemaNames(EntityMetadata metadata)
+        private static HashSet<string> CollectLookupSchemaNames(EntityMetadata metadata, HashSet<string> solutionEntitySet = null)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var lookup in metadata.Attributes
-                .Where(x => x is LookupAttributeMetadata)
+                .OfType<LookupAttributeMetadata>()
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) continue;
-                if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) continue;
+                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet)) continue;
                 foreach (var rel in metadata.ManyToOneRelationships
                     .Where(x => x.ReferencingAttribute == lookup.LogicalName)
                     .OrderBy(x => x.ReferencingAttribute, StringComparer.OrdinalIgnoreCase)
@@ -67,27 +82,34 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         }
 
         private static void AppendErdEdges(StringBuilder sb, EntityMetadata metadata, string referencingSchemaName,
-            Dictionary<string, EntityMetadata> metadataDict, HashSet<string> lookupSchemaNames, HashSet<string> edgeTracker)
+            Dictionary<string, EntityMetadata> metadataDict, HashSet<string> lookupSchemaNames, HashSet<string> solutionEntitySet = null)
         {
-            var edges = new List<string>();
+            var attrsByTarget = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var relationship in metadata.ManyToOneRelationships)
             {
                 if (BlackList.Contains(relationship.ReferencingEntity) || BlackList.Contains(relationship.ReferencedEntity)) continue;
                 if (!lookupSchemaNames.Contains(relationship.SchemaName)) continue;
+                if (solutionEntitySet != null && !solutionEntitySet.Contains(relationship.ReferencedEntity)) continue;
 
                 EntityMetadata referenced;
                 if (metadataDict.TryGetValue(relationship.ReferencedEntity.ToLower(), out referenced))
                 {
-                    var edgeKey = $"{referencingSchemaName}|{referenced.SchemaName}";
-                    if (edgeTracker.Add(edgeKey))
+                    if (!attrsByTarget.TryGetValue(referenced.SchemaName, out var list))
                     {
-                        edges.Add($"{TAB}{referencingSchemaName} --* {referenced.SchemaName}{NEW_LINE}");
+                        list = new List<string>();
+                        attrsByTarget[referenced.SchemaName] = list;
+                    }
+                    if (!string.IsNullOrWhiteSpace(relationship.ReferencingAttribute) &&
+                        !list.Contains(relationship.ReferencingAttribute, StringComparer.OrdinalIgnoreCase))
+                    {
+                        list.Add(relationship.ReferencingAttribute);
                     }
                 }
             }
-            foreach (var edge in edges.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            foreach (var kvp in attrsByTarget.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
-                sb.Append(edge);
+                var label = string.Join(", ", kvp.Value.OrderBy(a => a, StringComparer.OrdinalIgnoreCase));
+                sb.Append($"{TAB}{referencingSchemaName} \"N\" --> \"1\" {kvp.Key} : {label}{NEW_LINE}");
             }
         }
 
@@ -527,12 +549,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private void DocumentErd(string file, EntityMetadata[] entityMetadatas)
         {
+            var solutionEntitySet = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
             sb.Append($"# Entity Relationship Diagram{NEW_LINE}{NEW_LINE}");
             sb.Append($"> [← Index](README.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
             sb.Append($"{MermaidOpen}{NEW_LINE}");
             sb.Append($"classDiagram{NEW_LINE}");
-            sb.Append($"{TAB}direction RL{NEW_LINE}");
+            sb.Append($"{TAB}direction LR{NEW_LINE}");
 
             var allLookupSchemas = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var entity in entities)
@@ -540,18 +563,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 EntityMetadata metadata;
                 if (!metadataDict.TryGetValue(entity.ToLower(), out metadata)) continue;
                 if (metadata.IsIntersect ?? false) continue;
-                AppendErdClassDef(sb, metadata);
-                allLookupSchemas[entity] = CollectLookupSchemaNames(metadata);
+                AppendErdClassDef(sb, metadata, solutionEntitySet);
+                allLookupSchemas[entity] = CollectLookupSchemaNames(metadata, solutionEntitySet);
             }
 
-            var globalErdEdges = new HashSet<string>();
             foreach (var entity in entities)
             {
                 EntityMetadata metadata;
                 if (!metadataDict.TryGetValue(entity.ToLower(), out metadata)) continue;
                 if (metadata.IsIntersect ?? false) continue;
                 var lookups = allLookupSchemas[entity];
-                AppendErdEdges(sb, metadata, metadata.SchemaName, metadataDict, lookups, globalErdEdges);
+                AppendErdEdges(sb, metadata, metadata.SchemaName, metadataDict, lookups, solutionEntitySet);
             }
 
             var intersectEdges = new List<string>();
@@ -566,7 +588,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         .FirstOrDefault(r => r.IntersectEntityName == metadata.LogicalName);
                     var referencingEntity = intersectRelationship?.Entity1LogicalName ?? "";
                     var referencedEntity = intersectRelationship?.Entity2LogicalName ?? "";
-                    if (!string.IsNullOrEmpty(referencingEntity) && !string.IsNullOrEmpty(referencedEntity))
+                    if (!string.IsNullOrEmpty(referencingEntity) && !string.IsNullOrEmpty(referencedEntity) &&
+                        solutionEntitySet.Contains(referencingEntity) && solutionEntitySet.Contains(referencedEntity))
                     {
                         EntityMetadata entity1Metadata;
                         metadataDict.TryGetValue(referencingEntity.ToLower(), out entity1Metadata);
@@ -574,7 +597,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         metadataDict.TryGetValue(referencedEntity.ToLower(), out entity2Metadata);
                         if (entity1Metadata != null && entity2Metadata != null)
                         {
-                            intersectEdges.Add($"{TAB}{entity1Metadata.SchemaName} *--* {entity2Metadata.SchemaName}{NEW_LINE}");
+                            intersectEdges.Add($"{TAB}{entity1Metadata.SchemaName} \"N\" <--> \"N\" {entity2Metadata.SchemaName}{NEW_LINE}");
                         }
                     }
                 }
@@ -693,11 +716,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"## Entity Diagram{NEW_LINE}");
             sb.Append($"{MermaidOpen}{NEW_LINE}");
             sb.Append($"classDiagram{NEW_LINE}");
-            sb.Append($"{TAB}direction RL{NEW_LINE}");
-            AppendErdClassDef(sb, entity);
-            var miniLookups = CollectLookupSchemaNames(entity);
-            var miniErdEdges = new HashSet<string>();
-            AppendErdEdges(sb, entity, entity.SchemaName, metadataDict, miniLookups, miniErdEdges);
+            sb.Append($"{TAB}direction LR{NEW_LINE}");
+            var solutionEntitySet = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
+            AppendErdClassDef(sb, entity, solutionEntitySet);
+            var miniLookups = CollectLookupSchemaNames(entity, solutionEntitySet);
+            AppendErdEdges(sb, entity, entity.SchemaName, metadataDict, miniLookups, solutionEntitySet);
             sb.Append($"{MermaidClose}{NEW_LINE}{NEW_LINE}");
 
             sb.Append($"## Custom Columns{NEW_LINE}");
@@ -728,75 +751,91 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             i = 1;
             sb.Append($"## Keys{NEW_LINE}");
-            sb.Append($"|**#**|**Display Name**|**Logical Name**|**Columns**|**Status**{NEW_LINE}");
-            sb.Append($"|:-:|:-|:-|:-|:-{NEW_LINE}");
-            foreach (var key in keysList)
+            if (keysList.Any())
             {
-                var line = $"|{i}|{key.DisplayName.ToWikiString()}|{ConvertToFixed25(key.LogicalName)}|{string.Join(",", key.KeyAttributes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))}|```{key.EntityKeyIndexStatus.ToString()}```";
-                sb.Append(line + NEW_LINE);
-                i++;
+                sb.Append($"|**#**|**Display Name**|**Logical Name**|**Columns**|**Status**{NEW_LINE}");
+                sb.Append($"|:-:|:-|:-|:-|:-{NEW_LINE}");
+                foreach (var key in keysList)
+                {
+                    var line = $"|{i}|{key.DisplayName.ToWikiString()}|{ConvertToFixed25(key.LogicalName)}|{string.Join(",", key.KeyAttributes.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))}|```{key.EntityKeyIndexStatus.ToString()}```";
+                    sb.Append(line + NEW_LINE);
+                    i++;
+                }
+            }
+            else
+            {
+                sb.Append($"> *No keys*{NEW_LINE}");
             }
 
             sb.Append(NEW_LINE);
             sb.Append($"## Relationships{NEW_LINE}");
-
-            sb.Append($"### 1-N{NEW_LINE}");
-            i = 1;
-            if (oneToMany.Any())
+            if (totalRelationships > 0)
             {
-                sb.Append($"|**#**|**1**|**N**|**Schema Name**{NEW_LINE}");
-                sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
-                foreach (var relationship in oneToMany)
+                sb.Append($"<details><summary>Show Relationships ({totalRelationships})</summary>{NEW_LINE}{NEW_LINE}");
+                sb.Append($"### 1-N{NEW_LINE}");
+                i = 1;
+                if (oneToMany.Any())
                 {
-                    var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
-                    sb.Append(line + NEW_LINE);
-                    i++;
+                    sb.Append($"|**#**|**1**|**N**|**Schema Name**{NEW_LINE}");
+                    sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    foreach (var relationship in oneToMany)
+                    {
+                        var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
+                        sb.Append(line + NEW_LINE);
+                        i++;
+                    }
                 }
+                else
+                {
+                    sb.Append($"> *No 1-N relationships*{NEW_LINE}");
+                }
+
+                sb.Append($"{NEW_LINE}### N-1{NEW_LINE}");
+                i = 1;
+                if (manyToOne.Any())
+                {
+                    sb.Append($"|**#**|**N**|**1**|**Schema Name**{NEW_LINE}");
+                    sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    foreach (var relationship in manyToOne)
+                    {
+                        var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
+                        sb.Append(line + NEW_LINE);
+                        i++;
+                    }
+                }
+                else
+                {
+                    sb.Append($"> *No N-1 relationships*{NEW_LINE}");
+                }
+
+                sb.Append($"{NEW_LINE}### N-N{NEW_LINE}");
+                i = 1;
+                if (manyToMany.Any())
+                {
+                    sb.Append($"|**#**|**N**|**N**|**Schema Name**{NEW_LINE}");
+                    sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
+                    foreach (var relationship in manyToMany)
+                    {
+                        var line = $"|{i}|{EntityWikiLink(relationship.Entity1LogicalName)}.{relationship.Entity1IntersectAttribute}|{EntityWikiLink(relationship.Entity2LogicalName)}.{relationship.Entity2IntersectAttribute}|{relationship.SchemaName}";
+                        sb.Append(line + NEW_LINE);
+                        i++;
+                    }
+                }
+                else
+                {
+                    sb.Append($"> *No N-N relationships*{NEW_LINE}");
+                }
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
-                sb.Append($"> *No 1-N relationships*{NEW_LINE}");
-            }
-
-            sb.Append($"### N-1{NEW_LINE}");
-            i = 1;
-            if (manyToOne.Any())
-            {
-                sb.Append($"|**#**|**N**|**1**|**Schema Name**{NEW_LINE}");
-                sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
-                foreach (var relationship in manyToOne)
-                {
-                    var line = $"|{i}|{EntityWikiLink(relationship.ReferencedEntity)}.{relationship.ReferencedAttribute}|{EntityWikiLink(relationship.ReferencingEntity)}.{relationship.ReferencingAttribute}|{relationship.SchemaName}";
-                    sb.Append(line + NEW_LINE);
-                    i++;
-                }
-            }
-            else
-            {
-                sb.Append($"> *No N-1 relationships*{NEW_LINE}");
-            }
-
-            sb.Append($"### N-N{NEW_LINE}");
-            i = 1;
-            if (manyToMany.Any())
-            {
-                sb.Append($"|**#**|**N**|**N**|**Schema Name**{NEW_LINE}");
-                sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
-                foreach (var relationship in manyToMany)
-                {
-                    var line = $"|{i}|{EntityWikiLink(relationship.Entity1LogicalName)}.{relationship.Entity1IntersectAttribute}|{EntityWikiLink(relationship.Entity2LogicalName)}.{relationship.Entity2IntersectAttribute}|{relationship.SchemaName}";
-                    sb.Append(line + NEW_LINE);
-                    i++;
-                }
-            }
-            else
-            {
-                sb.Append($"> *No N-N relationships*{NEW_LINE}");
+                sb.Append($"> *No relationships*{NEW_LINE}{NEW_LINE}");
             }
 
             sb.Append($"## Forms{NEW_LINE}");
             if (forms != null && forms.Count > 0)
             {
+                sb.Append($"<details><summary>Show Forms ({forms.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Form Type**|**Description**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-{NEW_LINE}");
                 var fIdx = 1;
@@ -805,6 +844,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append($"|{fIdx}|{form.Name}|```{form.FormType}```|{form.Description}{NEW_LINE}");
                     fIdx++;
                 }
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}");
             }
             else
             {
@@ -815,6 +855,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"## Views{NEW_LINE}");
             if (views != null && views.Count > 0)
             {
+                sb.Append($"<details><summary>Show Views ({views.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Default**|**Description**{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-:|:-{NEW_LINE}");
                 var vIdx = 1;
@@ -823,6 +864,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append($"|{vIdx}|{view.Name}|{view.IsDefault.ToWikiBooleanString()}|{view.Description}{NEW_LINE}");
                     vIdx++;
                 }
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}");
             }
             else
             {
@@ -830,7 +872,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
             sb.Append(NEW_LINE);
 
-            // 4 dedicated Logic sections matching the 4 DSL engines
+            // 4 dedicated Logic sections matching the 4 DSL engines (default collapsed)
             sb.Append($"## Business Rules{NEW_LINE}");
             var orderedRuleNames = new List<string>();
             if (rules != null && rules.Count > 0)
@@ -843,6 +885,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     .ToList();
                 orderedRuleNames = orderedRules.Select(r => r.Name).ToList();
 
+                sb.Append($"<details><summary>Show Business Rules ({orderedRules.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Name**|**Scope**|**Status**|**Description**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|{NEW_LINE}");
                 var brIdx = 1;
@@ -860,6 +903,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     sb.Append(rule.RuleText.Replace("\r\n", "\n").Replace("\n", NEW_LINE));
                     sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}");
                 }
+                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
@@ -905,8 +949,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"## Server-Side Code{NEW_LINE}");
             if (allServerLines.Count > 0)
             {
+                sb.Append($"<details><summary>Show Server-Side Code ({serverCodeClassCount})</summary>{NEW_LINE}{NEW_LINE}");
                 foreach (var l in allServerLines)
                     sb.Append(l + NEW_LINE);
+                sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
@@ -1154,6 +1200,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"## {title}{NEW_LINE}");
             if (columns.Any())
             {
+                sb.Append($"<details><summary>Show {title} ({columns.Count})</summary>{NEW_LINE}{NEW_LINE}");
                 sb.Append($"|**#**|**Logical Name**|**Display Name**|**Type**|**Dependencies**|{NEW_LINE}");
                 sb.Append($"|:-:|:-|:-|:-|:-|{NEW_LINE}");
                 var dslEntries = new List<(string LogicalName, string DisplayName, string Dsl)>();
@@ -1186,6 +1233,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         sb.Append($"{NEW_LINE}```{NEW_LINE}{NEW_LINE}");
                     }
                 }
+                sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
             else
             {
@@ -1254,8 +1302,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     }
                     else if (line.StartsWith("> Target Entity: "))
                     {
-                        var targetEntity = line.Substring("> Target Entity: ".Length).Trim('`', ' ');
-                        if (string.Equals(targetEntity, entity.SchemaName, StringComparison.OrdinalIgnoreCase))
+                        var rawTarget = line.Substring("> Target Entity: ".Length).Trim();
+                        var targetEntity = rawTarget.StartsWith("[", StringComparison.Ordinal) && rawTarget.Contains("]")
+                            ? rawTarget.Substring(1, rawTarget.IndexOf(']') - 1).Trim('`', ' ')
+                            : rawTarget.Trim('`', ' ');
+                        if (string.Equals(targetEntity, entity.SchemaName, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(targetEntity, entity.LogicalName, StringComparison.OrdinalIgnoreCase))
                         {
                             if (!inTargetSection && !string.IsNullOrEmpty(lastHeaderLine))
                             {
@@ -1272,6 +1324,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
                     if (inTargetSection)
                     {
+                        if (line.TrimStart().StartsWith("<a id=\"", StringComparison.OrdinalIgnoreCase))
+                            continue;
                         if (line.StartsWith("## "))
                         {
                             matchedLines.Add("#" + line);
@@ -1283,6 +1337,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                         }
                     }
                 }
+                while (matchedLines.Count > 0 && string.IsNullOrWhiteSpace(matchedLines[matchedLines.Count - 1]))
+                    matchedLines.RemoveAt(matchedLines.Count - 1);
                 if (matchedLines.Count > 0)
                 {
                     allServerLines.Add($"> From [{mdFileName}]({mdFileName}){NEW_LINE}{NEW_LINE}");

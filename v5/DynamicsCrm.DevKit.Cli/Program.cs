@@ -198,9 +198,10 @@ namespace DynamicsCrm.DevKit.Cli
                     {
                         tool.SetDescription("Utility tools (documentation, minification, coverage conversion, solution layer audit)");
                         tool.AddCommand<ToolDocCommand>("doc")
-                            .WithDescription("Generate Dataverse solution & entity documentation in Markdown (ERD, Global OptionSets, Business Rule/Calculated/Rollup/Power Fx DSL)")
+                            .WithDescription("Generate Dataverse solution & entity Markdown docs (README index, ERD, Global OptionSets, Automations, Env Vars, Security Roles, Custom APIs, and BR/Calculated/Rollup/Power Fx DSL; supports --code-folders one-command pipeline & --clean)")
                             .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs" })
-                            .WithExample(new[] { "tool", "doc", "--conn", "...", "--solution", "MySolution", "--out", "./docs", "--timezone", "+7" });
+                            .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs", "--timezone", "+7", "--wiki-format", "azdo" })
+                            .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs", "--code-folders", "Server\\bin\\Debug;Server2\\bin\\Debug", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject", "--clean" });
                         tool.AddCommand<ToolDocCodeCommand>("doc-code")
                             .WithDescription("Generate server-side code documentation in Markdown from compiled assemblies ([[DocumentMethod]])")
                             .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs" })
