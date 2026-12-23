@@ -79,6 +79,49 @@ public sealed class FormulaAndRuleGoldenDslProofTests
         Assert.IsFalse(json.Contains("\"formulaExpression\"", StringComparison.Ordinal), $"{context}: legacy formulaExpression leaked.");
     }
 
+    private static BooleanAttributeMetadata BooleanWithLabels(string logicalName, string displayName, string trueLabel = "Yes", string falseLabel = "No")
+    {
+        var attr = TestMetadata.Boolean(logicalName, displayName);
+        attr.OptionSet = new BooleanOptionSetMetadata(
+            new OptionMetadata { Value = 1, Label = TestMetadata.Lbl(trueLabel) },
+            new OptionMetadata { Value = 0, Label = TestMetadata.Lbl(falseLabel) });
+        return attr;
+    }
+
+    private static PicklistAttributeMetadata PicklistWithOptions(string logicalName, string displayName, string? optionSetName, params (int Value, string Label)[] options)
+    {
+        var attr = TestMetadata.Picklist(logicalName, displayName, options);
+        if (!string.IsNullOrWhiteSpace(optionSetName))
+            attr.OptionSet.Name = optionSetName;
+        return attr;
+    }
+
+    private static StateAttributeMetadata StateWithOptions(params (int Value, string Label)[] options) =>
+        new()
+        {
+            LogicalName = "statecode",
+            SchemaName = "StateCode",
+            OptionSet = new OptionSetMetadata(new OptionMetadataCollection(
+                options.Select(o => new OptionMetadata { Value = o.Value, Label = TestMetadata.Lbl(o.Label) }).ToList()))
+        };
+
+    private static StatusAttributeMetadata StatusWithOptions(params (int Value, string Label)[] options) =>
+        new()
+        {
+            LogicalName = "statuscode",
+            SchemaName = "StatusCode",
+            OptionSet = new OptionSetMetadata(new OptionMetadataCollection(
+                options.Select(o => new OptionMetadata { Value = o.Value, Label = TestMetadata.Lbl(o.Label) }).ToList()))
+        };
+
+    private static readonly (int Value, string Label)[] V4CategoryOptions =
+    [
+        (100000000, "Category_A"),
+        (100000001, "Category_B"),
+        (100000002, "Category_C"),
+        (100000003, "Category_D")
+    ];
+
     private static AttributeMetadata CreateFormulaAttribute(string logicalName, int sourceType, string rawFormula, string typeName = "String")
     {
         AttributeMetadata attr = typeName switch
@@ -87,9 +130,9 @@ public sealed class FormulaAndRuleGoldenDslProofTests
             "Decimal" => new DecimalAttributeMetadata(),
             "Double" => new DoubleAttributeMetadata(),
             "Money" => new MoneyAttributeMetadata(),
-            "Boolean" => new BooleanAttributeMetadata(),
+            "Boolean" => BooleanWithLabels(logicalName, logicalName, "Yes", "No"),
             "DateTime" => new DateTimeAttributeMetadata(),
-            "Picklist" => new PicklistAttributeMetadata(),
+            "Picklist" => PicklistWithOptions(logicalName, logicalName, "v4_v4_category", V4CategoryOptions),
             _ => new StringAttributeMetadata { MaxLength = 4000 }
         };
         attr.LogicalName = logicalName;
@@ -113,24 +156,58 @@ public sealed class FormulaAndRuleGoldenDslProofTests
             TestMetadata.Money("v4_money", "Money"),
             TestMetadata.Money("creditlimit", "Credit Limit"),
             TestMetadata.Money("revenue", "Revenue"),
-            TestMetadata.Boolean("creditonhold", "Credit Hold"),
+            BooleanWithLabels("creditonhold", "Credit Hold", "Yes", "No"),
+            BooleanWithLabels("v4_boolean", "Boolean", "Yes", "No"),
             TestMetadata.DateTime("createdon", "Created On"),
             TestMetadata.DateTime("v4_datetime", "DateTime"),
             TestMetadata.DateTime("v4_dateonly", "DateOnly"),
-            TestMetadata.Picklist("v4_optionset", "OptionSet"),
+            PicklistWithOptions("v4_optionset", "OptionSet", "v4_v4_category", V4CategoryOptions),
+            PicklistWithOptions("accountcategorycode", "Category", null, (1, "Preferred Customer"), (2, "Standard")),
+            StateWithOptions((0, "Active"), (1, "Inactive")),
+            StatusWithOptions((1, "Active"), (2, "Inactive")),
             TestMetadata.Lookup("primarycontactid", "Primary Contact", "contact"),
             TestMetadata.Lookup("parentaccountid", "Parent Account", "account")
         };
         return TestMetadata.Entity("account", "Account", baseCols.Concat(extraAttributes).ToArray());
     }
 
+    private static EntityMetadata CreateContactEntity() =>
+        TestMetadata.Entity("contact", "Contact",
+            TestMetadata.String("fullname", "Full Name"),
+            TestMetadata.String("emailaddress1", "Email"),
+            TestMetadata.String("jobtitle", "Job Title"),
+            TestMetadata.Integer("numberofchildren", "Number of Children"),
+            TestMetadata.Money("creditlimit", "Credit Limit"),
+            TestMetadata.Money("annualincome", "Annual Income"),
+            BooleanWithLabels("donotemail", "Do Not Allow Emails", "Do Not Allow", "Allow"),
+            StateWithOptions((0, "Active"), (1, "Inactive")),
+            StatusWithOptions((1, "Active"), (2, "Inactive")));
+
+    private static Dictionary<string, EntityMetadata> CreateGoldenEntities(EntityMetadata account) =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["account"] = account,
+            ["contact"] = CreateContactEntity(),
+            ["mspcat_catalogsubmissionfiles"] = TestMetadata.Entity("mspcat_catalogsubmissionfiles", "Catalog Submission Files",
+                PicklistWithOptions("mspcat_filetype", "File Type", null, (526430000, "Image"), (526430001, "Document"))),
+            ["mspp_pagetemplate"] = TestMetadata.Entity("mspp_pagetemplate", "Page Template",
+                PicklistWithOptions("mspp_type", "Type", null, (756150000, "Rewrite"), (756150001, "Web Template"))),
+            ["msdyn_solutionhistory"] = TestMetadata.Entity("msdyn_solutionhistory", "Solution History",
+                PicklistWithOptions("msdyn_operation", "Operation", null, (0, "Import"), (1, "Uninstall"), (2, "Export"))),
+            ["msdyn_analysiscomponent"] = TestMetadata.Entity("msdyn_analysiscomponent", "Analysis Component",
+                PicklistWithOptions("msdyn_analysiscomponenttype", "Analysis Component Type", null, (192350000, "Solution"), (192350001, "Component")),
+                PicklistWithOptions("msdyn_componenttype", "Component Type", null, (192350000, "Solution"), (192350001, "Component")))
+        };
+
     private static async Task<CallToolResult> RunGetTablesFullAsync(EntityMetadata account)
     {
+        var entities = CreateGoldenEntities(account);
         using var fake = new FakeSdkClient();
         fake.OnExecute = request => request switch
         {
-            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { account } } },
-            RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = account } },
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = entities.Values.ToArray() } },
+            RetrieveEntityRequest req when entities.TryGetValue(req.LogicalName, out var found) =>
+                new RetrieveEntityResponse { Results = { ["EntityMetadata"] = found } },
             _ => throw new InvalidOperationException($"Unexpected request '{request.RequestName}'")
         };
         var tool = new GetTablesTool(new MetadataService(fake.Client));
@@ -148,6 +225,15 @@ public sealed class FormulaAndRuleGoldenDslProofTests
         var golden = LoadGoldenSection("businessRules");
         CollectionAssert.AreEquivalent(golden.Keys.ToArray(), fixtures, "Business Rule golden snapshot keys must match embedded fixtures 1:1.");
 
+        var entities = CreateGoldenEntities(CreateAccountEntityWithAttributes(Array.Empty<AttributeMetadata>()));
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request => request switch
+        {
+            RetrieveEntityRequest req when entities.TryGetValue(req.LogicalName, out var found) =>
+                new RetrieveEntityResponse { Results = { ["EntityMetadata"] = found } },
+            _ => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = null } }
+        };
+
         foreach (var file in fixtures)
         {
             var xaml = ReadResource("BusinessRuleFixtures." + file);
@@ -158,7 +244,7 @@ public sealed class FormulaAndRuleGoldenDslProofTests
                 EntityName = "account",
                 TriggerScope = "all_forms"
             };
-            BusinessRuleXamlDecompiler.Decompile(xaml, entry, null);
+            BusinessRuleXamlDecompiler.Decompile(xaml, entry, fake.Client);
             entry.RuleText = BusinessRuleTextRenderer.Render(entry.Steps);
 
             Assert.AreEqual("complete", entry.XamlParseStatus, $"BR '{file}' must decompile completely.");
@@ -185,7 +271,16 @@ public sealed class FormulaAndRuleGoldenDslProofTests
         CollectionAssert.AreEquivalent(golden.Keys.ToArray(), fixtures, "Calculated golden snapshot keys must match embedded fixtures 1:1.");
 
         var attrs = fixtures.Select(f =>
-            CreateFormulaAttribute(Path.GetFileNameWithoutExtension(f), 1, ReadResource("CalculatedColumnFixtures." + f))).ToList();
+        {
+            var name = Path.GetFileNameWithoutExtension(f);
+            var typeName = name switch
+            {
+                "devkit_calc_d01_bool" or "devkit_calc_e03_lookup_cmp" => "Boolean",
+                "devkit_calc_d02_choice" => "Picklist",
+                _ => "String"
+            };
+            return CreateFormulaAttribute(name, 1, ReadResource("CalculatedColumnFixtures." + f), typeName);
+        }).ToList();
         var result = await RunGetTablesFullAsync(CreateAccountEntityWithAttributes(attrs));
 
         var rawJson = result.StructuredContent!.Value.GetRawText();
