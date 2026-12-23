@@ -216,15 +216,12 @@ Create tests under `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/`:
 
 ---
 
-## 8. Proposed Next Phases (Awaiting aP Approval)
+## 8. Phase 2 Completed & Phase 3 Proposal (Awaiting aP Approval)
 
-1. **Phase 2A — Move remaining 4 utility commands into `devkit tool`:**
-   - `solutionlayer` → `devkit tool solution-layer` (inherits `DevKitCommand<T>` auth/`.env`)
-   - `nuglify` → `devkit tool nuglify` (offline)
-   - `coveragetoxml` → `devkit tool coverage-to-xml` (offline)
-   - `decrypt` → `devkit tool decrypt` (offline)
-2. **Phase 2B — Retire `createentity`:**
-   - Recommended: **retire & delete** (superseded by MCP `manage_schema`). Move to `devkit tool create-entity` only if aP still needs CLI scaffolding for standard entities.
-3. **Phase 3 — Sunset `DynamicsCrm.DevKit.Tool`:**
-   - Remove `DynamicsCrm.DevKit.Tool` and `DynamicsCrm.DevKit.Tool.UnitTests` projects from solution, remove `Release.DynamicsCrm.DevKit.Tool.ps1` / `devkit-skill-build-tool`, and update `AGENTS.md`, `DevKit.ReleaseConfig.json`, `Run-Coverage.ps1`, and release skills to the 3 remaining components (Analyzer, CLI, VSIX).
+- [x] **Phase 2 Completed (commit `51a812f35`):**
+  - Moved `nuglify` → `devkit tool nuglify` and `coveragetoxml` → `devkit tool coverage-to-xml` into `DynamicsCrm.DevKit.Cli` (`NUglify 1.23.6`), removed from `DynamicsCrm.DevKit.Tool`.
+  - Audited and retired `solutionlayer` (already covered by MCP `HealthCheckInspector` / `SolutionLayerInspector` / `ActiveLayerRemoval`), `decrypt` (CLI auto-decrypts secrets), and `createentity` (superseded by MCP `manage_schema`).
+  - Verified `Cli.UnitTests` (`14/14` passed), `Tool.UnitTests` (`176/176` passed), CLI Release build/install (`0 warnings, 0 errors`, `Const.cs` restored), and `devkit tool --help` (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`).
+- [ ] **Phase 3 — Sunset `DynamicsCrm.DevKit.Tool` (awaiting aP approval):**
+  - Remove `DynamicsCrm.DevKit.Tool` and `DynamicsCrm.DevKit.Tool.UnitTests` projects from solution, remove `Release.DynamicsCrm.DevKit.Tool.ps1` / `devkit-skill-build-tool`, and update `AGENTS.md`, `DevKit.ReleaseConfig.json`, `Run-Coverage.ps1`, and release skills to the 3 remaining components (Analyzer, CLI, VSIX).
 
