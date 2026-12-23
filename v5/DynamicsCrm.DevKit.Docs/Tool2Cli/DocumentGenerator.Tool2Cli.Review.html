@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Migration Plan: Document Generator (devkit-tool → devkit tool) + DSL Upgrade</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 36px 24px 64px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .badge.green { background: rgba(74, 222, 128, 0.14); color: var(--green); border-color: rgba(74, 222, 128, 0.35); }
+    .badge.amber { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+    .badge.purple { background: rgba(192, 132, 252, 0.14); color: var(--purple); border-color: rgba(192, 132, 252, 0.35); }
+    h1 { margin: 0 0 8px; font-size: 30px; color: #f8fafc; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 15px; }
+    h2 {
+      margin: 36px 0 14px;
+      font-size: 21px;
+      color: #f8fafc;
+      border-left: 4px solid var(--accent);
+      padding-left: 12px;
+    }
+    h3 { margin: 20px 0 8px; font-size: 16px; color: var(--accent); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card.highlight {
+      border-color: rgba(74, 222, 128, 0.45);
+      background: linear-gradient(180deg, rgba(74, 222, 128, 0.06), var(--surface));
+    }
+    .card.warn {
+      border-color: rgba(251, 191, 36, 0.45);
+      background: linear-gradient(180deg, rgba(251, 191, 36, 0.06), var(--surface));
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 20px;
+      background: var(--surface);
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--surface-alt); color: #f8fafc; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    code {
+      font-family: "Cascadia Code", Consolas, "Fira Code", monospace;
+      font-size: 13px;
+      background: var(--code-bg);
+      color: #bae6fd;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: "Cascadia Code", Consolas, "Fira Code", monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      margin: 10px 0 16px;
+    }
+    .diff-old { color: var(--red); }
+    .diff-new { color: var(--green); }
+    ul { padding-left: 20px; margin: 8px 0; }
+    li { margin: 5px 0; }
+    .pill-del { color: var(--red); font-weight: 600; }
+    .pill-add { color: var(--green); font-weight: 600; }
+    .pill-fut { color: var(--muted); font-weight: 600; }
+    footer {
+      margin-top: 48px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge">DynamicsCrm.DevKit v5</span>
+        <span class="badge green">Phase 1: COMPLETED &amp; VERIFIED</span>
+        <span class="badge purple">DSL Powered (BR / Calc / Rollup / PowerFx)</span>
+        <span class="badge amber">Ready for Phase 2 Approval</span>
+      </div>
+      <h1>Move Document Generator: <code>devkit-tool</code> → <code>devkit tool</code></h1>
+      <p class="subtitle">
+        Báo cáo kiến trúc &amp; kế hoạch chuyển đổi toàn bộ phần sinh tài liệu từ <code>DynamicsCrm.DevKit.Tool</code> sang
+        <code>DynamicsCrm.DevKit.Cli</code> dưới nhánh <code>devkit tool &lt;subcommand&gt;</code>, tích hợp trực tiếp bộ DSL mới
+        và chuẩn bị lộ trình dừng hoàn toàn <code>devkit-tool</code>.
+      </p>
+    </header>
+
+    <h2>1. Tóm tắt chiến lược &amp; Lợi ích</h2>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Một CLI duy nhất</h3>
+        <p>Tập trung toàn bộ lệnh tiện ích vào <code>devkit tool &lt;subcommand&gt;</code> (tương tự nhánh <code>devkit auth cert</code> sẵn có trong <code>Program.cs</code>). Người dùng chỉ cài 1 global tool <code>devkit</code>.</p>
+      </div>
+      <div class="card highlight">
+        <h3>Nâng cấp lớn nhờ DSL Engine</h3>
+        <p>Chạy chung assembly <code>DynamicsCrm.DevKit.Cli</code> nên Document Generator gọi trực tiếp <code>DslOptionLabelResolver</code>, <code>BusinessRuleXamlDecompiler</code>, <code>CalculatedColumnXamlDecompiler</code>, <code>RollupColumnXamlDecompiler</code>, <code>PowerFxFormulaFormatter</code>.</p>
+      </div>
+      <div class="card">
+        <h3>Thừa hưởng Auth &amp; .env của CLI</h3>
+        <p><code>devkit tool doc</code> dùng chung chuẩn kết nối 11 auth types + <code>.env</code> (<code>DEVKIT_*</code>) + <code>--conn</code> / <code>--auth</code> của <code>DevKitCommand&lt;T&gt;</code>, bỏ hoàn toàn <code>ToolConnectionEnvironment</code> trùng lặp.</p>
+      </div>
+    </div>
+
+    <h2>2. Thiết kế CLI mới: <code>devkit tool &lt;subcommand&gt;</code></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Subcommand mới (CLI)</th>
+          <th>Lệnh cũ (<code>devkit-tool</code>)</th>
+          <th>Trạng thái</th>
+          <th>Mục đích &amp; Flags chính</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>devkit tool doc</code></td>
+          <td><code>documentgenerator</code></td>
+          <td><span class="pill-add">✅ Phase 1 DONE</span></td>
+          <td>Sinh tài liệu Markdown cho Solution Dataverse (Entity, ERD, GlobalOptionSet, Calculated/Rollup/PowerFx/BusinessRule DSL).<br/>Flags: <code>--solution</code>, <code>-o/--out</code>, <code>--timezone</code> + chuẩn auth CLI (<code>--conn</code> / <code>--auth</code> / <code>.env</code>).</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool doc-code</code></td>
+          <td><code>documentcodegenerator</code></td>
+          <td><span class="pill-add">✅ Phase 1 DONE</span></td>
+          <td>Quét DLL bằng <code>Mono.Cecil</code> đọc <code>[DocumentMethod]</code> sinh Markdown server-side code (và liên kết vào mục <em>Server-Side Code</em> của <code>devkit tool doc</code>).<br/>Flags: <code>-f/--folder</code>, <code>-o/--out</code>, <code>--devops</code>, <code>--org</code>, <code>--project</code>.</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool coverage-to-xml</code></td>
+          <td><code>coveragetoxml</code></td>
+          <td><span class="pill-fut">Phase 2 (Roadmap)</span></td>
+          <td>Convert <code>.coverage</code> → XML.</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool nuglify</code></td>
+          <td><code>nuglify</code></td>
+          <td><span class="pill-fut">Phase 2 (Roadmap)</span></td>
+          <td>Minify HTML / CSS / JS.</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool decrypt</code></td>
+          <td><code>decrypt</code></td>
+          <td><span class="pill-fut">Phase 2 (Roadmap)</span></td>
+          <td>Giải mã chuỗi mật khẩu DevKit.</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool create-entity</code></td>
+          <td><code>createentity</code></td>
+          <td><span class="pill-fut">Phase 2 (Roadmap)</span></td>
+          <td>Tạo entity chuẩn (có thể cân nhắc bỏ vì đã có MCP <code>manage_schema</code>).</td>
+        </tr>
+        <tr>
+          <td><code>devkit tool solution-layer</code></td>
+          <td><code>solutionlayer</code></td>
+          <td><span class="pill-fut">Phase 2 (Roadmap)</span></td>
+          <td>Kiểm tra unmanaged active solution layers.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <pre><code># Ví dụ sử dụng sau khi migrate
+devkit tool doc --solution HsapCustomize --out ./docs
+devkit tool doc --conn "AuthType=ClientSecret;..." --solution HsapCustomize --out ./docs --timezone +7
+devkit tool doc-code --folder ./bin/Debug --out ./docs --devops AzureDevOps --org phuocle --project "CONTOSO PL"</code></pre>
+
+    <h2>3. Giá trị đột phá: Tích hợp DSL vào Document Generator</h2>
+    <p>
+      Hiện tại <code>TaskDocumentGenerator.cs</code> trong <code>devkit-tool</code> đã có sẵn <code>metadataDict</code> (toàn bộ <code>EntityMetadata[]</code> của org từ <code>RetrieveAllEntitiesRequest(EntityFilters.All)</code>).
+      Khi khởi tạo <code>DslOptionLabelResolver</code> từ <code>metadataDict</code>, ta giải mã được toàn bộ label của <strong>entity chính lẫn entity liên quan với 0 thêm round-trip Dataverse</strong>.
+    </p>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Calculated &amp; Rollup Columns</h3>
+        <p><strong>Trước (<code>ParseFormulaXml</code> regex cũ):</strong></p>
+        <pre><span class="diff-old">Calculated: See Dataverse UI  (mất toàn bộ IF/ELSE, hàm, điều kiện)
+Rollup:     SUM(contact.creditlimit)  (mất via, HIERARCHY, WHERE)</span></pre>
+        <p><strong>Sau (dùng <code>CalculatedColumnXamlDecompiler</code> &amp; <code>RollupColumnXamlDecompiler</code>):</strong></p>
+        <pre><span class="diff-new">IF v4_optionset = Category_A THEN ADDHOURS(3, NOW())
+ELSE IF v4_optionset = Category_B THEN ADDDAYS(5, v4_datetime)
+ELSE ADDYEARS(1, v4_datetime)
+
+SUM(contact.numberofchildren via contact_customer_accounts
+    [HIERARCHY account_parent_account]
+    SOURCE WHERE creditonhold = No OR v4_integer >= 10
+    TARGET WHERE statecode = Active AND donotemail = Do Not Allow)</span></pre>
+      </div>
+
+      <div class="card">
+        <h3>Business Rules</h3>
+        <p><strong>Trước (<code>GetBusinessRules</code> cũ):</strong></p>
+        <pre><span class="diff-old">Chỉ có bảng: | # | Name | Scope | Status | Description |
+(KHÔNG đọc cột xaml, KHÔNG hiển thị logic của Business Rule!)</span></pre>
+        <p><strong>Sau (thêm <code>&lt;attribute name="xaml" /&gt;</code> + <code>BusinessRuleXamlDecompiler</code> + <code>BusinessRuleTextRenderer</code>):</strong></p>
+        <pre><span class="diff-new">IF account.v4_optionset = Category_A [100000000] AND account.v4_boolean = Yes
+  SET account.v4_lookup TO "Abagail Keebler" (contact)
+  LOCK v4_string
+ELSE
+  UNLOCK v4_string</span></pre>
+      </div>
+
+      <div class="card">
+        <h3>Power Fx Columns</h3>
+        <p><strong>Trước:</strong></p>
+        <pre><span class="diff-old">Switch(v4_optionset, global_v4_v4_category.'100000000', "Tier 1",
+       global_v4_v4_category.'100000001', "Tier 2", "Other")</span></pre>
+        <p><strong>Sau (dùng <code>PowerFxFormulaFormatter</code>):</strong></p>
+        <pre><span class="diff-new">Switch(v4_optionset, global_v4_v4_category.'Category_A', "Tier 1",
+       global_v4_v4_category.'Category_B', "Tier 2", "Other")</span></pre>
+      </div>
+
+      <div class="card highlight">
+        <h3>Quy tắc Display Name nhất quán</h3>
+        <ul>
+          <li><strong>Boolean:</strong> luôn dùng display name (<code>Yes</code>/<code>No</code>, <code>Male</code>/<code>Female</code>, <code>Do Not Allow</code>/<code>Allow</code>).</li>
+          <li><strong>OptionSet / State / Status:</strong> dùng display name; chỉ thêm <code>[value]</code> khi trùng tên trong cùng option set (<code>Category_A [100000099]</code>), không trùng thì bỏ <code>[value]</code>.</li>
+          <li><strong>Lookup (EntityReference):</strong> <code>"Display Name" (entity)</code>, bỏ hoàn toàn GUID và decode HTML entities (<code>&amp;#160;</code>, <code>&amp;#44;</code>).</li>
+          <li><strong>Bonus Dependencies:</strong> có thể gắn thêm metadata từ <code>FormulaReferenceHelper</code> (ví dụ badge <em>Time-dependent</em> / <em>Cross-table</em>) cho Calculated/Rollup/PowerFx.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>4. Phạm vi Move &amp; Remove (File Inventory)</h2>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Thêm vào <code>DynamicsCrm.DevKit.Cli</code></h3>
+        <ul>
+          <li><code>DynamicsCrm.DevKit.Cli.csproj</code>: thêm NuGet <code>Mono.Cecil</code> (<code>0.11.6</code>).</li>
+          <li><code>Program.cs</code> &amp; <code>SpectreLog.cs</code>: thêm nhánh <code>config.AddBranch("tool", ...)</code> với <code>doc</code> và <code>doc-code</code>.</li>
+          <li><code>Models/ToolDocCommandArgs.cs</code> &amp; <code>Models/ToolDocCodeCommandArgs.cs</code>.</li>
+          <li><code>Commands/ToolDocCommand.cs</code> (kế thừa <code>DevKitCommand&lt;ToolDocCommandArgs&gt;</code>) &amp; <code>Commands/ToolDocCodeCommand.cs</code> (offline, không cần kết nối Dataverse).</li>
+          <li><code>Tasks/Tool/TaskDocumentGenerator.cs</code> (thay <code>ParseFormulaXml</code> bằng 4 DSL engine + đọc <code>xaml</code> cho Business Rules).</li>
+          <li><code>Tasks/Tool/TaskDocumentCodeGenerator.cs</code>, <code>Tasks/Tool/DocumentMetadataExtensions.cs</code>, <code>Tasks/Tool/DocumentMethodEnums.cs</code>.</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h3>Xóa khỏi <code>DynamicsCrm.DevKit.Tool</code></h3>
+        <ul>
+          <li><span class="pill-del">Delete:</span> <code>Commands/DocumentGeneratorCommand.cs</code></li>
+          <li><span class="pill-del">Delete:</span> <code>Commands/DocumentCodeGeneratorCommand.cs</code></li>
+          <li><span class="pill-del">Delete:</span> <code>Tasks/TaskDocumentGenerator.cs</code></li>
+          <li><span class="pill-del">Delete:</span> <code>Tasks/TaskDocumentCodeGenerator.cs</code></li>
+          <li><span class="pill-del">Delete:</span> <code>Extensions/MetadataExtensions.cs</code></li>
+          <li><span class="pill-del">Delete:</span> <code>lib/DocumentMethodAttribute.cs</code></li>
+          <li><span class="pill-del">Update:</span> <code>Program.cs</code> (gỡ 2 command &amp; help text), <code>DynamicsCrm.DevKit.Tool.csproj</code> (gỡ <code>Mono.Cecil</code> nếu không còn command nào dùng).</li>
+          <li><span class="pill-del">Migrate tests:</span> chuyển <code>TaskDocumentGenerator*Tests</code>, <code>TaskDocumentCodeGeneratorTests</code>, <code>MetadataExtensionsTests</code>, <code>DevOpsLinkBuilderTests</code> từ <code>Tool.UnitTests</code> sang <code>Cli.UnitTests</code>; cập nhật <code>ProgramTests</code>/<code>Command*Tests</code> trong <code>Tool.UnitTests</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>5. Kiểm chứng bằng Unit Test</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Nhóm test</th>
+          <th>Nội dung chứng minh</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>CLI Routing &amp; Validation</strong></td>
+          <td><code>devkit tool doc</code> &amp; <code>devkit tool doc-code</code> parse flags, báo lỗi khi thiếu <code>--solution</code>/<code>--out</code>/<code>--folder</code>, <code>--org</code> khi có <code>--devops</code>, hỗ trợ <code>.env</code> + <code>--conn</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Document DSL Proof</strong></td>
+          <td>Chứng minh file <code>&lt;entity&gt;.md</code> sinh ra chứa đúng DSL cho: Calculated (IF/ELSE + Boolean/OptionSet/Related), Rollup (SUM/COUNT + HIERARCHY + SOURCE/TARGET WHERE), Power Fx (OptionSet/Boolean display name), Business Rules (<code>ruleText</code> với Lookup <code>"Name" (entity)</code>, không có GUID, không có raw XAML, phân biệt OptionSet trùng tên <code>Category_A [100000099]</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>Migrated Legacy Coverage</strong></td>
+          <td>ERD classDiagram, GlobalOptionSet.md, Server-Side Code merge từ <code>doc-code</code>, timezone override vs WhoAmI, idempotent footer timestamp (<code>IsTheSame</code>), DevOps links (AzureDevOps, GitHub, Jira, Custom).</td>
+        </tr>
+        <tr>
+          <td><strong>Tool Regression Check</strong></td>
+          <td><code>DynamicsCrm.DevKit.Tool</code> &amp; <code>DynamicsCrm.DevKit.Tool.UnitTests</code> vẫn build sạch và pass 100% sau khi xóa 2 command Document.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>6. Kết quả thực thi &amp; Real Test (Phase 1 Completed)</h2>
+    <div class="grid-2">
+      <div class="card highlight">
+        <h3>Unit Tests &amp; CLI Release</h3>
+        <ul>
+          <li><strong><code>DynamicsCrm.DevKit.Cli.UnitTests</code>:</strong> <code>21 / 21</code> passed (<code>TaskDocumentGeneratorDslTests</code>, <code>TaskDocumentCodeGeneratorTests</code>, <code>ToolDocCommandTests</code>, <code>DslOptionAndBooleanLabelTests</code>, và toàn bộ 80 golden fixtures <code>FormulaAndRuleGoldenDslProofTests</code>).</li>
+          <li><strong><code>DynamicsCrm.DevKit.Tool.UnitTests</code>:</strong> <code>194 / 194</code> passed sau khi gỡ sạch 2 command Document và <code>Mono.Cecil</code>.</li>
+          <li><strong>CLI Release Build:</strong> <code>0 Warning(s), 0 Error(s)</code>, đã cài <code>devkit 4.44.44.44</code>, kiểm tra trực tiếp <code>devkit tool --help</code> / <code>doc --help</code> / <code>doc-code --help</code> hiển thị chuẩn.</li>
+        </ul>
+      </div>
+      <div class="card highlight">
+        <h3>Real Test trên <code>D:\azure\abiz\Union-Hub</code></h3>
+        <ul>
+          <li>Tự đọc <code>.env</code> (ClientSecret) → kết nối <code>phuocle-union-mcp.crm5.dynamics.com</code>, sinh đủ <strong>22 file Markdown</strong> (3 server assemblies + 17 entities + <code>Erd.md</code> + <code>GlobalOptionSet.md</code>), <strong>0 raw XAML</strong>.</li>
+          <li><strong>Business Rule DSL (<code>Contact.md</code>):</strong> <code>IF contact.abiz_is_union_member = No</code> (đúng Boolean display name, không còn <code>"0"</code>).</li>
+          <li><strong>Rollup DSL (<code>abiz_fund.md</code>, <code>abiz_union_fee.md</code>):</strong> hiện đầy đủ <code>via &lt;relationship&gt;</code> phân biệt 3 relationship 1-N trên cùng bảng <code>abiz_transaction</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>7. Đề xuất Phase 2 &amp; Phase 3 (Chờ aP Approve)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Hạng mục đề xuất</th>
+          <th>Phương án khuyên dùng</th>
+          <th>Ghi chú quyết định cho aP</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Phase 2A — Move 4 lệnh còn lại sang <code>devkit tool</code></strong></td>
+          <td>Chuyển <code>solutionlayer</code> → <code>devkit tool solution-layer</code>, <code>nuglify</code> → <code>devkit tool nuglify</code>, <code>coveragetoxml</code> → <code>devkit tool coverage-to-xml</code>, <code>decrypt</code> → <code>devkit tool decrypt</code> (kế thừa auth/<code>.env</code> của CLI cho <code>solution-layer</code>).</td>
+          <td>Đề xuất <strong>Approve</strong> để hoàn tất gom tiện ích vào 1 CLI duy nhất.</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 2B — Xử lý <code>createentity</code></strong></td>
+          <td><strong>Đề xuất XÓA (Retire)</strong> thay vì move, vì MCP <code>manage_schema(resource='table')</code> + <code>manage_column</code>/<code>manage_form</code> đã thay thế vượt trội hơn nhiều.</td>
+          <td>aP confirm: <em>Retire bỏ luôn</em> hay vẫn muốn move sang <code>devkit tool create-entity</code>?</td>
+        </tr>
+        <tr>
+          <td><strong>Phase 3 — Dừng hoàn toàn <code>DynamicsCrm.DevKit.Tool</code></strong></td>
+          <td>Xóa project <code>DynamicsCrm.DevKit.Tool</code> &amp; <code>DynamicsCrm.DevKit.Tool.UnitTests</code> khỏi solution, bỏ <code>Release.DynamicsCrm.DevKit.Tool.ps1</code> và cập nhật <code>AGENTS.md</code> / release skills (còn 3 artifacts: Analyzer, CLI, VSIX).</td>
+          <td>Chạy ngay sau khi hoàn tất Phase 2.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <footer>
+      <span>AI Execution Spec: <code>DynamicsCrm.DevKit.Docs/Tool2Cli/DocumentGenerator.Tool2Cli.Spec.md</code></span>
+      <span>Updated: 2026-12-23 · Phase 1 Complete · DynamicsCrm.DevKit v5</span>
+    </footer>
+  </div>
+</body>
+</html>
