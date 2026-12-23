@@ -2,6 +2,7 @@ using DynamicsCrm.DevKit.Cli.Models;
 using DynamicsCrm.DevKit.Cli.Tasks.Tool;
 using Spectre.Console.Cli;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -24,7 +25,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
             try
             {
-                TaskDocumentCodeGenerator.Run(settings.Folder, settings.Output, settings.DevOps, settings.Org, settings.Project);
+                foreach (var folder in ParseFolders(settings.Folders))
+                    TaskDocumentCodeGenerator.Run(folder, settings.Output, settings.DevOps, settings.Org, settings.Project);
                 return Task.FromResult(ExitCodes.Success);
             }
             catch (Exception ex)
@@ -34,10 +36,24 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             }
         }
 
+        internal static List<string> ParseFolders(string folders)
+        {
+            var list = new List<string>();
+            if (string.IsNullOrWhiteSpace(folders)) return list;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in folders.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = raw.Trim();
+                if (!string.IsNullOrEmpty(trimmed) && seen.Add(trimmed))
+                    list.Add(trimmed);
+            }
+            return list;
+        }
+
         internal static string Validate(ToolDocCodeCommandArgs settings)
         {
             if (settings == null) return "Settings are required.";
-            if (string.IsNullOrWhiteSpace(settings.Folder)) return "--folder is required.";
+            if (ParseFolders(settings.Folders).Count == 0) return "--folders is required.";
             if (string.IsNullOrWhiteSpace(settings.Output)) return "--out is required.";
             if (!string.IsNullOrWhiteSpace(settings.DevOps) && string.IsNullOrWhiteSpace(settings.Org))
                 return "--org is required when --devops is specified.";

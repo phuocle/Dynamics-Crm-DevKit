@@ -40,6 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
     internal static partial class TaskDocumentSolutionDocs
     {
         private const string NEW_LINE = "\r\n";
+        private const string NavPlaceholder = "{{SOLUTIONS_NAV}}";
 
         internal const string AutomationsFileName = "Automations.md";
         internal const string EnvironmentVariablesFileName = "EnvironmentVariables.md";
@@ -114,22 +115,37 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             IReadOnlyList<string> solutionEntities,
             IReadOnlyDictionary<string, EntityMetadata> metadataDict,
             string toolName,
-            Func<string, string, (bool Same, string LastLine)> compareContent)
+            Func<string, string, (bool Same, string LastLine)> compareContent,
+            Func<SolutionDocsSummary, string> buildNavigation = null)
         {
             var summary = new SolutionDocsSummary();
             if (service == null || solutions == null || solutions.Count == 0)
                 return summary;
 
-            GenerateAutomations(service, folder, solutions, toolName, compareContent, summary);
-            GenerateEnvironmentVariables(service, folder, solutions, toolName, compareContent, summary);
-            GenerateSecurityRoles(service, folder, solutions, solutionEntities, metadataDict, toolName, compareContent, summary);
-            GenerateCustomApis(service, folder, solutions, toolName, compareContent, summary);
-            GenerateApps(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
-            GenerateWebResources(service, folder, solutions, solutionEntities, metadataDict, toolName, compareContent, summary);
-            GeneratePluginSteps(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
-            GenerateReportsAndDashboards(service, folder, solutions, toolName, compareContent, summary);
-            GenerateFieldSecurityProfiles(service, folder, solutions, solutionEntities, toolName, compareContent, summary);
-            GenerateConnectionReferences(service, folder, solutions, toolName, compareContent, summary);
+            var pending = new List<(string FileName, StringBuilder Content)>();
+
+            GenerateAutomations(service, solutions, summary, pending);
+            GenerateEnvironmentVariables(service, solutions, summary, pending);
+            GenerateSecurityRoles(service, solutions, solutionEntities, metadataDict, summary, pending);
+            GenerateCustomApis(service, solutions, summary, pending);
+            GenerateApps(service, solutions, solutionEntities, summary, pending);
+            GenerateWebResources(service, solutions, solutionEntities, metadataDict, summary, pending);
+            GeneratePluginSteps(service, solutions, solutionEntities, summary, pending);
+            GenerateReportsAndDashboards(service, solutions, summary, pending);
+            GenerateFieldSecurityProfiles(service, solutions, solutionEntities, summary, pending);
+            GenerateConnectionReferences(service, solutions, summary, pending);
+
+            var navMarkdown = buildNavigation != null
+                ? buildNavigation(summary)
+                : $"- **Home:** [Home](README.md){NEW_LINE}- **Solutions:** [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}";
+
+            foreach (var (fileName, sb) in pending)
+            {
+                var content = new StringBuilder(sb.ToString().Replace(NavPlaceholder, navMarkdown));
+                WriteDocFile(Path.Combine(folder, fileName), content, toolName, compareContent);
+                summary.GeneratedFiles.Add(fileName);
+                SpectreLog.ActionWithLevel1("Generated", fileName);
+            }
 
             return summary;
         }
@@ -144,11 +160,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private static void GenerateAutomations(
             IOrganizationService service,
-            string folder,
             IReadOnlyList<string> solutions,
-            string toolName,
-            Func<string, string, (bool Same, string LastLine)> compareContent,
-            SolutionDocsSummary summary)
+            SolutionDocsSummary summary,
+            List<(string FileName, StringBuilder Content)> pending)
         {
             var workflows = FetchSolutionWorkflows(service, solutions);
             var classicWorkflows = workflows.Where(w => w.Category == 0)
@@ -174,13 +188,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.Append($"# Automations — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
-            var navSections = new List<string>();
-            if (classicWorkflows.Count > 0) navSections.Add($"[Classic Workflows ({classicWorkflows.Count})](#classic-workflows)");
-            if (cloudFlows.Count > 0) navSections.Add($"[Cloud Flows ({cloudFlows.Count})](#cloud-flows)");
-            if (bpfs.Count > 0) navSections.Add($"[Business Process Flows ({bpfs.Count})](#business-process-flows)");
-            if (navSections.Count > 0)
-                sb.Append($"- **Sections:** {string.Join(" · ", navSections)}{NEW_LINE}{NEW_LINE}");
+            sb.Append($"{NavPlaceholder}{NEW_LINE}");
 
             // Classic Workflows
             if (classicWorkflows.Count > 0)
@@ -239,9 +247,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
 
-            WriteDocFile(Path.Combine(folder, AutomationsFileName), sb, toolName, compareContent);
-            summary.GeneratedFiles.Add(AutomationsFileName);
-            SpectreLog.ActionWithLevel1("Generated", AutomationsFileName);
+            pending.Add((AutomationsFileName, sb));
         }
 
         private static List<WorkflowDocRow> FetchSolutionWorkflows(IOrganizationService service, IReadOnlyList<string> solutions)
@@ -524,11 +530,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private static void GenerateEnvironmentVariables(
             IOrganizationService service,
-            string folder,
             IReadOnlyList<string> solutions,
-            string toolName,
-            Func<string, string, (bool Same, string LastLine)> compareContent,
-            SolutionDocsSummary summary)
+            SolutionDocsSummary summary,
+            List<(string FileName, StringBuilder Content)> pending)
         {
             var vars = FetchSolutionEnvironmentVariables(service, solutions);
             summary.EnvironmentVariablesCount = vars.Count;
@@ -537,7 +541,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.Append($"# Environment Variables — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
+            sb.Append($"{NavPlaceholder}{NEW_LINE}");
+            sb.Append($"## Environment Variables{NEW_LINE}");
+            sb.Append($"<details><summary>Environment Variables ({vars.Count})</summary>{NEW_LINE}{NEW_LINE}");
             sb.Append($"|**#**|**Schema Name**|**Display Name**|**Type**|**Default Value**|**Current Value**|**Description**|{NEW_LINE}");
             sb.Append($"|:-:|:-|:-|:-|:-|:-|:-|{NEW_LINE}");
 
@@ -549,10 +555,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var currentDisplay = FormatEnvVarValue(v.CurrentValue, isSecret);
                 sb.Append($"|{i + 1}|`{EscapeCell(v.SchemaName)}`|{EscapeCell(v.DisplayName)}|`{v.Type}`|{defaultDisplay}|{currentDisplay}|{EscapeCell(v.Description)}|{NEW_LINE}");
             }
+            sb.Append($"{NEW_LINE}</details>{NEW_LINE}");
 
-            WriteDocFile(Path.Combine(folder, EnvironmentVariablesFileName), sb, toolName, compareContent);
-            summary.GeneratedFiles.Add(EnvironmentVariablesFileName);
-            SpectreLog.ActionWithLevel1("Generated", EnvironmentVariablesFileName);
+            pending.Add((EnvironmentVariablesFileName, sb));
         }
 
         internal static string FormatEnvVarValue(string value, bool isSecret)
@@ -651,13 +656,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private static void GenerateSecurityRoles(
             IOrganizationService service,
-            string folder,
             IReadOnlyList<string> solutions,
             IReadOnlyList<string> solutionEntities,
             IReadOnlyDictionary<string, EntityMetadata> metadataDict,
-            string toolName,
-            Func<string, string, (bool Same, string LastLine)> compareContent,
-            SolutionDocsSummary summary)
+            SolutionDocsSummary summary,
+            List<(string FileName, StringBuilder Content)> pending)
         {
             var roles = FetchSolutionSecurityRoles(service, solutions);
             summary.SecurityRolesCount = roles.Count;
@@ -668,13 +671,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.Append($"# Security Roles — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
+            sb.Append($"{NavPlaceholder}{NEW_LINE}");
             sb.Append($"> **Legend:** 🌐 Organization · 🏢 Parent:Child BU · 🏠 Business Unit · 👤 User · — None{NEW_LINE}{NEW_LINE}");
-
-            sb.Append($"## Roles Overview{NEW_LINE}");
-            sb.Append($"<details><summary>Roles Overview ({roles.Count})</summary>{NEW_LINE}{NEW_LINE}");
-            sb.Append($"|**#**|**Role Name**|**Solution Tables with Access**|**Total Privileges**|{NEW_LINE}");
-            sb.Append($"|:-:|:-|:-:|:-:|{NEW_LINE}");
 
             var roleMatrices = new List<(RoleDocRow Role, Dictionary<string, Dictionary<string, string>> Matrix, int TotalPrivileges)>();
             for (var i = 0; i < roles.Count; i++)
@@ -683,10 +681,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var privs = FetchRolePrivileges(service, role.Id);
                 var matrix = BuildSolutionCrudMatrix(privs, solutionEntitySet, metadataDict);
                 roleMatrices.Add((role, matrix, privs.Count));
-                var anchor = ToMarkdownAnchor(role.Name);
-                sb.Append($"|{i + 1}|[{EscapeCell(role.Name)}](#{anchor})|{matrix.Count}|{privs.Count}|{NEW_LINE}");
             }
-            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
 
             foreach (var (role, matrix, totalPrivs) in roleMatrices)
             {
@@ -712,9 +707,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
             }
 
-            WriteDocFile(Path.Combine(folder, SecurityRolesFileName), sb, toolName, compareContent);
-            summary.GeneratedFiles.Add(SecurityRolesFileName);
-            SpectreLog.ActionWithLevel1("Generated", SecurityRolesFileName);
+            pending.Add((SecurityRolesFileName, sb));
         }
 
         private static List<RoleDocRow> FetchSolutionSecurityRoles(IOrganizationService service, IReadOnlyList<string> solutions)
@@ -875,11 +868,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private static void GenerateCustomApis(
             IOrganizationService service,
-            string folder,
             IReadOnlyList<string> solutions,
-            string toolName,
-            Func<string, string, (bool Same, string LastLine)> compareContent,
-            SolutionDocsSummary summary)
+            SolutionDocsSummary summary,
+            List<(string FileName, StringBuilder Content)> pending)
         {
             var apis = FetchSolutionCustomApis(service, solutions);
             summary.CustomApisCount = apis.Count;
@@ -888,27 +879,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.Append($"# Custom APIs — {SolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
-
-            sb.Append($"## Overview{NEW_LINE}");
-            sb.Append($"<details><summary>Overview ({apis.Count})</summary>{NEW_LINE}{NEW_LINE}");
-            sb.Append($"|**#**|**Unique Name**|**Display Name**|**Kind**|**Binding**|**Bound Entity**|**Processing**|**Private**|**Description**|{NEW_LINE}");
-            sb.Append($"|:-:|:-|:-|:-|:-|:-|:-|:-:|:-|{NEW_LINE}");
-            for (var i = 0; i < apis.Count; i++)
-            {
-                var api = apis[i];
-                var anchor = ToMarkdownAnchor(api.UniqueName);
-                var bound = string.IsNullOrWhiteSpace(api.BoundEntity) ? "—" : $"`{api.BoundEntity}`";
-                var kind = api.IsFunction ? "Function" : "Action";
-                var privIcon = api.IsPrivate ? "✅" : "⬜";
-                sb.Append($"|{i + 1}|[`{EscapeCell(api.UniqueName)}`](#{anchor})|{EscapeCell(api.DisplayName)}|`{kind}`|`{api.BindingType}`|{bound}|`{api.AllowedProcessing}`|{privIcon}|{EscapeCell(api.Description)}|{NEW_LINE}");
-            }
-            sb.Append($"{NEW_LINE}</details>{NEW_LINE}{NEW_LINE}");
+            sb.Append($"{NavPlaceholder}{NEW_LINE}");
 
             foreach (var api in apis)
             {
+                var bound = string.IsNullOrWhiteSpace(api.BoundEntity) ? "—" : $"`{api.BoundEntity}`";
+                var kind = api.IsFunction ? "Function" : "Action";
+                var privText = api.IsPrivate ? "Private" : "Public";
                 sb.Append($"## {EscapeCell(api.UniqueName)}{NEW_LINE}");
                 sb.Append($"<details><summary>{EscapeCell(api.UniqueName)} ({api.RequestParameters.Count} in · {api.ResponseProperties.Count} out)</summary>{NEW_LINE}{NEW_LINE}");
+                sb.Append($"> **Display Name:** {EscapeCell(api.DisplayName)} · **Kind:** `{kind}` · **Binding:** `{api.BindingType}` ({bound}) · **Processing:** `{api.AllowedProcessing}` · **Access:** `{privText}`{NEW_LINE}{NEW_LINE}");
                 if (!string.IsNullOrWhiteSpace(api.Description))
                     sb.Append($"> {EscapeCell(api.Description)}{NEW_LINE}{NEW_LINE}");
 
@@ -943,9 +923,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 sb.Append($"</details>{NEW_LINE}{NEW_LINE}");
             }
 
-            WriteDocFile(Path.Combine(folder, CustomApisFileName), sb, toolName, compareContent);
-            summary.GeneratedFiles.Add(CustomApisFileName);
-            SpectreLog.ActionWithLevel1("Generated", CustomApisFileName);
+            pending.Add((CustomApisFileName, sb));
         }
 
         private static List<CustomApiDocRow> FetchSolutionCustomApis(IOrganizationService service, IReadOnlyList<string> solutions)

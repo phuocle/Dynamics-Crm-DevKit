@@ -314,6 +314,9 @@ public sealed class TaskDocumentSolutionDocsTests
         var automationsPath = Path.Combine(outDir, "Automations.md");
         Assert.IsTrue(File.Exists(automationsPath));
         var automations = File.ReadAllText(automationsPath);
+        StringAssert.Contains(automations, "- **Home:** [Home](README.md)");
+        StringAssert.Contains(automations, "- **Solutions:** ");
+        Assert.IsFalse(automations.Contains("- **Sections:**", StringComparison.Ordinal), "Automations.md must not have an inconsistent Sections line.");
         StringAssert.Contains(automations, "## Classic Workflows");
         StringAssert.Contains(automations, "Validate Account Name");
         StringAssert.Contains(automations, "Create, Update (name, telephone1)");
@@ -330,6 +333,11 @@ public sealed class TaskDocumentSolutionDocsTests
         var envVarsPath = Path.Combine(outDir, "EnvironmentVariables.md");
         Assert.IsTrue(File.Exists(envVarsPath));
         var envVars = File.ReadAllText(envVarsPath);
+        StringAssert.Contains(envVars, "- **Home:** [Home](README.md)");
+        StringAssert.Contains(envVars, "- **Solutions:** ");
+        StringAssert.Contains(envVars, "## Environment Variables");
+        StringAssert.Contains(envVars, "<details><summary>Environment Variables (2)</summary>");
+        Assert.IsFalse(envVars.Contains("## Overview", StringComparison.Ordinal));
         StringAssert.Contains(envVars, "`abiz_ApiEndpoint`");
         StringAssert.Contains(envVars, "`https://dev.api.local`");
         StringAssert.Contains(envVars, "`https://prod.api.local`");
@@ -342,6 +350,7 @@ public sealed class TaskDocumentSolutionDocsTests
         var rolesPath = Path.Combine(outDir, "SecurityRoles.md");
         Assert.IsTrue(File.Exists(rolesPath));
         var roles = File.ReadAllText(rolesPath);
+        Assert.IsFalse(roles.Contains("## Overview", StringComparison.Ordinal));
         StringAssert.Contains(roles, "## Union Hub Admin");
         StringAssert.Contains(roles, "|[account](account.md)|🌐|🌐|🏢|👤|—|—|—|—|");
 
@@ -349,7 +358,8 @@ public sealed class TaskDocumentSolutionDocsTests
         var apisPath = Path.Combine(outDir, "CustomApis.md");
         Assert.IsTrue(File.Exists(apisPath));
         var apis = File.ReadAllText(apisPath);
-        StringAssert.Contains(apis, "`abiz_CalculateFee`");
+        Assert.IsFalse(apis.Contains("## Overview", StringComparison.Ordinal));
+        StringAssert.Contains(apis, "## abiz_CalculateFee");
         StringAssert.Contains(apis, "### Request Parameters (1)");
         StringAssert.Contains(apis, "|1|`abiz_Year`|Year|`Integer`|✅|—|Fiscal year|");
         StringAssert.Contains(apis, "### Response Properties (1)");
@@ -669,6 +679,7 @@ public sealed class TaskDocumentSolutionDocsTests
         // 1. Apps.md
         var apps = File.ReadAllText(Path.Combine(_tempDir, "Apps.md"));
         StringAssert.Contains(apps, "# Model-Driven Apps & SiteMap — `Sol_Entities`, `Sol_WebResources`");
+        Assert.IsFalse(apps.Contains("## Overview", StringComparison.Ordinal));
         StringAssert.Contains(apps, "Union Hub");
         StringAssert.Contains(apps, "Union Hub - Admin");
         StringAssert.Contains(apps, "Table: [account](account.md)");
@@ -676,6 +687,7 @@ public sealed class TaskDocumentSolutionDocsTests
 
         // 2. WebResources.md
         var wrs = File.ReadAllText(Path.Combine(_tempDir, "WebResources.md"));
+        Assert.IsFalse(wrs.Contains("> **Total:**", StringComparison.Ordinal), "WebResources.md should not have a summary Total banner.");
         StringAssert.Contains(wrs, "`abiz_/js/account.js`");
         StringAssert.Contains(wrs, "`Abiz.Account.onLoad`");
         StringAssert.Contains(wrs, "`onchange (name)`");
@@ -683,6 +695,7 @@ public sealed class TaskDocumentSolutionDocsTests
 
         // 3. PluginSteps.md
         var steps = File.ReadAllText(Path.Combine(_tempDir, "PluginSteps.md"));
+        Assert.IsFalse(steps.Contains("> **Assemblies:**", StringComparison.Ordinal), "PluginSteps.md should not have a summary Assemblies banner.");
         StringAssert.Contains(steps, "`Abiz.UnionHub.Server`");
         StringAssert.Contains(steps, "`Abiz.UnionHub.Server.Plugin.Account.Pre`");
         StringAssert.Contains(steps, "`PreOperation`");
@@ -690,6 +703,9 @@ public sealed class TaskDocumentSolutionDocsTests
 
         // 4. ReportsAndDashboards.md
         var rpts = File.ReadAllText(Path.Combine(_tempDir, "ReportsAndDashboards.md"));
+        StringAssert.Contains(rpts, "- **Home:** [Home](README.md)");
+        StringAssert.Contains(rpts, "- **Solutions:** ");
+        Assert.IsFalse(rpts.Contains("- **Sections:**", StringComparison.Ordinal), "ReportsAndDashboards.md must not have an inconsistent Sections line.");
         StringAssert.Contains(rpts, "Monthly Fee Summary");
         StringAssert.Contains(rpts, "`MonthlyFeeSummary.rdl`");
         StringAssert.Contains(rpts, "Union Hub Dashboard");
@@ -698,10 +714,17 @@ public sealed class TaskDocumentSolutionDocsTests
 
         // 5. FieldSecurityProfiles.md & ConnectionReferences.md
         var fsp = File.ReadAllText(Path.Combine(_tempDir, "FieldSecurityProfiles.md"));
+        StringAssert.Contains(fsp, "- **Home:** [Home](README.md)");
+        Assert.IsFalse(fsp.Contains("## Overview", StringComparison.Ordinal));
         StringAssert.Contains(fsp, "## Salary Viewer");
+        StringAssert.Contains(fsp, "<details><summary>Salary Viewer (1 columns)</summary>");
         StringAssert.Contains(fsp, "|1|[account](account.md)|`abiz_salary`|✅|⬜|⬜|");
 
         var cr = File.ReadAllText(Path.Combine(_tempDir, "ConnectionReferences.md"));
+        StringAssert.Contains(cr, "- **Home:** [Home](README.md)");
+        Assert.IsFalse(cr.Contains("## Overview", StringComparison.Ordinal));
+        StringAssert.Contains(cr, "## Connection References");
+        StringAssert.Contains(cr, "<details><summary>Connection References (1)</summary>");
         StringAssert.Contains(cr, "`abiz_sharedcommondataservice`");
         StringAssert.Contains(cr, "`shared_commondataserviceforapps`");
         StringAssert.Contains(cr, "|✅|");
@@ -773,5 +796,178 @@ public sealed class TaskDocumentSolutionDocsTests
         StringAssert.Contains(erd, "<<Custom · User>>");
         StringAssert.Contains(erd, "Abizbanktransaction \"N\" --> \"1\" Abizbank : abiz_beneficiary_account_id, abiz_source_account_id");
         Assert.IsFalse(erd.Contains("ExternalParty", StringComparison.OrdinalIgnoreCase), "Non-solution entity must not appear as an ERD edge target.");
+    }
+
+    [TestMethod]
+    public void Run_SubcomponentsOnlyEntity_FiltersColumnsKeysRelationshipsFormsViewsAndBusinessRulesToSolution()
+    {
+        var inSolCustomAttrId = Guid.NewGuid();
+        var outSolCustomAttrId = Guid.NewGuid();
+        var inSolSystemAttrId = Guid.NewGuid();
+        var outSolSystemAttrId = Guid.NewGuid();
+        var inSolLookupAttrId = Guid.NewGuid();
+        var outSolLookupAttrId = Guid.NewGuid();
+        var inSolKeyId = Guid.NewGuid();
+        var outSolKeyId = Guid.NewGuid();
+        var inSolRelId = Guid.NewGuid();
+        var outSolRelId = Guid.NewGuid();
+        var inSolFormId = Guid.NewGuid();
+        var outSolFormId = Guid.NewGuid();
+        var inSolViewId = Guid.NewGuid();
+        var outSolViewId = Guid.NewGuid();
+        var inSolBrId = Guid.NewGuid();
+        var outSolBrId = Guid.NewGuid();
+
+        AttributeMetadata StampAttr(AttributeMetadata a, Guid id, bool isCustom)
+        {
+            a.MetadataId = id;
+            SetProp(a, nameof(AttributeMetadata.IsCustomAttribute), (bool?)isCustom);
+            SetProp(a, nameof(AttributeMetadata.ModifiedOn), (DateTime?)new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc));
+            SetProp(a, nameof(AttributeMetadata.CreatedOn), (DateTime?)new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            return a;
+        }
+
+        var inSolKey = new EntityKeyMetadata { LogicalName = "abiz_emp_key", DisplayName = TestMetadata.Lbl("Employee Key"), KeyAttributes = new[] { "abiz_employee_code" } };
+        inSolKey.MetadataId = inSolKeyId;
+        var outSolKey = new EntityKeyMetadata { LogicalName = "oob_noise_key", DisplayName = TestMetadata.Lbl("OOB Key"), KeyAttributes = new[] { "telephone1" } };
+        outSolKey.MetadataId = outSolKeyId;
+
+        var inSolRel = new OneToManyRelationshipMetadata { SchemaName = "abiz_contact_position", ReferencingEntity = "contact", ReferencingAttribute = "abiz_position_id", ReferencedEntity = "abiz_position", ReferencedAttribute = "abiz_positionid" };
+        inSolRel.MetadataId = inSolRelId;
+        SetProp(inSolRel, nameof(RelationshipMetadataBase.IsCustomRelationship), (bool?)true);
+
+        var outSolRel = new OneToManyRelationshipMetadata { SchemaName = "msa_contact_noise", ReferencingEntity = "contact", ReferencingAttribute = "msa_managingpartnerid", ReferencedEntity = "abiz_position", ReferencedAttribute = "abiz_positionid" };
+        outSolRel.MetadataId = outSolRelId;
+        SetProp(outSolRel, nameof(RelationshipMetadataBase.IsCustomRelationship), (bool?)true);
+
+        // Relationship owned by include-all entity 'abiz_bank' pointing to 'contact' (no explicit componenttype=10 row needed)
+        var ownedByIncludeAllRel = new OneToManyRelationshipMetadata { SchemaName = "abiz_bank_contact_emp", ReferencingEntity = "abiz_bank", ReferencingAttribute = "abiz_employee_id", ReferencedEntity = "contact", ReferencedAttribute = "contactid" };
+        ownedByIncludeAllRel.MetadataId = Guid.NewGuid();
+        SetProp(ownedByIncludeAllRel, nameof(RelationshipMetadataBase.IsCustomRelationship), (bool?)true);
+
+        var contact = TestMetadata.Entity("contact", "Contact",
+            StampAttr(TestMetadata.String("fullname", "Full Name"), Guid.NewGuid(), isCustom: false),
+            StampAttr(TestMetadata.String("abiz_employee_code", "Employee Code"), inSolCustomAttrId, isCustom: true),
+            StampAttr(TestMetadata.String("adx_portal_noise", "Portal Noise"), outSolCustomAttrId, isCustom: true),
+            StampAttr(TestMetadata.String("emailaddress1", "Email"), inSolSystemAttrId, isCustom: false),
+            StampAttr(TestMetadata.String("telephone1", "Phone"), outSolSystemAttrId, isCustom: false),
+            StampAttr(TestMetadata.Lookup("abiz_position_id", "Position", "abiz_position"), inSolLookupAttrId, isCustom: true),
+            StampAttr(TestMetadata.Lookup("msa_managingpartnerid", "Managing Partner", "abiz_position"), outSolLookupAttrId, isCustom: true));
+        SetProp(contact, nameof(EntityMetadata.IsCustomEntity), (bool?)false);
+        SetProp(contact, nameof(EntityMetadata.PrimaryIdAttribute), "contactid");
+        SetProp(contact, nameof(EntityMetadata.PrimaryNameAttribute), "fullname");
+        SetProp(contact, nameof(EntityMetadata.DisplayCollectionName), TestMetadata.Lbl("Contacts"));
+        SetProp(contact, nameof(EntityMetadata.CreatedOn), (DateTime?)new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        SetProp(contact, nameof(EntityMetadata.ModifiedOn), (DateTime?)new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc));
+        SetProp(contact, nameof(EntityMetadata.OwnershipType), (OwnershipTypes?)OwnershipTypes.UserOwned);
+        SetProp(contact, nameof(EntityMetadata.Keys), new[] { inSolKey, outSolKey });
+        SetProp(contact, nameof(EntityMetadata.OneToManyRelationships), new[] { ownedByIncludeAllRel });
+        SetProp(contact, nameof(EntityMetadata.ManyToOneRelationships), new[] { inSolRel, outSolRel });
+        SetProp(contact, nameof(EntityMetadata.ManyToManyRelationships), Array.Empty<ManyToManyRelationshipMetadata>());
+
+        var bank = MakeSimpleEntity("abiz_bank", "abiz_bank");
+        var pos = MakeSimpleEntity("abiz_position", "abiz_position");
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = request => request switch
+        {
+            RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { contact, bank, pos } } },
+            _ => throw new InvalidOperationException($"Unexpected request '{request.RequestName}'")
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var fetch = ((FetchExpression)query).Query;
+            if (fetch.Contains("<entity name=\"solutioncomponent\">") && fetch.Contains("entityid"))
+            {
+                return new EntityCollection(new[]
+                {
+                    new Entity("solutioncomponent") { ["entity.name"] = new AliasedValue("entity", "name", "contact"), ["rootcomponentbehavior"] = new OptionSetValue(1) },
+                    new Entity("solutioncomponent") { ["entity.name"] = new AliasedValue("entity", "name", "abiz_bank"), ["rootcomponentbehavior"] = new OptionSetValue(0) },
+                    new Entity("solutioncomponent") { ["entity.name"] = new AliasedValue("entity", "name", "abiz_position"), ["rootcomponentbehavior"] = new OptionSetValue(0) }
+                });
+            }
+            if (fetch.Contains("<entity name=\"solutioncomponent\">") && fetch.Contains("<value>60</value>"))
+            {
+                Entity Sub(int type, Guid id) => new Entity("solutioncomponent") { ["componenttype"] = new OptionSetValue(type), ["objectid"] = id };
+                return new EntityCollection(new[]
+                {
+                    Sub(2, inSolCustomAttrId),
+                    Sub(2, inSolSystemAttrId),
+                    Sub(2, inSolLookupAttrId),
+                    Sub(10, inSolRelId),
+                    Sub(14, inSolKeyId),
+                    Sub(60, inSolFormId),
+                    Sub(26, inSolViewId),
+                    Sub(29, inSolBrId)
+                });
+            }
+            if (fetch.Contains("<entity name=\"systemform\">"))
+            {
+                var f1 = new Entity("systemform", inSolFormId) { ["formid"] = inSolFormId, ["name"] = "Employee Main", ["objecttypecode"] = "contact" };
+                f1.FormattedValues["type"] = "Main";
+                var f2 = new Entity("systemform", outSolFormId) { ["formid"] = outSolFormId, ["name"] = "OOB Portal Form", ["objecttypecode"] = "contact" };
+                f2.FormattedValues["type"] = "Main";
+                return new EntityCollection(new[] { f1, f2 });
+            }
+            if (fetch.Contains("<entity name=\"savedquery\">"))
+            {
+                return new EntityCollection(new[]
+                {
+                    new Entity("savedquery", inSolViewId) { ["savedqueryid"] = inSolViewId, ["name"] = "Active Employees", ["returnedtypecode"] = "contact", ["isdefault"] = true },
+                    new Entity("savedquery", outSolViewId) { ["savedqueryid"] = outSolViewId, ["name"] = "OOB Portal View", ["returnedtypecode"] = "contact", ["isdefault"] = false }
+                });
+            }
+            if (fetch.Contains("<entity name=\"workflow\">") && fetch.Contains("value=\"2\""))
+            {
+                var br1 = new Entity("workflow", inSolBrId) { ["workflowid"] = inSolBrId, ["name"] = "Employee Rule", ["primaryentity"] = "contact" };
+                br1.FormattedValues["statuscode"] = "Activated";
+                br1.FormattedValues["scope"] = "Entity";
+                var br2 = new Entity("workflow", outSolBrId) { ["workflowid"] = outSolBrId, ["name"] = "OOB Portal Rule", ["primaryentity"] = "contact" };
+                br2.FormattedValues["statuscode"] = "Activated";
+                br2.FormattedValues["scope"] = "Entity";
+                return new EntityCollection(new[] { br1, br2 });
+            }
+            return new EntityCollection();
+        };
+
+        TaskDocumentGenerator.Run(fake.Client, _tempDir, "UnionHub", "+7");
+
+        var contactMd = File.ReadAllText(Path.Combine(_tempDir, "contact.md"));
+        var erdMd = File.ReadAllText(Path.Combine(_tempDir, "Erd.md"));
+        var bankMd = File.ReadAllText(Path.Combine(_tempDir, "abiz_bank.md"));
+
+        // In-solution subcomponents MUST appear on contact.md
+        StringAssert.Contains(contactMd, "abiz_employee_code");
+        StringAssert.Contains(contactMd, "emailaddress1");
+        StringAssert.Contains(contactMd, "abiz_position_id");
+        StringAssert.Contains(contactMd, "abiz_emp_key");
+        StringAssert.Contains(contactMd, "abiz_contact_position");
+        StringAssert.Contains(contactMd, "abiz_bank_contact_emp");
+        StringAssert.Contains(contactMd, "Employee Main");
+        StringAssert.Contains(contactMd, "Active Employees");
+        StringAssert.Contains(contactMd, "Employee Rule");
+        StringAssert.Contains(contactMd, "[Custom (2)](#custom-columns)");
+        StringAssert.Contains(contactMd, "[System (1)](#system-columns)");
+        StringAssert.Contains(contactMd, "[Keys (1)](#keys)");
+        StringAssert.Contains(contactMd, "[Forms (1)](#forms)");
+        StringAssert.Contains(contactMd, "[Views (1)](#views)");
+        StringAssert.Contains(contactMd, "[Business Rules (1)](#business-rules)");
+
+        // Out-of-solution noise MUST NOT appear on contact.md or Erd.md
+        Assert.IsFalse(contactMd.Contains("adx_portal_noise", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("telephone1", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("msa_managingpartnerid", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("oob_noise_key", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("msa_contact_noise", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("OOB Portal Form", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("OOB Portal View", StringComparison.Ordinal));
+        Assert.IsFalse(contactMd.Contains("OOB Portal Rule", StringComparison.Ordinal));
+
+        StringAssert.Contains(erdMd, "+Lookup: abiz_position_id");
+        Assert.IsFalse(erdMd.Contains("msa_managingpartnerid", StringComparison.Ordinal));
+
+        // Include-all custom entity (rootcomponentbehavior = 0) still includes all its attributes
+        StringAssert.Contains(bankMd, "name");
     }
 }

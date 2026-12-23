@@ -76,19 +76,25 @@ public sealed class ToolDocCommandTests
     public void ToolDocCodeCommand_Validate_ChecksRequiredAndDevOpsOrg()
     {
         Assert.AreEqual("Settings are required.", ToolDocCodeCommand.Validate(null));
-        Assert.AreEqual("--folder is required.", ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs()));
-        Assert.AreEqual("--out is required.", ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folder = "./bin" }));
+        Assert.AreEqual("--folders is required.", ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs()));
+        Assert.AreEqual("--folders is required.", ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folders = " ; " }));
+        Assert.AreEqual("--out is required.", ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folders = "./bin" }));
         Assert.AreEqual("--org is required when --devops is specified.",
-            ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folder = "./bin", Output = "./docs", DevOps = "AzureDevOps" }));
-        Assert.IsNull(ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folder = "./bin", Output = "./docs" }));
-        Assert.IsNull(ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folder = "./bin", Output = "./docs", DevOps = "GitHub", Org = "phuocle", Project = "repo" }));
+            ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folders = "./bin", Output = "./docs", DevOps = "AzureDevOps" }));
+        Assert.IsNull(ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folders = "./bin", Output = "./docs" }));
+        Assert.IsNull(ToolDocCodeCommand.Validate(new ToolDocCodeCommandArgs { Folders = "./bin1;./bin2", Output = "./docs", DevOps = "GitHub", Org = "phuocle", Project = "repo" }));
+
+        CollectionAssert.AreEqual(new[] { "a", "b" }, ToolDocCodeCommand.ParseFolders(" a ; b ; A "));
     }
 
     [TestMethod]
     public async Task ToolDocCodeCommand_ExecuteAsync_ValidatesAndRunsOffline()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "devkit-cli-tooldoccode-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
+        var dir1 = Path.Combine(tempDir, "f1");
+        var dir2 = Path.Combine(tempDir, "f2");
+        Directory.CreateDirectory(dir1);
+        Directory.CreateDirectory(dir2);
         try
         {
             var cmd = new ToolDocCodeCommand();
@@ -97,14 +103,14 @@ public sealed class ToolDocCommandTests
 
             var missing = await cmd.ExecuteAsync(null!, new ToolDocCodeCommandArgs
             {
-                Folder = Path.Combine(tempDir, "missing"),
+                Folders = Path.Combine(tempDir, "missing"),
                 Output = Path.Combine(tempDir, "out")
             }, default);
             Assert.AreEqual(ExitCodes.RuntimeError, missing);
 
             var ok = await cmd.ExecuteAsync(null!, new ToolDocCodeCommandArgs
             {
-                Folder = tempDir,
+                Folders = $"{dir1};{dir2}",
                 Output = Path.Combine(tempDir, "out")
             }, default);
             Assert.AreEqual(ExitCodes.Success, ok);

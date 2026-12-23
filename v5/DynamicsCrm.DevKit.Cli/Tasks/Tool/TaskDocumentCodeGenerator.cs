@@ -111,6 +111,61 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             return generatedFiles;
         }
 
+        internal static void UpdateNavigation(string filePath, string navMarkdown, string solutionsTitle = null)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || string.IsNullOrWhiteSpace(navMarkdown))
+                return;
+
+            var lines = File.ReadAllLines(filePath);
+            if (lines.Length == 0 || !lines[0].StartsWith("# ", StringComparison.Ordinal))
+                return;
+
+            var bodyStartIndex = -1;
+            for (var i = 1; i < lines.Length && i < 20; i++)
+            {
+                var trimmed = lines[i].TrimStart();
+                if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+                {
+                    bodyStartIndex = i;
+                    break;
+                }
+            }
+            if (bodyStartIndex < 0)
+                return;
+
+            var headerLine = lines[0];
+            if (!string.IsNullOrWhiteSpace(solutionsTitle))
+            {
+                var sepIdx = headerLine.IndexOf(" — ", StringComparison.Ordinal);
+                var baseTitle = sepIdx >= 0 ? headerLine.Substring(0, sepIdx) : headerLine;
+                headerLine = $"{baseTitle} — {solutionsTitle}";
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine(headerLine);
+            sb.AppendLine();
+            sb.Append(navMarkdown.TrimEnd('\r', '\n'));
+            sb.AppendLine();
+            sb.AppendLine();
+            for (var i = bodyStartIndex; i < lines.Length; i++)
+            {
+                if (i == lines.Length - 1)
+                    sb.Append(lines[i]);
+                else
+                    sb.AppendLine(lines[i]);
+            }
+
+            var updated = sb.ToString();
+            if (ContentChangedIgnoringFooter(filePath, updated))
+            {
+                var lastNewLine = updated.LastIndexOf('\n');
+                var withoutFooter = lastNewLine >= 0 && updated.Substring(lastNewLine + 1).StartsWith(">***This file modified on:***", StringComparison.OrdinalIgnoreCase)
+                    ? updated.Substring(0, lastNewLine + 1) + $">***This file modified on:*** ```{DateTime.Now:yyyy-MMM-dd HH:mm:ss}```"
+                    : updated;
+                File.WriteAllText(filePath, withoutFooter, Encoding.UTF8);
+            }
+        }
+
         private static string GenerateMarkdownForModule(ModuleDefinition module, string fileName, string devOps, string org, string project, string outputDirectory)
         {
             var rows = new List<Row>();
@@ -137,7 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             var sb = new StringBuilder();
             sb.AppendLine($"# {assemblyRootName}");
-            sb.AppendLine("> [← Index](README.md) · Assembly: `" + fileName + "` · **" + rows.Count + "** methods across **" + groups.Count + "** classes");
+            sb.AppendLine();
+            sb.AppendLine("- **Home:** [Home](README.md)");
             sb.AppendLine();
 
             sb.AppendLine("## Table of Contents");

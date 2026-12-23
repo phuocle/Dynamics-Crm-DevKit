@@ -203,9 +203,9 @@ namespace DynamicsCrm.DevKit.Cli
                             .WithExample(new[] { "tool", "doc", "--solutions", "Core,WebResources,Plugins", "--out", "./docs", "--timezone", "+7", "--wiki-format", "azdo" })
                             .WithExample(new[] { "tool", "doc", "--solutions", "MySolution", "--out", "./docs", "--code-folders", "Server\\bin\\Debug;Server2\\bin\\Debug", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject" });
                         tool.AddCommand<ToolDocCodeCommand>("doc-code")
-                            .WithDescription("Generate server-side code documentation in Markdown from compiled assemblies ([[DocumentMethod]])")
-                            .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs" })
-                            .WithExample(new[] { "tool", "doc-code", "--folder", "./bin/Debug", "--out", "./docs", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject" });
+                            .WithDescription("Generate server-side code documentation in Markdown from compiled assemblies in one or more folders ([[DocumentMethod]])")
+                            .WithExample(new[] { "tool", "doc-code", "--folders", "./bin/Debug", "--out", "./docs" })
+                            .WithExample(new[] { "tool", "doc-code", "--folders", "Server\\bin\\Debug;Server2\\bin\\Debug", "--out", "./docs", "--devops", "AzureDevOps", "--org", "myorg", "--project", "MyProject" });
                         tool.AddCommand<ToolNUglifyCommand>("nuglify")
                             .WithDescription("Minify HTML, CSS, or JS files using NUglify")
                             .WithExample(new[] { "tool", "nuglify", "--source", "input.js", "--destination", "output.min.js" });

@@ -27,10 +27,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             "customeraddress", "customerrelationship", "activityparty", "actioncard", "connection", "fileattachment", "owner", "createdby", "createdonbehalfby", "modifiedby", "modifiedonbehalfby"
         };
 
-        private static bool ShouldIncludeErdLookup(EntityMetadata metadata, LookupAttributeMetadata lookup, HashSet<string> solutionEntitySet)
+        private static bool ShouldIncludeErdLookup(
+            EntityMetadata metadata,
+            LookupAttributeMetadata lookup,
+            HashSet<string> solutionEntitySet,
+            bool subcomponentsOnly = false,
+            HashSet<Guid> solutionAttributeIds = null)
         {
             if (DocumentMetadataExtensions.ignoreAttributes.Contains(lookup.LogicalName)) return false;
             if (DocumentMetadataExtensions.ignoreAttributes2.Contains(lookup.LogicalName)) return false;
+            if (subcomponentsOnly)
+                return lookup.MetadataId.HasValue && solutionAttributeIds != null && solutionAttributeIds.Contains(lookup.MetadataId.Value);
             if (solutionEntitySet == null || (metadata.IsCustomEntity ?? false))
                 return true;
             if (lookup.IsCustomAttribute ?? false)
@@ -43,7 +50,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 solutionEntitySet.Contains(r.ReferencedEntity));
         }
 
-        private static void AppendErdClassDef(StringBuilder sb, EntityMetadata metadata, HashSet<string> solutionEntitySet = null)
+        private static void AppendErdClassDef(
+            StringBuilder sb,
+            EntityMetadata metadata,
+            HashSet<string> solutionEntitySet = null,
+            bool subcomponentsOnly = false,
+            HashSet<Guid> solutionAttributeIds = null)
         {
             sb.Append($"{TAB}class {metadata.SchemaName} {{{NEW_LINE}");
             sb.Append($"{TAB}{TAB}<<{metadata.GetEntitySummaryType()} · {metadata.GetShortOwnershipName()}>>{NEW_LINE}");
@@ -54,13 +66,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet)) continue;
+                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet, subcomponentsOnly, solutionAttributeIds)) continue;
                 sb.Append($"{TAB}{TAB}+Lookup: {lookup.LogicalName}{NEW_LINE}");
             }
             sb.Append($"{TAB}}}{NEW_LINE}");
         }
 
-        private static HashSet<string> CollectLookupSchemaNames(EntityMetadata metadata, HashSet<string> solutionEntitySet = null)
+        private static HashSet<string> CollectLookupSchemaNames(
+            EntityMetadata metadata,
+            HashSet<string> solutionEntitySet = null,
+            bool subcomponentsOnly = false,
+            HashSet<Guid> solutionAttributeIds = null)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var lookup in metadata.Attributes
@@ -68,7 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase))
             {
-                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet)) continue;
+                if (!ShouldIncludeErdLookup(metadata, lookup, solutionEntitySet, subcomponentsOnly, solutionAttributeIds)) continue;
                 foreach (var rel in metadata.ManyToOneRelationships
                     .Where(x => x.ReferencingAttribute == lookup.LogicalName)
                     .OrderBy(x => x.ReferencingAttribute, StringComparer.OrdinalIgnoreCase)
@@ -118,6 +134,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
         private Dictionary<string, List<string>> GlobalOptionSetUsage = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         private HashSet<string> SolutionOptionSets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private List<string> entities = new List<string>();
+        private HashSet<string> entitiesIncludeAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private SolutionSubcomponentScope subcomponentScope = new SolutionSubcomponentScope();
         private Dictionary<string, EntityMetadata> metadataDict;
         private DslOptionLabelResolver labelResolver;
         private Dictionary<string, List<BusinessRuleInfo>> businessRulesDict = new Dictionary<string, List<BusinessRuleInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -151,6 +169,41 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             public int FormsCount { get; set; }
             public int ViewsCount { get; set; }
             public int ServerCodeCount { get; set; }
+        }
+
+        private sealed class SolutionSubcomponentScope
+        {
+            public HashSet<Guid> AttributeIds { get; } = new HashSet<Guid>();
+            public HashSet<Guid> RelationshipIds { get; } = new HashSet<Guid>();
+            public HashSet<Guid> KeyIds { get; } = new HashSet<Guid>();
+            public HashSet<Guid> FormIds { get; } = new HashSet<Guid>();
+            public HashSet<Guid> ViewIds { get; } = new HashSet<Guid>();
+            public HashSet<Guid> WorkflowIds { get; } = new HashSet<Guid>();
+        }
+
+        private bool IsSubcomponentsOnly(string entityLogicalName) =>
+            !string.IsNullOrWhiteSpace(entityLogicalName) && !entitiesIncludeAll.Contains(entityLogicalName);
+
+        private bool IsRelationshipInSolution(string currentEntity, OneToManyRelationshipMetadata rel)
+        {
+            if (!IsSubcomponentsOnly(currentEntity)) return true;
+            if (rel.MetadataId.HasValue && subcomponentScope.RelationshipIds.Contains(rel.MetadataId.Value)) return true;
+            // A 1-N / N-1 relationship is owned by its ReferencingEntity (the N-side with the lookup).
+            // When an include-all entity in the solution has a custom lookup pointing to this subcomponents-only entity,
+            // Dataverse does not emit a separate componenttype=10 row, so keep it on the 1-N side.
+            if (!string.Equals(rel.ReferencingEntity, currentEntity, StringComparison.OrdinalIgnoreCase))
+                return (rel.IsCustomRelationship ?? false) && !string.IsNullOrWhiteSpace(rel.ReferencingEntity) && entitiesIncludeAll.Contains(rel.ReferencingEntity);
+            return false;
+        }
+
+        private bool IsRelationshipInSolution(string currentEntity, ManyToManyRelationshipMetadata rel)
+        {
+            if (!IsSubcomponentsOnly(currentEntity)) return true;
+            if (rel.MetadataId.HasValue && subcomponentScope.RelationshipIds.Contains(rel.MetadataId.Value)) return true;
+            var otherEntity = string.Equals(rel.Entity1LogicalName, currentEntity, StringComparison.OrdinalIgnoreCase)
+                ? rel.Entity2LogicalName
+                : rel.Entity1LogicalName;
+            return (rel.IsCustomRelationship ?? false) && !string.IsNullOrWhiteSpace(otherEntity) && entitiesIncludeAll.Contains(otherEntity);
         }
 
         private class BusinessRuleInfo
@@ -336,7 +389,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 primaryEntity: null,
                 entityLoader: entityName => metadataDict.TryGetValue(entityName.ToLowerInvariant(), out var found) ? found : null);
 
-            entities = GetEntityBySolutions(solutions, service);
+            (entities, entitiesIncludeAll) = GetEntityBySolutions(solutions, service);
+            subcomponentScope = GetSolutionSubcomponents(solutions, service);
             SolutionOptionSets = GetOptionSetsBySolutions(solutions, service);
             businessRulesDict = GetBusinessRules(service, labelResolver);
             formsDict = GetForms(service);
@@ -378,14 +432,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var entityFileName = $"{entity}.md";
                 expectedFiles.Add(entityFileName);
                 var fileName = Path.Combine(folder, entityFileName);
-                CreateDocumentFile(entity, fileName, entityMetadatas);
+                CreateDocumentFile(entity, fileName, entityMetadatas, solutions);
                 SpectreLog.ActionWithLevel1("Generated", entityFileName);
             }
-            DocumentGlobalOptionSet(Path.Combine(folder, "GlobalOptionSet.md"));
-            SpectreLog.ActionWithLevel1("Generated", "GlobalOptionSet.md");
-            DocumentErd(Path.Combine(folder, "Erd.md"), entityMetadatas);
-            SpectreLog.ActionWithLevel1("Generated", "Erd.md");
-
             solutionDocs = TaskDocumentSolutionDocs.GenerateAll(
                 service,
                 folder,
@@ -397,9 +446,19 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 {
                     var same = IsTheSame(path, wiki, out var lastLine);
                     return (same, lastLine);
-                });
+                },
+                summary => BuildNavigationMarkdown(summary, includeHome: true));
             foreach (var docFile in solutionDocs.GeneratedFiles)
                 expectedFiles.Add(docFile);
+
+            var nonHomeNav = BuildNavigationMarkdown(solutionDocs, includeHome: true);
+            var solutionsTitle = FormatSolutionsTitle(solutions);
+            foreach (var sc in serverCodeFiles)
+                TaskDocumentCodeGenerator.UpdateNavigation(Path.Combine(folder, sc), nonHomeNav, solutionsTitle);
+            DocumentGlobalOptionSet(Path.Combine(folder, "GlobalOptionSet.md"), nonHomeNav, solutions);
+            SpectreLog.ActionWithLevel1("Generated", "GlobalOptionSet.md");
+            DocumentErd(Path.Combine(folder, "Erd.md"), entityMetadatas, nonHomeNav, solutions);
+            SpectreLog.ActionWithLevel1("Generated", "Erd.md");
 
             DocumentIndex(Path.Combine(folder, "README.md"), solutions);
             SpectreLog.ActionWithLevel1("Generated", "README.md");
@@ -416,10 +475,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             try
             {
                 if (!File.Exists(filePath)) return false;
-                var lines = File.ReadLines(filePath).Take(3).ToList();
+                var lines = File.ReadLines(filePath).Take(20).ToList();
                 if (lines.Count > 0 && lines[0].Trim().Equals("# Document Methods", StringComparison.OrdinalIgnoreCase))
                     return true;
-                if (lines.Any(l => l.IndexOf("· Assembly: `", StringComparison.OrdinalIgnoreCase) >= 0))
+                if (lines.Any(l => l.IndexOf("| **Class** | **Methods** |", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                   l.IndexOf("Assembly: `", StringComparison.OrdinalIgnoreCase) >= 0))
                     return true;
                 var text = File.ReadAllText(filePath);
                 return text.IndexOf(".Tool.DocCode", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -499,6 +559,57 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             return removed;
         }
 
+        private string BuildNavigationMarkdown(SolutionDocsSummary summary, bool includeHome)
+        {
+            var sb = new StringBuilder();
+            if (includeHome)
+                sb.Append($"- **Home:** [Home](README.md){NEW_LINE}");
+
+            var solutionNavItems = new List<(string Label, string File)>
+            {
+                ("Entity Relationship Diagram", "Erd.md"),
+                ($"Global OptionSets ({GlobalOptionSet.Count})", "GlobalOptionSet.md")
+            };
+            if (summary != null)
+            {
+                if (summary.AppsCount > 0)
+                    solutionNavItems.Add(($"Apps ({summary.AppsCount})", TaskDocumentSolutionDocs.AppsFileName));
+                if (summary.TotalAutomationsCount > 0)
+                    solutionNavItems.Add(($"Automations ({summary.TotalAutomationsCount})", TaskDocumentSolutionDocs.AutomationsFileName));
+                if (summary.ConnectionReferencesCount > 0)
+                    solutionNavItems.Add(($"Connection References ({summary.ConnectionReferencesCount})", TaskDocumentSolutionDocs.ConnectionReferencesFileName));
+                if (summary.CustomApisCount > 0)
+                    solutionNavItems.Add(($"Custom APIs ({summary.CustomApisCount})", TaskDocumentSolutionDocs.CustomApisFileName));
+                if (summary.EnvironmentVariablesCount > 0)
+                    solutionNavItems.Add(($"Environment Variables ({summary.EnvironmentVariablesCount})", TaskDocumentSolutionDocs.EnvironmentVariablesFileName));
+                if (summary.FieldSecurityProfilesCount > 0)
+                    solutionNavItems.Add(($"Field Security ({summary.FieldSecurityProfilesCount})", TaskDocumentSolutionDocs.FieldSecurityProfilesFileName));
+                if (summary.PluginStepsCount > 0 || summary.PluginAssembliesCount > 0)
+                    solutionNavItems.Add(($"Plugin Steps ({summary.PluginStepsCount})", TaskDocumentSolutionDocs.PluginStepsFileName));
+                if (summary.TotalReportsAndDashboardsCount > 0)
+                    solutionNavItems.Add(($"Reports & Dashboards ({summary.TotalReportsAndDashboardsCount})", TaskDocumentSolutionDocs.ReportsAndDashboardsFileName));
+                if (summary.SecurityRolesCount > 0)
+                    solutionNavItems.Add(($"Security Roles ({summary.SecurityRolesCount})", TaskDocumentSolutionDocs.SecurityRolesFileName));
+                if (summary.WebResourcesCount > 0)
+                    solutionNavItems.Add(($"Web Resources ({summary.WebResourcesCount})", TaskDocumentSolutionDocs.WebResourcesFileName));
+            }
+
+            var orderedSolutionLinks = solutionNavItems
+                .OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase)
+                .Select(x => $"[{x.Label}]({x.File})");
+            sb.Append($"- **Solutions:** {string.Join(" · ", orderedSolutionLinks)}{NEW_LINE}");
+
+            if (serverCodeFiles.Count > 0)
+            {
+                var orderedServerLinks = serverCodeFiles
+                    .OrderBy(sc => Path.GetFileNameWithoutExtension(sc), StringComparer.OrdinalIgnoreCase)
+                    .Select(sc => $"[{Path.GetFileNameWithoutExtension(sc)}]({sc})");
+                sb.Append($"- **Server Code:** {string.Join(" · ", orderedServerLinks)}{NEW_LINE}");
+            }
+
+            return sb.ToString();
+        }
+
         private void DocumentIndex(string file, IReadOnlyList<string> solutions)
         {
             var tzSign = userTimeZoneOffset >= TimeSpan.Zero ? "+" : "";
@@ -540,44 +651,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"> {string.Join(" · ", metaStats)}{NEW_LINE}{NEW_LINE}");
 
             sb.Append($"## Quick Navigation{NEW_LINE}");
-            var solutionNavItems = new List<(string Label, string File)>
-            {
-                ("Entity Relationship Diagram", "Erd.md"),
-                ("Global OptionSets", "GlobalOptionSet.md")
-            };
-            if (solutionDocs.AppsCount > 0)
-                solutionNavItems.Add(($"Apps ({solutionDocs.AppsCount})", TaskDocumentSolutionDocs.AppsFileName));
-            if (solutionDocs.TotalAutomationsCount > 0)
-                solutionNavItems.Add(($"Automations ({solutionDocs.TotalAutomationsCount})", TaskDocumentSolutionDocs.AutomationsFileName));
-            if (solutionDocs.ConnectionReferencesCount > 0)
-                solutionNavItems.Add(($"Connection References ({solutionDocs.ConnectionReferencesCount})", TaskDocumentSolutionDocs.ConnectionReferencesFileName));
-            if (solutionDocs.CustomApisCount > 0)
-                solutionNavItems.Add(($"Custom APIs ({solutionDocs.CustomApisCount})", TaskDocumentSolutionDocs.CustomApisFileName));
-            if (solutionDocs.EnvironmentVariablesCount > 0)
-                solutionNavItems.Add(($"Environment Variables ({solutionDocs.EnvironmentVariablesCount})", TaskDocumentSolutionDocs.EnvironmentVariablesFileName));
-            if (solutionDocs.FieldSecurityProfilesCount > 0)
-                solutionNavItems.Add(($"Field Security ({solutionDocs.FieldSecurityProfilesCount})", TaskDocumentSolutionDocs.FieldSecurityProfilesFileName));
-            if (solutionDocs.PluginStepsCount > 0 || solutionDocs.PluginAssembliesCount > 0)
-                solutionNavItems.Add(($"Plugin Steps ({solutionDocs.PluginStepsCount})", TaskDocumentSolutionDocs.PluginStepsFileName));
-            if (solutionDocs.TotalReportsAndDashboardsCount > 0)
-                solutionNavItems.Add(($"Reports & Dashboards ({solutionDocs.TotalReportsAndDashboardsCount})", TaskDocumentSolutionDocs.ReportsAndDashboardsFileName));
-            if (solutionDocs.SecurityRolesCount > 0)
-                solutionNavItems.Add(($"Security Roles ({solutionDocs.SecurityRolesCount})", TaskDocumentSolutionDocs.SecurityRolesFileName));
-            if (solutionDocs.WebResourcesCount > 0)
-                solutionNavItems.Add(($"Web Resources ({solutionDocs.WebResourcesCount})", TaskDocumentSolutionDocs.WebResourcesFileName));
-
-            var orderedSolutionLinks = solutionNavItems
-                .OrderBy(x => x.Label, StringComparer.OrdinalIgnoreCase)
-                .Select(x => $"[{x.Label}]({x.File})");
-            sb.Append($"- **Solution:** {string.Join(" · ", orderedSolutionLinks)}{NEW_LINE}");
-
-            if (serverCodeFiles.Count > 0)
-            {
-                var orderedServerLinks = serverCodeFiles
-                    .OrderBy(sc => Path.GetFileNameWithoutExtension(sc), StringComparer.OrdinalIgnoreCase)
-                    .Select(sc => $"[{Path.GetFileNameWithoutExtension(sc)}]({sc})");
-                sb.Append($"- **Server Code:** {string.Join(" · ", orderedServerLinks)}{NEW_LINE}");
-            }
+            sb.Append(BuildNavigationMarkdown(solutionDocs, includeHome: false));
             sb.Append(NEW_LINE);
 
             sb.Append($"## Entities Summary ({orderedEntities.Count}){NEW_LINE}");
@@ -626,12 +700,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        private void DocumentErd(string file, EntityMetadata[] entityMetadatas)
+        private void DocumentErd(string file, EntityMetadata[] entityMetadatas, string navMarkdown, IReadOnlyList<string> solutions)
         {
             var solutionEntitySet = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
-            sb.Append($"# Entity Relationship Diagram{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Global OptionSets](GlobalOptionSet.md){NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Entity Relationship Diagram — {FormatSolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
+            sb.Append(navMarkdown);
+            sb.Append(NEW_LINE);
             sb.Append($"{MermaidOpen}{NEW_LINE}");
             sb.Append($"classDiagram{NEW_LINE}");
             sb.Append($"{TAB}direction LR{NEW_LINE}");
@@ -642,8 +717,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 EntityMetadata metadata;
                 if (!metadataDict.TryGetValue(entity.ToLower(), out metadata)) continue;
                 if (metadata.IsIntersect ?? false) continue;
-                AppendErdClassDef(sb, metadata, solutionEntitySet);
-                allLookupSchemas[entity] = CollectLookupSchemaNames(metadata, solutionEntitySet);
+                var subOnly = IsSubcomponentsOnly(metadata.LogicalName);
+                AppendErdClassDef(sb, metadata, solutionEntitySet, subOnly, subcomponentScope.AttributeIds);
+                allLookupSchemas[entity] = CollectLookupSchemaNames(metadata, solutionEntitySet, subOnly, subcomponentScope.AttributeIds);
             }
 
             foreach (var entity in entities)
@@ -697,11 +773,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        private void DocumentGlobalOptionSet(string file)
+        private void DocumentGlobalOptionSet(string file, string navMarkdown, IReadOnlyList<string> solutions)
         {
             var sb = new StringBuilder();
-            sb.Append($"# Global OptionSets{NEW_LINE}{NEW_LINE}");
-            sb.Append($"> [← Index](README.md) · [Entity Relationship Diagram](Erd.md){NEW_LINE}{NEW_LINE}");
+            sb.Append($"# Global OptionSets — {FormatSolutionsTitle(solutions)}{NEW_LINE}{NEW_LINE}");
+            sb.Append(navMarkdown);
+            sb.Append(NEW_LINE);
             foreach (var attribute in GlobalOptionSet.OrderBy(x => x.OptionSet.Name, StringComparer.OrdinalIgnoreCase))
             {
                 var optionset = (EnumAttributeMetadata)attribute;
@@ -724,7 +801,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        private void CreateDocumentFile(string entityName, string file, EntityMetadata[] entityMetadatas)
+        private void CreateDocumentFile(string entityName, string file, EntityMetadata[] entityMetadatas, IReadOnlyList<string> solutions)
         {
             var sb = new StringBuilder();
             EntityMetadata entity;
@@ -732,7 +809,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var displayName = entity.DisplayName.ToWikiString();
             if (string.IsNullOrWhiteSpace(displayName)) displayName = entity.SchemaName;
 
-            var allAttributes = entity.Attributes.ToWikiAttributes();
+            var subcomponentsOnly = IsSubcomponentsOnly(entity.LogicalName);
+            var rawAttributes = entity.Attributes.ToWikiAttributes();
+            var allAttributes = subcomponentsOnly
+                ? rawAttributes.Where(a => a.MetadataId.HasValue && subcomponentScope.AttributeIds.Contains(a.MetadataId.Value)).ToList()
+                : rawAttributes;
             var customColumns = allAttributes.Where(a => a.IsCustomAttribute == true && !a.LogicalName.EndsWith("_base")).ToList();
             var baseColumns = allAttributes.Where(a => a.IsCustomAttribute == true && a.LogicalName.EndsWith("_base")).ToList();
             var systemColumns = allAttributes.Where(a => a.IsCustomAttribute == false).Concat(baseColumns).OrderBy(a => a.LogicalName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -741,13 +822,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var rollupColumns = allAttributes.Where(a => a.SourceType == 2 && !a.LogicalName.EndsWith("_base")).OrderBy(a => a.LogicalName, StringComparer.OrdinalIgnoreCase).ToList();
             var powerFxColumns = allAttributes.Where(a => a.SourceType == 3 && !a.LogicalName.EndsWith("_base")).OrderBy(a => a.LogicalName, StringComparer.OrdinalIgnoreCase).ToList();
 
-            var keysList = entity.Keys.OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.EntityKeyIndexStatus).ToList();
+            var keysList = entity.Keys
+                .Where(k => !subcomponentsOnly || (k.MetadataId.HasValue && subcomponentScope.KeyIds.Contains(k.MetadataId.Value)))
+                .OrderBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.EntityKeyIndexStatus).ToList();
             var oneToMany = entity.OneToManyRelationships.OrderBy(x => x.ReferencedEntity, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.ReferencingEntity, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase)
-                .Where(r => !BlackList.Contains(r.ReferencingEntity) && !BlackList.Contains(r.ReferencedEntity) && !BlackList.Contains(r.ReferencedAttribute) && !BlackList.Contains(r.ReferencingAttribute)).ToList();
+                .Where(r => !BlackList.Contains(r.ReferencingEntity) && !BlackList.Contains(r.ReferencedEntity) && !BlackList.Contains(r.ReferencedAttribute) && !BlackList.Contains(r.ReferencingAttribute) && IsRelationshipInSolution(entity.LogicalName, r)).ToList();
             var manyToOne = entity.ManyToOneRelationships.OrderBy(x => x.ReferencingEntity, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.ReferencedEntity, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase)
-                .Where(r => !BlackList.Contains(r.ReferencingEntity) && !BlackList.Contains(r.ReferencedEntity) && !BlackList.Contains(r.ReferencedAttribute) && !BlackList.Contains(r.ReferencingAttribute)).ToList();
+                .Where(r => !BlackList.Contains(r.ReferencingEntity) && !BlackList.Contains(r.ReferencedEntity) && !BlackList.Contains(r.ReferencedAttribute) && !BlackList.Contains(r.ReferencingAttribute) && IsRelationshipInSolution(entity.LogicalName, r)).ToList();
             var manyToMany = entity.ManyToManyRelationships.OrderBy(x => x.Entity1LogicalName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Entity2LogicalName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.SchemaName, StringComparer.OrdinalIgnoreCase)
-                .Where(r => !BlackList.Contains(r.Entity1LogicalName) && !BlackList.Contains(r.Entity1IntersectAttribute) && !BlackList.Contains(r.Entity2LogicalName) && !BlackList.Contains(r.Entity2IntersectAttribute)).ToList();
+                .Where(r => !BlackList.Contains(r.Entity1LogicalName) && !BlackList.Contains(r.Entity1IntersectAttribute) && !BlackList.Contains(r.Entity2LogicalName) && !BlackList.Contains(r.Entity2IntersectAttribute) && IsRelationshipInSolution(entity.LogicalName, r)).ToList();
             var totalRelationships = oneToMany.Count + manyToOne.Count + manyToMany.Count;
 
             formsDict.TryGetValue(entityName, out var forms);
@@ -764,7 +847,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 ? $"<img src=\"{iconRelPath}\" width=\"28\" height=\"28\" alt=\"\" /> "
                 : string.Empty;
 
-            sb.Append($"# {h1Icon}{displayName} - {entity.SchemaName} - {entity.LogicalName}{NEW_LINE}");
+            sb.Append($"# {h1Icon}{displayName} - {entity.SchemaName} - {entity.LogicalName} — {FormatSolutionsTitle(solutions)}{NEW_LINE}");
             var description = entity.Description.ToWikiString();
             if (string.IsNullOrWhiteSpace(description))
                 sb.Append($"> *No description provided*{NEW_LINE}");
@@ -773,7 +856,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append(NEW_LINE);
 
             // Compact 2-line Navigation Bar (all 13 sections always present)
-            sb.Append($"- **Schema:** [← Index](README.md) · [Settings](#settings) · [Diagram](#entity-diagram) · [Custom ({customColumns.Count})](#custom-columns) · [System ({systemColumns.Count})](#system-columns) · [Keys ({keysList.Count})](#keys) · [Relationships ({totalRelationships})](#relationships){NEW_LINE}");
+            sb.Append($"- **Schema:** [← Home](README.md) · [Settings](#settings) · [Diagram](#entity-diagram) · [Custom ({customColumns.Count})](#custom-columns) · [System ({systemColumns.Count})](#system-columns) · [Keys ({keysList.Count})](#keys) · [Relationships ({totalRelationships})](#relationships){NEW_LINE}");
             sb.Append($"- **UI & Logic:** [Forms ({formsCount})](#forms) · [Views ({viewsCount})](#views) · [Business Rules ({rulesCount})](#business-rules) · [Calculated ({calculatedColumns.Count})](#calculated-columns) · [Rollup ({rollupColumns.Count})](#rollup-columns) · [Power Fx ({powerFxColumns.Count})](#power-fx-columns) · [Server Code ({serverCodeClassCount})](#server-side-code){NEW_LINE}");
             sb.Append(NEW_LINE);
 
@@ -795,8 +878,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             sb.Append($"classDiagram{NEW_LINE}");
             sb.Append($"{TAB}direction LR{NEW_LINE}");
             var solutionEntitySet = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
-            AppendErdClassDef(sb, entity, solutionEntitySet);
-            var miniLookups = CollectLookupSchemaNames(entity, solutionEntitySet);
+            AppendErdClassDef(sb, entity, solutionEntitySet, subcomponentsOnly, subcomponentScope.AttributeIds);
+            var miniLookups = CollectLookupSchemaNames(entity, solutionEntitySet, subcomponentsOnly, subcomponentScope.AttributeIds);
             AppendErdEdges(sb, entity, entity.SchemaName, metadataDict, miniLookups, solutionEntitySet);
             sb.Append($"{MermaidClose}{NEW_LINE}{NEW_LINE}");
 
@@ -1072,7 +1155,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
             sb.Append($"---{NEW_LINE}");
             sb.Append($">Latest entity: ***{entity.LogicalName}*** modified on: ***{entity.ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}{NEW_LINE}");
-            sb.Append($">Latest field: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().LogicalName}*** modified on: ***{entity.Attributes.OrderByDescending(x => x.ModifiedOn).ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).First().ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}{NEW_LINE}");
+            var latestFieldSource = allAttributes.Count > 0 ? allAttributes : entity.Attributes.ToList();
+            var latestField = latestFieldSource
+                .Where(x => x.ModifiedOn.HasValue)
+                .OrderByDescending(x => x.ModifiedOn)
+                .ThenBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            if (latestField != null)
+                sb.Append($">Latest field: ***{latestField.LogicalName}*** modified on: ***{latestField.ModifiedOn.Value.UtcToUserLocal(userTimeZoneOffset):yyyy-MMM-dd HH:mm:ss}***{NEW_LINE}{NEW_LINE}");
             var wiki = sb.ToString();
             if (!IsTheSame(file, wiki, out _))
             {
@@ -1591,11 +1681,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             }
         }
 
-        private static List<string> GetEntityBySolutions(IReadOnlyList<string> solutions, IOrganizationService service)
+        private static (List<string> Entities, HashSet<string> IncludeAllEntities) GetEntityBySolutions(IReadOnlyList<string> solutions, IOrganizationService service)
         {
             var fetchXml = $@"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch version=""1.0"" output-format=""xml-platform"" mapping=""logical"" distinct=""true"">
   <entity name=""solutioncomponent"">
+    <attribute name=""rootcomponentbehavior"" />
     <link-entity name=""solution"" from=""solutionid"" to=""solutionid"">
       <filter>
         {BuildSolutionFilterXml(solutions)}
@@ -1609,14 +1700,82 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 </fetch>";
             var list = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var includeAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rows = service.RetrieveMultiple(new FetchExpression(fetchXml));
             foreach (var row in rows.Entities)
             {
-                var entityName = row.GetAttributeValue<AliasedValue>("entity.name").Value.ToString();
-                if (!string.IsNullOrWhiteSpace(entityName) && seen.Add(entityName))
+                var entityName = row.GetAttributeValue<AliasedValue>("entity.name")?.Value?.ToString();
+                if (string.IsNullOrWhiteSpace(entityName)) continue;
+                if (seen.Add(entityName))
                     list.Add(entityName);
+                // rootcomponentbehavior: 0 = Include Subcomponents (all objects), 1 = Do not include subcomponents, 2 = Shell only.
+                // Null defaults to 0 (include all) for backward compatibility.
+                var behavior = row.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value ?? 0;
+                if (behavior == 0)
+                    includeAll.Add(entityName);
             }
-            return list;
+            return (list, includeAll);
+        }
+
+        private static SolutionSubcomponentScope GetSolutionSubcomponents(IReadOnlyList<string> solutions, IOrganizationService service)
+        {
+            var scope = new SolutionSubcomponentScope();
+            try
+            {
+                var page = 1;
+                string pagingCookie = null;
+                while (true)
+                {
+                    var pagingAttr = string.IsNullOrEmpty(pagingCookie)
+                        ? $"page=\"{page}\" count=\"5000\""
+                        : $"page=\"{page}\" count=\"5000\" paging-cookie=\"{System.Security.SecurityElement.Escape(pagingCookie)}\"";
+                    var fetchXml = $@"<fetch {pagingAttr}>
+  <entity name=""solutioncomponent"">
+    <attribute name=""componenttype"" />
+    <attribute name=""objectid"" />
+    <filter>
+      <condition attribute=""componenttype"" operator=""in"">
+        <value>2</value>
+        <value>10</value>
+        <value>14</value>
+        <value>24</value>
+        <value>26</value>
+        <value>29</value>
+        <value>60</value>
+      </condition>
+    </filter>
+    <link-entity name=""solution"" from=""solutionid"" to=""solutionid"">
+      <filter>
+        {BuildSolutionFilterXml(solutions)}
+      </filter>
+    </link-entity>
+  </entity>
+</fetch>";
+                    var rows = service.RetrieveMultiple(new FetchExpression(fetchXml));
+                    foreach (var row in rows.Entities)
+                    {
+                        var compType = row.GetAttributeValue<OptionSetValue>("componenttype")?.Value;
+                        var objId = row.GetAttributeValue<Guid?>("objectid");
+                        if (compType == null || objId == null || objId.Value == Guid.Empty) continue;
+                        switch (compType.Value)
+                        {
+                            case 2: scope.AttributeIds.Add(objId.Value); break;
+                            case 10: scope.RelationshipIds.Add(objId.Value); break;
+                            case 14: scope.KeyIds.Add(objId.Value); break;
+                            case 24:
+                            case 60: scope.FormIds.Add(objId.Value); break;
+                            case 26: scope.ViewIds.Add(objId.Value); break;
+                            case 29: scope.WorkflowIds.Add(objId.Value); break;
+                        }
+                    }
+                    if (!rows.MoreRecords || string.IsNullOrEmpty(rows.PagingCookie))
+                        break;
+                    pagingCookie = rows.PagingCookie;
+                    page++;
+                }
+            }
+            catch { /* best-effort subcomponent scope fetch */ }
+            return scope;
         }
 
         private static HashSet<string> GetOptionSetsBySolutions(IReadOnlyList<string> solutions, IOrganizationService service)
@@ -1656,6 +1815,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var fetchXml = @"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch>
   <entity name=""systemform"">
+    <attribute name=""formid"" />
     <attribute name=""name"" />
     <attribute name=""objecttypecode"" />
     <attribute name=""type"" />
@@ -1675,6 +1835,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     EntityMetadata meta;
                     if (!metadataDict.TryGetValue(objectTypeCode.ToLower(), out meta)) continue;
                     if (!entities.Contains(meta.LogicalName, StringComparer.OrdinalIgnoreCase)) continue;
+                    if (IsSubcomponentsOnly(meta.LogicalName))
+                    {
+                        var formId = row.GetAttributeValue<Guid?>("formid") ?? row.Id;
+                        if (formId == Guid.Empty || !subcomponentScope.FormIds.Contains(formId)) continue;
+                    }
                     var name = row.GetAttributeValue<string>("name") ?? string.Empty;
                     var description = SanitizeDescription(row.GetAttributeValue<string>("description"));
                     var formType = row.FormattedValues.ContainsKey("type") ? row.FormattedValues["type"] : string.Empty;
@@ -1700,6 +1865,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var fetchXml = @"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch>
   <entity name=""savedquery"">
+    <attribute name=""savedqueryid"" />
     <attribute name=""name"" />
     <attribute name=""returnedtypecode"" />
     <attribute name=""description"" />
@@ -1718,6 +1884,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     EntityMetadata meta;
                     if (!metadataDict.TryGetValue(returnedTypeCode.ToLower(), out meta)) continue;
                     if (!entities.Contains(meta.LogicalName, StringComparer.OrdinalIgnoreCase)) continue;
+                    if (IsSubcomponentsOnly(meta.LogicalName))
+                    {
+                        var viewId = row.GetAttributeValue<Guid?>("savedqueryid") ?? row.Id;
+                        if (viewId == Guid.Empty || !subcomponentScope.ViewIds.Contains(viewId)) continue;
+                    }
                     var name = row.GetAttributeValue<string>("name") ?? string.Empty;
                     var description = SanitizeDescription(row.GetAttributeValue<string>("description"));
                     var isDefault = row.GetAttributeValue<bool?>("isdefault") ?? false;
@@ -1735,7 +1906,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             return dict;
         }
 
-        private static Dictionary<string, List<BusinessRuleInfo>> GetBusinessRules(IOrganizationService service, DslOptionLabelResolver labelResolver)
+        private Dictionary<string, List<BusinessRuleInfo>> GetBusinessRules(IOrganizationService service, DslOptionLabelResolver labelResolver)
         {
             var dict = new Dictionary<string, List<BusinessRuleInfo>>(StringComparer.OrdinalIgnoreCase);
             try
@@ -1743,6 +1914,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 var fetchXml = @"<?xml version=""1.0"" encoding=""utf-16""?>
 <fetch>
   <entity name=""workflow"">
+    <attribute name=""workflowid"" />
     <attribute name=""name"" />
     <attribute name=""description"" />
     <attribute name=""primaryentity"" />
@@ -1760,6 +1932,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 {
                     var primaryEntity = row.GetAttributeValue<string>("primaryentity");
                     if (string.IsNullOrEmpty(primaryEntity)) continue;
+                    if (IsSubcomponentsOnly(primaryEntity))
+                    {
+                        var wfId = row.GetAttributeValue<Guid?>("workflowid") ?? row.Id;
+                        if (wfId == Guid.Empty || !subcomponentScope.WorkflowIds.Contains(wfId)) continue;
+                    }
                     var name = row.GetAttributeValue<string>("name") ?? string.Empty;
                     var description = SanitizeDescription(row.GetAttributeValue<string>("description"));
                     var statusCode = row.FormattedValues.ContainsKey("statuscode") ? row.FormattedValues["statuscode"] : string.Empty;

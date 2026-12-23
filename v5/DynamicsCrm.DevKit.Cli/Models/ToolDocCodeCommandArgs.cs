@@ -5,9 +5,9 @@ namespace DynamicsCrm.DevKit.Cli.Models
 {
     public sealed class ToolDocCodeCommandArgs : CommandSettings
     {
-        [CommandOption("--folder|-f <FOLDER>")]
-        [Description("Folder containing compiled DLL assemblies to scan")]
-        public string Folder { get; set; }
+        [CommandOption("--folders|-f <FOLDERS>")]
+        [Description("Semicolon-separated folder(s) containing compiled DLL assemblies to scan (e.g. 'Server\\bin\\Debug;Server2\\bin\\Debug')")]
+        public string Folders { get; set; }
 
         [CommandOption("--out|-o <OUTPUT>")]
         [Description("Output folder for generated markdown files")]
