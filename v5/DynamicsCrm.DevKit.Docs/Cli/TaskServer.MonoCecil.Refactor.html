@@ -146,7 +146,7 @@
         <span class="badge">DynamicsCrm.DevKit.Cli</span>
         <span class="badge purple">devkit server / TaskServer</span>
         <span class="badge green">Mono.Cecil 0.11.6 (Zero Runtime Load)</span>
-        <span class="badge amber">AI-Executable Implementation Spec</span>
+        <span class="badge green">Completed &amp; Verified (2026-12-23)</span>
       </div>
       <h1>Refactor <code>devkit server</code> (<code>TaskServer</code>) sang <code>Mono.Cecil</code></h1>
       <p class="subtitle">
@@ -430,9 +430,166 @@ dotnet test DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.cs
 # 2. Rebuild &amp; reinstall CLI Release (nếu test thực tế với devkit server)
 &amp; ".\.agents\skills\devkit-skill-shared\scripts\Release.DynamicsCrm.DevKit.Cli.ps1" -Configuration Release</code></pre>
 
+    <h2>8. Kết quả triển khai &amp; Chứng minh thực tế (Verification Proof)</h2>
+    <div class="card highlight">
+      <h3>Tóm tắt trạng thái triển khai</h3>
+      <ul>
+        <li><strong>Đã tạo:</strong> <code>DynamicsCrm.DevKit.Cli/Tasks/Server/CecilAssemblyInspector.cs</code> (pure <code>Mono.Cecil</code> inspection cho cả <code>.dll</code> và in-memory <code>.nupkg</code>, không tạo <code>DynamicsCrm.DevKit.Cli.Temp</code>).</li>
+        <li><strong>Đã refactor:</strong> <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> (<code>+72 / -282</code> dòng — xóa bỏ hoàn toàn <code>Assembly.Load</code>, <code>CurrentDomain_AssemblyResolve</code>, <code>ExtractZip</code>, <code>GetDllFileFromNugetPackage</code>).</li>
+        <li><strong>Unit Tests:</strong> <strong>115/115 Passed</strong> (0 Failed, 0 Skipped, 4s) gồm 8 kịch bản mới trong <code>DynamicsCrm.DevKit.Cli.UnitTests/Cli/CecilAssemblyInspectorTests.cs</code> và 6 file <code>*TaskServer*Tests.cs</code> đã cập nhật.</li>
+        <li><strong>CLI Release Build &amp; Install:</strong> <code>4.44.44.44 Build: 23.12.2026 11:28:12</code> (<code>Release</code>, 0 Warnings, 0 Errors, SHA-256 package &amp; installed assembly khớp manifest, <code>Const.cs</code> đã khôi phục placeholder <code>xxxx.yy.zz HH.mm.ss</code>).</li>
+      </ul>
+    </div>
+
+    <h3>8.1 Thư mục đối chiếu End-to-End (Source of Truth)</h3>
+    <p>
+      Toàn bộ 8 lệnh deploy (4 project × 2 mode: full &amp; <code>--onlyupdateassembly</code>) được chạy trực tiếp trên thư mục:
+      <code>E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\TestAllInOne</code>
+      (solution <code>all_in_one</code>, profile <code>DEBUG</code>) để so sánh log <strong>Before</strong> (CLI <code>Build: 22.12.2026 19:24:21</code> dùng <code>Assembly.Load</code>) với <strong>After</strong> (CLI <code>Build: 23.12.2026 11:28:12</code> dùng <code>Mono.Cecil</code>).
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Project Folder trong <code>TestAllInOne</code></th>
+          <th>Artifact kiểm thử</th>
+          <th>FULL Diff (Before vs After)</th>
+          <th><code>--onlyupdateassembly</code> Diff</th>
+          <th>Ghi chú xác minh</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>TestAllInOne\Dev.AllInOne.Server</code></td>
+          <td><code>Dev.AllInOne.Server.dll</code></td>
+          <td><span class="tag-new">IDENTICAL (47/47 dòng)</span></td>
+          <td><span class="tag-new">IDENTICAL (22/22 dòng)</span></td>
+          <td>Plugin, Unregister, CustomAction, CustomApi, Workflow (<code>GetDataFromUrl</code>, <code>SendEmailToABCD</code>), DataProvider (<code>Sql.*</code>), DataSource (<code>all_serversql</code>).</td>
+        </tr>
+        <tr>
+          <td><code>TestAllInOne\Dev.AllInOne.Server2</code></td>
+          <td><code>Dev.AllInOne.Server2.dll</code> (<code>4.12.34.56</code>)</td>
+          <td><span class="tag-new">IDENTICAL (28/28 dòng)</span></td>
+          <td><span class="tag-new">IDENTICAL (25/25 dòng)</span></td>
+          <td>Ký số <code>[SIGNED]</code> + Managed Identity App + Bind (<code>3e3287bf-...</code>) + Plugin &amp; Pre/PostImage.</td>
+        </tr>
+        <tr>
+          <td><code>TestAllInOne\Dev.AllInOne.Package</code></td>
+          <td><code>Dev.AllInOne.Package.4.12.34.56.nupkg</code></td>
+          <td><span class="tag-new">MATCH (24/24 dòng)*</span></td>
+          <td><span class="tag-new">IDENTICAL (23/23 dòng)</span></td>
+          <td>*1 dòng <code>[UPDATED]</code> → <code>[SKIPPED]</code> ở Assembly do lần baseline vừa upload cùng byte-for-byte <code>RawBytes</code>. <strong>0 thư mục <code>DynamicsCrm.DevKit.Cli.Temp</code></strong>.</td>
+        </tr>
+        <tr>
+          <td><code>TestAllInOne\Dev.AllInOne.Package2</code></td>
+          <td><code>Dev.AllInOne.Package2.4.12.34.56.nupkg</code></td>
+          <td><span class="tag-new">IDENTICAL (29/29 dòng)</span></td>
+          <td><span class="tag-new">IDENTICAL (26/26 dòng)</span></td>
+          <td>Ký số <code>[SIGNED]</code> Package (không bị lock) + Managed Identity App + Bind (<code>248a5f5d-...</code>) + Plugin &amp; Pre/PostImage. <strong>0 thư mục <code>DynamicsCrm.DevKit.Cli.Temp</code></strong>.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h3>8.2 Log Deploy thực tế sau Refactor (<code>Mono.Cecil</code> CLI <code>Build: 23.12.2026 11:28:12</code>)</h3>
+
+    <div class="card">
+      <h3>1. <code>TestAllInOne\Dev.AllInOne.Server</code> — Classic DLL (Plugins, CustomActions, CustomApis, Workflows, DataProviders)</h3>
+<pre><code>| DynamicsCrm.DevKit.Cli 4.44.44.44 Build: 23.12.2026 11:28:12
+| Current Directory           E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\TestAllInOne\Dev.AllInOne.Server
+|START
+|
+|[FILE] Dev.AllInOne.Server.dll
+|[SKIPPED] Assembly Dev.AllInOne.Server [Sandbox, Database]
+|[UNREGISTERED] Plugin Dev.AllInOne.Server.Plugins.Account.PostAccountIsValidStateTransitionAsynchronous
+|  [SKIPPED] Plugin Dev.AllInOne.Server.Plugins.Contact.PostContactCreateAsynchronous
+|    [SKIPPED] Create Dev.AllInOne.Server.Plugins.Contact.PostContactCreateAsynchronous [PostOperation, Asynchronous]
+|      [SKIPPED] PostImage Fields [*]
+|  [SKIPPED] Plugin Dev.AllInOne.Server.Plugins.Contact.PostContactUpdateAsynchronous
+|    [SKIPPED] Update Dev.AllInOne.Server.Plugins.Contact.PostContactUpdateAsynchronous [PostOperation, Asynchronous]
+|      [SKIPPED] Update Fields [firstname, lastname]
+|      [SKIPPED] PreImage Fields [*]
+|      [SKIPPED] PostImage Fields [*]
+|  [SKIPPED] CustomAction Dev.AllInOne.Server.CustomActions.Account.PostAccountv4_AccountCustomActionAsynchronous
+|    [SKIPPED] v4_AccountCustomAction Dev.AllInOne.Server.CustomActions.Account.PostAccountv4_AccountCustomActionAsynchronous [PostOperation, Asynchronous]
+|  [SKIPPED] CustomAction Dev.AllInOne.Server.CustomActions.Account.PreAccountv4_AccountCustomActionSynchronous
+|    [SKIPPED] v4_AccountCustomAction Dev.AllInOne.Server.CustomActions.Account.PreAccountv4_AccountCustomActionSynchronous [PreOperation, Synchronous]
+|  [SKIPPED] CustomAction Dev.AllInOne.Server.CustomActions.None.PostNonev4_CustomActionAsynchronous
+|    [SKIPPED] v4_CustomAction Dev.AllInOne.Server.CustomActions.None.PostNonev4_CustomActionAsynchronous [PostOperation, Asynchronous]
+|  [SKIPPED] CustomApi Dev.AllInOne.Server.CustomApis.Account.v4_AccountCustomApiRequest
+|    [SKIPPED] v4_AccountCustomApi Dev.AllInOne.Server.CustomApis.Account.v4_AccountCustomApiRequest [MainOperation, Synchronous]
+|  [SKIPPED] CustomApi Dev.AllInOne.Server.CustomApis.None.v4_AccountCustomApiRequest
+|    [SKIPPED] v4_AccountCustomApi Dev.AllInOne.Server.CustomApis.None.v4_AccountCustomApiRequest [MainOperation, Synchronous]
+|  [SKIPPED] Workflow Dev.AllInOne.Server.Workflows.GetDataFromUrl
+|  [SKIPPED] Workflow Dev.AllInOne.Server.Workflows.SendEmailToABCD
+|  [SKIPPED] DataProvider Dev.AllInOne.Server.DataProviders.Sql.Create
+|  [SKIPPED] DataProvider Dev.AllInOne.Server.DataProviders.Sql.Delete
+|  [SKIPPED] DataProvider Dev.AllInOne.Server.DataProviders.Sql.Retrieve
+|  [SKIPPED] DataProvider Dev.AllInOne.Server.DataProviders.Sql.RetrieveMultiple
+|  [SKIPPED] DataProvider Dev.AllInOne.Server.DataProviders.Sql.Update
+|  [SKIPPED] DataSource all_serversql [Create, Delete, Retrieve, RetrieveMultiple, Update]
+|
+|END</code></pre>
+    </div>
+
+    <div class="grid-2" style="margin-top: 16px;">
+      <div class="card">
+        <h3>2. <code>TestAllInOne\Dev.AllInOne.Server2</code> — DLL + Managed Identity</h3>
+<pre><code>| DynamicsCrm.DevKit.Cli 4.44.44.44 Build: 23.12.2026 11:28:12
+|START
+|
+|[FILE] Dev.AllInOne.Server2.dll
+|[SIGNED] Assembly Dev.AllInOne.Server2.dll
+|[UPDATED] Assembly Dev.AllInOne.Server2 [Sandbox, Database]
+|[SKIPPED] Managed Identity App 3e3287bf-c44a-46ea-ae3d-057c90e4ea09
+|[SKIPPED] Bind Dev.AllInOne.Server2 ApplicationId 3e3287bf-c44a-46ea-ae3d-057c90e4ea09
+|  [SKIPPED] Plugin Dev.AllInOne.Server2.Plugins.Contact.PostContactUpdateAsynchronous
+|    [SKIPPED] Update Dev.AllInOne.Server2.Plugins.Contact.PostContactUpdateAsynchronous [PostOperation, Asynchronous]
+|      [SKIPPED] Update Fields [firstname]
+|      [SKIPPED] PreImage Fields [*]
+|      [SKIPPED] PostImage Fields [*]
+|
+|END</code></pre>
+      </div>
+      <div class="card">
+        <h3>3. <code>TestAllInOne\Dev.AllInOne.Package</code> — Plugin Package (.nupkg In-Memory)</h3>
+<pre><code>| DynamicsCrm.DevKit.Cli 4.44.44.44 Build: 23.12.2026 11:28:12
+|START
+|
+|[FILE] Dev.AllInOne.Package.4.12.34.56.nupkg
+|[UPDATED] Package Dev.AllInOne.Package.4.12.34.56.nupkg
+|[SKIPPED] Assembly Dev.AllInOne.Package [Sandbox, Database]
+|  [SKIPPED] Plugin Dev.AllInOne.Package.Plugins.Account.PostAccountCreateAsynchronous
+|    [SKIPPED] Create Dev.AllInOne.Package.Plugins.Account.PostAccountCreateAsynchronousPackage [PostOperation, Asynchronous]
+|      [SKIPPED] PostImage Fields [*]
+|
+|END
+# Leftover DynamicsCrm.DevKit.Cli.Temp folders: 0</code></pre>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 16px;">
+      <h3>4. <code>TestAllInOne\Dev.AllInOne.Package2</code> — Plugin Package (.nupkg In-Memory) + Managed Identity</h3>
+<pre><code>| DynamicsCrm.DevKit.Cli 4.44.44.44 Build: 23.12.2026 11:28:12
+|START
+|
+|[FILE] Dev.AllInOne.Package2.4.12.34.56.nupkg
+|[SIGNED] Package Dev.AllInOne.Package2.4.12.34.56.nupkg
+|[UPDATED] Package Dev.AllInOne.Package2.4.12.34.56.nupkg
+|[SKIPPED] Managed Identity App 248a5f5d-14ed-4b9b-aea2-7f1ac149688c
+|[SKIPPED] Bind Dev.AllInOne.Package2.4.12.34.56.nupkg ApplicationId 248a5f5d-14ed-4b9b-aea2-7f1ac149688c
+|[UPDATED] Assembly Dev.AllInOne.Package2 [Sandbox, Database]
+|  [SKIPPED] Plugin Dev.AllInOne.Package2.Plugins.Contact.PostContactUpdateAsynchronous
+|    [SKIPPED] Update Dev.AllInOne.Package2.Plugins.Contact.PostContactUpdateAsynchronousPackage [PostOperation, Asynchronous]
+|      [SKIPPED] Update Fields [lastname]
+|      [SKIPPED] PreImage Fields [*]
+|      [SKIPPED] PostImage Fields [*]
+|
+|END
+# Leftover DynamicsCrm.DevKit.Cli.Temp folders: 0</code></pre>
+    </div>
+
     <footer>
       <span>Target file: <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> + <code>Tasks/Server/CecilAssemblyInspector.cs</code></span>
-      <span>Created: 2026-12-23 · DynamicsCrm.DevKit v5</span>
+      <span>Verified: 2026-12-23 · DynamicsCrm.DevKit v5</span>
     </footer>
   </div>
 </body>
