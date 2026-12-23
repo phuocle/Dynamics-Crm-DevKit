@@ -21,7 +21,9 @@ public sealed class ToolDocCommandTests
         Assert.AreEqual("Settings are required.", ToolDocCommand.ValidateArgs(null));
         Assert.AreEqual("--solution is required.", ToolDocCommand.ValidateArgs(new ToolDocCommandArgs()));
         Assert.AreEqual("--out is required.", ToolDocCommand.ValidateArgs(new ToolDocCommandArgs { Solution = "MySol" }));
-        Assert.IsNull(ToolDocCommand.ValidateArgs(new ToolDocCommandArgs { Solution = "MySol", Output = "./docs", TimeZone = "+7" }));
+        Assert.AreEqual("--wiki-format must be 'github' or 'azdo'.", ToolDocCommand.ValidateArgs(new ToolDocCommandArgs { Solution = "MySol", Output = "./docs", WikiFormat = "invalid" }));
+        Assert.IsNull(ToolDocCommand.ValidateArgs(new ToolDocCommandArgs { Solution = "MySol", Output = "./docs", TimeZone = "+7", WikiFormat = "github" }));
+        Assert.IsNull(ToolDocCommand.ValidateArgs(new ToolDocCommandArgs { Solution = "MySol", Output = "./docs", WikiFormat = "azdo" }));
     }
 
     [TestMethod]

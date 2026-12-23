@@ -25,6 +25,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             };
             if (!string.IsNullOrWhiteSpace(settings.TimeZone))
                 rows.Add(new[] { "           --timezone", settings.TimeZone });
+            if (!string.IsNullOrWhiteSpace(settings.WikiFormat))
+                rows.Add(new[] { "           --wiki-format", settings.WikiFormat });
             return rows;
         }
 
@@ -33,6 +35,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (settings == null) return "Settings are required.";
             if (string.IsNullOrWhiteSpace(settings.Solution)) return "--solution is required.";
             if (string.IsNullOrWhiteSpace(settings.Output)) return "--out is required.";
+            var fmt = (settings.WikiFormat ?? "github").Trim();
+            if (!fmt.Equals("github", System.StringComparison.OrdinalIgnoreCase) &&
+                !fmt.Equals("azdo", System.StringComparison.OrdinalIgnoreCase))
+                return "--wiki-format must be 'github' or 'azdo'.";
             return null;
         }
 
@@ -49,7 +55,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
         protected override Task RunTaskAsync(ToolDocCommandArgs settings)
         {
-            TaskDocumentGenerator.Run((IOrganizationService)settings.ServiceClient, settings.Output, settings.Solution, settings.TimeZone);
+            TaskDocumentGenerator.Run((IOrganizationService)settings.ServiceClient, settings.Output, settings.Solution, settings.TimeZone, settings.WikiFormat);
             return Task.CompletedTask;
         }
     }

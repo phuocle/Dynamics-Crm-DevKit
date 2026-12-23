@@ -74,7 +74,9 @@ public sealed class TaskDocumentCodeGeneratorTests
         Assert.IsTrue(File.Exists(md));
         var content = File.ReadAllText(md);
         StringAssert.Contains(content, "# Document Methods");
-        StringAssert.Contains(content, ">Assembly: `TestCodeGenPlugin.dll`");
+        StringAssert.Contains(content, "[← Index](README.md)");
+        StringAssert.Contains(content, "Assembly: `TestCodeGenPlugin.dll`");
+        StringAssert.Contains(content, "| **Class** | **Methods** |");
         StringAssert.Contains(content, "`CreateRecord`");
         StringAssert.Contains(content, "`PostCreateRecord`");
         StringAssert.Contains(content, "`PreValidationCreate`");

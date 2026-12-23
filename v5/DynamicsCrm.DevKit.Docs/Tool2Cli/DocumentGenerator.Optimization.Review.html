@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phân tích &amp; Tối ưu Output của devkit tool doc (Real Review: Union-Hub)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1140px; margin: 0 auto; padding: 36px 24px 64px; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 24px; margin-bottom: 30px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .badge.p0 { background: rgba(248, 113, 113, 0.16); color: var(--red); border-color: rgba(248, 113, 113, 0.4); }
+    .badge.p1 { background: rgba(251, 191, 36, 0.16); color: var(--amber); border-color: rgba(251, 191, 36, 0.4); }
+    .badge.p2 { background: rgba(74, 222, 128, 0.14); color: var(--green); border-color: rgba(74, 222, 128, 0.35); }
+    .badge.p3 { background: rgba(192, 132, 252, 0.14); color: var(--purple); border-color: rgba(192, 132, 252, 0.35); }
+    h1 { margin: 0 0 8px; font-size: 29px; color: #f8fafc; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 15px; }
+    h2 {
+      margin: 34px 0 14px;
+      font-size: 20px;
+      color: #f8fafc;
+      border-left: 4px solid var(--accent);
+      padding-left: 12px;
+    }
+    h3 { margin: 16px 0 8px; font-size: 15px; color: var(--accent); }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin: 18px 0 26px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .stat .num { font-size: 26px; font-weight: 700; color: #f8fafc; }
+    .stat .lbl { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card.p0 { border-color: rgba(248, 113, 113, 0.5); background: linear-gradient(180deg, rgba(248, 113, 113, 0.06), var(--surface)); }
+    .card.p1 { border-color: rgba(251, 191, 36, 0.45); }
+    .card.p2 { border-color: rgba(74, 222, 128, 0.4); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 20px;
+      background: var(--surface);
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--surface-alt); color: #f8fafc; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    code {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 13px;
+      background: var(--code-bg);
+      color: #bae6fd;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      margin: 10px 0 14px;
+    }
+    ul { padding-left: 20px; margin: 6px 0; }
+    li { margin: 5px 0; }
+    footer {
+      margin-top: 44px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge">devkit tool doc &amp; doc-code</span>
+        <span class="badge p2">Gói 1: COMPLETED &amp; VERIFIED (23/23 tests + Union-Hub real test)</span>
+        <span class="badge p1">Next: Gói 2 &amp; Gói 3 Proposal</span>
+      </div>
+      <h1>Phân tích Output <code>devkit tool doc</code> &amp; Đề xuất Tối ưu</h1>
+      <p class="subtitle">
+        Đánh giá trực tiếp từ 22 file Markdown sinh thực tế tại <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents\</code>
+        để chỉ ra các điểm còn thiếu (gaps), lỗi nhỏ (defects) và cơ hội tối ưu lớn cho cả Human lẫn AI đọc.
+      </p>
+    </header>
+
+    <div class="stats">
+      <div class="stat"><div class="num">23</div><div class="lbl">File .md (đã có README.md Index)</div></div>
+      <div class="stat"><div class="num">4</div><div class="lbl">Vùng Logic tách riêng (BR/Calc/Rollup/FX)</div></div>
+      <div class="stat"><div class="num">23 / 23</div><div class="lbl">Unit Tests Passed (Cli.ToolCommands + DSL)</div></div>
+      <div class="stat"><div class="num">0</div><div class="lbl">Raw XAML / Lookup GUID bị rò rỉ</div></div>
+    </div>
+
+    <h2>1. P0 — Thiếu Entry Point (<code>README.md</code>) &amp; Điều hướng 2 chiều</h2>
+    <div class="card p0">
+      <div class="badge-row"><span class="badge p0">P0 · Must Have</span><span class="badge p2">Impact cực cao</span></div>
+      <p>
+        Hiện tại mở folder <code>Abiz.UnionHub.Documents/</code> thấy 22 file ngang hàng, <strong>không có <code>README.md</code> làm trang chủ</strong>.
+        Người mới hoặc AI mở repo lên không biết solution có bao nhiêu bảng, bảng nào có logic (Business Rule / Calculated / Rollup / Power Fx / Plugin), hay bắt đầu đọc từ đâu.
+      </p>
+      <h3>Đề xuất cấu trúc <code>README.md</code> tự động sinh:</h3>
+      <pre><code># Union-Hub Documentation (`abiz_union_hub`)
+> Generated from: `https://...` · Timezone: UTC+07:00 · Entities: 17 · Global OptionSets: 7 · Server Assemblies: 3
+
+## Quick Navigation
+- [Entity Relationship Diagram](Erd.md)
+- [Global OptionSets](GlobalOptionSet.md)
+- Server-Side Code: [Abiz.UnionHub.Server](Abiz.UnionHub.Server.md) · [Server2](Abiz.UnionHub.Server2.md) · [Server3](Abiz.UnionHub.Server3.md)
+
+## Entities Summary (17)
+| # | Entity | Schema | Custom Cols | BR | Calculated | Rollup | Power Fx | Forms | Views | Plugins |
+|:-:|:-------|--------|------------:|---:|-----------:|-------:|---------:|------:|------:|--------:|
+| 1 | [Bank](abiz_bank.md) | `abiz_bank` | 11 | 0 | 2 | 0 | 0 | 2 | 5 | 4 |
+| 2 | [Contact](Contact.md) | `Contact` | 14 | 1 | 0 | 0 | 1 | 6 | 28 | 2 |
+| 3 | [Union Fee](abiz_union_fee.md) | `abiz_union_fee` | 13 | 0 | 6 | 3 | 0 | 2 | 4 | 3 |
+...
+
+## Business Logic Index (All Entities)
+- **Business Rules (1):** [Contact → Employee - Union Join Date Requirement](Contact.md#business-rules)
+- **Calculated (11):** [abiz_bank (2)](abiz_bank.md#calculated-columns), [abiz_bank_transaction (3)](abiz_bank_transaction.md#calculated-columns), [abiz_union_fee (6)](abiz_union_fee.md#calculated-columns)
+- **Rollup (7):** [abiz_document (1)](abiz_document.md#rollup-columns), [abiz_fund (3)](abiz_fund.md#rollup-columns), [abiz_union_fee (3)](abiz_union_fee.md#rollup-columns)
+- **Power Fx (5):** [Contact (1)](Contact.md#power-fx-columns), [abiz_holiday (2)](abiz_holiday.md#power-fx-columns), [abiz_union_fee_detail (2)](abiz_union_fee_detail.md#power-fx-columns)</code></pre>
+      <p>
+        <strong>Kèm breadcrumb:</strong> thêm dòng <code>[← Back to Index](README.md)</code> ở đầu mỗi file <code>&lt;entity&gt;.md</code>, <code>Erd.md</code>, <code>GlobalOptionSet.md</code>, và <code>Server*.md</code>.
+      </p>
+    </div>
+
+    <h2>2. P1 — Các lỗi &amp; thiếu sót phát hiện trực tiếp từ file thật</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Vấn đề thực tế trong output hiện tại</th>
+          <th>Mức độ</th>
+          <th>Cách tối ưu đề xuất</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>0a</strong></td>
+          <td><strong>Tách riêng 4 vùng Logic rõ ràng (<code>Business Rules</code> / <code>Calculated</code> / <code>Rollup</code> / <code>Power Fx</code>):</strong><br/>Hiện tại đang gộp lộn xộn thành 2 mục <code>## Calculated &amp; Rollup Fields</code> và <code>## Business Rules &amp; Power Fx</code>.</td>
+          <td><span class="badge p0">P0</span></td>
+          <td>Tách thành <strong>4 section độc lập khớp 1:1 với 4 DSL engine</strong>:<br/>1. <code>## Business Rules</code> (bảng tổng quan + block <code>&lt;details&gt;</code> DSL)<br/>2. <code>## Calculated Columns</code> (Logical Name, Display Name, Type, Formula DSL, Dependencies)<br/>3. <code>## Rollup Columns</code> (Logical Name, Display Name, Type, Formula DSL, Dependencies)<br/>4. <code>## Power Fx Columns</code> (Logical Name, Display Name, Type, Formula DSL, Dependencies)</td>
+        </tr>
+        <tr>
+          <td><strong>0b</strong></td>
+          <td><strong>Table of Contents chiếm quá nhiều dòng (12+ dòng/entity, ~100 dòng ở <code>Server.md</code>):</strong><br/>Đẩy nội dung chính xuống quá sâu khi mở file.</td>
+          <td><span class="badge p0">P0</span></td>
+          <td>Đổi sang <strong>Compact Navigation Bar 1–2 dòng chuẩn Markdown</strong> kèm count:<br/>• <strong>Schema:</strong> <code>[← Index](README.md) · [Settings] · [Diagram] · [Custom (7)] · [System (12)] · [Keys (0)] · [Relationships (7)]</code><br/>• <strong>UI &amp; Logic:</strong> <code>[Forms (2)] · [Views (5)] · [Business Rules (1)] · [Calculated (6)] · [Rollup (3)] · [Power Fx (1)] · [Server Code (2)]</code><br/>Và bảng 2 cột <code>Class | Methods</code> gọn cho <code>doc-code</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>1</strong></td>
+          <td><strong>Cột <code>Boolean</code> không hiện display labels trong bảng Columns:</strong><br/>Picklist/State/Status liệt kê <code>&lt;ul&gt;&lt;li&gt;Label [val]&lt;/li&gt;&lt;/ul&gt;</code>, nhưng Boolean chỉ in mỗi chữ <code>Boolean</code>. Khi đọc BR <code>IF contact.abiz_is_union_member = No</code>, không thấy định nghĩa Yes/No hay Male/Female ở cột Type.</td>
+          <td><span class="badge p1">P1</span></td>
+          <td>Hiển thị <code>Boolean&lt;ul&gt;&lt;li&gt;Yes [1]&lt;/li&gt;&lt;li&gt;No [0]&lt;/li&gt;&lt;/ul&gt;</code> (lấy từ <code>BooleanOptionSetMetadata</code>).</td>
+        </tr>
+        <tr>
+          <td><strong>2</strong></td>
+          <td><strong><code>:::mermaid</code> chỉ render được trên Azure DevOps Wiki:</strong><br/>Trong <code>Erd.md</code> và <code>## Entity Diagram</code> đang hardcode <code>:::mermaid ... :::</code>. Mở trên GitHub, VS Code, Obsidian, hay AI preview đều bị lỗi thành text thuần!</td>
+          <td><span class="badge p1">P1</span></td>
+          <td>Thêm flag <code>--wiki-format github|azdo</code> (mặc định <code>```mermaid</code> chuẩn Markdown phổ quát; chọn <code>--wiki-format azdo</code> khi đẩy lên Azure DevOps Wiki).</td>
+        </tr>
+        <tr>
+          <td><strong>3</strong></td>
+          <td><strong><code>Contact.md</code> (60 KB) &amp; <code>SystemUser.md</code> (75 KB) bị phình to bởi System Columns:</strong><br/>Hàng trăm cột OOB của Microsoft làm người đọc phải cuộn rất dài mới tới Calculated/Forms/Views/Business Rules, và AI đọc tốn gấp 5–8 lần token.</td>
+          <td><span class="badge p1">P1</span></td>
+          <td>Bọc bảng <code>## System Columns</code> trong <code>&lt;details&gt;&lt;summary&gt;Show System Columns (N)&lt;/summary&gt;...&lt;/details&gt;</code> (mặc định thu gọn, dễ mở khi cần).</td>
+        </tr>
+        <tr>
+          <td><strong>4</strong></td>
+          <td><strong>Thiếu chi tiết kiểu dữ liệu cột:</strong><br/><code>String</code> có <code>(4000)</code> nhưng <code>Memo</code> thiếu MaxLength, <code>Decimal</code>/<code>Money</code> thiếu Precision, <code>Integer</code> thiếu Min..Max, <code>AutoNumber</code> thiếu <code>AutoNumberFormat</code>.</td>
+          <td><span class="badge p1">P1</span></td>
+          <td>Bổ sung ngắn gọn trong cột <code>Type</code>: <code>Memo (2000)</code>, <code>Decimal (2)</code>, <code>Money (2)</code>, <code>String (100, AutoNumber: INV-{SEQNUM:4})</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>5</strong></td>
+          <td><strong>Chưa hiển thị <code>FormulaDependencies</code> đã có sẵn trong CLI:</strong><br/>CLI đã có <code>FormulaReferenceHelper.ExtractDependencies</code> (tìm cross-table deps, time-dependent <code>NOW()</code>, chaining Calc→Rollup→PowerFx) nhưng <code>doc</code> chưa in ra.</td>
+          <td><span class="badge p1">P1</span></td>
+          <td>Thêm cột <strong>Dependencies</strong> (hoặc badge <code>⏱ Time-dependent</code>, <code>🔗 contact.emailaddress1</code>) ngay trong bảng Calculated/Rollup/Power Fx.</td>
+        </tr>
+        <tr>
+          <td><strong>6</strong></td>
+          <td><strong>Lỗi chính tả &amp; UX nhỏ:</strong><br/>• <code>Regradings</code> (sai chính tả của <code>Regarding</code>) ở phần Settings.<br/>• Phải nhớ chạy <code>doc-code</code> 3 lần TRƯỚC <code>doc</code> mới merge được Server-Side Code.</td>
+          <td><span class="badge p2">P2</span></td>
+          <td>• Sửa typo <code>Regradings</code> → <code>Regarding</code>.<br/>• Thêm option <code>--code-folders "Server\bin\Debug;Server2\bin\Debug"</code> vào <code>devkit tool doc</code> để chạy <strong>1 lệnh duy nhất</strong> (tự chạy <code>doc-code</code> trước rồi chạy <code>doc</code>).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. P2/P3 — Mở rộng phạm vi Solution Documentation (Tận dụng sẵn MCP Engine)</h2>
+    <div class="grid-2">
+      <div class="card p2">
+        <div class="badge-row"><span class="badge p2">P2 · High Value</span></div>
+        <h3>Tài liệu cấp Solution còn thiếu</h3>
+        <ul>
+          <li><strong><code>Automations.md</code> (Classic Workflows, BPFs, Cloud Flows):</strong> Hiện chỉ có Business Rules (<code>category=2</code>). CLI đã có sẵn <code>WorkflowXamlDecompiler</code> + <code>WorkflowTextRenderer</code> để xuất DSL cho Classic Workflows, và metadata cho Cloud Flows / BPFs!</li>
+          <li><strong><code>EnvironmentVariables.md</code>:</strong> Liệt kê tất cả Environment Variable Definitions + Values trong solution (tự động mask/ẩn Secret).</li>
+          <li><strong><code>SecurityRoles.md</code>:</strong> Ma trận quyền CRUD (Create/Read/Write/Delete/Append/Assign) của các Security Roles trong solution trên các bảng của solution.</li>
+          <li><strong><code>CustomApis.md</code>:</strong> Liệt kê Custom APIs + Request Parameters + Response Properties trong solution.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="badge-row"><span class="badge p3">P3 · Hygiene &amp; DX</span></div>
+        <h3>Quản lý vòng đời tài liệu (Cleanliness)</h3>
+        <ul>
+          <li><strong>Phát hiện / dọn Orphan `.md` files:</strong> Nếu 1 entity bị xóa khỏi solution, file <code>&lt;old_entity&gt;.md</code> cũ vẫn tồn tại. Thêm cảnh báo (hoặc flag <code>--clean</code>) để báo/xóa file thừa.</li>
+          <li><strong>GlobalOptionSet.md cải tiến:</strong> Thêm cột <em>Used By</em> (liệt kê các bảng/cột đang dùng Global OptionSet đó, kèm link ngược về bảng) để biết đổi 1 option sẽ ảnh hưởng những bảng nào!</li>
+          <li><strong>TOC chỉ hiện mục có dữ liệu (hoặc kèm count):</strong> VD <code>- [Business Rules &amp; Power Fx (1 BR, 1 FX)](#business-rules--power-fx)</code> giúp nhìn TOC biết ngay entity nào có logic.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>4. Lộ trình đề xuất cho aP chọn để Approve</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Gói</th>
+          <th>Nội dung</th>
+          <th>Effort</th>
+          <th>Giá trị mang lại</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Gói 1 — Core UX &amp; Quick Wins</strong><br/><span class="badge p2">✅ DONE &amp; VERIFIED</span></td>
+          <td>Đã hoàn tất &amp; real test trên <code>Union-Hub</code>: sinh <code>README.md</code>, <strong>tách riêng 4 vùng <code>Business Rules</code> / <code>Calculated Columns</code> / <code>Rollup Columns</code> / <code>Power Fx Columns</code></strong>, <strong>Compact TOC 2 dòng</strong> kèm count (và bảng 2 cột cho <code>doc-code</code>), Boolean labels, thu gọn System Columns bằng <code>&lt;details&gt;</code>, <code>--wiki-format github|azdo</code>, cột <code>Dependencies</code>, sửa typo <code>Regarding</code>, <em>Used by</em> trong <code>GlobalOptionSet.md</code>.</td>
+          <td>Đã xong</td>
+          <td>Đã kiểm chứng 23/23 unit tests + 23 file real output tại <code>Abiz.UnionHub.Documents</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Gói 2 — One-command Pipeline</strong><br/><span class="badge p1">Đề xuất làm tiếp</span></td>
+          <td>Thêm <code>--code-folders "Server\bin\Debug;Server2\bin\Debug"</code> (và optional <code>--devops</code>/<code>--org</code>/<code>--project</code>) vào <code>devkit tool doc</code> để chạy <code>doc-code</code> + <code>doc</code> trong <strong>1 lệnh duy nhất</strong> + phát hiện/cảnh báo (hoặc <code>--clean</code>) orphan <code>.md</code> files.</td>
+          <td>Nhỏ (~30p)</td>
+          <td>Đơn giản hóa skill <code>abiz-skill-documents</code> còn đúng 1 câu lệnh, tránh quên chạy <code>doc-code</code> trước.</td>
+        </tr>
+        <tr>
+          <td><strong>Gói 3 — Solution-level Docs mở rộng</strong><br/><span class="badge p1">Đề xuất làm tiếp</span></td>
+          <td>Sinh thêm <code>Automations.md</code> (Classic Workflow DSL dùng sẵn <code>WorkflowXamlDecompiler</code>/<code>WorkflowTextRenderer</code>, Cloud Flows, BPFs), <code>EnvironmentVariables.md</code> (tự mask secret), <code>SecurityRoles.md</code> (ma trận CRUD), <code>CustomApis.md</code> (Request/Response params) — link toàn bộ vào <code>README.md</code>.</td>
+          <td>Trung bình</td>
+          <td>Biến <code>devkit tool doc</code> thành bộ tài liệu kiến trúc Dataverse hoàn chỉnh nhất (cả Data Model, Declarative Logic, Automation, Security &amp; Custom API).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <footer>
+      <span>Verified against: <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents</code> (23 files incl. README.md)</span>
+      <span>Updated: 2026-12-23 · Gói 1 Complete · Ready for Gói 2 &amp; 3</span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -239,22 +239,44 @@ public sealed class TaskDocumentGeneratorDslTests
         var accountMdPath = Path.Combine(_tempDir, "account.md");
         var globalOsPath = Path.Combine(_tempDir, "GlobalOptionSet.md");
         var erdPath = Path.Combine(_tempDir, "Erd.md");
+        var readmePath = Path.Combine(_tempDir, "README.md");
 
         Assert.IsTrue(File.Exists(accountMdPath));
         Assert.IsTrue(File.Exists(globalOsPath));
         Assert.IsTrue(File.Exists(erdPath));
+        Assert.IsTrue(File.Exists(readmePath));
 
         var md = File.ReadAllText(accountMdPath);
+        var readme = File.ReadAllText(readmePath);
+        var globalOs = File.ReadAllText(globalOsPath);
+        var erd = File.ReadAllText(erdPath);
 
         // Zero raw XAML anywhere in generated doc
         Assert.IsFalse(md.Contains("<Activity", StringComparison.OrdinalIgnoreCase), "Raw XAML leaked into account.md");
         Assert.IsFalse(md.Contains("<mxswa:", StringComparison.OrdinalIgnoreCase), "Raw mxswa XAML leaked into account.md");
 
-        // 1. Calculated Columns: Boolean (Yes / Male / Female), Duplicate vs Unique OptionSet, Related entity (Do Not Allow)
+        // Compact 2-line Navigation Bar + Breadcrumb + Typo fixed + Default GitHub mermaid + Collapsible System Columns
+        Assert.IsFalse(md.Contains("## Table of Contents", StringComparison.Ordinal), "Legacy 12-line TOC should be replaced by compact bar.");
+        StringAssert.Contains(md, "- **Schema:** [← Index](README.md)");
+        StringAssert.Contains(md, "- **UI & Logic:** [Forms (0)](#forms) · [Views (0)](#views) · [Business Rules (3)](#business-rules) · [Calculated (3)](#calculated-columns) · [Rollup (1)](#rollup-columns) · [Power Fx (1)](#power-fx-columns) · [Server Code (1)](#server-side-code)");
+        StringAssert.Contains(md, "Regarding ");
+        Assert.IsFalse(md.Contains("Regradings", StringComparison.Ordinal));
+        StringAssert.Contains(md, "```mermaid");
+        StringAssert.Contains(md, "<details><summary>Show System Columns (");
+        StringAssert.Contains(md, "Boolean<ul><li>Male [1]</li><li>Female [0]</li></ul>");
+
+        // 4 Dedicated Logic Sections
+        StringAssert.Contains(md, "## Business Rules");
+        StringAssert.Contains(md, "## Calculated Columns");
+        StringAssert.Contains(md, "## Rollup Columns");
+        StringAssert.Contains(md, "## Power Fx Columns");
+
+        // 1. Calculated Columns: Boolean (Yes / Male / Female), Duplicate vs Unique OptionSet, Related entity (Do Not Allow), Dependencies
         StringAssert.Contains(md, "IF creditonhold = Yes");
         StringAssert.Contains(md, "THEN Male`<br/>`ELSE Female");
         StringAssert.Contains(md, "IF v4_integer >= 100 THEN Category_C`<br/>`ELSE IF v4_integer >= 50 THEN Category_B`<br/>`ELSE Category_A [100000000]");
         StringAssert.Contains(md, "primarycontactid.donotemail = Do Not Allow");
+        StringAssert.Contains(md, "🔗 `primarycontactid` (contact)");
 
         // 2. Rollup Columns: Hierarchy + Source Boolean + Target State/Boolean
         StringAssert.Contains(md, "SUM(contact.numberofchildren via contact_customer_accounts [HIERARCHY account_parent_account] SOURCE WHERE creditonhold = No OR v4_integer >= 10 TARGET WHERE statecode = Active AND donotemail = Do Not Allow AND emailaddress1 CONTAINS \"@\")");
@@ -272,10 +294,29 @@ public sealed class TaskDocumentGeneratorDslTests
         Assert.IsFalse(md.Contains("4b4d8c4a-bda2-f111-aaac-000d3a3ae456", StringComparison.OrdinalIgnoreCase), "Lookup GUID leaked into Business Rule DSL.");
         Assert.IsFalse(md.Contains("&#160;", StringComparison.Ordinal), "HTML entity leaked into Business Rule DSL.");
 
-        // 5. Server-Side Code merge + GlobalOptionSet + ERD + Tool name
+        // 5. README.md Index + Server-Side Code merge + GlobalOptionSet Used By + ERD GitHub Mermaid
+        StringAssert.Contains(readme, "# Solution Documentation — `MySolution`");
+        StringAssert.Contains(readme, "|**#**|**Entity**|**Schema**|**Custom Cols**|**BR**|**Calculated**|**Rollup**|**Power Fx**|**Forms**|**Views**|**Server Code**|");
+        StringAssert.Contains(readme, "[Account](account.md)");
+        StringAssert.Contains(readme, "**Business Rules (3):** [Account (3)](account.md#business-rules)");
+        StringAssert.Contains(readme, "**Calculated Columns (3):** [Account (3)](account.md#calculated-columns)");
+        StringAssert.Contains(readme, "**Rollup Columns (1):** [Account (1)](account.md#rollup-columns)");
+        StringAssert.Contains(readme, "**Power Fx Columns (1):** [Account (1)](account.md#power-fx-columns)");
+        StringAssert.Contains(readme, "[Contoso.Server](Contoso.Server.md)");
+
         StringAssert.Contains(md, "From [Contoso.Server.md](Contoso.Server.md)");
         StringAssert.Contains(md, "Tool.Doc");
-        StringAssert.Contains(File.ReadAllText(globalOsPath), "# v4_v4_category");
-        StringAssert.Contains(File.ReadAllText(erdPath), "class Account");
+        StringAssert.Contains(globalOs, "## v4_v4_category");
+        StringAssert.Contains(globalOs, "**Used by:**");
+        StringAssert.Contains(globalOs, "[account](account.md).`v4_optionset`");
+        StringAssert.Contains(erd, "[← Index](README.md)");
+        StringAssert.Contains(erd, "```mermaid");
+        StringAssert.Contains(erd, "class Account");
+
+        // 6. Verify --wiki-format azdo switches Mermaid fences to :::mermaid
+        var azdoDir = Path.Combine(_tempDir, "azdo");
+        TaskDocumentGenerator.Run(fake.Client, azdoDir, "MySolution", "+7", "azdo");
+        StringAssert.Contains(File.ReadAllText(Path.Combine(azdoDir, "Erd.md")), ":::mermaid");
+        StringAssert.Contains(File.ReadAllText(Path.Combine(azdoDir, "account.md")), ":::mermaid");
     }
 }

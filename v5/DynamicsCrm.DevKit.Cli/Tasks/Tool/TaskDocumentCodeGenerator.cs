@@ -111,11 +111,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 
         private static string GenerateMarkdownForModule(ModuleDefinition module, string fileName, string devOps, string org, string project, string outputDirectory)
         {
-            var sb = new StringBuilder();
-            sb.AppendLine("# Document Methods");
-            sb.AppendLine($">Assembly: `{fileName}`");
-            sb.AppendLine();
-
             var rows = new List<Row>();
             var assemblyRootName = module.Assembly.Name.Name;
             var codeRootDir = FindSiblingProjectRoot(outputDirectory, assemblyRootName);
@@ -137,23 +132,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                 .GroupBy(r => r.TypeFullName)
                 .ToList();
 
-            sb.AppendLine($"> **{rows.Count}** methods across **{groups.Count}** classes");
+            var sb = new StringBuilder();
+            sb.AppendLine("# Document Methods");
+            sb.AppendLine("> [← Index](README.md) · Assembly: `" + fileName + "` · **" + rows.Count + "** methods across **" + groups.Count + "** classes");
             sb.AppendLine();
 
             sb.AppendLine("## Table of Contents");
+            sb.AppendLine("| **Class** | **Methods** |");
+            sb.AppendLine("|:-|:-|");
             foreach (var classGroup in groups)
             {
                 var display = classGroup.Key;
                 var anchor = display.Replace(".", "").ToLower();
-                sb.AppendLine($"<details><summary><b>{display}</b></summary>");
-                sb.AppendLine();
-                foreach (var r in classGroup
+                var methodsList = string.Join(", ", classGroup
                     .OrderBy(x => GetWiSortKey(x.WI))
-                    .ThenBy(x => x.MethodName, StringComparer.OrdinalIgnoreCase))
-                {
-                    sb.AppendLine($"- [{r.MethodName}](#{anchor})");
-                }
-                sb.AppendLine("</details>");
+                    .ThenBy(x => x.MethodName, StringComparer.OrdinalIgnoreCase)
+                    .Select(r => $"`{EscapePipes(r.MethodName)}`"));
+                sb.AppendLine($"| [{display}](#{anchor}) | {methodsList} |");
             }
             sb.AppendLine();
 

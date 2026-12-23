@@ -17,5 +17,9 @@ namespace DynamicsCrm.DevKit.Cli.Models
         [CommandOption("--timezone <TIMEZONE>")]
         [Description("Timezone override (e.g. +7, -6, 'SE Asia Standard Time'). Defaults to WhoAmI user timezone")]
         public string TimeZone { get; set; }
+
+        [CommandOption("--wiki-format <FORMAT>")]
+        [Description("Mermaid fence format: 'github' (default, ```mermaid) or 'azdo' (:::mermaid for Azure DevOps Wiki)")]
+        public string WikiFormat { get; set; } = "github";
     }
 }
