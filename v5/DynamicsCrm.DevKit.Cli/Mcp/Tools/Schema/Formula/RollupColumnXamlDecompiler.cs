@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,7 +19,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
         private static readonly XNamespace NsX = "http://schemas.microsoft.com/winfx/2006/xaml";
         private static readonly Regex RelatedLinkedRegex = new(@"relatedlinked_([^#""\]]+)#([^#""\]]+)#([^#""\]]+)#", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static RollupDecompileResult Decompile(string? xaml)
+        public static RollupDecompileResult Decompile(
+            string? xaml,
+            DslOptionLabelResolver? labelResolver = null,
+            string? primaryEntityName = null)
         {
             var result = new RollupDecompileResult();
             if (string.IsNullOrWhiteSpace(xaml))
@@ -128,7 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 return result;
             }
 
-            result.FormulaText = RenderFormulaText(result);
+            result.FormulaText = RenderFormulaText(result, labelResolver, primaryEntityName);
             result.ParseStatus = result.ParseIssues.Count == 0 ? "complete" : "partial";
             return result;
         }
@@ -229,7 +233,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
             return lastBoolVar != null && boolVars.TryGetValue(lastBoolVar, out var root) ? root : null;
         }
 
-        private static string RenderFormulaText(RollupDecompileResult r)
+        private static string RenderFormulaText(
+            RollupDecompileResult r,
+            DslOptionLabelResolver? labelResolver,
+            string? primaryEntityName)
         {
             var sb = new StringBuilder();
             var fnDisplay = (r.AggregateOperator ?? "").ToUpperInvariant();
@@ -245,47 +252,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 sb.Append($" [HIERARCHY {r.HierarchicalRelationshipName}]");
 
             if (r.SourceFilter != null)
-                sb.Append($" SOURCE WHERE {RenderCond(r.SourceFilter, null)}");
+                sb.Append($" SOURCE WHERE {RenderCond(r.SourceFilter, null, labelResolver, primaryEntityName)}");
 
             if (r.TargetFilter != null)
+            {
+                var targetEntity = r.RelatedEntity ?? r.AggregateEntity ?? primaryEntityName;
                 sb.Append(r.SourceFilter != null
-                    ? $" TARGET WHERE {RenderCond(r.TargetFilter, null)}"
-                    : $" WHERE {RenderCond(r.TargetFilter, null)}");
+                    ? $" TARGET WHERE {RenderCond(r.TargetFilter, null, labelResolver, targetEntity)}"
+                    : $" WHERE {RenderCond(r.TargetFilter, null, labelResolver, targetEntity)}");
+            }
 
             sb.Append(')');
             return sb.ToString();
         }
 
-        private static string RenderCond(DecompiledCondNode node, string? parentLogic)
+        private static string RenderCond(
+            DecompiledCondNode node,
+            string? parentLogic,
+            DslOptionLabelResolver? labelResolver,
+            string? fallbackEntityName)
         {
             switch (node)
             {
                 case DecompiledCondAtom a:
                 {
-                    var lhs = RenderLeaf(a.Left);
+                    var lhs = RenderLeaf(a.Left, a.Right, labelResolver, fallbackEntityName);
+                    var rhs = RenderLeaf(a.Right, a.Left, labelResolver, fallbackEntityName);
                     return a.Operator switch
                     {
-                        "Equal" => $"{lhs} = {RenderLeaf(a.Right)}",
-                        "NotEqual" => $"{lhs} != {RenderLeaf(a.Right)}",
-                        "GreaterThan" => $"{lhs} > {RenderLeaf(a.Right)}",
-                        "GreaterEqual" => $"{lhs} >= {RenderLeaf(a.Right)}",
-                        "LessThan" => $"{lhs} < {RenderLeaf(a.Right)}",
-                        "LessEqual" => $"{lhs} <= {RenderLeaf(a.Right)}",
-                        "Contains" => $"{lhs} CONTAINS {RenderLeaf(a.Right)}",
-                        "DoesNotContain" => $"{lhs} DOES NOT CONTAIN {RenderLeaf(a.Right)}",
-                        "BeginsWith" => $"{lhs} BEGINS WITH {RenderLeaf(a.Right)}",
-                        "DoesNotBeginWith" => $"{lhs} DOES NOT BEGIN WITH {RenderLeaf(a.Right)}",
-                        "EndsWith" => $"{lhs} ENDS WITH {RenderLeaf(a.Right)}",
-                        "DoesNotEndWith" => $"{lhs} DOES NOT END WITH {RenderLeaf(a.Right)}",
+                        "Equal" => $"{lhs} = {rhs}",
+                        "NotEqual" => $"{lhs} != {rhs}",
+                        "GreaterThan" => $"{lhs} > {rhs}",
+                        "GreaterEqual" => $"{lhs} >= {rhs}",
+                        "LessThan" => $"{lhs} < {rhs}",
+                        "LessEqual" => $"{lhs} <= {rhs}",
+                        "Contains" => $"{lhs} CONTAINS {rhs}",
+                        "DoesNotContain" => $"{lhs} DOES NOT CONTAIN {rhs}",
+                        "BeginsWith" => $"{lhs} BEGINS WITH {rhs}",
+                        "DoesNotBeginWith" => $"{lhs} DOES NOT BEGIN WITH {rhs}",
+                        "EndsWith" => $"{lhs} ENDS WITH {rhs}",
+                        "DoesNotEndWith" => $"{lhs} DOES NOT END WITH {rhs}",
                         "Null" => $"{lhs} DOES NOT CONTAIN DATA",
                         "NotNull" => $"{lhs} CONTAINS DATA",
-                        _ => $"{lhs} {a.Operator} {RenderLeaf(a.Right)}"
+                        _ => $"{lhs} {a.Operator} {rhs}"
                     };
                 }
                 case DecompiledCondLogical l:
                 {
                     var op = l.LogicalOperator.ToUpperInvariant();
-                    var text = $"{RenderCond(l.Left, op)} {op} {RenderCond(l.Right, op)}";
+                    var text = $"{RenderCond(l.Left, op, labelResolver, fallbackEntityName)} {op} {RenderCond(l.Right, op, labelResolver, fallbackEntityName)}";
                     if (parentLogic != null && !string.Equals(parentLogic, op, StringComparison.Ordinal))
                         return $"({text})";
                     return text;
@@ -295,17 +310,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
             }
         }
 
-        private static string RenderLeaf(DecompiledExpr? expr) => expr switch
+        private static string RenderLeaf(
+            DecompiledExpr? expr,
+            DecompiledExpr? counterpart,
+            DslOptionLabelResolver? labelResolver,
+            string? fallbackEntityName)
         {
-            DecompiledFieldExpr f => f.AttributeName,
-            DecompiledLiteralExpr lit => lit.RawType switch
+            if (expr is DecompiledLiteralExpr lit &&
+                counterpart is DecompiledFieldExpr field &&
+                labelResolver != null)
             {
-                "String" => "\"" + lit.Value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"",
-                "Boolean" => lit.Value is "1" or "true" or "True" ? "true" : "false",
-                _ => lit.Value
-            },
-            _ => "?"
-        };
+                var entityName = !string.IsNullOrWhiteSpace(field.EntityName) ? field.EntityName : fallbackEntityName;
+                var formatted = labelResolver.TryFormatAttributeValue(entityName, field.AttributeName, lit.Value);
+                if (!string.IsNullOrWhiteSpace(formatted))
+                    return formatted;
+            }
+
+            return expr switch
+            {
+                DecompiledFieldExpr f => f.AttributeName,
+                DecompiledLiteralExpr l => l.RawType switch
+                {
+                    "String" => "\"" + l.Value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"",
+                    "Boolean" => l.Value is "1" or "true" or "True" ? "true" : "false",
+                    _ => l.Value
+                },
+                _ => "?"
+            };
+        }
 
         private static XElement? GetArgumentElement(XElement activityRef, string key)
         {

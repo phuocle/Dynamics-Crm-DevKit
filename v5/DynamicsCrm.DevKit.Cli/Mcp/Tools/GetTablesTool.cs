@@ -153,7 +153,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var metadata = await _metadataService.FetchEntityMetadataAsync(logicalName);
             var filterInfo = ParseDetailFilter(attributeFilter);
             var usedSubstringFallback = false;
-            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, customOnly, out usedSubstringFallback);
+            var labelResolver = detailLevel == "full"
+                ? DslOptionLabelResolver.FromEntity(metadata, name => _metadataService.FetchEntityMetadataAsync(name).GetAwaiter().GetResult())
+                : null;
+            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, customOnly, out usedSubstringFallback, labelResolver);
             // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
             // Only emit draftCapabilities and pendingPublish when unpublished capability changes exist.
             var pendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
@@ -315,7 +318,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             value.HasValue && value.Value != Guid.Empty ? value.Value : null;
 
         private static TableDetailEntry BuildTableDetail(EntityMetadata metadata, DetailFilterInfo filterInfo, string detailLevel,
-            bool includeRelationships, bool customOnly, out bool usedSubstringFallback)
+            bool includeRelationships, bool customOnly, out bool usedSubstringFallback, DslOptionLabelResolver labelResolver = null)
         {
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
@@ -334,7 +337,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             var attributes = matchedAttributes
                 .OrderBy(a => a.LogicalName)
-                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable, enforceStateTransitions))
+                .Select(attribute => BuildAttributeCore(metadata.LogicalName, attribute, detailLevel, metadata.Attributes, isVirtualTable, enforceStateTransitions, labelResolver))
                 .ToList();
             var emitRelationships = includeRelationships && detailLevel != "compact";
             var oneToMany = emitRelationships
@@ -646,7 +649,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             BuildAttributeCore(entityLogicalName, attribute, detailLevel, null, false);
 
         private static TableAttributeEntry BuildAttributeCore(string entityLogicalName, AttributeMetadata attribute, string detailLevel,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable, bool enforceStateTransitions = false)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes, bool isVirtualTable, bool enforceStateTransitions = false,
+            DslOptionLabelResolver labelResolver = null)
         {
             // Compact: identity + type + required/create/update flags (the bare minimum
             // to know which fields a caller can/should set on a new record).
@@ -690,7 +694,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             PopulateAttributeDetails(entry, attribute, enforceStateTransitions);
             if (detailLevel == "full")
-                PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes);
+                PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes, labelResolver);
 
             // Standard: strip full-only fields to reduce payload
             if (detailLevel == "standard")
@@ -768,7 +772,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         };
 
         private static void PopulateFormulaInfo(TableAttributeEntry entry, string entityLogicalName, AttributeMetadata attribute,
-            IReadOnlyList<AttributeMetadata> allEntityAttributes = null)
+            IReadOnlyList<AttributeMetadata> allEntityAttributes = null, DslOptionLabelResolver labelResolver = null)
         {
             // Calculated (1), Rollup (2), Power Fx (3), and AI Prompt (4) carry a definition.
             if (attribute.SourceType is not (1 or 2 or 3 or 4))
@@ -780,17 +784,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (attribute.SourceType == 1)
             {
-                var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(rawFormula);
+                var decompiled = Schema.Formula.CalculatedColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entityLogicalName);
                 if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
                     entry.FormulaText = decompiled.FormulaText;
             }
             else if (attribute.SourceType == 2)
             {
-                var decompiled = Schema.Formula.RollupColumnXamlDecompiler.Decompile(rawFormula);
+                var decompiled = Schema.Formula.RollupColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entityLogicalName);
                 if (!string.IsNullOrWhiteSpace(decompiled.FormulaText))
                     entry.FormulaText = decompiled.FormulaText;
             }
-            else if (attribute.SourceType is 3 or 4)
+            else if (attribute.SourceType == 3)
+            {
+                entry.FormulaText = Schema.Formula.PowerFxFormulaFormatter.Format(rawFormula, labelResolver, entityLogicalName);
+            }
+            else if (attribute.SourceType == 4)
             {
                 entry.FormulaText = rawFormula.Trim();
             }

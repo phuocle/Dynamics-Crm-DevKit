@@ -2591,13 +2591,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return value.StartsWith('=') ? value.Substring(1).TrimStart() : value;
         }
 
-        private static string FormatFormulaText(int sourceType, string rawFormula)
+        private string FormatFormulaText(int sourceType, string rawFormula, string entityName = null)
         {
             if (string.IsNullOrWhiteSpace(rawFormula)) return "";
+            var labelResolver = !string.IsNullOrWhiteSpace(entityName)
+                ? DslOptionLabelResolver.FromOrgService(_orgService)
+                : null;
             return sourceType switch
             {
-                1 => CalculatedColumnXamlDecompiler.Decompile(rawFormula).FormulaText ?? "",
-                2 => RollupColumnXamlDecompiler.Decompile(rawFormula).FormulaText ?? "",
+                1 => CalculatedColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entityName).FormulaText ?? "",
+                2 => RollupColumnXamlDecompiler.Decompile(rawFormula, labelResolver, entityName).FormulaText ?? "",
+                3 => PowerFxFormulaFormatter.Format(rawFormula, labelResolver, entityName),
                 _ => rawFormula.Trim()
             };
         }
@@ -3210,8 +3214,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         changes.Add("FormulaText: updated");
                         structuredChanges["formulaText"] = new UpdateAttributeChange
                         {
-                            OldValue = FormatFormulaText(sourceTypeForOld, oldFormula),
-                            NewValue = FormatFormulaText(_requestedFormulaUpdate.SourceType, newFormula)
+                            OldValue = FormatFormulaText(sourceTypeForOld, oldFormula, entityName),
+                            NewValue = FormatFormulaText(_requestedFormulaUpdate.SourceType, newFormula, entityName)
                         };
                     }
                 }
@@ -3473,11 +3477,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         });
                         var savedMetadata = readBack.AttributeMetadata;
                         var savedFormula = FormulaColumnSpec.ReadDefinition(savedMetadata);
+                        var expectedRawPowerFx = _requestedFormulaUpdate?.FormulaDefinition ?? formulaChange.NewValue;
                         if (savedMetadata?.SourceType != 3 ||
-                            NormalizePowerFxExpression(savedFormula) != NormalizePowerFxExpression(formulaChange.NewValue))
+                            NormalizePowerFxExpression(savedFormula) != NormalizePowerFxExpression(expectedRawPowerFx))
                             return Error($"Could not verify the Power Fx formula update for '{entityName}.{attributeName}'.",
                                 "Dataverse did not return the requested formula in the column metadata. Edit the formula in the Power Apps editor.");
-                        formulaChange.NewValue = (savedFormula ?? "").Trim();
+                        formulaChange.NewValue = FormatFormulaText(3, savedFormula, entityName);
                     }
 
                     // WORKAROUND: UpdateAttributeRequest silently fails to persist
@@ -4774,8 +4779,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var currentRaw = FormulaColumnSpec.ReadDefinition(existingMetadata) ?? "";
             var restoredRaw = backup.FormulaDefinition ?? "";
-            var currentDsl = FormatFormulaText(backup.SourceType, currentRaw);
-            var restoredDsl = FormatFormulaText(backup.SourceType, restoredRaw);
+            var currentDsl = FormatFormulaText(backup.SourceType, currentRaw, backup.EntityName);
+            var restoredDsl = FormatFormulaText(backup.SourceType, restoredRaw, backup.EntityName);
             var changes = new Dictionary<string, UpdateAttributeChange>
             {
                 ["formulaText"] = new UpdateAttributeChange

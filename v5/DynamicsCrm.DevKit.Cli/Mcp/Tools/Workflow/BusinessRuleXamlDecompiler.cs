@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using Microsoft.Xrm.Sdk;
 using System;
@@ -22,7 +23,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex AnyStepName = new(@"^(?<kind>[A-Za-z][A-Za-z0-9]*)Step(?<number>\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static void Decompile(string xaml, BusinessRuleDetailEntry entry, IOrganizationService orgService)
+        public static void Decompile(string xaml, BusinessRuleDetailEntry entry, IOrganizationService orgService) =>
+            Decompile(xaml, entry, orgService, DslOptionLabelResolver.FromOrgService(orgService));
+
+        internal static void Decompile(string xaml, BusinessRuleDetailEntry entry, IOrganizationService orgService, DslOptionLabelResolver labelResolver)
         {
             if (string.IsNullOrWhiteSpace(xaml))
             {
@@ -42,7 +46,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 var resolver = new WorkflowMetadataResolver(orgService);
                 var symbols = WorkflowXamlDecompiler.BuildSymbols(root, resolver);
-                entry.Steps = BuildSteps(root, symbols, resolver);
+                entry.Steps = BuildSteps(root, symbols, resolver, labelResolver);
                 var issues = BuildParseIssues(root, entry.Steps);
                 entry.ParseIssues = issues.Count > 0 ? issues : null;
                 entry.XamlParseStatus = issues.Count == 0 ? "complete" : "partial";
@@ -53,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
         }
 
-        private static List<WorkflowStepNode> BuildSteps(XElement root, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        private static List<WorkflowStepNode> BuildSteps(XElement root, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver, DslOptionLabelResolver labelResolver)
         {
             var sequences = root.Descendants()
                 .Where(e => Local(e) == "ActivityReference")
@@ -93,16 +97,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                             string.Equals(expression?.Trim().Trim('[', ']'), "True", StringComparison.OrdinalIgnoreCase);
                         var branchType = isElse ? "Else" : hasConditionalBranch ? "ElseIf" : "If";
                         if (!isElse) hasConditionalBranch = true;
+                        var conditionAst = isElse ? null : WorkflowExpressionParser.Parse(expression);
+                        ResolveChoiceAndBooleanLabels(conditionAst, labelResolver);
                         var branch = new WorkflowConditionBranch
                         {
                             BranchType = branchType,
                             SourceDisplayName = (string)branchElement.Attribute("DisplayName"),
                             ConditionExpression = isElse ? null : expression,
-                            ConditionExpressionAst = isElse ? null : WorkflowExpressionParser.Parse(expression),
+                            ConditionExpressionAst = conditionAst,
                             RawConditionExpression = rawCondition,
                             IsDefault = isElse
                         };
-                        branch.Steps = ReadActions(branchElement, symbols, resolver);
+                        branch.Steps = ReadActions(branchElement, symbols, resolver, labelResolver);
                         node.Branches.Add(branch);
                     }
                 }
@@ -117,14 +123,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         /// Sequence (or composite activity) named "&lt;Kind&gt;StepN: label" wrapping the
         /// client activity that carries the action attributes plus value plumbing.
         /// </summary>
-        private static List<WorkflowStepNode> ReadActions(XElement branchElement, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        private static List<WorkflowStepNode> ReadActions(XElement branchElement, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver, DslOptionLabelResolver labelResolver)
         {
             var composite = GetBranchComposite(branchElement);
             if (composite == null) return new List<WorkflowStepNode>();
-            return ReadActionsFromComposite(composite, symbols, resolver);
+            return ReadActionsFromComposite(composite, symbols, resolver, labelResolver);
         }
 
-        private static List<WorkflowStepNode> ReadActionsFromComposite(XElement composite, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        private static List<WorkflowStepNode> ReadActionsFromComposite(XElement composite, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver, DslOptionLabelResolver labelResolver)
         {
             var actions = GetDirectActionElements(composite);
             if (actions.Count == 0) return new List<WorkflowStepNode>();
@@ -140,7 +146,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 if (kind.Equals("SetMessage", StringComparison.OrdinalIgnoreCase))
                 {
-                    nodes.Add(BuildSetMessageNode(action, clientActivity, displayName, symbols, resolver));
+                    nodes.Add(BuildSetMessageNode(action, clientActivity, displayName, symbols, resolver, labelResolver));
                     continue;
                 }
 
@@ -154,7 +160,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 if (kind.Equals("SetAttributeValue", StringComparison.OrdinalIgnoreCase) ||
                     kind.Equals("SetDefaultValue", StringComparison.OrdinalIgnoreCase))
-                    node.Assignments = ReadAssignments(action, clientActivity, symbols, resolver);
+                    node.Assignments = ReadAssignments(action, clientActivity, symbols, resolver, labelResolver);
                 else
                     node.Arguments = ReadControlArguments(kind, clientActivity, symbols);
 
@@ -163,7 +169,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             return nodes;
         }
 
-        private static WorkflowStepNode BuildSetMessageNode(XElement action, XElement clientActivity, string displayName, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        private static WorkflowStepNode BuildSetMessageNode(XElement action, XElement clientActivity, string displayName, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver, DslOptionLabelResolver labelResolver)
         {
             var level = (string)clientActivity?.Attribute("Level");
             var isRecommendation = string.Equals(level?.Trim(), "RECOMMENDATION", StringComparison.OrdinalIgnoreCase);
@@ -209,7 +215,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 }
 
                 var childSteps = actionComposite != null
-                    ? ReadActionsFromComposite(actionComposite, symbols, resolver)
+                    ? ReadActionsFromComposite(actionComposite, symbols, resolver, labelResolver)
                     : null;
 
                 return new WorkflowStepNode
@@ -244,7 +250,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             };
         }
 
-        private static List<WorkflowFieldAssignment> ReadAssignments(XElement action, XElement clientActivity, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver)
+        private static List<WorkflowFieldAssignment> ReadAssignments(XElement action, XElement clientActivity, Dictionary<string, string> symbols, WorkflowMetadataResolver resolver, DslOptionLabelResolver labelResolver)
         {
             var setProperty = action.Descendants().Where(e => Local(e) == "SetEntityProperty").FirstOrDefault();
             var field = (string)setProperty?.Attribute("Attribute");
@@ -253,10 +259,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (string.IsNullOrWhiteSpace(entityName))
                 entityName = (string)clientActivity?.Attribute("EntityName");
             var rawValue = (string)setProperty.Attribute("Value");
-            var resolved = IsUnassignedObjectVariable(action, rawValue, symbols)
+            var isUnassigned = IsUnassignedObjectVariable(action, rawValue, symbols);
+            var resolved = isUnassigned
                 ? "null"
                 : WorkflowXamlDecompiler.ResolveDeep(rawValue, symbols);
-            var value = resolver.FormatValue(entityName, field, resolved);
+            var formattedLabel = isUnassigned
+                ? null
+                : labelResolver?.TryFormatAttributeValue(entityName, field, resolved);
+            if (!string.IsNullOrWhiteSpace(formattedLabel))
+            {
+                return new List<WorkflowFieldAssignment>
+                {
+                    new WorkflowFieldAssignment
+                    {
+                        Field = field,
+                        EntityName = entityName,
+                        RawValueExpression = rawValue,
+                        Value = formattedLabel,
+                        ValueExpressionAst = new WorkflowExpressionNode { Kind = "choice", Label = formattedLabel }
+                    }
+                };
+            }
+
+            var value = resolved;
             return new List<WorkflowFieldAssignment>
             {
                 new WorkflowFieldAssignment
@@ -268,6 +293,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     ValueExpressionAst = WorkflowExpressionParser.Parse(value)
                 }
             };
+        }
+
+        private static void ResolveChoiceAndBooleanLabels(WorkflowExpressionNode node, DslOptionLabelResolver labelResolver)
+        {
+            if (node == null || labelResolver == null) return;
+
+            if (node.Kind == "logical" && node.Arguments != null)
+            {
+                foreach (var child in node.Arguments)
+                    ResolveChoiceAndBooleanLabels(child, labelResolver);
+                return;
+            }
+
+            if (node.Kind == "comparison" && node.Arguments is { Count: 2 })
+            {
+                var left = node.Arguments[0];
+                var right = node.Arguments[1];
+                if (left?.Kind == "attribute" && TryExtractRawComparisonValue(right, out var rawRight))
+                {
+                    var label = labelResolver.TryFormatAttributeValue(left.EntityName, left.AttributeName, rawRight);
+                    if (!string.IsNullOrWhiteSpace(label))
+                        node.Arguments[1] = new WorkflowExpressionNode { Kind = "choice", Label = label };
+                }
+                else if (right?.Kind == "attribute" && TryExtractRawComparisonValue(left, out var rawLeft))
+                {
+                    var label = labelResolver.TryFormatAttributeValue(right.EntityName, right.AttributeName, rawLeft);
+                    if (!string.IsNullOrWhiteSpace(label))
+                        node.Arguments[0] = new WorkflowExpressionNode { Kind = "choice", Label = label };
+                }
+            }
+        }
+
+        private static bool TryExtractRawComparisonValue(WorkflowExpressionNode node, out string rawValue)
+        {
+            rawValue = null;
+            if (node == null) return false;
+            if (node.Kind == "literal" && !string.Equals(node.DataType, "null", StringComparison.OrdinalIgnoreCase))
+            {
+                rawValue = node.Value;
+                return !string.IsNullOrWhiteSpace(rawValue);
+            }
+            if (node.Kind == "choice" && !string.IsNullOrWhiteSpace(node.Value))
+            {
+                rawValue = node.Value;
+                return true;
+            }
+            return false;
         }
 
         private static bool IsUnassignedObjectVariable(XElement action, string rawValue, Dictionary<string, string> symbols)

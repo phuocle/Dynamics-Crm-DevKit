@@ -177,7 +177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         }
 
         // Shared with BusinessRuleTextRenderer (same assembly).
-        internal static string FormatExpression(WorkflowExpressionNode node, string fallback)
+        internal static string FormatExpression(WorkflowExpressionNode node, string fallback, bool lookupDisplayNameOnly = false)
         {
             if (node == null) return Clean(fallback) ?? "(value unavailable)";
             var args = node.Arguments ?? new List<WorkflowExpressionNode>();
@@ -187,14 +187,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     var logicalOperator = node.Operator?.ToUpperInvariant() ?? "AND";
                     return string.Join($" {logicalOperator} ", args.Select(arg =>
                     {
-                        var formatted = FormatExpression(arg, null);
+                        var formatted = FormatExpression(arg, null, lookupDisplayNameOnly);
                         return arg.Kind == "logical" && !string.Equals(arg.Operator, node.Operator, StringComparison.OrdinalIgnoreCase)
                             ? $"({formatted})"
                             : formatted;
                     }));
                 case "comparison":
-                    var left = args.Count > 0 ? FormatExpression(args[0], null) : "(value unavailable)";
-                    var right = args.Count > 1 ? FormatExpression(args[1], null) : null;
+                    var left = args.Count > 0 ? FormatExpression(args[0], null, lookupDisplayNameOnly) : "(value unavailable)";
+                    var right = args.Count > 1 ? FormatExpression(args[1], null, lookupDisplayNameOnly) : null;
                     var comparison = node.Operator switch
                     {
                         "notNull" => "IS NOT NULL",
@@ -217,16 +217,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 case "attribute": return $"{node.EntityName}.{node.AttributeName}";
                 case "literal": return node.DataType == "string" ? $"\"{Escape(node.Value)}\"" : node.Value;
                 case "currentDateTime": return "CURRENT DATE/TIME";
-                case "choice": return string.IsNullOrWhiteSpace(node.Label) ? node.Value : $"{node.Label} (value {node.Value})";
-                case "entityReference": return $"{node.Label} ({node.EntityName}, {node.Id})";
-                case "concatenate": return "CONCATENATE: " + string.Join(" + ", args.Select(a => FormatExpression(a, null)));
+                case "choice":
+                    if (string.IsNullOrWhiteSpace(node.Label)) return node.Value;
+                    return string.IsNullOrWhiteSpace(node.Value) ? node.Label : $"{node.Label} (value {node.Value})";
+                case "entityReference":
+                    if (lookupDisplayNameOnly)
+                    {
+                        var label = DecodeLookupLabel(node.Label);
+                        var display = string.IsNullOrWhiteSpace(label) ? "(lookup unavailable)" : $"\"{Escape(label)}\"";
+                        return string.IsNullOrWhiteSpace(node.EntityName) ? display : $"{display} ({node.EntityName})";
+                    }
+                    return $"{node.Label} ({node.EntityName}, {node.Id})";
+                case "concatenate": return "CONCATENATE: " + string.Join(" + ", args.Select(a => FormatExpression(a, null, lookupDisplayNameOnly)));
                 case "function":
                     if (node.Operator == "XrmTimeSpan" && args.Count == 5)
-                        return $"XRM TIME SPAN (years={FormatExpression(args[0], null)}, months={FormatExpression(args[1], null)}, days={FormatExpression(args[2], null)}, hours={FormatExpression(args[3], null)}, minutes={FormatExpression(args[4], null)})";
+                        return $"XRM TIME SPAN (years={FormatExpression(args[0], null, lookupDisplayNameOnly)}, months={FormatExpression(args[1], null, lookupDisplayNameOnly)}, days={FormatExpression(args[2], null, lookupDisplayNameOnly)}, hours={FormatExpression(args[3], null, lookupDisplayNameOnly)}, minutes={FormatExpression(args[4], null, lookupDisplayNameOnly)})";
                     if (node.Operator == "RetrieveActivityCount")
-                        return $"RETRIEVE ACTIVITY COUNT ({string.Join(", ", args.Select(a => FormatExpression(a, null)))}; semantics unverified)";
+                        return $"RETRIEVE ACTIVITY COUNT ({string.Join(", ", args.Select(a => FormatExpression(a, null, lookupDisplayNameOnly)))}; semantics unverified)";
                     var functionName = node.Operator == "SelectFirstNonNull" ? "FIRST NON-NULL VALUE OF" : (node.Operator ?? "FUNCTION").ToUpperInvariant();
-                    return $"{functionName} {string.Join(", ", args.Select(a => FormatExpression(a, null)))}";
+                    return $"{functionName} {string.Join(", ", args.Select(a => FormatExpression(a, null, lookupDisplayNameOnly)))}";
                 case "stepOutput": return $"OUTPUT OF {node.Value}";
                 case "variable": return node.Value;
                 case "raw": return Clean(node.Source);
@@ -255,6 +264,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private static string Clean(string text) => string.IsNullOrWhiteSpace(text)
             ? null
             : text.Replace("\r", "\\r").Replace("\n", "\\n").Trim();
+
+        private static string DecodeLookupLabel(string label)
+        {
+            if (string.IsNullOrWhiteSpace(label)) return null;
+            return System.Net.WebUtility.HtmlDecode(label).Replace('\u00A0', ' ').Trim();
+        }
 
         private static string Escape(string text) => text?.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
 

@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -21,7 +22,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
         private static readonly Regex RelatedEntityRegex = new(@"related_([a-zA-Z0-9_]+)#([a-zA-Z0-9_]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex NewObjectArrayRegex = new(@"^\[\s*New\s+Object\(\)\s*\{\s*(.*?)\s*\}\s*\]$", RegexOptions.Compiled | RegexOptions.Singleline);
 
-        public static CalculatedDecompileResult Decompile(string? xaml)
+        public static CalculatedDecompileResult Decompile(
+            string? xaml,
+            DslOptionLabelResolver? labelResolver = null,
+            string? primaryEntityName = null)
         {
             var result = new CalculatedDecompileResult();
             if (string.IsNullOrWhiteSpace(xaml))
@@ -135,7 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 return result;
             }
 
-            result.FormulaText = RenderFormulaText(result.Branches);
+            result.FormulaText = RenderFormulaText(result.Branches, result.TargetAttribute, labelResolver, primaryEntityName);
             result.ParseStatus = result.ParseIssues.Count == 0 ? "complete" : "partial";
             return result;
         }
@@ -341,11 +345,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
             boolVars[outVar] = new DecompiledCondLogical(op, left, right);
         }
 
-        private static string RenderFormulaText(List<DecompiledBranch> branches)
+        private static string RenderFormulaText(
+            List<DecompiledBranch> branches,
+            string? targetAttribute,
+            DslOptionLabelResolver? labelResolver,
+            string? primaryEntityName)
         {
             // Single unconditional branch (no IF)
             if (branches.Count == 1 && branches[0].IsElse)
-                return RenderExpr(branches[0].Value, parentPrec: 0);
+                return RenderBranchValue(branches[0].Value, targetAttribute, labelResolver, primaryEntityName);
 
             var sb = new StringBuilder();
             for (var i = 0; i < branches.Count; i++)
@@ -355,50 +363,73 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 if (b.IsElse)
                 {
                     sb.Append("ELSE ");
-                    sb.Append(RenderExpr(b.Value, parentPrec: 0));
+                    sb.Append(RenderBranchValue(b.Value, targetAttribute, labelResolver, primaryEntityName));
                 }
                 else
                 {
                     sb.Append(i == 0 ? "IF " : "ELSE IF ");
-                    sb.Append(RenderCond(b.Condition, parentLogic: null));
+                    sb.Append(RenderCond(b.Condition, parentLogic: null, labelResolver, primaryEntityName));
                     sb.Append(" THEN ");
-                    sb.Append(RenderExpr(b.Value, parentPrec: 0));
+                    sb.Append(RenderBranchValue(b.Value, targetAttribute, labelResolver, primaryEntityName));
                 }
             }
             return sb.ToString();
         }
 
-        private static string RenderCond(DecompiledCondNode? node, string? parentLogic)
+        private static string RenderBranchValue(
+            DecompiledExpr? value,
+            string? targetAttribute,
+            DslOptionLabelResolver? labelResolver,
+            string? primaryEntityName)
+        {
+            if (value is DecompiledLiteralExpr lit &&
+                labelResolver != null &&
+                !string.IsNullOrWhiteSpace(primaryEntityName) &&
+                !string.IsNullOrWhiteSpace(targetAttribute))
+            {
+                var formatted = labelResolver.TryFormatAttributeValue(primaryEntityName, targetAttribute, lit.Value);
+                if (!string.IsNullOrWhiteSpace(formatted))
+                    return formatted;
+            }
+            return RenderExpr(value, parentPrec: 0);
+        }
+
+        private static string RenderCond(
+            DecompiledCondNode? node,
+            string? parentLogic,
+            DslOptionLabelResolver? labelResolver,
+            string? primaryEntityName)
         {
             if (node == null) return "?";
             switch (node)
             {
                 case DecompiledCondAtom a:
                 {
-                    var lhs = RenderExpr(a.Left, parentPrec: 0);
+                    var lhs = RenderCondOperand(a.Left, a.Right, labelResolver, primaryEntityName);
+                    var rhs = RenderCondOperand(a.Right, a.Left, labelResolver, primaryEntityName);
                     return a.Operator switch
                     {
-                        "Equal" => $"{lhs} = {RenderExpr(a.Right, 0)}",
-                        "NotEqual" => $"{lhs} != {RenderExpr(a.Right, 0)}",
-                        "GreaterThan" => $"{lhs} > {RenderExpr(a.Right, 0)}",
-                        "GreaterEqual" => $"{lhs} >= {RenderExpr(a.Right, 0)}",
-                        "LessThan" => $"{lhs} < {RenderExpr(a.Right, 0)}",
-                        "LessEqual" => $"{lhs} <= {RenderExpr(a.Right, 0)}",
-                        "Contains" => $"{lhs} CONTAINS {RenderExpr(a.Right, 0)}",
-                        "DoesNotContain" => $"{lhs} DOES NOT CONTAIN {RenderExpr(a.Right, 0)}",
-                        "BeginsWith" => $"{lhs} BEGINS WITH {RenderExpr(a.Right, 0)}",
-                        "DoesNotBeginWith" => $"{lhs} DOES NOT BEGIN WITH {RenderExpr(a.Right, 0)}",
-                        "EndsWith" => $"{lhs} ENDS WITH {RenderExpr(a.Right, 0)}",
-                        "DoesNotEndWith" => $"{lhs} DOES NOT END WITH {RenderExpr(a.Right, 0)}",
+                        "Equal" => $"{lhs} = {rhs}",
+                        "NotEqual" => $"{lhs} != {rhs}",
+                        "GreaterThan" => $"{lhs} > {rhs}",
+                        "GreaterEqual" => $"{lhs} >= {rhs}",
+                        "LessThan" => $"{lhs} < {rhs}",
+                        "LessEqual" => $"{lhs} <= {rhs}",
+                        "Contains" => $"{lhs} CONTAINS {rhs}",
+                        "DoesNotContain" => $"{lhs} DOES NOT CONTAIN {rhs}",
+                        "BeginsWith" => $"{lhs} BEGINS WITH {rhs}",
+                        "DoesNotBeginWith" => $"{lhs} DOES NOT BEGIN WITH {rhs}",
+                        "EndsWith" => $"{lhs} ENDS WITH {rhs}",
+                        "DoesNotEndWith" => $"{lhs} DOES NOT END WITH {rhs}",
                         "Null" => $"{lhs} DOES NOT CONTAIN DATA",
                         "NotNull" => $"{lhs} CONTAINS DATA",
-                        _ => $"{lhs} {a.Operator} {RenderExpr(a.Right, 0)}"
+                        _ => $"{lhs} {a.Operator} {rhs}"
                     };
                 }
                 case DecompiledCondLogical l:
                 {
                     var op = l.LogicalOperator.ToUpperInvariant();
-                    var text = $"{RenderCond(l.Left, op)} {op} {RenderCond(l.Right, op)}";
+                    var text = $"{RenderCond(l.Left, op, labelResolver, primaryEntityName)} {op} {RenderCond(l.Right, op, labelResolver, primaryEntityName)}";
                     if (parentLogic != null && !string.Equals(parentLogic, op, StringComparison.Ordinal))
                         return $"({text})";
                     return text;
@@ -406,6 +437,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema.Formula
                 default:
                     return "?";
             }
+        }
+
+        private static string RenderCondOperand(
+            DecompiledExpr? operand,
+            DecompiledExpr? counterpart,
+            DslOptionLabelResolver? labelResolver,
+            string? primaryEntityName)
+        {
+            if (operand is DecompiledLiteralExpr lit &&
+                counterpart is DecompiledFieldExpr field &&
+                labelResolver != null)
+            {
+                var formatted = string.IsNullOrWhiteSpace(field.LookupName)
+                    ? labelResolver.TryFormatAttributeValue(field.EntityName ?? primaryEntityName, field.AttributeName, lit.Value)
+                    : labelResolver.TryFormatRelatedAttributeValue(primaryEntityName, field.LookupName, field.EntityName, field.AttributeName, lit.Value);
+                if (!string.IsNullOrWhiteSpace(formatted))
+                    return formatted;
+            }
+            return RenderExpr(operand, parentPrec: 0);
         }
 
         private static string RenderExpr(DecompiledExpr? expr, int parentPrec)

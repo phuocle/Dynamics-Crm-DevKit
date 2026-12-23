@@ -118,7 +118,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                             Add(lines, indent, $"CLEAR {field}");
                             continue;
                         }
-                        Add(lines, indent, $"{prefix}{field} TO {WorkflowTextRenderer.FormatExpression(assignment.ValueExpressionAst, assignment.Value)}");
+                        Add(lines, indent, $"{prefix}{field} TO {WorkflowTextRenderer.FormatExpression(assignment.ValueExpressionAst, assignment.Value, lookupDisplayNameOnly: true)}");
                     }
                     return;
 
@@ -144,7 +144,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     "ElseIf" => "ELSE IF",
                     _ => "IF"
                 };
-                var condition = branch.IsDefault ? "" : " " + WorkflowTextRenderer.FormatExpression(branch.ConditionExpressionAst, branch.ConditionExpression);
+                var condition = branch.IsDefault ? "" : " " + WorkflowTextRenderer.FormatExpression(branch.ConditionExpressionAst, branch.ConditionExpression, lookupDisplayNameOnly: true);
                 Add(lines, indent, keyword + condition);
                 foreach (var child in branch.Steps ?? new List<WorkflowStepNode>())
                     WriteStep(child, indent + 1, lines);
