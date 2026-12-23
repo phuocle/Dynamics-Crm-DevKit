@@ -136,21 +136,21 @@
     <header>
       <div class="badge-row">
         <span class="badge">devkit tool doc &amp; doc-code</span>
-        <span class="badge p2">Gói 1: COMPLETED &amp; VERIFIED (23/23 tests + Union-Hub real test)</span>
-        <span class="badge p1">Next: Gói 2 &amp; Gói 3 Proposal</span>
+        <span class="badge p2">Gói 1 + Gói 2 + Gói 3: COMPLETED &amp; VERIFIED (26/26 tests + Union-Hub real test)</span>
+        <span class="badge p3">Next: Erd.md Polish &amp; Phase 3 Sunset DevKit.Tool</span>
       </div>
       <h1>Phân tích Output <code>devkit tool doc</code> &amp; Đề xuất Tối ưu</h1>
       <p class="subtitle">
-        Đánh giá trực tiếp từ 22 file Markdown sinh thực tế tại <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents\</code>
-        để chỉ ra các điểm còn thiếu (gaps), lỗi nhỏ (defects) và cơ hội tối ưu lớn cho cả Human lẫn AI đọc.
+        Đã hoàn tất toàn bộ 3 gói tối ưu và kiểm chứng thực tế trên <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents\</code>
+        (26 file Markdown: <code>README.md</code>, 17 entities, <code>Erd.md</code>, <code>GlobalOptionSet.md</code>, <code>EnvironmentVariables.md</code>, <code>SecurityRoles.md</code>, <code>CustomApis.md</code>, và 3 Server Assemblies trong 1 lệnh duy nhất).
       </p>
     </header>
 
     <div class="stats">
-      <div class="stat"><div class="num">23</div><div class="lbl">File .md (đã có README.md Index)</div></div>
-      <div class="stat"><div class="num">4</div><div class="lbl">Vùng Logic tách riêng (BR/Calc/Rollup/FX)</div></div>
-      <div class="stat"><div class="num">23 / 23</div><div class="lbl">Unit Tests Passed (Cli.ToolCommands + DSL)</div></div>
-      <div class="stat"><div class="num">0</div><div class="lbl">Raw XAML / Lookup GUID bị rò rỉ</div></div>
+      <div class="stat"><div class="num">26</div><div class="lbl">File .md thực tế (1 lệnh duy nhất)</div></div>
+      <div class="stat"><div class="num">4</div><div class="lbl">Vùng Logic DSL dạng <code>```text</code></div></div>
+      <div class="stat"><div class="num">26 / 26</div><div class="lbl">Unit Tests Passed (Cli.ToolCommands + DSL)</div></div>
+      <div class="stat"><div class="num">0</div><div class="lbl">Raw XAML / Secret / Lookup GUID bị rò rỉ</div></div>
     </div>
 
     <h2>1. P0 — Thiếu Entry Point (<code>README.md</code>) &amp; Điều hướng 2 chiều</h2>
@@ -285,28 +285,28 @@
       <tbody>
         <tr>
           <td><strong>Gói 1 — Core UX &amp; Quick Wins</strong><br/><span class="badge p2">✅ DONE &amp; VERIFIED</span></td>
-          <td>Đã hoàn tất &amp; real test trên <code>Union-Hub</code>: sinh <code>README.md</code>, <strong>tách riêng 4 vùng <code>Business Rules</code> / <code>Calculated Columns</code> / <code>Rollup Columns</code> / <code>Power Fx Columns</code></strong>, <strong>Compact TOC 2 dòng</strong> kèm count (và bảng 2 cột cho <code>doc-code</code>), Boolean labels, thu gọn System Columns bằng <code>&lt;details&gt;</code>, <code>--wiki-format github|azdo</code>, cột <code>Dependencies</code>, sửa typo <code>Regarding</code>, <em>Used by</em> trong <code>GlobalOptionSet.md</code>.</td>
+          <td>Đã hoàn tất &amp; real test trên <code>Union-Hub</code>: sinh <code>README.md</code> (kèm cột <strong><code>Type</code></strong>: <code>Custom</code>/<code>System</code>/<code>Virtual</code>/<code>Elastic</code>/<code>Activity</code> và <strong><code>Ownership</code></strong>: <code>User</code>/<code>Org</code>/<code>Business</code>), <strong>tách riêng 4 vùng <code>Business Rules</code> / <code>Calculated Columns</code> / <code>Rollup Columns</code> / <code>Power Fx Columns</code> với DSL format <code>```text</code></strong>, <strong>Compact TOC 2 dòng</strong> kèm count (và bảng 2 cột cho <code>doc-code</code>), Boolean labels, thu gọn System Columns bằng <code>&lt;details&gt;</code>, <code>--wiki-format github|azdo</code>, cột <code>Dependencies</code>, sửa typo <code>Regarding</code>, <em>Used by</em> trong <code>GlobalOptionSet.md</code>.</td>
           <td>Đã xong</td>
-          <td>Đã kiểm chứng 23/23 unit tests + 23 file real output tại <code>Abiz.UnionHub.Documents</code>.</td>
+          <td>Đọc rõ ràng cho cả Human &amp; AI, giữ nguyên indent cho Power Fx / BR nhiều dòng.</td>
         </tr>
         <tr>
-          <td><strong>Gói 2 — One-command Pipeline</strong><br/><span class="badge p1">Đề xuất làm tiếp</span></td>
-          <td>Thêm <code>--code-folders "Server\bin\Debug;Server2\bin\Debug"</code> (và optional <code>--devops</code>/<code>--org</code>/<code>--project</code>) vào <code>devkit tool doc</code> để chạy <code>doc-code</code> + <code>doc</code> trong <strong>1 lệnh duy nhất</strong> + phát hiện/cảnh báo (hoặc <code>--clean</code>) orphan <code>.md</code> files.</td>
-          <td>Nhỏ (~30p)</td>
-          <td>Đơn giản hóa skill <code>abiz-skill-documents</code> còn đúng 1 câu lệnh, tránh quên chạy <code>doc-code</code> trước.</td>
+          <td><strong>Gói 2 — One-command Pipeline &amp; Orphan Hygiene</strong><br/><span class="badge p2">✅ DONE &amp; VERIFIED</span></td>
+          <td>Đã thêm <code>--code-folders "dir1;dir2;..."</code>, <code>--devops</code>, <code>--org</code>, <code>--project</code> vào <code>devkit tool doc</code> để chạy <code>doc-code</code> + <code>doc</code> trong <strong>1 lệnh duy nhất</strong>, kèm phát hiện orphan <code>.md</code> do DevKit sinh ra (cảnh báo mặc định, tự xóa khi truyền <code>--clean</code>, không động vào file viết tay).</td>
+          <td>Đã xong</td>
+          <td>Chạy toàn bộ <code>Union-Hub</code> (3 server assemblies + 17 entities + solution docs) trong 1 lệnh duy nhất (~24s).</td>
         </tr>
         <tr>
-          <td><strong>Gói 3 — Solution-level Docs mở rộng</strong><br/><span class="badge p1">Đề xuất làm tiếp</span></td>
-          <td>Sinh thêm <code>Automations.md</code> (Classic Workflow DSL dùng sẵn <code>WorkflowXamlDecompiler</code>/<code>WorkflowTextRenderer</code>, Cloud Flows, BPFs), <code>EnvironmentVariables.md</code> (tự mask secret), <code>SecurityRoles.md</code> (ma trận CRUD), <code>CustomApis.md</code> (Request/Response params) — link toàn bộ vào <code>README.md</code>.</td>
-          <td>Trung bình</td>
-          <td>Biến <code>devkit tool doc</code> thành bộ tài liệu kiến trúc Dataverse hoàn chỉnh nhất (cả Data Model, Declarative Logic, Automation, Security &amp; Custom API).</td>
+          <td><strong>Gói 3 — Solution-level Docs mở rộng</strong><br/><span class="badge p2">✅ DONE &amp; VERIFIED</span></td>
+          <td>Đã thêm <code>TaskDocumentSolutionDocs</code> tự động sinh (chỉ khi solution có dữ liệu) và link vào <code>README.md</code>: <code>Automations.md</code> (Classic Workflow DSL, Cloud Flows, BPFs), <code>EnvironmentVariables.md</code> (tự che <code>***</code> với Secret), <code>SecurityRoles.md</code> (ma trận CRUD <code>🌐/🏢/🏠/👤/—</code>), <code>CustomApis.md</code> (Request Parameters &amp; Response Properties).</td>
+          <td>Đã xong</td>
+          <td>Kiểm chứng 26/26 unit tests + real test sinh đủ <code>EnvironmentVariables.md</code> (2), <code>SecurityRoles.md</code> (2), <code>CustomApis.md</code> (1) trên <code>Union-Hub</code>.</td>
         </tr>
       </tbody>
     </table>
 
     <footer>
-      <span>Verified against: <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents</code> (23 files incl. README.md)</span>
-      <span>Updated: 2026-12-23 · Gói 1 Complete · Ready for Gói 2 &amp; 3</span>
+      <span>Verified against: <code>D:\azure\abiz\Union-Hub\Abiz.UnionHub.Documents</code> (26 files incl. README.md, EnvVars, Roles, CustomApis)</span>
+      <span>Updated: 2026-12-23 · Gói 1, 2 &amp; 3 Complete &amp; Verified</span>
     </footer>
   </div>
 </body>

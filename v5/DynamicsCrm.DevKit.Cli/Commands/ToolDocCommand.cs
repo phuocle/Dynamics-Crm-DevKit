@@ -27,6 +27,16 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 rows.Add(new[] { "           --timezone", settings.TimeZone });
             if (!string.IsNullOrWhiteSpace(settings.WikiFormat))
                 rows.Add(new[] { "           --wiki-format", settings.WikiFormat });
+            if (!string.IsNullOrWhiteSpace(settings.CodeFolders))
+                rows.Add(new[] { "           --code-folders", settings.CodeFolders });
+            if (!string.IsNullOrWhiteSpace(settings.DevOps))
+                rows.Add(new[] { "           --devops", settings.DevOps });
+            if (!string.IsNullOrWhiteSpace(settings.Org))
+                rows.Add(new[] { "           --org", settings.Org });
+            if (!string.IsNullOrWhiteSpace(settings.Project))
+                rows.Add(new[] { "           --project", settings.Project });
+            if (settings.Clean)
+                rows.Add(new[] { "           --clean", "true" });
             return rows;
         }
 
@@ -39,6 +49,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (!fmt.Equals("github", System.StringComparison.OrdinalIgnoreCase) &&
                 !fmt.Equals("azdo", System.StringComparison.OrdinalIgnoreCase))
                 return "--wiki-format must be 'github' or 'azdo'.";
+            if (!string.IsNullOrWhiteSpace(settings.DevOps) && string.IsNullOrWhiteSpace(settings.Org))
+                return "--org is required when --devops is specified.";
             return null;
         }
 
@@ -55,7 +67,17 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
         protected override Task RunTaskAsync(ToolDocCommandArgs settings)
         {
-            TaskDocumentGenerator.Run((IOrganizationService)settings.ServiceClient, settings.Output, settings.Solution, settings.TimeZone, settings.WikiFormat);
+            TaskDocumentGenerator.Run(
+                (IOrganizationService)settings.ServiceClient,
+                settings.Output,
+                settings.Solution,
+                settings.TimeZone,
+                settings.WikiFormat,
+                settings.CodeFolders,
+                settings.DevOps,
+                settings.Org,
+                settings.Project,
+                settings.Clean);
             return Task.CompletedTask;
         }
     }

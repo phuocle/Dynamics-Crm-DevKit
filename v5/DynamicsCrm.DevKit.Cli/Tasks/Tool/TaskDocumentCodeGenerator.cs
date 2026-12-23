@@ -54,7 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             .Cast<DocumentMethodMessage>()
             .ToDictionary(e => ((int)e).ToString(), e => e.ToString());
 
-        internal static void Run(string folder, string output, string devOps, string org, string project)
+        internal static List<string> Run(string folder, string output, string devOps, string org, string project)
         {
             if (!Path.IsPathRooted(output))
                 output = Path.GetFullPath(output);
@@ -76,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             var resolver = new DefaultAssemblyResolver();
             resolver.AddSearchDirectory(folder);
 
-            var generated = 0;
+            var generatedFiles = new List<string>();
             foreach (var dll in dllFiles)
             {
                 var fileName = Path.GetFileName(dll);
@@ -94,8 +94,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                             {
                                 File.WriteAllText(outFile, content, Encoding.UTF8);
                             }
-                            SpectreLog.ActionWithLevel1("Generated", Path.GetFileName(outFile));
-                            generated++;
+                            var generatedName = Path.GetFileName(outFile);
+                            SpectreLog.ActionWithLevel1("Generated", generatedName);
+                            generatedFiles.Add(generatedName);
                         }
                     }
                 }
@@ -106,7 +107,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
                     SpectreLog.ActionError($"  Error: {fileName} - {ex.Message}");
                 }
             }
-            SpectreLog.ActionWithLevel0("Done", $"{generated} file(s) generated. Output: {output}");
+            SpectreLog.ActionWithLevel0("Done", $"{generatedFiles.Count} file(s) generated. Output: {output}");
+            return generatedFiles;
         }
 
         private static string GenerateMarkdownForModule(ModuleDefinition module, string fileName, string devOps, string org, string project, string outputDirectory)

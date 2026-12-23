@@ -271,21 +271,24 @@ public sealed class TaskDocumentGeneratorDslTests
         StringAssert.Contains(md, "## Rollup Columns");
         StringAssert.Contains(md, "## Power Fx Columns");
 
-        // 1. Calculated Columns: Boolean (Yes / Male / Female), Duplicate vs Unique OptionSet, Related entity (Do Not Allow), Dependencies
-        StringAssert.Contains(md, "IF creditonhold = Yes");
-        StringAssert.Contains(md, "THEN Male`<br/>`ELSE Female");
-        StringAssert.Contains(md, "IF v4_integer >= 100 THEN Category_C`<br/>`ELSE IF v4_integer >= 50 THEN Category_B`<br/>`ELSE Category_A [100000000]");
+        // 1. Calculated Columns: Boolean (Yes / Male / Female), Duplicate vs Unique OptionSet, Related entity (Do Not Allow), Dependencies, fenced ```text
+        StringAssert.Contains(md, "### `devkit_calc_d01_bool`");
+        StringAssert.Contains(md, "```text\r\nIF creditonhold = Yes");
+        StringAssert.Contains(md, "THEN Male\r\nELSE Female");
+        StringAssert.Contains(md, "IF v4_integer >= 100 THEN Category_C\r\nELSE IF v4_integer >= 50 THEN Category_B\r\nELSE Category_A [100000000]");
         StringAssert.Contains(md, "primarycontactid.donotemail = Do Not Allow");
         StringAssert.Contains(md, "🔗 `primarycontactid` (contact)");
 
-        // 2. Rollup Columns: Hierarchy + Source Boolean + Target State/Boolean
-        StringAssert.Contains(md, "SUM(contact.numberofchildren via contact_customer_accounts [HIERARCHY account_parent_account] SOURCE WHERE creditonhold = No OR v4_integer >= 10 TARGET WHERE statecode = Active AND donotemail = Do Not Allow AND emailaddress1 CONTAINS \"@\")");
+        // 2. Rollup Columns: Hierarchy + Source Boolean + Target State/Boolean in ```text
+        StringAssert.Contains(md, "### `devkit_ru_c01_filters_or`");
+        StringAssert.Contains(md, "```text\r\nSUM(contact.numberofchildren via contact_customer_accounts [HIERARCHY account_parent_account] SOURCE WHERE creditonhold = No OR v4_integer >= 10 TARGET WHERE statecode = Active AND donotemail = Do Not Allow AND emailaddress1 CONTAINS \"@\")");
 
-        // 3. Power Fx Columns: Duplicate vs Unique OptionSet + Boolean display name
-        StringAssert.Contains(md, "Switch(v4_optionset, global_v4_v4_category.'Category_A [100000000]', \"Tier 1\", global_v4_v4_category.'Category_B', \"Tier 2\", If(v4_boolean = Male, \"Male\", \"Other\"))");
+        // 3. Power Fx Columns: Duplicate vs Unique OptionSet + Boolean display name in ```text
+        StringAssert.Contains(md, "### `devkit_fx_switch`");
+        StringAssert.Contains(md, "```text\r\nSwitch(v4_optionset, global_v4_v4_category.'Category_A [100000000]', \"Tier 1\", global_v4_v4_category.'Category_B', \"Tier 2\", If(v4_boolean = Male, \"Male\", \"Other\"))");
 
-        // 4. Business Rules: Boolean (Male), Duplicate OptionSet (Category_A [100000000]) vs Unique (Category_B), Lookup ("Display Name" (entity), zero GUID)
-        StringAssert.Contains(md, "<details><summary><b>BR_Bool</b> — Logic (DSL)</summary>");
+        // 4. Business Rules: Boolean (Male), Duplicate OptionSet (Category_A [100000000]) vs Unique (Category_B), Lookup ("Display Name" (entity), zero GUID) in ```text
+        StringAssert.Contains(md, "### BR_Bool");
         StringAssert.Contains(md, "IF account.v4_boolean = Male");
         StringAssert.Contains(md, "IF account.v4_optionset = Category_A [100000000]");
         StringAssert.Contains(md, "ELSE IF account.v4_optionset = Category_B");
@@ -296,8 +299,8 @@ public sealed class TaskDocumentGeneratorDslTests
 
         // 5. README.md Index + Server-Side Code merge + GlobalOptionSet Used By + ERD GitHub Mermaid
         StringAssert.Contains(readme, "# Solution Documentation — `MySolution`");
-        StringAssert.Contains(readme, "|**#**|**Entity**|**Schema**|**Custom Cols**|**BR**|**Calculated**|**Rollup**|**Power Fx**|**Forms**|**Views**|**Server Code**|");
-        StringAssert.Contains(readme, "[Account](account.md)");
+        StringAssert.Contains(readme, "|**#**|**Entity**|**Schema**|**Type**|**Ownership**|**Custom Cols**|**BR**|**Calculated**|**Rollup**|**Power Fx**|**Forms**|**Views**|**Server Code**|");
+        StringAssert.Contains(readme, "[Account](account.md)|`Account`|`Custom`|`User`|");
         StringAssert.Contains(readme, "**Business Rules (3):** [Account (3)](account.md#business-rules)");
         StringAssert.Contains(readme, "**Calculated Columns (3):** [Account (3)](account.md#calculated-columns)");
         StringAssert.Contains(readme, "**Rollup Columns (1):** [Account (1)](account.md#rollup-columns)");

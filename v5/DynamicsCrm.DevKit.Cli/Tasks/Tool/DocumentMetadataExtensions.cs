@@ -81,6 +81,31 @@ namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
             return entity.OwnershipType.Value.ToString();
         }
 
+        public static string GetShortOwnershipName(this EntityMetadata entity)
+        {
+            if (entity.OwnershipType == null) return "None";
+            return entity.OwnershipType.Value switch
+            {
+                OwnershipTypes.UserOwned => "User",
+                OwnershipTypes.TeamOwned => "Team",
+                OwnershipTypes.OrganizationOwned => "Org",
+                OwnershipTypes.BusinessOwned => "Business",
+                OwnershipTypes.BusinessParented => "Business",
+                OwnershipTypes.None => "None",
+                _ => entity.OwnershipType.Value.ToString()
+            };
+        }
+
+        public static string GetEntitySummaryType(this EntityMetadata entity)
+        {
+            var origin = (entity.IsCustomEntity ?? false) ? "Custom" : "System";
+            var extras = new List<string>();
+            if (entity.IsElasticEntity()) extras.Add("Elastic");
+            else if (entity.IsVirtualEntity()) extras.Add("Virtual");
+            if (entity.IsActivity ?? false) extras.Add("Activity");
+            return extras.Count > 0 ? $"{origin} · {string.Join(" · ", extras)}" : origin;
+        }
+
         public static List<AttributeMetadata> ToWikiAttributes(this AttributeMetadata[] attributes)
         {
             var values = new List<AttributeMetadata>();

@@ -21,5 +21,25 @@ namespace DynamicsCrm.DevKit.Cli.Models
         [CommandOption("--wiki-format <FORMAT>")]
         [Description("Mermaid fence format: 'github' (default, ```mermaid) or 'azdo' (:::mermaid for Azure DevOps Wiki)")]
         public string WikiFormat { get; set; } = "github";
+
+        [CommandOption("--code-folders <FOLDERS>")]
+        [Description("Semicolon-separated folders of compiled server-side DLLs to run doc-code on before generating Dataverse docs")]
+        public string CodeFolders { get; set; }
+
+        [CommandOption("--devops <DEVOPS>")]
+        [Description("DevOps platform for --code-folders WI links: AzureDevOps, GitHub, Jira, Custom")]
+        public string DevOps { get; set; }
+
+        [CommandOption("--org <ORG>")]
+        [Description("DevOps organization name (required when --devops is specified)")]
+        public string Org { get; set; }
+
+        [CommandOption("--project <PROJECT>")]
+        [Description("DevOps project name for --devops WI links")]
+        public string Project { get; set; }
+
+        [CommandOption("--clean")]
+        [Description("Delete orphan DevKit-generated .md files in --out that no longer belong to the solution")]
+        public bool Clean { get; set; }
     }
 }
