@@ -23,5 +23,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("runSummary")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public FlowRunSummary RunSummary { get; set; }
+
+        [JsonPropertyName("sourceEntity")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string SourceEntity { get; set; }
+
+        [JsonPropertyName("runHistoryNote")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RunHistoryNote { get; set; }
     }
 }

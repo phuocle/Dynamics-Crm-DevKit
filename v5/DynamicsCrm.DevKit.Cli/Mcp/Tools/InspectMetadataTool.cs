@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
         private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
-        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships"];
+        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
@@ -37,7 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
-            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured.\n" +
+            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured. Pass options.action='get_auto_number_seed' with name and options.attribute_name to read an autonumber column's environment seed.\n" +
             "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
             "- 'component_layers': layer order and unmanaged Active layer\n" +
             "- 'custom_controls': field/dataset PCF\n" +
@@ -99,12 +99,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 solutionComponentTypes = parsedTypes;
             }
 
+            string? tablesAction = null;
+            if (normalizedResource == "tables")
+            {
+                var rawAction = payload.GetString("action", "").Trim().ToLowerInvariant();
+                if (!string.IsNullOrEmpty(rawAction))
+                {
+                    if (rawAction != "get_auto_number_seed")
+                        return Task.FromResult(Error(
+                            $"Invalid tables action '{rawAction}'.",
+                            "Omit options.action for list/detail, or pass 'get_auto_number_seed'."));
+                    tablesAction = rawAction;
+                }
+            }
+
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {
                 try
                 {
                     return normalizedResource switch
                     {
+                        "tables" when tablesAction == "get_auto_number_seed" => await GetTablesTool.ForConnection(conn).get_auto_number_seed(
+                            name ?? "",
+                            payload.GetString("attribute_name", ""),
+                            conn.EnvFolderName,
+                            conn.EnvironmentHost).ConfigureAwait(false),
+
                         "tables" => await GetTablesTool.ForConnection(conn).get_tables(
                             name ?? "",
                             filter ?? "",

@@ -9,7 +9,9 @@ using ModelContextProtocol.Server;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
+using System.ServiceModel;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
@@ -21,6 +23,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         internal static GetTablesTool ForConnection(ConnectionBundle connection) =>
             new(connection.Metadata) { _orgService = connection.OrgService };
+
+        internal GetTablesTool WithOrgService(IOrganizationService orgService)
+        {
+            _orgService = orgService;
+            return this;
+        }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -991,6 +999,206 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (targets.Length > 1)
                 return "Polymorphic";
             return "Lookup";
+        }
+
+        /// <summary>
+        /// Reads the current environment-specific autonumber seed for a table's autonumber column
+        /// via the read-only <c>GetAutoNumberSeed</c> message. Never calls <c>SetAutoNumberSeed</c>
+        /// or creates test records.
+        /// </summary>
+        public async Task<CallToolResult> get_auto_number_seed(
+            string entity_name,
+            string attribute_name,
+            string environmentLabel = null,
+            string environmentHost = null)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(entity_name))
+                    return Error(
+                        "name (table logical name) is required for action='get_auto_number_seed'.",
+                        "Pass top-level name='<table_logical_name>' and options.attribute_name='<column_logical_name>'.");
+
+                if (string.IsNullOrWhiteSpace(attribute_name))
+                    return Error(
+                        "options.attribute_name is required for action='get_auto_number_seed'.",
+                        "Pass options.attribute_name='<column_logical_name>'.");
+
+                if (_orgService == null)
+                    return Error(
+                        "Organization service is unavailable for GetAutoNumberSeed.",
+                        "Reconnect and retry inspect_metadata(resource='tables', options={action:'get_auto_number_seed', ...}).");
+
+                var trimmedEntity = entity_name.Trim();
+                var trimmedAttr = attribute_name.Trim();
+
+                var entities = await _metadataService.GetEntitiesMetadataAsync(EntityFilters.Entity);
+                var candidates = entities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
+                {
+                    Value = e,
+                    DisplayName = e.DisplayName?.UserLocalizedLabel?.Label,
+                    LogicalName = e.LogicalName,
+                    SchemaName = e.SchemaName,
+                    Id = e.MetadataId,
+                    Kind = "entity",
+                    CanonicalName = e.LogicalName
+                });
+                var resolved = DisplayNameFirstResolver.Resolve(
+                    trimmedEntity,
+                    candidates,
+                    null,
+                    null,
+                    null,
+                    "entity_name");
+
+                if (!resolved.IsSuccess)
+                {
+                    if (resolved.Status == ResolveStatus.NotFound)
+                        return Error(
+                            $"Table '{trimmedEntity}' was not found.",
+                            "Use inspect_metadata(resource='tables') with no name to list available tables.");
+                    if (resolved.Status == ResolveStatus.Ambiguous)
+                        return Error(
+                            resolved.Error.Split("\r\n")[0],
+                            "Re-call with an exact table logical name.");
+                    return Error(resolved.Error);
+                }
+
+                var logicalEntity = resolved.Value.LogicalName;
+                var metadata = await _metadataService.FetchEntityMetadataAsync(logicalEntity);
+                var attr = metadata.Attributes?.FirstOrDefault(a =>
+                    string.Equals(a.LogicalName, trimmedAttr, StringComparison.OrdinalIgnoreCase));
+
+                if (attr == null)
+                    return Error(
+                        $"Column '{trimmedAttr}' was not found on table '{logicalEntity}'.",
+                        $"Use inspect_metadata(resource='tables', name='{logicalEntity}', detail_level='standard') to inspect columns.");
+
+                if (attr is not StringAttributeMetadata strAttr || string.IsNullOrWhiteSpace(strAttr.AutoNumberFormat))
+                    return Error(
+                        $"Column '{logicalEntity}.{attr.LogicalName}' is not an AutoNumber column (AutoNumberFormat is not set).",
+                        "GetAutoNumberSeed applies only to string columns with an AutoNumberFormat pattern. No seed request was sent.");
+
+                OrganizationResponse response;
+                try
+                {
+                    var request = new OrganizationRequest("GetAutoNumberSeed")
+                    {
+                        ["EntityName"] = logicalEntity,
+                        ["AttributeName"] = strAttr.LogicalName
+                    };
+                    response = _orgService.Execute(request);
+                }
+                catch (FaultException<OrganizationServiceFault> fault)
+                {
+                    if (IsPermissionDeniedFault(fault))
+                        return Error(
+                            $"Permission denied calling GetAutoNumberSeed for '{logicalEntity}.{strAttr.LogicalName}': {fault.Message}",
+                            "Verify read/customization privileges on this environment. Seed value is unknown (do not assume 0).");
+
+                    if (IsUnsupportedGetAutoNumberSeedFault(fault))
+                        return Error(
+                            $"GetAutoNumberSeed is not supported on this environment for '{logicalEntity}.{strAttr.LogicalName}': {fault.Message}",
+                            "Confirm the Dataverse environment version supports the GetAutoNumberSeed message.");
+
+                    return ThrowExceptionFriendly(fault);
+                }
+
+                if (!TryReadSeedValue(response, out var seed))
+                    return Error(
+                        $"GetAutoNumberSeed response for '{logicalEntity}.{strAttr.LogicalName}' did not contain AutoNumberSeedValue.",
+                        "Verify environment support for GetAutoNumberSeed.");
+
+                var note = seed == 0
+                    ? "Returned seed is 0 (environment-specific value; no custom seed override or seed is 0). Does not guarantee the next generated record value under concurrent writes."
+                    : "Environment-specific seed returned by GetAutoNumberSeed. Does not guarantee the next generated record value under concurrent writes.";
+
+                var structured = new AutoNumberSeedResult
+                {
+                    EntityName = logicalEntity,
+                    AttributeName = strAttr.LogicalName,
+                    AutoNumberFormat = strAttr.AutoNumberFormat,
+                    Seed = seed,
+                    Environment = Norm(environmentLabel),
+                    EnvironmentHost = Norm(environmentHost),
+                    Note = note
+                };
+                var envTag = !string.IsNullOrWhiteSpace(environmentLabel) ? $" ({environmentLabel})" : "";
+                var summary = $"{logicalEntity}.{strAttr.LogicalName} autonumber seed{envTag}: {seed} (format: {strAttr.AutoNumberFormat}).";
+                return Success(summary, structured);
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static bool TryReadSeedValue(OrganizationResponse response, out long seed)
+        {
+            seed = 0;
+            if (response?.Results == null) return false;
+            object raw = null;
+            if (response.Results.Contains("AutoNumberSeedValue"))
+                raw = response.Results["AutoNumberSeedValue"];
+            else
+            {
+                foreach (var kv in response.Results)
+                {
+                    if (string.Equals(kv.Key, "AutoNumberSeedValue", StringComparison.OrdinalIgnoreCase))
+                    {
+                        raw = kv.Value;
+                        break;
+                    }
+                }
+            }
+            if (raw == null) return false;
+            try
+            {
+                seed = raw switch
+                {
+                    long l => l,
+                    int i => i,
+                    short s => s,
+                    decimal d => Convert.ToInt64(d),
+                    System.Text.Json.JsonElement je when je.ValueKind == System.Text.Json.JsonValueKind.Number => je.GetInt64(),
+                    _ => Convert.ToInt64(raw, CultureInfo.InvariantCulture)
+                };
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsPermissionDeniedFault(FaultException<OrganizationServiceFault> fault)
+        {
+            var code = fault.Detail?.ErrorCode ?? 0;
+            // 0x80040220 (-2147220960) PrivilegeDenied / AccessDenied, 0x80048306 (-2147187962) SecLibAccessCheck
+            if (code is -2147220960 or -2147187962)
+                return true;
+            var msg = fault.Message ?? "";
+            return msg.Contains("SecLib::AccessCheck", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("privilege", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("permission", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("access denied", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("unauthorized", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsUnsupportedGetAutoNumberSeedFault(FaultException<OrganizationServiceFault> fault)
+        {
+            var code = fault.Detail?.ErrorCode ?? 0;
+            // 0x80040216 (-2147220970) Unexpected/Unrecognized, 0x8004023B (-2147220933) Request not supported, 0x80040217 (-2147220969) ObjectDoesNotExist
+            var msg = fault.Message ?? "";
+            if (msg.Contains("not supported", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("unrecognized", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("unknown message", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains("invalid message", StringComparison.OrdinalIgnoreCase)
+                || (msg.Contains("GetAutoNumberSeed", StringComparison.OrdinalIgnoreCase)
+                    && (msg.Contains("not found", StringComparison.OrdinalIgnoreCase)
+                        || msg.Contains("does not exist", StringComparison.OrdinalIgnoreCase))))
+                return true;
+            return code == -2147220933;
         }
 
         /// <summary>

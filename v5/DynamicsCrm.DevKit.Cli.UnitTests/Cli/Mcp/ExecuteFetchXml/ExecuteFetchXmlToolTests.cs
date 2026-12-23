@@ -1,12 +1,20 @@
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using FakeItEasy;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-
-using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ExecuteFetchXml;
 
@@ -408,5 +416,161 @@ public class ExecuteFetchXmlToolTests
             ConvertEntitiesMethod.Invoke(null, new object[] { new List<Entity> { entity } })!;
 
         Assert.AreEqual("42", result[0]["numberofemployees"]);
+    }
+
+    // ──────────────────────────────────────────────
+    // DEVKIT-FETCH-001 — Continuation token paging
+    // ──────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task ContinuationToken_PagesThreePagesWithoutDuplicatesOrGaps_AndClearsTokenOnLastPage()
+    {
+        using var fake = new FakeSdkClient();
+        var dataset = Enumerable.Range(1, 5)
+            .Select(i => new Entity("account", Guid.Parse($"00000000-0000-0000-0000-00000000000{i}")) { ["name"] = $"Account {i}" })
+            .ToList();
+        var seenCookies = new List<string?>();
+        var writeCalls = 0;
+        fake.OnExecute = _ => { writeCalls++; throw new InvalidOperationException("Unexpected write"); };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var doc = XDocument.Parse(((FetchExpression)query).Query);
+            var page = int.Parse(doc.Root!.Attribute("page")!.Value);
+            var count = int.Parse(doc.Root!.Attribute("count")!.Value);
+            seenCookies.Add(doc.Root!.Attribute("paging-cookie")?.Value);
+
+            var slice = dataset.Skip((page - 1) * count).Take(count).ToList();
+            var more = page * count < dataset.Count;
+            return new EntityCollection(slice)
+            {
+                MoreRecords = more,
+                PagingCookie = more ? $"<cookie page=\"{page}\"><accountid last=\"{slice.Last().Id}\" /></cookie>" : null
+            };
+        };
+
+        var orderedFetch = "<fetch><entity name='account'><attribute name='name'/><order attribute='name'/></entity></fetch>";
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "mcp-dev", _envHost = "dev.crm.dynamics.com" };
+
+        var allNames = new List<string>();
+        string? token = null;
+        for (var expectedPage = 1; expectedPage <= 3; expectedPage++)
+        {
+            var res = await tool.ExecuteWithExportAsync(null, orderedFetch, 2, false, "none", true, CancellationToken.None, false, token);
+            Assert.IsFalse(res.IsError == true, res.GetText());
+            var json = JsonDocument.Parse(res.StructuredContent!.Value.GetRawText()).RootElement;
+            Assert.AreEqual(expectedPage, json.GetProperty("page").GetInt32());
+            foreach (var row in json.GetProperty("records").EnumerateArray())
+                allNames.Add(row.GetProperty("name").GetString()!);
+
+            if (expectedPage < 3)
+            {
+                Assert.IsTrue(json.GetProperty("hasMore").GetBoolean());
+                token = json.GetProperty("continuationToken").GetString();
+                Assert.IsFalse(string.IsNullOrWhiteSpace(token));
+                Assert.IsFalse(json.TryGetProperty("pagingWarning", out _));
+            }
+            else
+            {
+                Assert.IsFalse(json.GetProperty("hasMore").GetBoolean());
+                Assert.IsFalse(json.TryGetProperty("continuationToken", out _));
+            }
+        }
+
+        CollectionAssert.AreEqual(new[] { "Account 1", "Account 2", "Account 3", "Account 4", "Account 5" }, allNames);
+        Assert.IsNull(seenCookies[0]);
+        StringAssert.Contains(seenCookies[1], "page=\"1\"");
+        StringAssert.Contains(seenCookies[2], "page=\"2\"");
+        Assert.AreEqual(0, writeCalls);
+    }
+
+    [TestMethod]
+    public async Task ContinuationToken_RejectsWrongQueryWrongEnvExpiredRawCookieAndGetAllCombination()
+    {
+        using var fake = new FakeSdkClient();
+        var now = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new[] { new Entity("account", Guid.NewGuid()) { ["name"] = "A1" } })
+        {
+            MoreRecords = true,
+            PagingCookie = "<cookie page=\"1\" />"
+        };
+
+        var q1 = "<fetch><entity name='account'><attribute name='name'/><order attribute='name'/></entity></fetch>";
+        var q2 = "<fetch><entity name='contact'><attribute name='fullname'/><order attribute='fullname'/></entity></fetch>";
+        var toolDev = new ExecuteFetchXmlTool(fake.Client)
+        {
+            _envFolder = "mcp-dev",
+            _envHost = "dev.crm.dynamics.com",
+            _utcNow = () => now
+        };
+
+        var page1 = await toolDev.ExecuteWithExportAsync(null, q1, 1, false, "none", true);
+        Assert.IsFalse(page1.IsError == true, page1.GetText());
+        var token = JsonDocument.Parse(page1.StructuredContent!.Value.GetRawText()).RootElement
+            .GetProperty("continuationToken").GetString()!;
+
+        // Combined with get_all=true
+        var withGetAll = await toolDev.ExecuteWithExportAsync(null, q1, 1, true, "none", true, CancellationToken.None, false, token);
+        Assert.IsTrue(withGetAll.IsError == true);
+        StringAssert.Contains(withGetAll.GetText(), "get_all=true");
+
+        // Wrong query
+        var wrongQuery = await toolDev.ExecuteWithExportAsync(null, q2, 1, false, "none", true, CancellationToken.None, false, token);
+        Assert.IsTrue(wrongQuery.IsError == true);
+        StringAssert.Contains(wrongQuery.GetText(), "does not match");
+
+        // Wrong environment
+        var toolProd = new ExecuteFetchXmlTool(fake.Client)
+        {
+            _envFolder = "mcp-prod",
+            _envHost = "prod.crm.dynamics.com",
+            _utcNow = () => now
+        };
+        var wrongEnv = await toolProd.ExecuteWithExportAsync(null, q1, 1, false, "none", true, CancellationToken.None, false, token);
+        Assert.IsTrue(wrongEnv.IsError == true);
+        StringAssert.Contains(wrongEnv.GetText(), "different environment");
+
+        // Expired token
+        toolDev._utcNow = () => now.AddMinutes(31);
+        var expired = await toolDev.ExecuteWithExportAsync(null, q1, 1, false, "none", true, CancellationToken.None, false, token);
+        Assert.IsTrue(expired.IsError == true);
+        StringAssert.Contains(expired.GetText(), "expired");
+
+        // Raw paging cookie rejected
+        toolDev._utcNow = () => now;
+        var rawCookie = await toolDev.ExecuteWithExportAsync(null, q1, 1, false, "none", true, CancellationToken.None, false, "<cookie page=\"1\" />");
+        Assert.IsTrue(rawCookie.IsError == true);
+        StringAssert.Contains(rawCookie.GetText(), "raw paging-cookie");
+    }
+
+    [TestMethod]
+    public async Task ContinuationToken_MissingCookieAndUnorderedQuery_EmitsPagingWarning()
+    {
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ => new EntityCollection(new[] { new Entity("account", Guid.NewGuid()) { ["name"] = "A1" } })
+        {
+            MoreRecords = true,
+            PagingCookie = null
+        };
+
+        var unordered = "<fetch><entity name='account'><attribute name='name'/></entity></fetch>";
+        var tool = new ExecuteFetchXmlTool(fake.Client) { _envFolder = "mcp-dev", _envHost = "dev.crm.dynamics.com" };
+
+        var res = await tool.ExecuteWithExportAsync(null, unordered, 1, false, "none", true);
+        Assert.IsFalse(res.IsError == true, res.GetText());
+        var json = JsonDocument.Parse(res.StructuredContent!.Value.GetRawText()).RootElement;
+        Assert.IsTrue(json.TryGetProperty("continuationToken", out _));
+        var warning = json.GetProperty("pagingWarning").GetString()!;
+        StringAssert.Contains(warning, "paging cookie");
+        StringAssert.Contains(warning, "<order>");
+    }
+
+    [TestMethod]
+    public async Task QueryDataTool_RejectsContinuationTokenForSqlMode()
+    {
+        var resolver = A.Fake<IMcpConnectionResolver>();
+        var tool = new QueryDataTool(resolver);
+        var res = await tool.InvokeAsync(mode: "sql", query: "SELECT name FROM account", continuation_token: "fx1.abc");
+        Assert.IsTrue(res.IsError == true);
+        StringAssert.Contains(res.GetText(), "mode='fetchxml'");
     }
 }

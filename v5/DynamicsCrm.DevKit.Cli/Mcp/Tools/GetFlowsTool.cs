@@ -372,12 +372,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 _ => $"last {minutesAgo / 1440}d"
             };
 
+            var runHistoryNote = runs.Count == 0
+                ? $"Queried 'flowsession' (UTC window from {fromDate}). An empty result does not prove the cloud flow never ran: solution-aware cloud flow runs in Dataverse are stored in 'flowrun' (subject to flow_run_ttl_seconds retention and read permissions), while 'flowsession' records desktop flow sessions."
+                : $"Queried 'flowsession' (UTC window from {fromDate}).";
+
             var structured = new GetFlowsResult
             {
                 TotalCount = runs.Count,
                 Action = "runs",
                 Runs = runs.Count > 0 ? runs : null,
-                RunSummary = summary
+                RunSummary = summary,
+                SourceEntity = "flowsession",
+                RunHistoryNote = runHistoryNote
             };
 
             var runWord = runs.Count == 1 ? "run" : "runs";

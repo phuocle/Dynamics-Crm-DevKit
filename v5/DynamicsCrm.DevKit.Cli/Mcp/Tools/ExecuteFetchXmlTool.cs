@@ -18,6 +18,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly IOrganizationService _orgService;
         private const int DataversePageLimit = 5000;
         internal string _envFolder = "default";
+        internal string _envHost = "";
+        internal Func<DateTimeOffset> _utcNow = () => DateTimeOffset.UtcNow;
         internal DynamicsCrm.DevKit.Shared.Services.MetadataService _metadataService;
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
@@ -70,7 +72,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string export_format,
             bool include_id,
             System.Threading.CancellationToken cancellationToken = default,
-            bool preserve_createdon = false)
+            bool preserve_createdon = false,
+            string continuation_token = null)
         {
             try
             {
@@ -90,7 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var fetchStartTag = Regex.Match(trimmedFetchXml, @"^<fetch\b[^>]*>", RegexOptions.IgnoreCase).Value;
                 if (Regex.IsMatch(fetchStartTag, @"\s(top|count|page|paging-cookie)\s*=", RegexOptions.IgnoreCase))
                     return Error("Do not set top, count, page, or paging-cookie in <fetch>.",
-                        "Use max_records and get_all; the tool owns paging attributes.");
+                        "Use max_records, get_all, or continuation_token; the tool owns paging attributes.");
 
                 // Well-formedness gate: the start/end tag check above only inspects the
                 // outer shell. Parse once here so malformed inner XML becomes a
@@ -111,9 +114,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (max_records > DataversePageLimit)
                     max_records = DataversePageLimit;
 
-                var (rawEntities, hasMore) = get_all
-                    ? ExecuteAllPagesRaw(fetchxml, max_records)
-                    : ExecuteSinglePageRaw(fetchxml, max_records);
+                var hasContinuationToken = !string.IsNullOrWhiteSpace(continuation_token);
+                if (hasContinuationToken && get_all)
+                    return Error("continuation_token cannot be combined with get_all=true.",
+                        "Omit get_all (or set get_all=false) when paging with continuation_token.");
+
+                var currentPage = 1;
+                string inputPagingCookie = null;
+                if (hasContinuationToken)
+                {
+                    if (!FetchXmlPagingHelper.TryParseContinuationToken(
+                        continuation_token, trimmedFetchXml, _envFolder, _envHost,
+                        out var cursor, out var tokenError, _utcNow()))
+                    {
+                        return Error(tokenError, "Re-run query_data(mode='fetchxml') from page 1 to obtain a fresh continuation_token.");
+                    }
+                    currentPage = cursor.Page;
+                    inputPagingCookie = cursor.PagingCookie;
+                }
+
+                List<Entity> rawEntities;
+                bool hasMore;
+                string nextPagingCookie = null;
+                if (get_all)
+                {
+                    (rawEntities, hasMore) = ExecuteAllPagesRaw(fetchxml, max_records);
+                }
+                else
+                {
+                    (rawEntities, hasMore, nextPagingCookie) = ExecuteSinglePageRaw(fetchxml, max_records, currentPage, inputPagingCookie);
+                }
+
+                string nextToken = null;
+                var pagingWarnings = new List<string>();
+                if (!get_all && hasMore)
+                {
+                    nextToken = FetchXmlPagingHelper.CreateContinuationToken(
+                        trimmedFetchXml, _envFolder, _envHost, currentPage + 1, nextPagingCookie, _utcNow());
+                    if (string.IsNullOrWhiteSpace(nextPagingCookie))
+                        pagingWarnings.Add("Source did not return a paging cookie; the next page will advance by page number only.");
+                    if (!FetchXmlPagingHelper.HasOrderClause(trimmedFetchXml))
+                        pagingWarnings.Add("Query has no <order> element; row ordering across pages may be unstable.");
+                }
 
                 var records = ConvertEntities(rawEntities);
                 var singleEntity = GetSingleEntity(records);
@@ -127,6 +169,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Records = records,
                     TotalReturned = records.Count,
                     HasMore = hasMore,
+                    Page = (!get_all && (hasMore || currentPage > 1)) ? currentPage : null,
+                    ContinuationToken = nextToken,
+                    PagingWarning = pagingWarnings.Count > 0 ? string.Join(" ", pagingWarnings) : null,
                     Entity = singleEntity
                 };
 
@@ -184,11 +229,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private (List<Entity> Entities, bool HasMore) ExecuteSinglePageRaw(string fetchxml, int maxRecords)
+        private (List<Entity> Entities, bool HasMore, string PagingCookie) ExecuteSinglePageRaw(
+            string fetchxml, int maxRecords, int page = 1, string pagingCookie = null)
         {
-            var effectiveFetchXml = FetchXmlPagingHelper.ApplyPaging(fetchxml, 1, maxRecords);
+            var effectiveFetchXml = FetchXmlPagingHelper.ApplyPaging(fetchxml, page, maxRecords, pagingCookie);
             var result = _orgService.RetrieveMultiple(new FetchExpression(effectiveFetchXml));
-            return (result.Entities.Take(maxRecords).ToList(), result.MoreRecords);
+            return (result.Entities.Take(maxRecords).ToList(), result.MoreRecords, result.PagingCookie);
         }
 
         private (List<Entity> Entities, bool HasMore) ExecuteAllPagesRaw(string fetchxml, int maxRecords)

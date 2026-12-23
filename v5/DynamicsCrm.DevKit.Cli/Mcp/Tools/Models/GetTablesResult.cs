@@ -43,4 +43,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Hint { get; set; }
     }
+
+    internal sealed class AutoNumberSeedResult
+    {
+        [JsonPropertyName("mode")]
+        public string Mode { get; set; } = "auto_number_seed";
+
+        [JsonPropertyName("entityName")]
+        public string EntityName { get; set; }
+
+        [JsonPropertyName("attributeName")]
+        public string AttributeName { get; set; }
+
+        [JsonPropertyName("autoNumberFormat")]
+        public string AutoNumberFormat { get; set; }
+
+        [JsonPropertyName("seed")]
+        public long Seed { get; set; }
+
+        [JsonPropertyName("environment")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Environment { get; set; }
+
+        [JsonPropertyName("environmentHost")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string EnvironmentHost { get; set; }
+
+        [JsonPropertyName("note")]
+        public string Note { get; set; }
+    }
 }

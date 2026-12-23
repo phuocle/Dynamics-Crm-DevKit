@@ -3,6 +3,7 @@ using System;
 using System.Reflection;
 using System.Xml.Linq;
 
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ExecuteFetchXml;
@@ -205,5 +206,59 @@ public class FetchXmlPagingHelperTests
         // Should not throw
         var doc = XDocument.Parse(result);
         Assert.IsNotNull(doc.Root);
+    }
+
+    [TestMethod]
+    public void ContinuationToken_RoundTrip_ValidatesQueryEnvAndExpiry()
+    {
+        var now = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+        var cookie = "<cookie page=\"1\"><accountid last=\"{11111111-1111-1111-1111-111111111111}\" /></cookie>";
+        var token = FetchXmlPagingHelper.CreateContinuationToken(BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", 2, cookie, now);
+
+        Assert.IsTrue(token.StartsWith("fx1.", StringComparison.Ordinal));
+        var ok = FetchXmlPagingHelper.TryParseContinuationToken(
+            token, BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com",
+            out var payload, out var error, now.AddMinutes(5));
+
+        Assert.IsTrue(ok, error);
+        Assert.AreEqual(2, payload.Page);
+        Assert.AreEqual(cookie, payload.PagingCookie);
+    }
+
+    [TestMethod]
+    public void ContinuationToken_RejectsRawCookieWrongQueryWrongEnvAndExpired()
+    {
+        var now = new DateTimeOffset(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+        var rawCookie = "<cookie page=\"1\"><accountid last=\"{11111111-1111-1111-1111-111111111111}\" /></cookie>";
+
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            rawCookie, BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", out _, out var rawErr, now));
+        StringAssert.Contains(rawErr, "raw paging-cookie");
+
+        var token = FetchXmlPagingHelper.CreateContinuationToken(BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", 2, rawCookie, now);
+
+        // Wrong query
+        var otherQuery = "<fetch><entity name='contact'><attribute name='fullname'/></entity></fetch>";
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            token, otherQuery, "mcp-dev", "dev.crm.dynamics.com", out _, out var queryErr, now.AddMinutes(1)));
+        StringAssert.Contains(queryErr, "does not match");
+
+        // Wrong environment
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            token, BasicFetchXml, "mcp-prod", "prod.crm.dynamics.com", out _, out var envErr, now.AddMinutes(1)));
+        StringAssert.Contains(envErr, "different environment");
+
+        // Expired
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            token, BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", out _, out var expErr, now.AddMinutes(31)));
+        StringAssert.Contains(expErr, "expired");
+    }
+
+    [TestMethod]
+    public void HasOrderClause_DetectsOrderElement()
+    {
+        Assert.IsFalse(FetchXmlPagingHelper.HasOrderClause(BasicFetchXml));
+        var ordered = "<fetch><entity name='account'><attribute name='name'/><order attribute='name'/></entity></fetch>";
+        Assert.IsTrue(FetchXmlPagingHelper.HasOrderClause(ordered));
     }
 }
