@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Refactor Spec: Migrate devkit server (TaskServer) from Assembly.Load to Mono.Cecil</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #162033;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+      --code-bg: #0b1120;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .container { max-width: 1140px; margin: 0 auto; padding: 36px 24px 64px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+    }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .badge.green { background: rgba(74, 222, 128, 0.14); color: var(--green); border-color: rgba(74, 222, 128, 0.35); }
+    .badge.amber { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+    .badge.purple { background: rgba(192, 132, 252, 0.14); color: var(--purple); border-color: rgba(192, 132, 252, 0.35); }
+    h1 { margin: 0 0 8px; font-size: 30px; color: #f8fafc; }
+    .subtitle { color: var(--muted); margin: 0; font-size: 15px; }
+    h2 {
+      margin: 36px 0 14px;
+      font-size: 21px;
+      color: #f8fafc;
+      border-left: 4px solid var(--accent);
+      padding-left: 12px;
+    }
+    h3 { margin: 20px 0 8px; font-size: 16px; color: var(--accent); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .card.highlight {
+      border-color: rgba(74, 222, 128, 0.45);
+      background: linear-gradient(180deg, rgba(74, 222, 128, 0.06), var(--surface));
+    }
+    .card.danger {
+      border-color: rgba(248, 113, 113, 0.45);
+      background: linear-gradient(180deg, rgba(248, 113, 113, 0.06), var(--surface));
+    }
+    .card.warn {
+      border-color: rgba(251, 191, 36, 0.45);
+      background: linear-gradient(180deg, rgba(251, 191, 36, 0.06), var(--surface));
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 20px;
+      background: var(--surface);
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { background: var(--surface-alt); color: #f8fafc; font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    code {
+      font-family: "Cascadia Code", Consolas, "Fira Code", monospace;
+      font-size: 13px;
+      background: var(--code-bg);
+      color: #bae6fd;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: "Cascadia Code", Consolas, "Fira Code", monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #e2e8f0;
+      margin: 10px 0 16px;
+    }
+    ul, ol { padding-left: 22px; margin: 8px 0; }
+    li { margin: 6px 0; }
+    .tag-old { color: var(--red); font-weight: 600; }
+    .tag-new { color: var(--green); font-weight: 600; }
+    .step-num {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.2); color: var(--accent);
+      font-size: 12px; font-weight: 700; margin-right: 8px;
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge-row">
+        <span class="badge">DynamicsCrm.DevKit.Cli</span>
+        <span class="badge purple">devkit server / TaskServer</span>
+        <span class="badge green">Mono.Cecil 0.11.6 (Zero Runtime Load)</span>
+        <span class="badge amber">AI-Executable Implementation Spec</span>
+      </div>
+      <h1>Refactor <code>devkit server</code> (<code>TaskServer</code>) sang <code>Mono.Cecil</code></h1>
+      <p class="subtitle">
+        Tài liệu phân tích kỹ thuật và hướng dẫn triển khai chi tiết để thay thế cơ chế <code>Assembly.Load</code> +
+        <code>AppDomain.AssemblyResolve</code> + <code>System.Reflection.TypeInfo</code> trong
+        <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> bằng pure metadata inspection với <code>Mono.Cecil</code>.
+      </p>
+    </header>
+
+    <h2>1. Vấn đề hiện tại trong <code>TaskServer.cs</code></h2>
+    <p>
+      Hiện tại <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> (dòng 1916–2058) nạp các file plugin/workflow <code>.dll</code>
+      vào tiến trình .NET 10 bằng <code>Assembly.Load(File.ReadAllBytes(file))</code> cùng event
+      <code>AppDomain.CurrentDomain.AssemblyResolve</code> và <code>type.GetCustomAttributesData()</code>.
+    </p>
+    <div class="grid-3">
+      <div class="card danger">
+        <h3>1. Phụ thuộc Windows .NET Framework</h3>
+        <p><code>CurrentDomain_AssemblyResolve</code> hardcode đường dẫn <code>C:\Windows\Microsoft.NET\Framework64\v4.0.30319</code> để nạp <code>System.Activities.dll</code> (cho <code>CodeActivity</code>). Chạy trên <strong>Linux/macOS CI/CD</strong> (GitHub Actions Ubuntu) sẽ văng <code>ReflectionTypeLoadException</code> và âm thầm bỏ qua type trong <code>catch { }</code>.</p>
+      </div>
+      <div class="card danger">
+        <h3>2. Nhạy cảm với thiếu Dependency DLL</h3>
+        <p>Nếu 1 class plugin kế thừa hoặc dùng kiểu từ assembly bên ngoài không nằm cạnh file <code>.dll</code>, <code>assembly.DefinedTypes</code> hoặc <code>GetCustomAttributesData()</code> có thể fail và bỏ sót step khi deploy.</p>
+      </div>
+      <div class="card danger">
+        <h3>3. Ô nhiễm AppDomain &amp; Conflict Version</h3>
+        <p><code>Assembly.Load(byte[])</code> nạp thẳng assembly user (.NET 4.6.2) vào default AppDomain của CLI (.NET 10), không unload được và có nguy cơ xung đột version với các gói đã load sẵn (<code>Microsoft.Xrm.Sdk</code>, <code>Newtonsoft.Json</code>).</p>
+      </div>
+    </div>
+
+    <h2>2. Vì sao <code>Mono.Cecil</code> là giải pháp tối ưu</h2>
+    <div class="card highlight">
+      <ul>
+        <li><strong>Đọc trực tiếp PE/CLI metadata trên đĩa/MemoryStream:</strong> không bao giờ execute code hoặc load assembly user vào runtime AppDomain.</li>
+        <li><strong>100% Cross-Platform:</strong> chạy giống hệt nhau trên Windows, Linux, macOS — không cần cài .NET Framework 4.x hay <code>System.Activities.dll</code>.</li>
+        <li><strong>Chịu lỗi thiếu dependency cực tốt:</strong> đọc được <code>TypeDefinition</code>, <code>CustomAttribute</code> (constructor args + named properties), <code>AssemblyNameDefinition</code> (Name, Version, Culture, PublicKeyToken) ngay cả khi thiếu toàn bộ DLL phụ thuộc.</li>
+        <li><strong>Sẵn có trong <code>DynamicsCrm.DevKit.Cli.csproj</code>:</strong> gói <code>Mono.Cecil 0.11.6</code> (pure <code>netstandard2.0</code>, 0 transitive dependencies) đã được thêm cho <code>devkit tool doc-code</code>.</li>
+      </ul>
+    </div>
+
+    <h2>3. Bản đồ toàn bộ điểm chạm Reflection trong <code>TaskServer.cs</code></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Vị trí hiện tại trong <code>TaskServer.cs</code></th>
+          <th>Cơ chế cũ (<code>System.Reflection</code>)</th>
+          <th>Cơ chế mới (<code>Mono.Cecil</code>)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>LoadAssemblyIntoCache(string file)</code> (L1916)<br/><code>_assemblyCache</code> (L24)</td>
+          <td><code>Assembly.Load(File.ReadAllBytes(file))</code> + <code>AppDomain.AssemblyResolve</code></td>
+          <td>Cache <code>InspectedAssemblyInfo</code> theo đường dẫn file (đọc từ <code>MemoryStream</code> trong khối <code>using var module = ModuleDefinition.ReadModule(...)</code> — giải phóng ngay, không giữ handle).</td>
+        </tr>
+        <tr>
+          <td><code>DeployAssemblyAsync</code> (L343–345)</td>
+          <td><code>assembly.GetName().FullName.Split(",= ".ToCharArray(), ...)</code> để lấy <code>Name</code>, <code>Version</code>, <code>Culture</code>, <code>PublicKeyToken</code></td>
+          <td>Đọc trực tiếp từ <code>module.Assembly.Name</code>: <code>Name</code>, <code>Version.ToString()</code>, <code>Culture</code> (rỗng → <code>"neutral"</code>), <code>PublicKeyToken</code> (chuyển <code>byte[]</code> sang hex lowercase hoặc <code>"null"</code>).</td>
+        </tr>
+        <tr>
+          <td><code>IsNeedSignAssembly</code> (L463) &amp;<br/><code>GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute</code> (L549)</td>
+          <td><code>CustomAttributeData.GetCustomAttributes(assembly)</code> tìm <code>FullName.Contains("PluginManagedIdentityAssemblyAttribute")</code></td>
+          <td>Đọc <code>module.Assembly.CustomAttributes</code> với cùng điều kiện <code>AttributeType.FullName.Contains("PluginManagedIdentityAssemblyAttribute")</code> (giữ tương thích cả tên cũ có typo lẫn tên mới), đọc cả <code>Properties</code> lẫn <code>Fields</code> (và <code>ConstructorArguments</code> nếu có).</td>
+        </tr>
+        <tr>
+          <td><code>GetTypes(string file)</code> (L1944) &amp;<br/><code>GetCrmPluginRegistrationAttributes(TypeInfo)</code> (L1907)</td>
+          <td><code>assembly.DefinedTypes</code> + <code>type.GetCustomAttributesData()</code> + <code>Helper.ConvertAttributeToCrmPluginRegistration</code></td>
+          <td>Duyệt <code>module.Types</code> (bỏ <code>&lt;Module&gt;</code>, đệ quy <code>NestedTypes</code> nếu có), lọc <code>CustomAttributes</code> có <code>AttributeType.Name == nameof(CrmPluginRegistrationAttribute)</code>, chuyển sang <code>CrmPluginRegistrationAttribute</code> qua <code>CecilAssemblyInspector.ConvertRegistrationAttribute</code>.</td>
+        </tr>
+        <tr>
+          <td><code>IsWorkflowType(Type type)</code> (L2053)</td>
+          <td>Đệ quy <code>type.BaseType</code> so sánh <code>FullName == "System.Activities.CodeActivity"</code> (phải load <code>System.Activities.dll</code>!)</td>
+          <td>Walk <code>TypeReference baseType = typeDef.BaseType</code>: kiểm tra <code>baseType.FullName == "System.Activities.CodeActivity"</code> ngay trên <code>TypeReference</code> (không cần resolve <code>System.Activities.dll</code>!). Chỉ gọi <code>baseType.Resolve()</code> khi cần leo tiếp base class tự viết trong cùng assembly/thư mục, bọc <code>try/catch</code> nếu assembly ngoài không tồn tại.</td>
+        </tr>
+        <tr>
+          <td><code>DeployFileAsync</code>, <code>DeployPluginTypeAsync</code>, <code>UnregisterPluginTypeAsync</code>, <code>DeployPluginStepAsync</code>, <code>IsValidTypes*</code></td>
+          <td>Nhận <code>List&lt;TypeInfo&gt;</code> / <code>TypeInfo type</code> (thực tế chỉ dùng <code>type.FullName</code>, <code>type.Name</code> và <code>IsWorkflowType(type)</code>)</td>
+          <td>Đổi sang <code>List&lt;InspectedPluginType&gt;</code> / <code>InspectedPluginType type</code> (gọn, immutable, dễ mock trong unit test mà không cần tạo real <code>TypeInfo</code>!).</td>
+        </tr>
+        <tr>
+          <td><code>CurrentDomain_AssemblyResolve</code> (L1996–2052)</td>
+          <td>55 dòng hack load DLL cục bộ + mò <code>Framework64\v4.0.30319</code></td>
+          <td><span class="tag-new">Xóa bỏ hoàn toàn!</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>4. Thiết kế kiến trúc mới (<code>CecilAssemblyInspector</code>)</h2>
+    <p>Tạo mới 1 file độc lập: <code>DynamicsCrm.DevKit.Cli/Tasks/Server/CecilAssemblyInspector.cs</code>.</p>
+
+    <h3>4.1 Data Models (DTOs)</h3>
+<pre><code>namespace DynamicsCrm.DevKit.Cli.Tasks.Server
+{
+    internal sealed class InspectedAssemblyInfo
+    {
+        public string FilePath { get; init; }
+        public string Name { get; init; }
+        public string Version { get; init; }          // e.g. "1.0.0.0"
+        public string Culture { get; init; }          // "neutral" when empty
+        public string PublicKeyToken { get; init; }   // lowercase hex or "null"
+        public string FullName { get; init; }         // "Name, Version=..., Culture=..., PublicKeyToken=..."
+        public DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute ManagedIdentityAttribute { get; init; }
+        public List&lt;InspectedPluginType&gt; PluginTypes { get; init; } = new();
+    }
+
+    internal sealed class InspectedPluginType
+    {
+        public string FullName { get; init; }         // Normalize nested "/" -> "+" (or match CLR FullName!)
+        public string Name { get; init; }
+        public bool IsWorkflow { get; init; }
+        public List&lt;CrmPluginRegistrationAttribute&gt; Attributes { get; init; } = new();
+    }
+}</code></pre>
+
+    <div class="card warn">
+      <h3>Lưu ý quan trọng về Nested Type FullName &amp; Enum Values trong Mono.Cecil</h3>
+      <ul>
+        <li><strong>Nested Type separator:</strong> <code>Mono.Cecil</code> dùng dấu <code>/</code> (<code>Ns.Outer/Inner</code>) trong khi CLR <code>Type.FullName</code> và Dataverse <code>plugintype.typename</code> dùng dấu <code>+</code> (<code>Ns.Outer+Inner</code>). Phải normalize <code>typeDef.FullName.Replace('/', '+')</code> để khớp 100% với Dataverse hiện hữu!</li>
+        <li><strong>PublicKeyToken:</strong> <code>nameDef.PublicKeyToken</code> là <code>byte[]</code> (rỗng nếu không strong-name → <code>"null"</code>; có 8 bytes → <code>Convert.ToHexString(bytes).ToLowerInvariant()</code>).</li>
+        <li><strong>Enum constructor/named arguments:</strong> Trong Cecil, <code>CustomAttributeArgument.Value</code> của enum là giá trị integer gốc (<code>int</code>). Dùng <code>Convert.ToInt32(arg.Value)</code> và <code>Enum.ToObject(...)</code> giống hệt <code>Helper.ConvertAttributeToCrmPluginRegistration</code>.</li>
+        <li><strong><code>IsWorkflow</code> chain check:</strong>
+<pre><code>private static bool IsWorkflowType(TypeDefinition typeDef)
+{
+    var visited = new HashSet&lt;string&gt;(StringComparer.Ordinal);
+    var current = typeDef?.BaseType;
+    while (current != null &amp;&amp; visited.Add(current.FullName))
+    {
+        if (string.Equals(current.FullName, "System.Activities.CodeActivity", StringComparison.Ordinal))
+            return true;
+        try
+        {
+            var resolved = current.Resolve();
+            current = resolved?.BaseType;
+        }
+        catch
+        {
+            // External base assembly unavailable (e.g. System.Activities on Linux) — stop walking safely.
+            break;
+        }
+    }
+    return false;
+}</code></pre>
+        </li>
+      </ul>
+    </div>
+
+    <h3>4.2 Parity 100% với <code>Helper.ConvertAttributeToCrmPluginRegistration</code></h3>
+    <p>
+      Hàm <code>ConvertRegistrationAttribute(Mono.Cecil.CustomAttribute data)</code> phải map đầy đủ toàn bộ các nhánh trong
+      <code>DynamicsCrm.DevKit.Shared/Helper.cs</code> (dòng 314–485):
+    </p>
+    <div class="grid-2">
+      <div class="card">
+        <h3>4 Constructor Overloads</h3>
+        <ol>
+          <li><strong>8 args, arg[0] type = <code>String</code>:</strong> Plugin (<code>Message, EntityLogicalName, Stage, ExecutionMode, FilteringAttributes, Name, ExecutionOrder, IsolationMode</code>) → <code>isPlugin = true</code>.</li>
+          <li><strong>8 args, arg[0] type = <code>MessageNameEnum</code>:</strong> Plugin với enum message → <code>Enum.ToObject(typeof(MessageNameEnum), intVal).ToString()</code> → <code>isPlugin = true</code>.</li>
+          <li><strong>5 args:</strong> Workflow / CodeActivity (<code>Name, FriendlyName, Description, GroupName, IsolationMode</code>) → <code>isCodeActivity = true</code>.</li>
+          <li><strong>3 args:</strong> DataProvider / CustomApi (<code>Name, Message, PluginType</code>).</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>34 Named Properties + Default <code>PluginType</code></h3>
+        <p>Map đủ mọi property trong <code>data.Properties</code> (và <code>data.Fields</code> nếu có):</p>
+        <p><code>Unregister</code>, <code>RunAs</code>, <code>FriendlyName</code>, <code>GroupName</code>, <code>Description</code>, <code>DeleteAsyncOperation</code>, <code>Offline</code>, <code>Server</code>, <code>Action</code>, <code>IsolationMode</code>, <code>Message</code>, <code>EntityLogicalName</code>, <code>FilteringAttributes</code>, <code>Name</code>, <code>ExecutionOrder</code>, <code>Stage</code>, <code>ExecutionMode</code>, <code>UnSecureConfiguration</code>, <code>SecureConfiguration</code>, <code>Image1..4Name/Alias/Type/Attributes</code>, <code>PluginType</code>, <code>DataSource</code>, <code>Id</code>.</p>
+        <p>Sau đó giữ đúng logic suy diễn <code>PluginType</code> khi không truyền <code>PluginType</code> tường minh: <code>isCodeActivity || GroupName.Length &gt; 0</code> → <code>Workflow</code>; <code>isPlugin</code> → <code>Plugin</code> (hoặc <code>CustomAction</code> nếu <code>EntityLogicalName == "none"</code>).</p>
+      </div>
+    </div>
+
+    <h3>4.3 Giữ nguyên <code>Helper.ConvertAttributeToCrmPluginRegistration</code> trong Shared</h3>
+    <p>
+      <strong>Không xóa</strong> <code>Helper.ConvertAttributeToCrmPluginRegistration(CustomAttributeData)</code> trong
+      <code>DynamicsCrm.DevKit.Shared/Helper.cs</code> nếu VSIX (<code>net48</code>) hoặc các test Shared vẫn đang gọi.
+      Chỉ chuyển phần CLI <code>TaskServer</code> sang gọi <code>CecilAssemblyInspector</code>.
+    </p>
+
+    <h3>4.4 Tối ưu luồng deploy <code>.nupkg</code> (In-Memory Zip Inspection — không cần unzip ra đĩa!)</h3>
+    <p>
+      Hiện tại <code>GetDllFileFromNugetPackage(string file)</code> (dòng 609–668 trong <code>TaskServer.cs</code>) đang phải làm 5 bước nặng nề chỉ để phục vụ <code>Assembly.Load</code>:
+    </p>
+    <ol>
+      <li>Copy file <code>.nupkg</code> ra <code>%TEMP%</code>.</li>
+      <li>Tạo thư mục <code>CurrentFolder\DynamicsCrm.DevKit.Cli.Temp</code> và giải nén toàn bộ <code>lib/*</code> ra đĩa (<code>ExtractZip</code>).</li>
+      <li>Quét <code>Directory.GetFiles(CurrentFolder, "*.dll", SearchOption.AllDirectories)</code> rồi copy <strong>toàn bộ</strong> DLL sang thư mục tạm.</li>
+      <li>Loop từng DLL phụ thuộc gọi <code>LoadAssemblyIntoCache</code> (nạp tất cả vào AppDomain).</li>
+      <li>Bỏ lại thư mục <code>DynamicsCrm.DevKit.Cli.Temp</code> trên đĩa.</li>
+    </ol>
+    <div class="card highlight">
+      <p><strong>Với <code>Mono.Cecil</code>, toàn bộ bước unzip + copy DLL có thể bỏ hoàn toàn:</strong></p>
+      <ul>
+        <li><code>PackageArchiveReader</code> đọc trực tiếp các entry <code>lib/*.dll</code> (ưu tiên <code>lib/net462/</code> giống logic <code>ExtractZip</code> cũ) vào <code>MemoryStream</code> trong bộ nhớ.</li>
+        <li>Tìm DLL chính theo đúng quy tắc cũ: ưu tiên <code>{packageId}.dll</code>, fallback cắt hậu tố version (<code>FullString</code> / <code>NormalizedString</code> / <code>Version</code>) khỏi tên file <code>.nupkg</code>.</li>
+        <li>Cung cấp 1 <code>InMemoryNugetAssemblyResolver : BaseAssemblyResolver</code> đọc trực tiếp các DLL còn lại trong cùng <code>PackageArchiveReader</code> (nếu 1 plugin kế thừa base class nằm ở DLL khác trong gói), không cần đụng ổ cứng.</li>
+        <li><code>DeployPackageAsync(fileNuget)</code> và <code>CodeSigner.SignNugetAsync(fileNuget, ...)</code> vốn chỉ đọc trực tiếp file <code>.nupkg</code>; các bước đăng ký <code>plugintype</code> / <code>step</code> / <code>image</code> chỉ cần <code>InspectedAssemblyInfo</code> (<code>Name</code>, <code>ManagedIdentityAttribute</code>, <code>PluginTypes</code>) nên <strong>không hề cần file DLL giải nén trên đĩa</strong>!</li>
+        <li>Xóa luôn <code>ExtractZip</code> và cơ chế tạo thư mục rác <code>DynamicsCrm.DevKit.Cli.Temp</code>.</li>
+      </ul>
+    </div>
+
+    <h2>5. Kế hoạch triển khai từng bước (cho AI thực thi)</h2>
+    <ol>
+      <li><span class="step-num">1</span><strong>Kiểm tra tham chiếu <code>Mono.Cecil</code></strong> trong <code>DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj</code> (đã có <code>Version="0.11.6"</code>).</li>
+      <li><span class="step-num">2</span><strong>Tạo <code>DynamicsCrm.DevKit.Cli/Tasks/Server/CecilAssemblyInspector.cs</code></strong> gồm:
+        <ul>
+          <li><code>InspectedAssemblyInfo</code>, <code>InspectedPluginType</code></li>
+          <li><code>Inspect(string dllPath)</code>: đọc file vào <code>byte[]</code> → <code>MemoryStream</code> → <code>ModuleDefinition.ReadModule(stream, new ReaderParameters { AssemblyResolver = resolver })</code> (thêm <code>Path.GetDirectoryName(dllPath)</code> vào <code>DefaultAssemblyResolver</code>).</li>
+          <li><code>ConvertRegistrationAttribute(CustomAttribute)</code> (đủ 4 ctor + 34 named properties + suy diễn <code>PluginType</code>).</li>
+          <li><code>ReadManagedIdentityAttribute(AssemblyDefinition)</code> (hỗ trợ cả <code>Properties</code>, nullable properties, và tên attribute chứa <code>"PluginManagedIdentityAssemblyAttribute"</code>).</li>
+          <li><code>IsWorkflowType(TypeDefinition)</code> (walk <code>BaseType</code> an toàn, không cần <code>System.Activities.dll</code>).</li>
+        </ul>
+      </li>
+      <li><span class="step-num">3</span><strong>Cập nhật <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code>:</strong>
+        <ul>
+          <li>Thay <code>Dictionary&lt;string, Assembly&gt; _assemblyCache</code> bằng <code>Dictionary&lt;string, InspectedAssemblyInfo&gt; _assemblyCache</code>.</li>
+          <li>Đổi <code>GetTypes(string file)</code> trả về <code>List&lt;InspectedPluginType&gt;</code> và nạp <code>_AttributesCache</code> từ <code>type.Attributes</code>.</li>
+          <li>Đổi các method nội bộ <code>DeployFileAsync</code>, <code>DeployPluginTypeAsync</code>, <code>UnregisterPluginTypeAsync</code>, <code>DeployPluginStepAsync</code>, <code>IsValidTypesAsync</code>, <code>IsValidTypesWithCDSAsync</code>, <code>IsValidTypes</code> dùng <code>InspectedPluginType</code>.</li>
+          <li>Cập nhật <code>DeployAssemblyAsync</code> dùng <code>info.Name</code>, <code>info.Version</code>, <code>info.Culture</code>, <code>info.PublicKeyToken</code> (bỏ split chuỗi <code>FullName</code>).</li>
+          <li>Cập nhật <code>IsNeedSignAssembly</code> dùng <code>info.ManagedIdentityAttribute</code>.</li>
+          <li>Xóa <code>LoadAssemblyIntoCache</code>, <code>CurrentDomain_AssemblyResolve</code>, <code>GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute(Assembly)</code>, <code>IsWorkflowType(Type)</code>.</li>
+          <li>Xóa vòng lặp preload dependency DLLs trong <code>GetDllFileFromNugetPackage</code> (dòng 661–663) vì Cecil không cần preload vào AppDomain!</li>
+        </ul>
+      </li>
+      <li><span class="step-num">4</span><strong>Cập nhật các Unit Test hiện hữu</strong> (12 file <code>*TaskServer*Tests.cs</code> trong <code>DynamicsCrm.DevKit.Cli.UnitTests/</code>):
+        <ul>
+          <li>Chỗ nào invoke private method bằng reflection với <code>TypeInfo</code> thì đổi sang <code>InspectedPluginType</code> (gọn và sạch hơn rất nhiều).</li>
+          <li>Giữ nguyên mọi assertion về Dataverse requests (<code>CreateRequest</code>, <code>UpdateRequest</code>, <code>DeleteRequest</code>, <code>sdkmessageprocessingstep</code>, <code>plugintype</code>, <code>pluginpackage</code>, <code>managedidentity</code>).</li>
+        </ul>
+      </li>
+      <li><span class="step-num">5</span><strong>Viết bộ Unit Test mới <code>CecilAssemblyInspectorTests.cs</code></strong> để chứng minh các trường hợp mà <code>Assembly.Load</code> cũ từng yếu.</li>
+      <li><span class="step-num">6</span><strong>Verify build + test + CLI Release</strong> theo <code>AGENTS.md</code>.</li>
+    </ol>
+
+    <h2>6. Kế hoạch Unit Test chứng minh (Proof Matrix)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Test Case (<code>CecilAssemblyInspectorTests.cs</code>)</th>
+          <th>Chứng minh điều gì?</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Parity Test (Reflection vs Cecil)</strong></td>
+          <td>Compile/emit 1 assembly bằng <code>Mono.Cecil</code> chứa đủ 4 constructor overload + toàn bộ 34 named properties (<code>Image1..4</code>, <code>Unregister</code>, <code>RunAs</code>, <code>DataSource</code>, <code>CustomAction</code>...) và khẳng định kết quả Cecil khớp 100% từng field với <code>Helper.ConvertAttributeToCrmPluginRegistration</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Workflow <code>CodeActivity</code> không cần <code>System.Activities.dll</code></strong></td>
+          <td>Tạo DLL chứa class kế thừa <code>TypeReference("System.Activities", "CodeActivity")</code> (trực tiếp và gián tiếp qua base class cục bộ <code>BaseWorkflow : CodeActivity</code>) mà <strong>không hề có <code>System.Activities.dll</code> trên máy</strong> → <code>IsWorkflow == true</code>, <code>PluginType == Workflow</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Missing Dependency DLL</strong></td>
+          <td>Tạo DLL chứa plugin class có field/method tham chiếu 1 assembly <code>NonExistent.ThirdParty.dll</code> → <code>CecilAssemblyInspector.Inspect</code> vẫn đọc đủ <code>[CrmPluginRegistration]</code> không lỗi, không skip type.</td>
+        </tr>
+        <tr>
+          <td><strong>Nested Type FullName Normalization</strong></td>
+          <td>Type <code>Contoso.Outer/InnerPlugin</code> trong Cecil được normalize thành <code>Contoso.Outer+InnerPlugin</code> khớp đúng <code>plugintype.typename</code> trong Dataverse.</td>
+        </tr>
+        <tr>
+          <td><strong>Assembly Identity &amp; PublicKeyToken</strong></td>
+          <td>Kiểm chứng cả assembly có strong-name (<code>PublicKeyToken</code> 16 ký tự hex lowercase) và không strong-name (<code>"null"</code>), culture rỗng → <code>"neutral"</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Managed Identity Attribute (Old typo + New name)</strong></td>
+          <td>Kiểm chứng đọc <code>TenantId</code>, <code>ApplicationIds</code>, <code>CertificateFileName</code>, <code>CertificatePassword</code> từ assembly custom attribute.</td>
+        </tr>
+        <tr>
+          <td><strong>File Not Locked After Inspect</strong></td>
+          <td>Ngay sau <code>Inspect(dllPath)</code> có thể <code>File.Delete(dllPath)</code> hoặc ghi đè ký số (<code>CodeSigner.SignDllAsync</code>) mà không dính <code>IOException</code>.</td>
+        </tr>
+        <tr>
+          <td><strong><code>.nupkg</code> In-Memory Inspect (No Temp Folder)</strong></td>
+          <td>Tạo file <code>.nupkg</code> chứa <code>lib/net462/MyPlugin.dll</code> + dependency DLL + cả trường hợp chứa Workflow <code>CodeActivity</code> → <code>CecilAssemblyInspector.InspectNuget(nupkgPath)</code> đọc đủ plugin/workflow types, phát hiện Workflow để chặn deploy package, không tạo thư mục <code>DynamicsCrm.DevKit.Cli.Temp</code>, và không lock file <code>.nupkg</code> (cho phép <code>SignNugetAsync</code> ngay sau đó).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>7. Lệnh Verification sau khi triển khai</h2>
+<pre><code># 1. Chạy toàn bộ test TaskServer + CecilAssemblyInspector
+dotnet test DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj --filter "FullyQualifiedName~TaskServer|FullyQualifiedName~CecilAssemblyInspector" --verbosity minimal
+
+# 2. Rebuild &amp; reinstall CLI Release (nếu test thực tế với devkit server)
+&amp; ".\.agents\skills\devkit-skill-shared\scripts\Release.DynamicsCrm.DevKit.Cli.ps1" -Configuration Release</code></pre>
+
+    <footer>
+      <span>Target file: <code>DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs</code> + <code>Tasks/Server/CecilAssemblyInspector.cs</code></span>
+      <span>Created: 2026-12-23 · DynamicsCrm.DevKit v5</span>
+    </footer>
+  </div>
+</body>
+</html>
