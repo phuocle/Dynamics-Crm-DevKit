@@ -5,9 +5,9 @@ description: Fast timestamped release of DynamicsCrm.DevKit (stamped with the cu
 
 # DevKit Skill Build Release Only (Fast Timestamped Release, No Tests)
 
-The speed-first twin of the full release: build and release the four
-Analyzer/CLI/Tool/VSIX artifacts stamped with the **current date/time**
-(`Release-DynamicsCrm-DevKit-CurrentDate.ps1`) and reinstall the global tools,
+The speed-first twin of the full release: build and release the three
+Analyzer/CLI/VSIX artifacts stamped with the **current date/time**
+(`Release-DynamicsCrm-DevKit-CurrentDate.ps1`) and reinstall the `devkit` global tool,
 but run **no unit test and no code coverage**. Use it only when the user
 explicitly asks for a release without test verification.
 
@@ -27,12 +27,11 @@ Wait until completion. The script stops running devkit/MCP processes,
 replaces build-date placeholders with the current date/time, and restores them
 in `finally`. Then verify the build output only — still no tests:
 
-- `devkit --version` and `devkit-tool --help` succeed with the version from
+- `devkit --version` succeeds with the version from
   `.agents/skills/devkit-skill-shared/scripts/DevKit.ReleaseConfig.json` and the current build timestamp.
-- All four artifacts exist under `Published/<version>/`:
+- All three artifacts exist under `Published/<version>/`:
   `DynamicsCrm.DevKit.Analyzers.<version>.nupkg`,
-  `DynamicsCrm.DevKit.Cli.<version>.nupkg`,
-  `DynamicsCrm.DevKit.Tool.<version>.nupkg`, and
+  `DynamicsCrm.DevKit.Cli.<version>.nupkg`, and
   `DynamicsCrm.DevKit.Vsix.<version>.vsix`.
 - `DynamicsCrm.DevKit.Shared/Const.cs` contains `xxxx.yy.zz HH.mm.ss` again
   and `git status` shows no leftover build-date replacements.

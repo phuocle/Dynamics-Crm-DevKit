@@ -10,7 +10,6 @@
                                           "DynamicsCrm.DevKit.Cli\\README.md",
                                           "DynamicsCrm.DevKit.Analyzers\\README.md",
                                           "DynamicsCrm.DevKit.Vsix\\README.md",
-                                          "DynamicsCrm.DevKit.Tool\\README.md",
                                           "DynamicsCrm.DevKit.Shared\\Const.cs",
                                           "DynamicsCrm.DevKit.Vsix\\source.extension.vsixmanifest",
                                           "DynamicsCrm.DevKit.Vsix\\VSPackage.resx",

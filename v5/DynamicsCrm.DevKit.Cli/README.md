@@ -50,6 +50,7 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | `downloadwebresource` | Compatibility | Redirects to `webresource --type download`. |
 | `datasource` | Compatibility | Redirects to `server --type datasources`. |
 | `auth` | Active | Authentication utilities (`devkit auth cert` to generate self-signed `.cer`/`.pfx`/`.pem` certificates for `Certificate` auth). |
+| `tool` | Active | Utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`). |
 | `mcp` | Active | Start the MCP server for Dataverse-aware AI agents. |
 | `plugin` | Compatibility | Redirects to server deployment behavior for plugin profiles. |
 | `workflow` | Compatibility | Redirects to server deployment behavior for workflow profiles. |
@@ -280,5 +281,4 @@ There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid,
 - [Repository README](../../README.md)
 - [NuGet package](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 - [Visual Studio extension](../DynamicsCrm.DevKit.Vsix/README.md)
-- [Companion tool](../DynamicsCrm.DevKit.Tool/README.md)
 - [Issues](https://github.com/phuocle/Dynamics-Crm-DevKit/issues)

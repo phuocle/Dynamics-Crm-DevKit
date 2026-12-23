@@ -24,14 +24,13 @@ all discover the skills here with no per-tool copies:
 | Skill | Task | Runs |
 |---|---|---|
 | `devkit-skill-build-analyzer` | Build + analyzer test/coverage; analyzer development rules in `references/` | `dotnet build`, `Run-Analyzer-Coverage.ps1` |
-| `devkit-skill-build-tool` | Build, pack, install `devkit-tool` | `Release.DynamicsCrm.DevKit.Tool.ps1` |
 | `devkit-skill-build-vsix` | Build the VS 2026 VSIX | VS MSBuild (no script) |
 | `devkit-skill-build-release` | Full configured release + verification | `Release-DynamicsCrm-DevKit.ps1` |
 | `devkit-skill-build-release-only` | Fast timestamped release (current-date stamp), no tests/coverage | `Release-DynamicsCrm-DevKit-CurrentDate.ps1` |
 | `devkit-skill-build-release-cli` | Fast timestamped CLI-only Release build/pack/install (current-date stamp), no tests/coverage | `Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release` |
 | `devkit-skill-build-release-2019` | Visual Studio 2019 VSIX release | `Release-DynamicsCrm-DevKit-2019.ps1` |
 | `devkit-skill-unit-test` | Unit tests, pass/fail and timings | `dotnet test` / `vstest.console` |
-| `devkit-skill-code-coverage` | JS suites + five C# suites + combined report | `06.Unit-Test-Fast.ps1`, `Run-Coverage.ps1` |
+| `devkit-skill-code-coverage` | JS suites + four C# suites + combined report | `06.Unit-Test-Fast.ps1`, `Run-Coverage.ps1` |
 | `devkit-skill-client-code` | TestClientCode pipeline (clean/install/generate/sync/test); rules in `references/` | `01`–`05` scripts in `TestClientCode/` |
 | `devkit-skill-commit` | Prepare and create local commits | git |
 | `devkit-skill-shared` | Home of the shared scripts + release config (no workflow of its own) | — |
@@ -47,7 +46,7 @@ duplicate them**. The scripts anchor all repo paths via `$PSScriptRoot`
 - `DevKit.ReleaseConfig.json` — version `4.44.44.44`, date placeholder
   `xxxx.yy.zz HH.mm.ss`, `dateReplacement` list, annual release date.
 - Release: `Release-DynamicsCrm-DevKit.ps1`, `-CurrentDate`, `-2019`,
-  `Release.DynamicsCrm.DevKit.Cli.ps1`, `Release.DynamicsCrm.DevKit.Tool.ps1`.
+  `Release.DynamicsCrm.DevKit.Cli.ps1`.
 - Coverage: `Run-Coverage.ps1`, `Run-Analyzer-Coverage.ps1`.
 - Utilities: `Change-Version.ps1`, `Clean-Repository.ps1`,
   `RestoreReplacedFiles.ps1`, `Test-McpToolTryCatch.ps1`,

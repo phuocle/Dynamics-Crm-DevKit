@@ -1,6 +1,6 @@
 ---
 name: devkit-skill-code-coverage
-description: Run full code coverage for DynamicsCrm.DevKit — JavaScript/TypeScript client suites first (jest), then the five C# UnitTests projects with line/branch/method coverage, then one combined report. Use when the user asks for coverage, "chạy coverage", a verified full release, or coverage reports per assembly.
+description: Run full code coverage for DynamicsCrm.DevKit — JavaScript/TypeScript client suites first (jest), then the four C# UnitTests projects with line/branch/method coverage, then one combined report. Use when the user asks for coverage, "chạy coverage", a verified full release, or coverage reports per assembly.
 ---
 
 # DevKit Skill Code Coverage
@@ -12,7 +12,7 @@ Coverage is measured as three metric types: **line**, **branch**, and
 JavaScript suites).
 
 The order is fixed: **Step 1** — JavaScript client-code suites, **Step 2** —
-the five C# components, **Step 3** — one final combined report. Do not start
+the four C# components, **Step 3** — one final combined report. Do not start
 C# before Step 1 completes.
 
 ## Step 1 — JavaScript (client code) suites
@@ -52,11 +52,11 @@ JS-only variant (skip the TS suite): in `01.DevKitJs-UnitTest`, run
 ### One-command path (preferred)
 
 `Run-Coverage.ps1` builds, runs, collects, and generates the HTML reports
-for all five components (or a subset):
+for all four components (or a subset):
 
 ```powershell
-& ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1"                        # all five
-& ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -Components Cli,Tool   # subset
+& ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1"                        # all four
+& ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -Components Cli,Vsix   # subset
 & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -OpenReport            # + open reports
 ```
 
@@ -74,8 +74,8 @@ Code Coverage" silently produces no coverage on .NET Framework suites
 # Cli (net10.0) — coverlet.runsettings includes [DynamicsCrm.DevKit.Cli]*
 dotnet test "DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj" --no-build --settings "DynamicsCrm.DevKit.Cli.UnitTests\coverlet.runsettings"
 
-# Tool (net10.0) — no runsettings; collector default measures everything, filter at report time
-dotnet test "DynamicsCrm.DevKit.Tool.UnitTests\DynamicsCrm.DevKit.Tool.UnitTests.csproj" --no-build --collect:"XPlat Code Coverage"
+
+
 
 # Vsix (net48) — wrapped; coverlet.runsettings includes [DynamicsCrm.DevKit.Vsix.UnitTests]*
 dotnet-coverage collect -f cobertura -o "DynamicsCrm.DevKit.Vsix.UnitTests\TestResults\coverage.cobertura.xml" dotnet test "DynamicsCrm.DevKit.Vsix.UnitTests\DynamicsCrm.DevKit.Vsix.UnitTests.csproj" --no-build -v:q --nologo
@@ -90,7 +90,7 @@ dotnet-coverage collect -f cobertura -o "DynamicsCrm.DevKit.Vsix.2019.UnitTests\
 The wrapper output path (`-o`) and the collector's
 `TestResults\<guid>\coverage.cobertura.xml` both live under the test
 project's `TestResults\`. Which assembly is measured: the Cli and Vsix
-runsettings `Include` filters decide; Tool and the `dotnet-coverage` wrapper
+runsettings `Include` filters decide; the `dotnet-coverage` wrapper
 runs capture everything and are trimmed at report time by
 `-assemblyfilters`.
 
@@ -115,8 +115,8 @@ line/branch/method numbers can be read back from `Summary.xml`:
 reportgenerator -reports:"DynamicsCrm.DevKit.Cli.UnitTests\TestResults\**\coverage.cobertura.xml" -targetdir:"DynamicsCrm.DevKit.Cli\CoverageReport" -reporttypes:"Html;HtmlSummary;Badges;XmlSummary" -assemblyfilters:"+DynamicsCrm.DevKit.Cli"
 ```
 
-Local report targets: Cli → `DynamicsCrm.DevKit.Cli\CoverageReport`, Tool →
-`DynamicsCrm.DevKit.Tool\CoverageReport`, Vsix →
+Local report targets: Cli → `DynamicsCrm.DevKit.Cli\CoverageReport`, Vsix →
+`DynamicsCrm.DevKit.Vsix.UnitTests\CoverageReport`, Analyzers →
 `DynamicsCrm.DevKit.Vsix.UnitTests\CoverageReport`, Analyzers →
 `DynamicsCrm.DevKit.Analyzers\CoverageReport`, 2019 →
 `DynamicsCrm.DevKit.Vsix.2019.UnitTests\CoverageReport` (its summary
@@ -133,7 +133,7 @@ folders are deleted after the markdown is generated.
 ## Step 3 — Final combined report
 
 Report pass/fail per suite first — `01.DevKitJs-UnitTest`, `02.DevKitTs-UnitTest`,
-then Cli, Tool, Vsix, Analyzers, 2019 — then the coverage numbers:
+then Cli, Vsix, Analyzers, 2019 — then the coverage numbers:
 
 - JavaScript/TypeScript: jest's text table per measured file (% Stmts / %
   Branch / % Funcs / % Lines) plus the HTML report path; both suites set
@@ -147,5 +147,5 @@ report whatever coverage was collected.
 
 ## Timing
 
-Report elapsed unit-test time for every suite in the final report (01.DevKitJs-UnitTest, 02.DevKitTs-UnitTest, Cli, Tool, Vsix, Analyzers, and 2019). Capture each suite's start/end duration while running; distinguish test execution time from total workflow time when scripts include build, coverage collection, or report generation. Include total elapsed time for the full coverage workflow. If a suite is run via an aggregate script, update or instrument the invocation so per-suite durations are recorded without changing test behavior.
+Report elapsed unit-test time for every suite in the final report (01.DevKitJs-UnitTest, 02.DevKitTs-UnitTest, Cli, Vsix, Analyzers, and 2019). Capture each suite's start/end duration while running; distinguish test execution time from total workflow time when scripts include build, coverage collection, or report generation. Include total elapsed time for the full coverage workflow. If a suite is run via an aggregate script, update or instrument the invocation so per-suite durations are recorded without changing test behavior.
 

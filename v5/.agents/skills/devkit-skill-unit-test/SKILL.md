@@ -1,6 +1,6 @@
 ---
 name: devkit-skill-unit-test
-description: Run the unit tests of the five DynamicsCrm.DevKit UnitTests projects (Cli, Tool, Vsix, Analyzers, Vsix.2019), measure execution duration, and report pass/fail with timings — no coverage. Use when the user asks to run tests, "chạy test", check regressions, or verify a change passes the suite.
+description: Run the unit tests of the four DynamicsCrm.DevKit UnitTests projects (Cli, Vsix, Analyzers, Vsix.2019), measure execution duration, and report pass/fail with timings — no coverage. Use when the user asks to run tests, "chạy test", check regressions, or verify a change passes the suite.
 ---
 
 # DevKit Skill Unit Test
@@ -9,7 +9,7 @@ description: Run the unit tests of the five DynamicsCrm.DevKit UnitTests project
 pass/fail with timing per suite — no code coverage collection. When coverage
 is requested, use devkit-skill-code-coverage instead.
 
-Five UnitTests projects, one per component. Each project is single-target:
+Four UnitTests projects, one per component. Each project is single-target:
 `net48` test assemblies cannot reference the net10.0 CLI, and the
 template/Shared sources the VSIX tests exercise are link-compiled into the
 test project.
@@ -17,7 +17,6 @@ test project.
 | Project | Component tested | Target framework |
 |---|---|---|
 | `DynamicsCrm.DevKit.Cli.UnitTests` | CLI | net10.0 |
-| `DynamicsCrm.DevKit.Tool.UnitTests` | Tool | net10.0 |
 | `DynamicsCrm.DevKit.Vsix.UnitTests` | VSIX | net48 |
 | `DynamicsCrm.DevKit.Analyzers.UnitTests` | Analyzers | net48 |
 | `DynamicsCrm.DevKit.Vsix.2019.UnitTests` | VSIX 2019 | net472 |
@@ -26,7 +25,6 @@ SDK projects — run with `dotnet test`:
 
 ```powershell
 dotnet test "DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj"
-dotnet test "DynamicsCrm.DevKit.Tool.UnitTests\DynamicsCrm.DevKit.Tool.UnitTests.csproj"
 dotnet test "DynamicsCrm.DevKit.Vsix.UnitTests\DynamicsCrm.DevKit.Vsix.UnitTests.csproj"
 dotnet test "DynamicsCrm.DevKit.Analyzers.UnitTests\DynamicsCrm.DevKit.Analyzers.UnitTests.csproj"
 ```
@@ -66,8 +64,8 @@ $vstest = Join-Path $vsRoot "Common7\IDE\Extensions\TestPlatform\vstest.console.
 
 ## Timing and reporting
 
-Report pass/fail and elapsed execution duration for each of the five projects
-(Cli, Tool, Vsix, Analyzers, and 2019), plus the total elapsed time. Capture each
+Report pass/fail and elapsed execution duration for each of the four projects
+(Cli, Vsix, Analyzers, and 2019), plus the total elapsed time. Capture each
 suite's start and end duration while running; distinguish test execution time
 from project build/restore time where applicable. Distinguish failures caused by
 the current change from unrelated baseline failures. Do not collect or report

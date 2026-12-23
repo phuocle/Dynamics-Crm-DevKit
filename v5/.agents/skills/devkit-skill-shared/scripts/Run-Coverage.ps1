@@ -1,5 +1,5 @@
-﻿# Run Unit Tests with Code Coverage for all five DevKit components
-# (Cli, Tool, Vsix, Analyzers, 2019) and generate a per-component HTML
+﻿# Run Unit Tests with Code Coverage for all four DevKit components
+# (Cli, Vsix, Analyzers, 2019) and generate a per-component HTML
 # report under <component project>\CoverageReport\.
 #
 # net10.0 suites collect through the coverlet.collector ("XPlat Code
@@ -8,12 +8,12 @@
 # no coverage there (it exits green but writes nothing).
 #
 # Usage:
-#   & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1"                       # all five
-#   & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -Components Cli,Tool  # subset
+#   & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1"                       # all four
+#   & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -Components Cli,Vsix  # subset
 #   & ".\.agents\skills\devkit-skill-shared\scripts\Run-Coverage.ps1" -OpenReport           # open reports
 
 param(
-    [string[]]$Components = @("Cli", "Tool", "Vsix", "Analyzers", "2019"),
+    [string[]]$Components = @("Cli", "Vsix", "Analyzers", "2019"),
     [switch]$OpenReport = $false,
     [string]$VSMSBuild = ""
 )
@@ -76,10 +76,6 @@ $allComponents = @(
     @{
         Key = "Cli"; Project = "DynamicsCrm.DevKit.Cli.UnitTests"; ReportDir = "DynamicsCrm.DevKit.Cli"
         Mode = "coverlet-runsettings"; Filter = "+DynamicsCrm.DevKit.Cli"
-    },
-    @{
-        Key = "Tool"; Project = "DynamicsCrm.DevKit.Tool.UnitTests"; ReportDir = "DynamicsCrm.DevKit.Tool"
-        Mode = "coverlet-collect"; Filter = "+DynamicsCrm.DevKit.Tool"
     },
     @{
         Key = "Vsix"; Project = "DynamicsCrm.DevKit.Vsix.UnitTests"; ReportDir = "DynamicsCrm.DevKit.Vsix.UnitTests"

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Builds the package outputs, creates NuGet packages, publishes the VSIX, and
-    installs the local CLI/Tool packages for verification.
+    installs the local CLI package for verification.
 
     Build-time source replacement is limited to build date placeholders. Version
     values are stable in source and are changed only by Change-Version.ps1.
@@ -224,7 +224,7 @@ function Stop-DevKitProcesses {
     Write-Host "Killing running CLI/devkit processes (MCP server)..." -ForegroundColor Yellow
     $killed = 0
 
-    foreach ($name in @("DynamicsCrm.DevKit.Cli", "devkit", "DynamicsCrm.DevKit.Tool", "devkit-tool")) {
+    foreach ($name in @("DynamicsCrm.DevKit.Cli", "devkit")) {
         $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
         if ($procs) {
             $procs | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -235,7 +235,7 @@ function Stop-DevKitProcesses {
     Get-Process -Name "dotnet" -ErrorAction SilentlyContinue | ForEach-Object {
         try {
             $cmdline = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction SilentlyContinue).CommandLine
-            if ($cmdline -match "devkit|DynamicsCrm\.DevKit\.Cli|DynamicsCrm\.DevKit\.Tool") {
+            if ($cmdline -match "devkit|DynamicsCrm\.DevKit\.Cli") {
                 Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
                 $killed++
             }
@@ -285,7 +285,6 @@ try {
     $analyzerProject = Join-Path $ProjectRoot "DynamicsCrm.DevKit.Analyzers\DynamicsCrm.DevKit.Analyzers.csproj"
     $vsixProject = Join-Path $ProjectRoot "DynamicsCrm.DevKit.Vsix\DynamicsCrm.DevKit.Vsix.csproj"
     $cliProject = Join-Path $ProjectRoot "DynamicsCrm.DevKit.Cli\DynamicsCrm.DevKit.Cli.csproj"
-    $toolProject = Join-Path $ProjectRoot "DynamicsCrm.DevKit.Tool\DynamicsCrm.DevKit.Tool.csproj"
     $publishDirName = $Version
     $publishDir = Join-Path $PublishedRoot $publishDirName
 
@@ -304,9 +303,6 @@ try {
 
     & dotnet restore $cliProject --verbosity quiet
     if ($LASTEXITCODE -ne 0) { throw "CLI restore failed with exit code $LASTEXITCODE" }
-
-    & dotnet restore $toolProject --verbosity quiet
-    if ($LASTEXITCODE -ne 0) { throw "Tool restore failed with exit code $LASTEXITCODE" }
     Write-Host "Restore Success." -ForegroundColor Green
 
     Get-Process -Name "DynamicsCrm.DevKit.Cli" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -318,7 +314,6 @@ try {
     $ownedArtifacts = @(
         (Join-Path $publishDir "DynamicsCrm.DevKit.Analyzers.$Version.nupkg"),
         (Join-Path $publishDir "DynamicsCrm.DevKit.Cli.$Version.nupkg"),
-        (Join-Path $publishDir "DynamicsCrm.DevKit.Tool.$Version.nupkg"),
         (Join-Path $publishDir "DynamicsCrm.DevKit.Vsix.$Version.vsix")
     )
     foreach ($artifact in $ownedArtifacts) {
@@ -382,24 +377,6 @@ try {
     $cliPackagePath = Join-Path $publishDir "DynamicsCrm.DevKit.Cli.$Version.nupkg"
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $cliPackagePath)) { throw "dotnet pack failed for CLI" }
     Write-Host "CLI package created successfully!" -ForegroundColor Green
-
-    Write-Host "`nPacking Tool with dotnet pack (.NET global tool)..." -ForegroundColor Cyan
-    $dotnetPackToolArgs = @(
-        "pack",
-        $toolProject,
-        "-c", $Configuration,
-        "-o", $publishDir,
-        "--no-restore",
-        "/p:Version=$Version",
-        "/p:AssemblyVersion=$Version",
-        "/p:FileVersion=$Version",
-        "/p:NoWarn=NU5100%3BSYSLIB0041"
-    )
-
-    & dotnet $dotnetPackToolArgs
-    $toolPackagePath = Join-Path $publishDir "DynamicsCrm.DevKit.Tool.$Version.nupkg"
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $toolPackagePath)) { throw "dotnet pack failed for Tool" }
-    Write-Host "Tool package created successfully!" -ForegroundColor Green
 
     $nugetExe = Join-Path $ProjectRoot "DynamicsCrm.DevKit.Analyzers\Nuget\nuget.exe"
     if (-not (Test-Path $nugetExe)) {
@@ -511,67 +488,11 @@ try {
         Write-Host "CLI installed successfully!" -ForegroundColor Green
     }
 
-    Write-Host "`nInstalling Tool Locally..." -ForegroundColor Yellow
-    Stop-DevKitProcesses
-    $toolToolName = "DynamicsCrm.DevKit.Tool"
-
-    $existingDevkitTool = dotnet tool list -g | Select-String -Pattern $toolToolName
-    if ($existingDevkitTool) {
-        Write-Host "Uninstalling existing Tool..." -ForegroundColor DarkGray
-        dotnet tool uninstall -g $toolToolName
-    }
-
-    $toolToolStorePath = Join-Path $env:USERPROFILE ".dotnet\tools\.store\dynamicscrm.devkit.tool"
-    if (Test-Path $toolToolStorePath) {
-        Write-Host "Force cleaning tool store at $toolToolStorePath..." -ForegroundColor DarkGray
-        Remove-Item $toolToolStorePath -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    $toolShimPath = Join-Path $env:USERPROFILE ".dotnet\tools\devkit-tool.exe"
-    if (Test-Path $toolShimPath) {
-        Write-Host "Force cleaning shim at $toolShimPath..." -ForegroundColor DarkGray
-        Remove-Item $toolShimPath -Force -ErrorAction SilentlyContinue
-    }
-
-    $toolCachedPackage = Join-Path $env:USERPROFILE ".nuget\packages\dynamicscrm.devkit.tool\$Version"
-    if (Test-Path $toolCachedPackage) {
-        Write-Host "Removing cached package at $toolCachedPackage..." -ForegroundColor DarkGray
-        Remove-Item $toolCachedPackage -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    Write-Host "Installing new Tool version..." -ForegroundColor DarkGray
-    $toolInstallArgs = @(
-        "tool", "install",
-        "-g", $toolToolName,
-        "--add-source", $nupkgPath,
-        "--version", $Version
-    )
-    & dotnet $toolInstallArgs
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Install failed (exit code $LASTEXITCODE), trying update..." -ForegroundColor Yellow
-        $toolUpdateArgs = @(
-            "tool", "update",
-            "-g", $toolToolName,
-            "--add-source", $nupkgPath,
-            "--version", $Version
-        )
-        & dotnet $toolUpdateArgs
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Failed to install/update Tool. Exit code: $LASTEXITCODE"
-        } else {
-            Write-Host "Tool updated successfully!" -ForegroundColor Green
-        }
-    } else {
-        Write-Host "Tool installed successfully!" -ForegroundColor Green
-    }
-
     Write-Host "`nRelease completed successfully!" -ForegroundColor Green
 
     Write-Host "`nVerifying installation:" -ForegroundColor DarkGray
     Write-Host "--- devkit (CLI) ---" -ForegroundColor Cyan
     devkit --version
-    Write-Host "--- devkit-tool (Tool) ---" -ForegroundColor Cyan
-    devkit-tool --help
     Write-Host "`n--- Global Tools List ---" -ForegroundColor Cyan
     dotnet tool list -g
 }

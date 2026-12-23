@@ -20,7 +20,6 @@ Executable recipes live as agent skills under `.agents/skills/` — read the com
 | Task | Skill |
 |---|---|
 | Build analyzer (incl. analyzer dev rules) | `devkit-skill-build-analyzer` |
-| Build and install Tool | `devkit-skill-build-tool` |
 | Build VSIX | `devkit-skill-build-vsix` |
 | Full configured release | `devkit-skill-build-release` |
 | Timestamped release without tests/coverage (user-requested fast mode) | `devkit-skill-build-release-only` |
@@ -60,6 +59,7 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 | `webresource` | `TaskWebResource` |
 | `modelbuilder` | `TaskModelBuilder` |
 | `solution` | `TaskPacSolutionPackager` |
+| `tool` | `ToolDocCommand`, `ToolDocCodeCommand`, `ToolNUglifyCommand`, `ToolCoverageToXmlCommand`, `ToolSolutionLayerCommand` |
 | `mcp` | `McpServerHost` |
 
 Deprecated: `plugin`, `workflow`, `dataprovider` → `server`; `proxytype` → `modelbuilder`; `legacy-solution` → `solution`.
@@ -84,8 +84,8 @@ A separate AI handles live MCP testing for MCP fixes. Skip the release skill's l
 
 For a requested full release verification, read and follow these two skills in order:
 
-1. `devkit-skill-build-release`: wait for completion, verify installed CLI/Tool versions and all four Analyzer/CLI/Tool/VSIX artifacts under `Published/<version>/`, and confirm temporary build-date replacements are restored.
-2. `devkit-skill-code-coverage`: run `Run-Coverage.ps1` without `-Components` to build and test all five `*.UnitTests` projects: Cli, Tool, Vsix, Analyzers, and Vsix.2019. Allow roughly 5 minutes for coverage (an estimate, not a timeout); wait for completion. Report pass/fail per project, then measured line/branch/method coverage per assembly and HTML report locations. Report failures and any collected coverage; never infer success from the release build alone.
+1. `devkit-skill-build-release`: wait for completion, verify installed CLI version and all three Analyzer/CLI/VSIX artifacts under `Published/<version>/`, and confirm temporary build-date replacements are restored.
+2. `devkit-skill-code-coverage`: run `Run-Coverage.ps1` without `-Components` to build and test all four `*.UnitTests` projects: Cli, Vsix, Analyzers, and Vsix.2019. Allow roughly 5 minutes for coverage (an estimate, not a timeout); wait for completion. Report pass/fail per project, then measured line/branch/method coverage per assembly and HTML report locations. Report failures and any collected coverage; never infer success from the release build alone.
 
 When the user explicitly requests a release without test verification, follow `devkit-skill-build-release-only` instead: it runs the current-date release script (`Release-DynamicsCrm-DevKit-CurrentDate.ps1`) with output verification only and skips the coverage pass by user decision.
 
@@ -95,7 +95,6 @@ For component-scoped changes, use the checks below; a full release still require
 |---|---|
 | Analyzers | `dotnet build DynamicsCrm.DevKit.Analyzers/DynamicsCrm.DevKit.Analyzers.csproj --configuration Debug --no-incremental`, then the devkit-skill-build-analyzer skill (`Run-Analyzer-Coverage.ps1`) |
 | CLI | `dotnet build DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj`; run focused net10.0 tests |
-| Tool | the devkit-skill-build-tool skill (`Release.DynamicsCrm.DevKit.Tool.ps1`) when the installed tool must be refreshed |
 | VSIX | Build with Visual Studio MSBuild, not `dotnet build` |
 
 When CLI changes require refreshing the installed `devkit`, use the devkit-skill-build-release-cli skill (`Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release`). Release scripts restore date-replacement files in `finally`; still inspect the working tree afterward.
@@ -104,12 +103,12 @@ All test projects use MSTest and are named `DynamicsCrm.DevKit.<Component>.UnitT
 
 | Component | Test framework target / runner |
 |---|---|
-| `Cli`, `Tool` | net10.0 |
+| `Cli` | net10.0 |
 | `Vsix`, `Analyzers` | net48 |
 | `Vsix.2019` | net472, non-SDK; VS MSBuild + `vstest.console`, not `dotnet test` |
 
 - net10.0 suites run MethodLevel-parallel: mark shared-state classes `[DoNotParallelize]`. Preserve `WaitScalePercent` when adding slow metadata wait paths; tests set it to zero.
-- Coverage entry point: `.agents/skills/devkit-skill-shared/scripts/Run-Coverage.ps1` (all five suites, or a subset such as `-Components Cli,Tool`); follow the devkit-skill-code-coverage skill.
+- Coverage entry point: `.agents/skills/devkit-skill-shared/scripts/Run-Coverage.ps1` (all four suites, or a subset such as `-Components Cli,Vsix`); follow the devkit-skill-code-coverage skill.
 
 ## Conventions
 
