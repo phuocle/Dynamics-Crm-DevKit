@@ -1,21 +1,19 @@
-using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Metadata.Query;
 using Microsoft.Xrm.Sdk.Query;
-using Newtonsoft.Json.Linq;
-using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 
-namespace DynamicsCrm.DevKit.Tool.Tasks
+namespace DynamicsCrm.DevKit.Cli.Tasks.Tool
 {
-    internal class TaskSolutionLayer
+    internal static class TaskSolutionLayer
     {
         private enum SolutionComponentType
         {
@@ -93,51 +91,49 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             Dataflow = 418
         }
 
-        private static List<Tuple<int, string>> componentDefs;
-
-        [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
-        internal static void Run(string connectionString, string[] solutions, string outputFile)
-        {
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine("[cyan]Connecting to Dataverse...[/]");
-            var serviceClient = new ServiceClient(connectionString);
-            if (!serviceClient.IsReady)
-                throw new Exception($"Cannot connect to Dataverse: {serviceClient.LastError}");
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine("[green]Connected![/]");
-            Run((IOrganizationService)serviceClient, solutions, outputFile);
-        }
-
-        internal static void Run(IOrganizationService service, string[] solutions, string outputFile)
+        internal static string Run(IOrganizationService service, string[] solutions, string outputFile)
         {
             var stopwatch = Stopwatch.StartNew();
-            LoadComponentDefinitions(service);
+            var componentDefs = LoadComponentDefinitions(service);
             var result = new StringBuilder();
 
             foreach (var solutionName in solutions)
             {
-                result.Append(CheckSolution(service, solutionName));
-                if (outputFile != null)
+                result.Append(CheckSolution(service, solutionName, componentDefs));
+                if (!string.IsNullOrWhiteSpace(outputFile))
                 {
-                    File.WriteAllText(outputFile, result.ToString(), new UTF8Encoding(false));
+                    WriteReport(outputFile, result.ToString());
                 }
             }
 
             stopwatch.Stop();
             result.Append($"\r\nTake: {stopwatch.Elapsed.TotalMinutes:F2} minutes\r\n");
 
-            if (outputFile != null)
+            var finalText = result.ToString();
+            if (!string.IsNullOrWhiteSpace(outputFile))
             {
-                File.WriteAllText(outputFile, result.ToString(), new UTF8Encoding(false));
-                DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[green]Report saved to:[/] {Markup.Escape(outputFile)}");
+                WriteReport(outputFile, finalText);
+                SpectreLog.ActionWithLevel0("Report saved", outputFile);
             }
             else
             {
-                DynamicsCrm.DevKit.Tool.ToolConsole.WriteLine(result.ToString());
+                Console.WriteLine(finalText);
             }
+
+            return finalText;
         }
 
-        private static void LoadComponentDefinitions(IOrganizationService service)
+        private static void WriteReport(string outputFile, string content)
         {
-            componentDefs = new List<Tuple<int, string>>();
+            var dir = Path.GetDirectoryName(outputFile);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+            File.WriteAllText(outputFile, content, new UTF8Encoding(false));
+        }
+
+        private static List<Tuple<int, string>> LoadComponentDefinitions(IOrganizationService service)
+        {
+            var componentDefs = new List<Tuple<int, string>>();
 
             var allDefs = service.RetrieveMultiple(new QueryExpression("solutioncomponentdefinition")
             {
@@ -156,10 +152,12 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
 
             foreach (var o in options)
             {
-                componentDefs.Add(new Tuple<int, string>(o.Value.Value, o.Label?.UserLocalizedLabel?.Label ?? ""));
+                if (o.Value.HasValue)
+                    componentDefs.Add(new Tuple<int, string>(o.Value.Value, o.Label?.UserLocalizedLabel?.Label ?? ""));
             }
 
             componentDefs.Add(new Tuple<int, string>(80, "Model driven app"));
+            return componentDefs;
         }
 
         private static Guid GetSolutionId(IOrganizationService service, string solutionName)
@@ -173,7 +171,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
 
             var rows = service.RetrieveMultiple(query);
             if (rows.Entities.Count != 1)
-                throw new Exception($"Solution '{solutionName}' not found in this environment");
+                throw new InvalidOperationException($"Solution '{solutionName}' not found in this environment");
 
             return rows.Entities[0].Id;
         }
@@ -355,9 +353,9 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             return components;
         }
 
-        private static string CheckSolution(IOrganizationService service, string solutionName)
+        private static string CheckSolution(IOrganizationService service, string solutionName, List<Tuple<int, string>> componentDefs)
         {
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[cyan]Checking solution:[/] [yellow]{Markup.Escape(solutionName)}[/]");
+            SpectreLog.ActionWithLevel0("Checking solution", solutionName);
             var solutionId = GetSolutionId(service, solutionName);
             var components = LoadComponents(service, solutionId);
 
@@ -368,18 +366,18 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             foreach (var grp in grouped)
             {
                 if (grp.Key == null) continue;
-                
+
                 var def = componentDefs.FirstOrDefault(d => d.Item1 == grp.Key.Value);
                 if (def == null) continue;
 
                 var entities = grp.ToList();
                 result.Append($"\t{def.Item2} ({entities.Count})\r\n");
-                DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"  [dim]Checking:[/] {Markup.Escape(def.Item2)} ({entities.Count})");
-                
+                SpectreLog.ActionWithLevel1("Checking", $"{def.Item2} ({entities.Count})");
+
                 result.Append(CheckActiveLayers(service, entities));
                 result.Append("\r\n");
             }
-            DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[green]Done:[/] [yellow]{Markup.Escape(solutionName)}[/]");
+            SpectreLog.ActionWithLevel0("Done", solutionName);
             return result.ToString();
         }
 
@@ -400,17 +398,10 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             {
                 var entity = entities[i];
                 var componentTypeValue = entity.GetAttributeValue<OptionSetValue>("componenttype").Value;
-                
-                string componentApiName;
-                if (Enum.IsDefined(typeof(SolutionComponentType), componentTypeValue))
-                {
-                    var componentTypeEnum = (SolutionComponentType)componentTypeValue;
-                    componentApiName = GetSolutionComponentName(componentTypeEnum.ToString());
-                }
-                else
-                {
-                    componentApiName = GetSolutionComponentName(componentTypeValue.ToString());
-                }
+
+                string componentApiName = Enum.IsDefined(typeof(SolutionComponentType), componentTypeValue)
+                    ? GetSolutionComponentName(((SolutionComponentType)componentTypeValue).ToString())
+                    : GetSolutionComponentName(componentTypeValue.ToString());
 
                 var req = new RetrieveMultipleRequest
                 {
@@ -452,7 +443,7 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
             {
                 if (response.Fault != null)
                 {
-                    DynamicsCrm.DevKit.Tool.ToolConsole.MarkupLine($"[red]Fault:[/] {response.Fault.Message}");
+                    SpectreLog.ActionWarning($"Fault: {response.Fault.Message}");
                     continue;
                 }
 
@@ -463,29 +454,24 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                 {
                     var componentTypeValue = (int)bulk.Requests[response.RequestIndex].Parameters["tag"];
                     var componentType = (SolutionComponentType)componentTypeValue;
+                    var componentJson = found.GetAttributeValue<string>("msdyn_componentjson");
 
                     if (componentType == SolutionComponentType.Attribute)
                     {
-                        var json = JObject.Parse(found.GetAttributeValue<string>("msdyn_componentjson"));
-                        var entityIdStr = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "entityid")).Value<string>("Value");
-                        if (Guid.TryParse(entityIdStr, out Guid entityId))
-                        {
-                            if (!entityIds.Contains(entityId))
-                                entityIds.Add(entityId);
-                        }
+                        var entityIdStr = TryReadComponentJsonAttribute(componentJson, "entityid");
+                        if (Guid.TryParse(entityIdStr, out var entityId) && !entityIds.Contains(entityId))
+                            entityIds.Add(entityId);
                     }
                     else if (componentType == SolutionComponentType.Saved_Query)
                     {
-                        var json = JObject.Parse(found.GetAttributeValue<string>("msdyn_componentjson"));
-                        var returnedtypecode = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "returnedtypecode")).Value<string>("Value");
+                        var returnedtypecode = TryReadComponentJsonAttribute(componentJson, "returnedtypecode");
                         var msdyn_name = found.GetAttributeValue<string>("msdyn_name")?.Trim();
                         var msdyn_componentid = found.GetAttributeValue<Guid>("msdyn_componentid");
                         result.Append($"\t\t[{returnedtypecode}].[{msdyn_name}] - [{msdyn_componentid}]\r\n");
                     }
                     else if (componentType == SolutionComponentType.Saved_Query_Visualization)
                     {
-                        var json = JObject.Parse(found.GetAttributeValue<string>("msdyn_componentjson"));
-                        var primaryentitytypecode = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "primaryentitytypecode")).Value<string>("Value");
+                        var primaryentitytypecode = TryReadComponentJsonAttribute(componentJson, "primaryentitytypecode");
                         var msdyn_name = found.GetAttributeValue<string>("msdyn_name")?.Trim();
                         var msdyn_componentid = found.GetAttributeValue<Guid>("msdyn_componentid");
                         result.Append($"\t\t[{primaryentitytypecode}].[{msdyn_name}] - [{msdyn_componentid}]\r\n");
@@ -494,19 +480,11 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
                     {
                         var msdyn_name = found.GetAttributeValue<string>("msdyn_name")?.Trim();
                         var msdyn_componentid = found.GetAttributeValue<Guid>("msdyn_componentid");
-                        try
-                        {
-                            var json = JObject.Parse(found.GetAttributeValue<string>("msdyn_componentjson"));
-                            var objecttypecode = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "objecttypecode")).Value<string>("Value");
-                            if (!string.IsNullOrEmpty(objecttypecode))
-                                result.Append($"\t\t[{objecttypecode}].[{msdyn_name}] - [{msdyn_componentid}]\r\n");
-                            else
-                                result.Append($"\t\t[{msdyn_name}] - [{msdyn_componentid}]\r\n");
-                        }
-                        catch
-                        {
+                        var objecttypecode = TryReadComponentJsonAttribute(componentJson, "objecttypecode");
+                        if (!string.IsNullOrEmpty(objecttypecode))
+                            result.Append($"\t\t[{objecttypecode}].[{msdyn_name}] - [{msdyn_componentid}]\r\n");
+                        else
                             result.Append($"\t\t[{msdyn_name}] - [{msdyn_componentid}]\r\n");
-                        }
                     }
                 }
             }
@@ -526,39 +504,53 @@ namespace DynamicsCrm.DevKit.Tool.Tasks
 
                 foreach (var response in bulkResponse.Responses)
                 {
-                    if (response.Fault != null)
-                    {
-                        continue;
-                    }
+                    if (response.Fault != null) continue;
 
                     var entities = ((RetrieveMultipleResponse)response.Response).EntityCollection.Entities;
                     var found = entities.FirstOrDefault(x => x.GetAttributeValue<string>("msdyn_solutionname") == "Active");
+                    if (found == null) continue;
 
-                    if (found != null)
+                    var componentTypeValue = (int)bulk.Requests[response.RequestIndex].Parameters["tag"];
+                    if ((SolutionComponentType)componentTypeValue != SolutionComponentType.Attribute) continue;
+
+                    var componentJson = found.GetAttributeValue<string>("msdyn_componentjson");
+                    var entityIdStr = TryReadComponentJsonAttribute(componentJson, "entityid");
+                    if (Guid.TryParse(entityIdStr, out var entityId))
                     {
-                        var componentTypeValue = (int)bulk.Requests[response.RequestIndex].Parameters["tag"];
-                        var componentType = (SolutionComponentType)componentTypeValue;
-
-                        if (componentType == SolutionComponentType.Attribute)
+                        var emd = emds.FirstOrDefault(x => x.MetadataId == entityId);
+                        if (emd != null)
                         {
-                            var json = JObject.Parse(found.GetAttributeValue<string>("msdyn_componentjson"));
-                            var entityIdStr = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "entityid")).Value<string>("Value");
-                            if (Guid.TryParse(entityIdStr, out Guid entityId))
-                            {
-                                var emd = emds.FirstOrDefault(x => x.MetadataId == entityId);
-                                if (emd != null)
-                                {
-                                    var logicalname = ((JObject)((JArray)json["Attributes"]).First(o => ((JObject)o).Value<string>("Key") == "logicalname")).Value<string>("Value");
-                                    var msdyn_componentid = found.GetAttributeValue<Guid>("msdyn_componentid");
-                                    result.Append($"\t\t[{emd.LogicalName}].[{logicalname}] - [{msdyn_componentid}]\r\n");
-                                }
-                            }
+                            var logicalname = TryReadComponentJsonAttribute(componentJson, "logicalname");
+                            var msdyn_componentid = found.GetAttributeValue<Guid>("msdyn_componentid");
+                            result.Append($"\t\t[{emd.LogicalName}].[{logicalname}] - [{msdyn_componentid}]\r\n");
                         }
                     }
                 }
             }
 
             return result.ToString();
+        }
+
+        private static string TryReadComponentJsonAttribute(string componentJson, string key)
+        {
+            if (string.IsNullOrWhiteSpace(componentJson)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(componentJson);
+                if (!doc.RootElement.TryGetProperty("Attributes", out var attrs) || attrs.ValueKind != JsonValueKind.Array)
+                    return null;
+                foreach (var item in attrs.EnumerateArray())
+                {
+                    if (item.TryGetProperty("Key", out var k) &&
+                        string.Equals(k.GetString(), key, StringComparison.OrdinalIgnoreCase) &&
+                        item.TryGetProperty("Value", out var v))
+                    {
+                        return v.ValueKind == JsonValueKind.String ? v.GetString() : v.ToString();
+                    }
+                }
+            }
+            catch { }
+            return null;
         }
 
         private static string GetSolutionComponentName(string value)

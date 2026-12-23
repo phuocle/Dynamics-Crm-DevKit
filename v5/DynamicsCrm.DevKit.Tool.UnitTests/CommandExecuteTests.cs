@@ -24,17 +24,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         }
     }
 
-    internal class SolutionLayerCommandHarness : SolutionLayerCommand
-    {
-        public bool StubCore;
-        public int Invoke(SolutionLayerSettings settings) => Execute(CommandContextFactory.Create(), settings, default);
-        internal override void RunTaskCore(SolutionLayerSettings settings)
-        {
-            if (StubCore) return;
-            base.RunTaskCore(settings);
-        }
-    }
-
     [TestClass]
     public class CommandExecuteTests
     {
@@ -85,20 +74,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
             {
                 Connection = "bogus", Solution = "s", EntityDisplayName = "e", EntityType = "UserOwned"
             }));
-        }
-
-        [TestMethod]
-        public void SolutionLayerCommand_StubCore_Returns0()
-        {
-            var harness = new SolutionLayerCommandHarness { StubCore = true };
-            Assert.AreEqual(0, harness.Invoke(new SolutionLayerSettings { Connection = "c", Solutions = " a , b " }));
-        }
-
-        [TestMethod]
-        public void SolutionLayerCommand_BadConnection_Returns1()
-        {
-            var harness = new SolutionLayerCommandHarness();
-            Assert.AreEqual(1, harness.Invoke(new SolutionLayerSettings { Connection = "bogus", Solutions = "a" }));
         }
     }
 }

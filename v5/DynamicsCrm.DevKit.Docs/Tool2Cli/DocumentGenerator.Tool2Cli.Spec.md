@@ -218,10 +218,10 @@ Create tests under `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/`:
 
 ## 8. Phase 2 Completed & Phase 3 Proposal (Awaiting aP Approval)
 
-- [x] **Phase 2 Completed (commit `51a812f35`):**
-  - Moved `nuglify` → `devkit tool nuglify` and `coveragetoxml` → `devkit tool coverage-to-xml` into `DynamicsCrm.DevKit.Cli` (`NUglify 1.23.6`), removed from `DynamicsCrm.DevKit.Tool`.
-  - Audited and retired `solutionlayer` (already covered by MCP `HealthCheckInspector` / `SolutionLayerInspector` / `ActiveLayerRemoval`), `decrypt` (CLI auto-decrypts secrets), and `createentity` (superseded by MCP `manage_schema`).
-  - Verified `Cli.UnitTests` (`14/14` passed), `Tool.UnitTests` (`176/176` passed), CLI Release build/install (`0 warnings, 0 errors`, `Const.cs` restored), and `devkit tool --help` (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`).
+- [x] **Phase 2 Completed:**
+  - Moved `nuglify` → `devkit tool nuglify` (`NUglify 1.23.6`), `coveragetoxml` → `devkit tool coverage-to-xml`, and `solutionlayer` → `devkit tool solution-layer` (`DevKitCommand<T>` + `System.Text.Json`, expanding Include-All entities & batching 200 requests/call) into `DynamicsCrm.DevKit.Cli`, removed from `DynamicsCrm.DevKit.Tool`.
+  - Retired `decrypt` (CLI auto-decrypts secrets) and `createentity` (superseded by MCP `manage_schema`).
+  - Verified `Cli.UnitTests` (`17/17` passed), `Tool.UnitTests` (`164/164` passed), CLI Release build/install (`0 warnings, 0 errors`, `Const.cs` restored), and `devkit tool --help` (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`).
 - [ ] **Phase 3 — Sunset `DynamicsCrm.DevKit.Tool` (awaiting aP approval):**
   - Remove `DynamicsCrm.DevKit.Tool` and `DynamicsCrm.DevKit.Tool.UnitTests` projects from solution, remove `Release.DynamicsCrm.DevKit.Tool.ps1` / `devkit-skill-build-tool`, and update `AGENTS.md`, `DevKit.ReleaseConfig.json`, `Run-Coverage.ps1`, and release skills to the 3 remaining components (Analyzer, CLI, VSIX).
 

@@ -213,10 +213,10 @@
           <td>Thay thế bởi MCP <code>manage_schema(resource='table')</code> + <code>column</code>/<code>form</code>.</td>
         </tr>
         <tr>
-          <td><em>(Retired)</em></td>
+          <td><code>devkit tool solution-layer</code></td>
           <td><code>solutionlayer</code></td>
-          <td><span class="pill-del">Retired (đã có MCP)</span></td>
-          <td>Thay thế bởi MCP <code>inspect_diagnostics(health_check: active_layers)</code>, <code>inspect_metadata(solution_layers)</code>, và <code>ActiveLayerRemoval</code>.</td>
+          <td><span class="pill-add">✅ Phase 2 DONE</span></td>
+          <td>Audit full unmanaged Active layers trên nhiều solutions cùng lúc (bung cả Include-All entities, batch 200 requests, parse <code>msdyn_componentjson</code>). Flags: <code>--solutions</code>, <code>-o/--out</code> + chuẩn auth CLI.</td>
         </tr>
       </tbody>
     </table>
@@ -361,11 +361,11 @@ ELSE
 
     <h2>7. Kết quả Phase 2 &amp; Đề xuất Phase 3 (Sunset <code>DynamicsCrm.DevKit.Tool</code>)</h2>
     <div class="card highlight" style="margin-bottom: 18px;">
-      <h3>Phase 2 Completed (Commit <code>51a812f35</code>)</h3>
+      <h3>Phase 2 Completed (<code>nuglify</code>, <code>coverage-to-xml</code>, <code>solution-layer</code>)</h3>
       <ul>
-        <li>Đã chuyển <code>nuglify</code> → <code>devkit tool nuglify</code> và <code>coveragetoxml</code> → <code>devkit tool coverage-to-xml</code> sang <code>DynamicsCrm.DevKit.Cli</code>, gỡ khỏi <code>DynamicsCrm.DevKit.Tool</code>.</li>
-        <li><strong>Kiểm chứng:</strong> <code>Cli.UnitTests</code> (<code>ToolCommands</code>: <code>14 / 14</code> passed), <code>Tool.UnitTests</code> (<code>176 / 176</code> passed), CLI Release build <code>0 Warning(s), 0 Error(s)</code>, đã verify <code>devkit tool --help</code> đủ 4 subcommand (<code>doc</code>, <code>doc-code</code>, <code>nuglify</code>, <code>coverage-to-xml</code>).</li>
-        <li>Đã xác nhận 3 lệnh còn lại trong <code>devkit-tool</code> (<code>solutionlayer</code>, <code>decrypt</code>, <code>createentity</code>) đều đã được MCP/CLI thay thế hoàn toàn → <strong>Retire</strong>.</li>
+        <li>Đã chuyển <code>nuglify</code> → <code>devkit tool nuglify</code>, <code>coveragetoxml</code> → <code>devkit tool coverage-to-xml</code>, và <code>solutionlayer</code> → <code>devkit tool solution-layer</code> (kế thừa <code>DevKitCommand&lt;T&gt;</code> + <code>System.Text.Json</code>) sang <code>DynamicsCrm.DevKit.Cli</code>, gỡ khỏi <code>DynamicsCrm.DevKit.Tool</code>.</li>
+        <li><strong>Kiểm chứng:</strong> <code>Cli.UnitTests</code> (<code>ToolCommands</code>: <code>17 / 17</code> passed), <code>Tool.UnitTests</code> (<code>164 / 164</code> passed), CLI Release build <code>0 Warning(s), 0 Error(s)</code>, đã verify <code>devkit tool --help</code> đủ 5 subcommand (<code>doc</code>, <code>doc-code</code>, <code>nuglify</code>, <code>coverage-to-xml</code>, <code>solution-layer</code>).</li>
+        <li>Chỉ còn 2 lệnh cũ trong <code>devkit-tool</code> (<code>decrypt</code>, <code>createentity</code>) đã chốt <strong>Retire</strong>.</li>
       </ul>
     </div>
     <table>

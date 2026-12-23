@@ -53,7 +53,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
         {
             Environment.SetEnvironmentVariable(ProjectEnvironment.AuthType, "ClientSecret");
             Environment.SetEnvironmentVariable(ProjectEnvironment.Url, "https://org.crm.dynamics.com");
-            Assert.IsFalse(new SolutionLayerSettings { Solutions = "c" }.Validate().Successful);
+            Assert.IsFalse(new CreateEntitySettings { Solution = "s", EntityDisplayName = "e", EntityType = "UserOwned" }.Validate().Successful);
         }
 
         [TestMethod]
@@ -72,7 +72,7 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                 });
                 Directory.SetCurrentDirectory(directory);
 
-                Assert.IsTrue(new SolutionLayerSettings { Solutions = "c" }.Validate().Successful);
+                Assert.IsTrue(new CreateEntitySettings { Solution = "s", EntityDisplayName = "e", EntityType = "UserOwned" }.Validate().Successful);
             }
             finally
             {
@@ -92,21 +92,6 @@ namespace DynamicsCrm.DevKit.Tool.UnitTests
                 "--type must be one of: UserOwned, OrganizationOwned, Activity, Elastic_UserOwned, Elastic_OrganizationOwned",
                 new CreateEntitySettings { Connection = "a", Solution = "b", EntityDisplayName = "c", EntityType = "Bogus" }.Validate().Message);
             Assert.IsTrue(new CreateEntitySettings { Connection = "a", Solution = "b", EntityDisplayName = "c", EntityType = "Activity" }.Validate().Successful);
-        }
-
-        [TestMethod]
-        public void SolutionLayerSettings_AllRequired()
-        {
-            Assert.AreEqual("--conn is required", new SolutionLayerSettings().Validate().Message);
-            Assert.AreEqual("--solutions is required", new SolutionLayerSettings { Connection = "a" }.Validate().Message);
-            Assert.IsTrue(new SolutionLayerSettings { Connection = "a", Solutions = "b" }.Validate().Successful);
-        }
-
-        [TestMethod]
-        public void SolutionLayer_Settings_Optional_Properties_ReadBack()
-        {
-            var solutionSettings = new SolutionLayerSettings { Output = "out.md" };
-            Assert.AreEqual("out.md", solutionSettings.Output);
         }
     }
 }

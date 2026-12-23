@@ -196,7 +196,7 @@ namespace DynamicsCrm.DevKit.Cli
 
                     config.AddBranch("tool", tool =>
                     {
-                        tool.SetDescription("Utility tools (documentation, minification, coverage conversion)");
+                        tool.SetDescription("Utility tools (documentation, minification, coverage conversion, solution layer audit)");
                         tool.AddCommand<ToolDocCommand>("doc")
                             .WithDescription("Generate Dataverse solution & entity documentation in Markdown (ERD, Global OptionSets, Business Rule/Calculated/Rollup/Power Fx DSL)")
                             .WithExample(new[] { "tool", "doc", "--solution", "MySolution", "--out", "./docs" })
@@ -211,6 +211,10 @@ namespace DynamicsCrm.DevKit.Cli
                         tool.AddCommand<ToolCoverageToXmlCommand>("coverage-to-xml")
                             .WithDescription("Convert a Visual Studio .coverage file to XML via dotnet-coverage")
                             .WithExample(new[] { "tool", "coverage-to-xml", "--coverage", "file.coverage", "--xml", "output.xml" });
+                        tool.AddCommand<ToolSolutionLayerCommand>("solution-layer")
+                            .WithDescription("Audit unmanaged Active solution layers across one or more Dataverse solutions (expands Include-All entities)")
+                            .WithExample(new[] { "tool", "solution-layer", "--solutions", "Core,Client" })
+                            .WithExample(new[] { "tool", "solution-layer", "--solutions", "Core,Client", "--out", "./report.txt" });
                     });
 
                     var mcp = config.AddCommand<McpCommand>("mcp");
