@@ -657,15 +657,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-363">363</a></span>
           </td>
         </tr>
-        <tr id="provider" data-status="part" data-via="mcp cli vsix" data-vsix="code">
-          <th scope="row">Danh mục và triển khai provider cho bảng ảo<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>manage_schema</code> tạo bảng ảo với <code>data_provider_id</code>, <code>external_name</code> và <code>external_collection_name</code> bắt buộc. Nhận thêm <code>data_source_id</code>. Có <code>virtual_events</code>.</td>
+        <tr id="provider" class="task-done" data-status="ok" data-via="mcp cli vsix" data-vsix="code">
+          <th scope="row">Danh mục và triển khai provider cho bảng ảo<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>manage_schema</code> tạo bảng ảo với <code>data_provider_id</code>, <code>external_name</code>, <code>external_collection_name</code>, <code>data_source_id</code> và <code>virtual_events</code>. <code>inspect_metadata(resource='virtual_providers')</code> bổ sung danh mục chỉ đọc <code>list_providers</code>, <code>list_sources</code> và <code>detail</code>.</td>
           <td data-label="CLI"><code>devkit server --type datasources</code> tạo bảng nguồn dữ liệu. <code>--type dataproviders</code> đăng ký hoặc cập nhật các handler cho nguồn đã có. <code>new-item --type DataProvider</code> tạo khung mã.</td>
           <td data-label="VSIX"><span class="kind">Sinh mã và script</span>Wizard DataProvider liệt kê bảng nguồn đã có. Sinh 5 handler mặc định, hoặc 10 khi chọn All Events. BatFile cấp script tạo nguồn qua CLI.</td>
-          <td data-label="Phạm vi">CLI kiểm tra các message mà tổ chức cho phép ghi. Wizard VSIX và CLI <code>new-item</code> cho chọn nguồn. Thiếu danh sách độc lập <code>entitydataprovider</code> và <code>entitydatasource</code> kèm chi tiết liên kết.
+          <td data-label="Phạm vi">Đã bổ sung <code>VirtualProviderInspector.cs</code> (chỉ đọc, 0 writes) liệt kê <code>entitydataprovider</code>, <code>entitydatasource</code>, bản ghi nguồn thực tế và bảng ảo liên quan; tách rõ <code>providerId</code>, <code>dataSourceTableLogicalName</code>/<code>MetadataId</code>, <code>dataSourceRecordId</code> và <code>pluginHandlers</code>; không bao giờ để lộ chuỗi kết nối hay bí mật, hỗ trợ phân trang và xử lý thiếu quyền.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Metadata/VirtualProviderInspector.cs" target="_blank" rel="noopener">VirtualProviderInspector.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectMetadataTool.cs" target="_blank" rel="noopener">InspectMetadataTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskDataSource.cs" target="_blank" rel="noopener">TaskDataSource.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs" target="_blank" rel="noopener">TaskServer.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageTableTool.cs" target="_blank" rel="noopener">ManageTableTool.cs</a>
@@ -681,11 +683,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-256">256</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="provider" data-mode="R" data-test-filter="FullyQualifiedName~TaskServerDataProviderCoverageTests|FullyQualifiedName~GetTablesVirtualElasticAndPromptTests|FullyQualifiedName~MetadataToolValidationTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="provider" data-mode="R" data-test-filter="FullyQualifiedName~TaskServerDataProviderCoverageTests|FullyQualifiedName~GetTablesVirtualElasticAndPromptTests|FullyQualifiedName~MetadataToolValidationTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-PROVIDER-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PROVIDER-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PROVIDER-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / virtual_providers</dd>
@@ -800,12 +802,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col" class="cli">Qua CLI</th><th scope="col" class="vsix">Qua VSIX</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="reports" data-status="part" data-via="mcp cli vsix" data-doc="true" data-vsix="live">
-          <th scope="row">Triển khai SSRS và quản lý danh mục<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>report</code> tạo file RDL và sửa dataset cục bộ. Có list, detail, download, update, delete, undo trên Dataverse. <code>create</code> chỉ tạo file.</td>
+        <tr id="reports" class="task-done" data-status="ok" data-via="mcp cli vsix" data-doc="true" data-vsix="live">
+          <th scope="row">Triển khai SSRS và quản lý danh mục<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>report</code> tạo file RDL và sửa dataset cục bộ. Có list, detail (kèm <code>categories</code>/<code>categoryCodes</code>), download, update (hỗ trợ diff <code>categories</code>/<code>category_codes</code> và <code>solution_name</code> cho report tổ chức), delete, undo trên Dataverse.</td>
           <td data-label="CLI"><code>devkit report --type upload --create --file …</code> tạo báo cáo unmanaged trên Dataverse. Có download, dataset và upload bản sửa. <code>--solution</code> dùng khi tạo hoặc với <code>--reportid</code>. Khi chạy <code>devkit tool doc</code>, <code>ReportsAndDashboards.md</code> liệt kê tên, tên file, loại và mô tả báo cáo.</td>
           <td data-label="VSIX"><span class="kind">Ghi lên Dataverse</span>Wizard Report tạo RDL từ metadata. <code>Deploy New Report</code> kiểm tra trùng tên và ngôn ngữ, tạo báo cáo tổ chức rồi thêm vào solution. <code>Deploy Report</code> cập nhật nội dung báo cáo unmanaged khi có thay đổi.</td>
-          <td data-label="Phạm vi">VSIX 2019 chỉ có <code>Upload Dynamics 365 Report</code> để cập nhật báo cáo đã có. CLI còn hỗ trợ <code>--visibility</code>, <code>--entities</code>, <code>--parent</code>. MCP đọc hoặc phục hồi category khi undo xóa. Nhánh <code>update</code> không truyền <code>solution_name</code> và chưa có tham số sửa <code>reportcategory</code>. CLI và VSIX đã giải quyết bước tạo.
+          <td data-label="Phạm vi">Đã bổ sung sửa trực tiếp <code>reportcategory</code> theo diff <code>categorycode</code> (không chạm RDL, visibility hay parent) và <code>solution_name</code> trên <code>update</code> (<code>ComponentType=31</code>, kiểm tra cặp <code>objectid</code>+<code>solutionid</code>, chặn báo cáo cá nhân &amp; solution managed, báo <code>partial</code> khi update thành công nhưng thêm solution thất bại). Giữ tạo report trên Dataverse qua CLI/VSIX (<code>L417.1</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -813,6 +815,7 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAssetsTool.cs" target="_blank" rel="noopener">ManageAssetsTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageReportTool.cs" target="_blank" rel="noopener">ManageReportTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Report/ReportCategoryAndSolutionHelper.cs" target="_blank" rel="noopener">ReportCategoryAndSolutionHelper.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Commands/ReportCommand.cs" target="_blank" rel="noopener">ReportCommand.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskUploadReport.cs" target="_blank" rel="noopener">TaskUploadReport.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/TaskUploadReportCreateCoverageTests.cs" target="_blank" rel="noopener">TaskUploadReportCreateCoverageTests.cs</a>
@@ -827,11 +830,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-417">417</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="reports" data-mode="V" data-test-filter="FullyQualifiedName~TaskUploadReportCreateCoverageTests|FullyQualifiedName~ManageReportToolTests|FullyQualifiedName~ManageReportGapWave2CoverageTests|FullyQualifiedName~ReportCategorizationTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="reports" data-mode="V" data-test-filter="FullyQualifiedName~TaskUploadReportCreateCoverageTests|FullyQualifiedName~ManageReportToolTests|FullyQualifiedName~ManageReportGapWave2CoverageTests|FullyQualifiedName~ReportCategorizationTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-REPORTS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-REPORTS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-REPORTS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_assets / report</dd>
@@ -944,27 +947,29 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="templates" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Mẫu Word và Excel<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>document_template</code> hỗ trợ <code>organization</code> và <code>personal</code>. Có list, detail, download, inspect, generate, validate, tạo và sửa trên Dataverse, delete, undo.</td>
+        <tr id="templates" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Mẫu Word và Excel<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>document_template</code> hỗ trợ <code>organization</code> và <code>personal</code>. Có list, detail, download, inspect, generate, validate, create, update, delete, undo, <code>activate</code>, <code>deactivate</code> (PATCH Boolean <code>status</code> giữ nguyên binary) và <code>share</code>/<code>unshare</code> (chỉ mẫu <code>personal</code>).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Cần <code>payload.scope</code>. Không nhận <code>solution_name</code>. Chưa có thao tác bật, tắt hoặc chia sẻ mẫu cá nhân riêng. Cần kiểm tra mẫu nào có thể đưa vào solution trước khi thêm khóa này.
+          <td data-label="Phạm vi">Đã bổ sung <code>activate</code>/<code>deactivate</code> (<code>status=false</code> Activated, <code>status=true</code> Draft, đối chiếu SHA-256 content) và <code>share</code>/<code>unshare</code> cho <code>personaldocumenttemplate</code> (<code>GrantAccess</code>/<code>ModifyAccess</code>/<code>RevokeAccess</code> + đọc lại quyền trực tiếp &amp; hiệu lực). Giữ chặn ghi <code>solution_name</code> cho cả mẫu cá nhân và tổ chức (<code>L423.1</code> — thiếu mã solution component chuẩn, 0 writes).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/DocumentTemplate/DocumentTemplateRequest.cs" target="_blank" rel="noopener">DocumentTemplateRequest.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/DocumentTemplate/DocumentTemplateStore.cs" target="_blank" rel="noopener">DocumentTemplateStore.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/DocumentTemplate/DocumentTemplateWorker.cs" target="_blank" rel="noopener">DocumentTemplateWorker.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAssetsTool.cs" target="_blank" rel="noopener">ManageAssetsTool.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-423">423</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="templates" data-mode="W" data-test-filter="FullyQualifiedName~ManageDocumentTemplateTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="templates" data-mode="W" data-test-filter="FullyQualifiedName~ManageDocumentTemplateTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-TEMPLATES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TEMPLATES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TEMPLATES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_assets / document_template</dd>
@@ -2205,11 +2210,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="metadata" data-status="part" data-via="mcp cli" data-vsix="">
-          <th scope="row">Chi tiết lớp solution và metadata<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>inspect_metadata</code> có tables, solution_components, component_layers, dependencies, custom_controls, pages, impact và env_diff. <code>env_diff</code> đối chiếu cả trạng thái bắt buộc, gợi ý, URL và cấu hình kiểm tra đầu vào của biến môi trường.</td>
+        <tr id="metadata" class="task-done" data-status="ok" data-via="mcp cli" data-vsix="">
+          <th scope="row">Chi tiết lớp solution và metadata<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>inspect_metadata</code> có <code>tables</code> (trả <code>entitySetName</code> và <code>metadataId</code> trong detail), <code>solution_components</code>, <code>component_layers</code> (tùy chọn opt-in <code>include_changes</code>/<code>include_component_json</code>/<code>max_json_chars</code> đọc <code>msdyn_changes</code> và <code>msdyn_componentjson</code> chỉ đọc), <code>dependencies</code>, <code>custom_controls</code>, <code>pages</code>, <code>impact</code>, <code>env_diff</code> và <code>virtual_providers</code>.</td>
           <td data-label="CLI"><code>devkit tool solution-layer</code> lọc lớp Active cho nhiều thành phần của các solution, không gỡ lớp.</td>
-          <td data-label="Phạm vi">Xem lớp Active và phụ thuộc trước thay đổi. <code>env_diff</code> cần hai môi trường cấu hình trong <code>.env</code>. <code>component_layers</code> chưa xuất trọn <code>msdyn_changes</code> và <code>msdyn_componentjson</code>. Có đọc nội bộ hai trường khi gỡ lớp Active. Luồng phân giải tên dùng <code>MetadataId</code> nội bộ. Chưa thấy gán <code>EntitySetName</code> hoặc ID bảng trong đối tượng detail, cũng chưa trả đủ nhãn từng LCID.
+          <td data-label="Phạm vi">Đã bổ sung đầy đủ <code>L255.2</code> (<code>entitySetName</code> &amp; <code>metadataId</code> trong <code>TableDetailEntry</code>) và <code>L256.2</code> (đọc <code>msdyn_changes</code> &amp; <code>msdyn_componentjson</code> trực tiếp trên từng lớp chỉ đọc, phân biệt <code>missing</code>/<code>empty</code>/<code>valid</code>/<code>malformed</code>/<code>truncated</code>, che trường nhạy cảm, không gọi <code>remove_active_layer</code>). Nhãn đa ngôn ngữ LCID thuộc <code>DEVKIT-TRANSLATIONS-001</code>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2228,11 +2233,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-255">255</a> · <a href="#old-256">256</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="metadata" data-mode="R" data-test-filter="FullyQualifiedName~ActiveLayerRemovalTests|FullyQualifiedName~GetTablesToolTests|FullyQualifiedName~GetSolutionComponentsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests|FullyQualifiedName~ToolSolutionLayerTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="metadata" data-mode="R" data-test-filter="FullyQualifiedName~ActiveLayerRemovalTests|FullyQualifiedName~GetTablesToolTests|FullyQualifiedName~GetSolutionComponentsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests|FullyQualifiedName~ToolSolutionLayerTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-METADATA-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-METADATA-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-METADATA-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / component_layers, tables</dd>
