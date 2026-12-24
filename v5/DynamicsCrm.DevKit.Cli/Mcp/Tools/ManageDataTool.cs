@@ -65,9 +65,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'bulk': upsert (default, GUID/alternate key, max 5000) | update_only | set_state | assign | associate | disassociate | delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple) | delete_job/async_delete | delete_job_status | count | schedule_delete | list_schedules | cancel_schedule | transaction (bounded atomic, excludes Elastic/Virtual/protected).\n" +
             "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
             "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
+            "- 'duplicates': retrieve (single record RetrieveDuplicates) | bulk_detect (BulkDetectDuplicates job) | results (paged duplicaterecord pairs; never merges/deletes source records)\n" +
             "- 'demo': generate (default)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_share; record_extended; field_formats; bulk_upsert; bulk_batch; bulk_delete; bulk_delete_job; bulk_schedule_transaction; file delete and undo=file_backup")]
+            "- docs://data_operations_guide | sections: record_share; record_extended; field_formats; bulk_upsert; bulk_batch; bulk_delete; bulk_delete_job; bulk_schedule_transaction; duplicates; file delete and undo=file_backup")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -80,11 +81,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'demo'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'duplicates', 'demo'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("record" or "bulk" or "file" or "deleted" or "demo"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'demo'."));
+            if (normalizedResource is not ("record" or "bulk" or "file" or "deleted" or "duplicates" or "demo"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'record', 'bulk', 'file', 'deleted', 'duplicates', 'demo'."));
 
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var p = McpPayload.From(payload);
@@ -120,6 +121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "file" when normalizedAction == "undo" => ["backup_path"],
                 "file" => FileKeys,
                 "deleted" => DeletedKeys,
+                "duplicates" => DuplicateDetectionOperations.PayloadKeys,
                 _ => DemoKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_data({normalizedResource})", "docs://data_operations_guide",
@@ -328,6 +330,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetString("turn"),
                             p.GetInt("retention_days", 30),
                             p.GetString("name_prefix", "[RESTORE] "),
+                            cancellationToken).ConfigureAwait(false),
+
+                        "duplicates" => await DuplicateDetectionOperations.RunAsync(
+                            conn,
+                            action ?? "",
+                            entity_name,
+                            record_id,
+                            p,
                             cancellationToken).ConfigureAwait(false),
 
                         _ => await new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName }.generate_demo_data(

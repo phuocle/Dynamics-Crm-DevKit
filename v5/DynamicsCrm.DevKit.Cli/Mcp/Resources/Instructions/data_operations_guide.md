@@ -308,3 +308,15 @@ Use the `filter` parameter to pass an OData filter to the search request:
 - statecode eq 0 -- active records only
 - createdon gt 2024-01-01 -- created after date
 - Operators: eq, ne, gt, ge, lt, le, and, or, not
+
+## `duplicates` — manage_data(resource='duplicates')
+
+```json
+{"resource":"duplicates","action":"retrieve","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111"}
+{"resource":"duplicates","action":"bulk_detect","entity_name":"account","payload":{"job_name":"Detect Account Duplicates"}}
+{"resource":"duplicates","action":"results","record_id":"22222222-2222-2222-2222-222222222222","payload":{"max_records":50}}
+```
+
+- **`retrieve`**: Runs `RetrieveDuplicatesRequest` for one record (by `record_id` or `payload.fields_json`) after checking org/table duplicate detection flags and published rules. Supports `page`/`max_records`/`cursor`. Never merges or deletes source records.
+- **`bulk_detect`**: Submits `BulkDetectDuplicatesRequest` for `entity_name` (optional `payload.fetchxml`, `job_name`, `send_email`, `recurrence_pattern`, `recurrence_start_time`), returns `jobId`. Dry-run performs zero writes.
+- **`results`**: Checks `asyncoperation` status for `record_id` (job GUID; reports `job_failed` on failure) and pages `duplicaterecord` pairs (`baseRecordId`, `duplicateRecordId`, `duplicateRuleId`) with `page`/`cursor`/`max_records`. Never modifies source records.

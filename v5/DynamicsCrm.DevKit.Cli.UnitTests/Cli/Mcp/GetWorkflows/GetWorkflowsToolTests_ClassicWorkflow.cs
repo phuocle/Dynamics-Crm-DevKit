@@ -1,0 +1,807 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.ServiceModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetWorkflows;
+
+[TestClass]
+public sealed class GetWorkflowsToolTests_ClassicWorkflow
+{
+    private const string ValidExportedXaml = """
+        <Activity xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+                  xmlns:mxswa="clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities;assembly=Microsoft.Xrm.Sdk.Workflow">
+          <mxswa:Workflow>
+            <Sequence DisplayName="CreateStep1: Create Follow-up Task">
+              <mxswa:SetEntityProperty Attribute="subject" EntityName="task" Value="Follow up" />
+              <mxswa:CreateEntity DisplayName="CreateStep1" EntityName="task" Entity="[CreatedEntities(&amp;quot;task&amp;quot;)]" />
+            </Sequence>
+          </mxswa:Workflow>
+        </Activity>
+        """;
+
+    private const string UpdatedExportedXaml = """
+        <Activity xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+                  xmlns:mxswa="clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities;assembly=Microsoft.Xrm.Sdk.Workflow">
+          <mxswa:Workflow>
+            <Sequence DisplayName="StopWorkflowStep1: Stop Succeeded" />
+          </mxswa:Workflow>
+        </Activity>
+        """;
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // L375.1 — validate
+    // ─────────────────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task Validate_ExportedXaml_Valid_ReturnsSuccessWithStepCount()
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            name: "Account Follow-up",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml, ["mode"] = "background", ["scope"] = "organization", ["ondemand"] = true });
+
+        var data = ExpectSuccess(result);
+        Assert.IsTrue(data.GetProperty("valid").GetBoolean());
+        Assert.AreEqual("create_from_xaml", data.GetProperty("validationMode").GetString());
+        Assert.AreEqual("account", data.GetProperty("entityName").GetString());
+        var parseStatus = data.GetProperty("xamlParseStatus").GetString();
+        Assert.IsTrue(parseStatus is "complete" or "partial", $"Unexpected xamlParseStatus: '{parseStatus}'");
+        Assert.AreEqual(1, data.GetProperty("stepCount").GetInt32());
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Validate_DraftWorkflow_MatchingVersionAndXaml_ReturnsSuccess()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, RowVersion = "101" };
+        var result = await harness.RunAsync(
+            "validate",
+            id: harness.WorkflowId.ToString("D"),
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml, ["expected_version"] = "101" });
+
+        var data = ExpectSuccess(result);
+        Assert.IsTrue(data.GetProperty("valid").GetBoolean());
+        Assert.AreEqual("update_draft", data.GetProperty("validationMode").GetString());
+        Assert.AreEqual("draft", data.GetProperty("state").GetString());
+        Assert.AreEqual("101", data.GetProperty("currentVersion").GetString());
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    [DataRow("{\"steps\":[\"create task\"]}", "not JSON or summary DSL")]
+    [DataRow("IF account.name == 'Contoso' THEN CREATE task", "not summary DSL")]
+    [DataRow("<Activity><unclosed>", "Invalid classic workflow XML")]
+    [DataRow("<Workflow xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\" />", "root element must be <Activity>")]
+    [DataRow("<Activity xmlns=\"urn:custom:fake\"><Workflow /></Activity>", "standard Workflow Foundation namespace")]
+    [DataRow("<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\"><Sequence /></Activity>", "<mxswa:Workflow>")]
+    [DataRow("<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" xmlns:mxswa=\"clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities;assembly=Microsoft.Xrm.Sdk.Workflow\"><x:Code>void X(){}</x:Code><mxswa:Workflow /></Activity>", "inline <x:Code>")]
+    public async Task Validate_RejectsSummaryDslInvalidXmlAndWrongNamespace(string badXaml, string expectedFragment)
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = badXaml });
+
+        var details = ExpectError(result, "invalid_xaml");
+        Assert.IsFalse(details.GetProperty("valid").GetBoolean());
+        StringAssert.Contains(result.StructuredContent!.Value.GetProperty("error").GetString(), expectedFragment);
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Validate_ActiveWorkflow_BlocksEdit()
+    {
+        using var harness = new WorkflowHarness { StateCode = 1, StatusCode = 2 };
+        var result = await harness.RunAsync(
+            "validate",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml });
+
+        ExpectError(result, "blocked_not_draft");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Validate_VersionMismatch_ReturnsError()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, RowVersion = "200" };
+        var result = await harness.RunAsync(
+            "validate",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml, ["expected_version"] = "199" });
+
+        var details = ExpectError(result, "version_mismatch");
+        Assert.AreEqual("199", details.GetProperty("expectedVersion").GetString());
+        Assert.AreEqual("200", details.GetProperty("actualVersion").GetString());
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // L375.1 — create (template & exported XAML)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task Create_FromTemplate_ExecutesCreateWorkflowFromTemplateAndReadsBackDraft()
+    {
+        using var harness = new WorkflowHarness { TemplatePrimaryEntity = "account" };
+        var result = await harness.RunAsync(
+            "create",
+            name: "Account Welcome Workflow",
+            entityName: "account",
+            payload: new JsonObject { ["template_id"] = harness.TemplateId.ToString("D") });
+
+        var data = ExpectSuccess(result);
+        Assert.AreEqual("created_draft", data.GetProperty("status").GetString());
+        Assert.AreEqual("template", data.GetProperty("source").GetString());
+        Assert.AreEqual("draft", data.GetProperty("state").GetString());
+        Assert.AreEqual("account", data.GetProperty("entityName").GetString());
+        Assert.AreEqual(harness.CreatedWorkflowId, data.GetProperty("id").GetGuid());
+        Assert.HasCount(1, harness.TemplateCreateRequests);
+        Assert.AreEqual("Account Welcome Workflow", harness.TemplateCreateRequests[0].WorkflowName);
+        Assert.AreEqual(harness.TemplateId, harness.TemplateCreateRequests[0].WorkflowTemplateId);
+        Assert.HasCount(0, harness.CreatedEntities);
+        Assert.IsGreaterThanOrEqualTo(2, harness.RetrieveCount); // template read + readback
+    }
+
+    [TestMethod]
+    [DataRow(0, 1, "blocked_not_template")]
+    [DataRow(5, 3, "blocked_invalid_category")]
+    public async Task Create_FromTemplate_RejectsNonTemplateOrWrongCategory(int category, int type, string expectedStatus)
+    {
+        using var harness = new WorkflowHarness { TemplateCategory = category, TemplateType = type };
+        var result = await harness.RunAsync(
+            "create",
+            name: "Bad Template Workflow",
+            payload: new JsonObject { ["template_id"] = harness.TemplateId.ToString("D") });
+
+        ExpectError(result, expectedStatus);
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Create_FromExportedXaml_CreatesDraftAndReadsBackVerified()
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "create",
+            name: "Account Create Task",
+            entityName: "account",
+            payload: new JsonObject
+            {
+                ["xaml"] = ValidExportedXaml,
+                ["mode"] = "realtime",
+                ["scope"] = "business_unit",
+                ["ondemand"] = true,
+                ["description"] = "Exported classic workflow"
+            });
+
+        var data = ExpectSuccess(result);
+        Assert.AreEqual("created_draft", data.GetProperty("status").GetString());
+        Assert.AreEqual("exported_xaml", data.GetProperty("source").GetString());
+        Assert.AreEqual("draft", data.GetProperty("state").GetString());
+        Assert.AreEqual("account", data.GetProperty("entityName").GetString());
+        Assert.AreEqual("realtime", data.GetProperty("workflowMode").GetString());
+        Assert.AreEqual("business_unit", data.GetProperty("scope").GetString());
+        Assert.IsTrue(data.GetProperty("onDemand").GetBoolean());
+
+        Assert.HasCount(1, harness.CreatedEntities);
+        var created = harness.CreatedEntities[0];
+        Assert.AreEqual("workflow", created.LogicalName);
+        Assert.AreEqual(0, created.GetAttributeValue<OptionSetValue>("category").Value);
+        Assert.AreEqual(1, created.GetAttributeValue<OptionSetValue>("type").Value);
+        Assert.AreEqual(0, created.GetAttributeValue<OptionSetValue>("statecode").Value);
+        Assert.AreEqual("account", created.GetAttributeValue<string>("primaryentity"));
+        Assert.AreEqual(1, created.GetAttributeValue<OptionSetValue>("mode").Value);
+        Assert.AreEqual(2, created.GetAttributeValue<OptionSetValue>("scope").Value);
+        Assert.IsTrue(created.GetAttributeValue<bool>("ondemand"));
+        Assert.AreEqual(ValidExportedXaml.Trim(), created.GetAttributeValue<string>("xaml"));
+        Assert.AreEqual(1, harness.RetrieveCount); // post-create readback
+    }
+
+    [TestMethod]
+    public async Task Create_DryRun_ZeroWritesForBothTemplateAndXaml()
+    {
+        using var harness = new WorkflowHarness(dryRun: true);
+
+        var templatePreview = await harness.RunAsync(
+            "create",
+            name: "DryRun Template",
+            payload: new JsonObject { ["template_id"] = harness.TemplateId.ToString("D") });
+        var templateData = ExpectDryRun(templatePreview);
+        Assert.AreEqual("template", templateData.GetProperty("source").GetString());
+        Assert.AreEqual("draft", templateData.GetProperty("state").GetString());
+
+        var xamlPreview = await harness.RunAsync(
+            "create",
+            name: "DryRun Xaml",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml });
+        var xamlData = ExpectDryRun(xamlPreview);
+        Assert.AreEqual("exported_xaml", xamlData.GetProperty("source").GetString());
+        Assert.AreEqual("account", xamlData.GetProperty("entityName").GetString());
+
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Create_RejectsInvalidXamlAndSummaryDsl_ZeroWrites()
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "create",
+            name: "Bad DSL Workflow",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = "ON CREATE account DO send_email" });
+
+        ExpectError(result, "invalid_xaml");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // L375.1 — update (Draft only, concurrency, readback)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task Update_DraftWorkflow_UpdatesWithRowVersionConcurrencyAndReadsBack()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, RowVersion = "77" };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            name: "Renamed Draft Workflow",
+            entityName: "account",
+            payload: new JsonObject
+            {
+                ["xaml"] = UpdatedExportedXaml,
+                ["expected_version"] = "77",
+                ["ondemand"] = true
+            });
+
+        var data = ExpectSuccess(result);
+        Assert.AreEqual("updated_draft", data.GetProperty("status").GetString());
+        Assert.AreEqual("draft", data.GetProperty("state").GetString());
+        Assert.AreEqual("77", data.GetProperty("previousVersion").GetString());
+        Assert.AreEqual("78", data.GetProperty("version").GetString());
+        Assert.AreEqual("Renamed Draft Workflow", data.GetProperty("name").GetString());
+
+        Assert.HasCount(1, harness.UpdateRequests);
+        var req = harness.UpdateRequests[0];
+        Assert.AreEqual(ConcurrencyBehavior.IfRowVersionMatches, req.ConcurrencyBehavior);
+        Assert.AreEqual("77", req.Target.RowVersion);
+        Assert.IsFalse(req.Target.Contains("category"));
+        Assert.IsFalse(req.Target.Contains("primaryentity"));
+        Assert.IsFalse(req.Target.Contains("statecode"));
+        Assert.AreEqual(UpdatedExportedXaml.Trim(), req.Target.GetAttributeValue<string>("xaml"));
+        Assert.AreEqual(2, harness.RetrieveCount); // initial load + readback
+    }
+
+    [TestMethod]
+    public async Task Update_ActiveWorkflow_BlockedWithZeroWrites()
+    {
+        using var harness = new WorkflowHarness { StateCode = 1, StatusCode = 2 };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml });
+
+        var details = ExpectError(result, "blocked_not_draft");
+        Assert.AreEqual("active", details.GetProperty("currentState").GetString());
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Update_VersionMismatch_BlockedWithZeroWrites()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, RowVersion = "88" };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml, ["expected_version"] = "87" });
+
+        ExpectError(result, "version_mismatch");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Update_PrimaryEntityMismatch_BlockedWithZeroWrites()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, PrimaryEntity = "account" };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            entityName: "contact",
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml });
+
+        ExpectError(result, "blocked_entity_mismatch");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Update_InvalidXamlOrSummaryDsl_BlockedWithZeroWrites()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1 };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = "{ \"summary\": \"invalid dsl\" }" });
+
+        ExpectError(result, "invalid_xaml");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Update_ManagedWorkflow_BlockedWithZeroWrites()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, IsManaged = true };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml });
+
+        ExpectError(result, "blocked_managed");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Update_DryRun_ZeroWrites()
+    {
+        using var harness = new WorkflowHarness(dryRun: true) { StateCode = 0, StatusCode = 1, RowVersion = "50" };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["xaml"] = UpdatedExportedXaml, ["expected_version"] = "50" });
+
+        var data = ExpectDryRun(result);
+        Assert.AreEqual("draft", data.GetProperty("state").GetString());
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // L435.4 — execute_workflow (Active + on-demand + matching table + single execute)
+    // ─────────────────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_ActiveOnDemandMatchingAccount_ExecutesOnceAndReturnsAcceptedJobId()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            entityName: "account",
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        var data = ExpectSuccess(result);
+        Assert.AreEqual("accepted", data.GetProperty("status").GetString());
+        Assert.AreEqual("pending_verification", data.GetProperty("executionOutcome").GetString());
+        Assert.AreEqual(harness.ExpectedJobId, data.GetProperty("jobId").GetGuid());
+        Assert.AreEqual(harness.ExpectedJobId, data.GetProperty("asyncOperationId").GetGuid());
+        Assert.AreEqual(harness.WorkflowId, data.GetProperty("workflowId").GetGuid());
+        Assert.AreEqual(harness.AccountRecordId, data.GetProperty("recordId").GetGuid());
+        Assert.AreEqual("account", data.GetProperty("primaryEntity").GetString());
+        StringAssert.Contains(data.GetProperty("hint").GetString(), "system_jobs");
+
+        Assert.HasCount(1, harness.ExecuteWorkflowRequests);
+        Assert.AreEqual(harness.WorkflowId, harness.ExecuteWorkflowRequests[0].WorkflowId);
+        Assert.AreEqual(harness.AccountRecordId, harness.ExecuteWorkflowRequests[0].EntityId);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_WrongTableEntityName_BlockedWithZeroExecutions()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            entityName: "contact",
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        ExpectError(result, "blocked_entity_mismatch");
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_TargetRecordNotFoundOnPrimaryEntity_BlockedWithZeroExecutions()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var wrongTableRecordId = Guid.NewGuid();
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["record_id"] = wrongTableRecordId.ToString("D") });
+
+        ExpectError(result, "target_record_not_found");
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_DraftWorkflow_BlockedWithZeroExecutions()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 0,
+            StatusCode = 1,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        var details = ExpectError(result, "blocked_not_active");
+        Assert.AreEqual("draft", details.GetProperty("currentState").GetString());
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_OnDemandFalse_BlockedWithZeroExecutions()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = false,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        ExpectError(result, "blocked_not_ondemand");
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    [DataRow(2, "Business Rule")]
+    [DataRow(3, "Action")]
+    [DataRow(4, "Business Process Flow")]
+    [DataRow(5, "Cloud Flow")]
+    public async Task ExecuteWorkflow_WrongCategory_BlockedWithZeroExecutions(int category, string expectedCategoryName)
+    {
+        using var harness = new WorkflowHarness
+        {
+            Category = category,
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        var details = ExpectError(result, "blocked_invalid_category");
+        StringAssert.Contains(details.GetProperty("categoryLabel").GetString(), expectedCategoryName);
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_DryRun_ZeroExecutions()
+    {
+        using var harness = new WorkflowHarness(dryRun: true)
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account"
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            entityName: "account",
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        var data = ExpectDryRun(result);
+        Assert.AreEqual(harness.WorkflowId, data.GetProperty("workflowId").GetGuid());
+        Assert.AreEqual(harness.AccountRecordId, data.GetProperty("recordId").GetGuid());
+        Assert.HasCount(0, harness.ExecuteWorkflowRequests);
+    }
+
+    [TestMethod]
+    public async Task ExecuteWorkflow_SdkFailure_DoesNotRetry()
+    {
+        using var harness = new WorkflowHarness
+        {
+            StateCode = 1,
+            StatusCode = 2,
+            OnDemand = true,
+            PrimaryEntity = "account",
+            FailExecuteWorkflow = true
+        };
+
+        var result = await harness.RunAsync(
+            "execute_workflow",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject { ["record_id"] = harness.AccountRecordId.ToString("D") });
+
+        ExpectError(result, "execute_failed");
+        Assert.HasCount(1, harness.ExecuteWorkflowRequests);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Helpers & test harness
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static JsonElement ExpectSuccess(CallToolResult result)
+    {
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        return result.StructuredContent!.Value;
+    }
+
+    private static JsonElement ExpectDryRun(CallToolResult result)
+    {
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        var root = result.StructuredContent!.Value;
+        Assert.AreEqual("not_executed", root.GetProperty("status").GetString());
+        return root;
+    }
+
+    private static JsonElement ExpectError(CallToolResult result, string expectedStatus)
+    {
+        Assert.IsTrue(result.IsError == true, result.StructuredContent?.GetRawText());
+        var root = result.StructuredContent!.Value;
+        var details = root.TryGetProperty("details", out var wrapped) ? wrapped : root;
+        Assert.AreEqual(expectedStatus, details.GetProperty("status").GetString(), root.GetRawText());
+        return details;
+    }
+
+    private sealed class WorkflowHarness : IDisposable
+    {
+        private readonly FakeSdkClient _fake = new();
+        private readonly ConnectionBundle _conn;
+        private readonly List<EntityMetadata> _entities =
+        [
+            TestMetadata.Entity("account", "Account"),
+            TestMetadata.Entity("contact", "Contact")
+        ];
+
+        internal Guid WorkflowId { get; } = Guid.NewGuid();
+        internal Guid TemplateId { get; } = Guid.NewGuid();
+        internal Guid CreatedWorkflowId { get; } = Guid.NewGuid();
+        internal Guid AccountRecordId { get; } = Guid.NewGuid();
+        internal Guid ExpectedJobId { get; } = Guid.NewGuid();
+
+        internal int Category { get; init; }
+        internal int Type { get; init; } = 1;
+        internal int StateCode { get; init; }
+        internal int StatusCode { get; init; } = 1;
+        internal bool IsManaged { get; init; }
+        internal bool OnDemand { get; init; }
+        internal string PrimaryEntity { get; init; } = "account";
+        internal string RowVersion { get; init; } = "10";
+        internal int TemplateCategory { get; init; }
+        internal int TemplateType { get; init; } = 3;
+        internal string TemplatePrimaryEntity { get; init; } = "account";
+        internal bool FailExecuteWorkflow { get; init; }
+
+        internal int RetrieveCount { get; private set; }
+        internal List<Entity> CreatedEntities { get; } = [];
+        internal List<CreateWorkflowFromTemplateRequest> TemplateCreateRequests { get; } = [];
+        internal List<UpdateRequest> UpdateRequests { get; } = [];
+        internal List<ExecuteWorkflowRequest> ExecuteWorkflowRequests { get; } = [];
+        internal int TotalWrites => CreatedEntities.Count + TemplateCreateRequests.Count + UpdateRequests.Count + ExecuteWorkflowRequests.Count;
+
+        private string _storedName = "Classic Workflow W1";
+        private string _storedXaml = ValidExportedXaml;
+        private int _storedMode;
+        private int _storedScope = 4;
+        private bool? _storedOnDemand;
+        private string? _storedEntity;
+
+        internal WorkflowHarness(bool dryRun = false)
+        {
+            _conn = new ConnectionBundle(
+                "sandbox",
+                _fake.Client,
+                dryRun,
+                null,
+                _fake.Client,
+                _fake.Client,
+                null!,
+                null!,
+                null!);
+
+            _fake.OnRetrieve = (entityName, id, columns) =>
+            {
+                if (string.Equals(entityName, "workflow", StringComparison.OrdinalIgnoreCase))
+                {
+                    RetrieveCount++;
+                    if (id == TemplateId)
+                    {
+                        return new Entity("workflow", TemplateId)
+                        {
+                            ["name"] = "Account Template",
+                            ["category"] = new OptionSetValue(TemplateCategory),
+                            ["type"] = new OptionSetValue(TemplateType),
+                            ["ismanaged"] = false,
+                            ["primaryentity"] = TemplatePrimaryEntity,
+                            ["statecode"] = new OptionSetValue(0),
+                            ["statuscode"] = new OptionSetValue(1)
+                        };
+                    }
+
+                    if (id == CreatedWorkflowId)
+                    {
+                        return new Entity("workflow", CreatedWorkflowId)
+                        {
+                            RowVersion = "1",
+                            ["name"] = _storedName,
+                            ["category"] = new OptionSetValue(0),
+                            ["type"] = new OptionSetValue(1),
+                            ["ismanaged"] = false,
+                            ["primaryentity"] = _storedEntity ?? PrimaryEntity,
+                            ["statecode"] = new OptionSetValue(0),
+                            ["statuscode"] = new OptionSetValue(1),
+                            ["mode"] = new OptionSetValue(_storedMode),
+                            ["scope"] = new OptionSetValue(_storedScope),
+                            ["ondemand"] = _storedOnDemand ?? false,
+                            ["xaml"] = _storedXaml
+                        };
+                    }
+
+                    if (id == WorkflowId)
+                    {
+                        var version = int.TryParse(RowVersion, out var parsed)
+                            ? (parsed + UpdateRequests.Count).ToString()
+                            : RowVersion;
+                        return new Entity("workflow", WorkflowId)
+                        {
+                            RowVersion = version,
+                            ["name"] = _storedName,
+                            ["category"] = new OptionSetValue(Category),
+                            ["type"] = new OptionSetValue(Type),
+                            ["ismanaged"] = IsManaged,
+                            ["primaryentity"] = PrimaryEntity,
+                            ["statecode"] = new OptionSetValue(StateCode),
+                            ["statuscode"] = new OptionSetValue(StatusCode),
+                            ["mode"] = new OptionSetValue(_storedMode),
+                            ["scope"] = new OptionSetValue(_storedScope),
+                            ["ondemand"] = _storedOnDemand ?? OnDemand,
+                            ["xaml"] = _storedXaml
+                        };
+                    }
+
+                    throw new FaultException<OrganizationServiceFault>(
+                        new OrganizationServiceFault { Message = $"workflow With Id = {id:D} Does Not Exist" },
+                        new FaultReason("Does Not Exist"));
+                }
+
+                if (string.Equals(entityName, "account", StringComparison.OrdinalIgnoreCase) && id == AccountRecordId)
+                    return new Entity("account", AccountRecordId);
+
+                throw new FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { Message = $"{entityName} With Id = {id:D} Does Not Exist" },
+                    new FaultReason("Does Not Exist"));
+            };
+
+            _fake.OnCreate = entity =>
+            {
+                CreatedEntities.Add(entity);
+                _storedName = entity.GetAttributeValue<string>("name") ?? _storedName;
+                _storedEntity = entity.GetAttributeValue<string>("primaryentity") ?? PrimaryEntity;
+                _storedXaml = entity.GetAttributeValue<string>("xaml") ?? _storedXaml;
+                _storedMode = entity.GetAttributeValue<OptionSetValue>("mode")?.Value ?? 0;
+                _storedScope = entity.GetAttributeValue<OptionSetValue>("scope")?.Value ?? 4;
+                _storedOnDemand = entity.GetAttributeValue<bool?>("ondemand");
+                return CreatedWorkflowId;
+            };
+
+            _fake.OnExecute = request =>
+            {
+                if (request is RetrieveAllEntitiesRequest)
+                {
+                    return new RetrieveAllEntitiesResponse
+                    {
+                        Results = { ["EntityMetadata"] = _entities.ToArray() }
+                    };
+                }
+
+                if (request is CreateWorkflowFromTemplateRequest templateReq)
+                {
+                    TemplateCreateRequests.Add(templateReq);
+                    _storedName = templateReq.WorkflowName;
+                    _storedEntity = TemplatePrimaryEntity;
+                    return new CreateWorkflowFromTemplateResponse
+                    {
+                        Results = { ["Id"] = CreatedWorkflowId }
+                    };
+                }
+
+                if (request is UpdateRequest updateReq)
+                {
+                    UpdateRequests.Add(updateReq);
+                    if (updateReq.Target.Contains("name"))
+                        _storedName = updateReq.Target.GetAttributeValue<string>("name");
+                    if (updateReq.Target.Contains("xaml"))
+                        _storedXaml = updateReq.Target.GetAttributeValue<string>("xaml");
+                    if (updateReq.Target.Contains("ondemand"))
+                        _storedOnDemand = updateReq.Target.GetAttributeValue<bool>("ondemand");
+                    return new UpdateResponse();
+                }
+
+                if (request is ExecuteWorkflowRequest execReq)
+                {
+                    ExecuteWorkflowRequests.Add(execReq);
+                    if (FailExecuteWorkflow)
+                        throw new InvalidOperationException("Simulated Dataverse workflow execution fault.");
+                    return new ExecuteWorkflowResponse
+                    {
+                        Results = { ["Id"] = ExpectedJobId }
+                    };
+                }
+
+                throw new InvalidOperationException($"Unexpected SDK request: {request.GetType().Name} ({request.RequestName})");
+            };
+        }
+
+        internal Task<CallToolResult> RunAsync(
+            string action,
+            string? id = null,
+            string? name = null,
+            string? entityName = null,
+            string? solutionName = null,
+            JsonObject? payload = null) =>
+            ClassicWorkflowOperations.RunAsync(
+                _conn,
+                action,
+                id,
+                name,
+                entityName,
+                solutionName,
+                McpPayload.From(payload),
+                CancellationToken.None);
+
+        public void Dispose()
+        {
+            _conn.Dispose();
+            _fake.Dispose();
+        }
+    }
+}

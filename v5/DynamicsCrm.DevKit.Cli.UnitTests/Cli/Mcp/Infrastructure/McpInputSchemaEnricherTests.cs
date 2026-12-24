@@ -941,4 +941,36 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var prop in new[] { "categories", "category_codes", "user_id", "team_id", "access_rights", "replace" })
             Assert.IsTrue(assetPayload.ContainsKey(prop), $"manage_assets.payload must declare '{prop}'.");
     }
+
+    [TestMethod]
+    public void Step6B_ManageLogicAndDuplicates_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
+        var logicResources = GetStringArray(logic["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(logicResources, "classic_action");
+        CollectionAssert.Contains(logicResources, "duplicate_rule");
+
+        var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
+        foreach (var expectedAction in new[] { "execute_workflow", "publish", "unpublish" })
+            CollectionAssert.Contains(logicActions, expectedAction);
+
+        var logicPayload = logic["payload"]!["properties"]!.AsObject();
+        foreach (var expectedProp in new[] { "xaml", "template_id", "ondemand", "matching_entity_name", "conditions", "wait_for_completion" })
+            Assert.IsTrue(logicPayload.ContainsKey(expectedProp), $"manage_logic.payload must declare '{expectedProp}'.");
+
+        var data = ParseSchema(tools["manage_data"])["properties"]!.AsObject();
+        var dataResources = GetStringArray(data["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(dataResources, "duplicates");
+
+        var dataActions = GetStringArray(data["action"]!.AsObject(), "enum");
+        foreach (var expectedAction in new[] { "retrieve", "bulk_detect", "results" })
+            CollectionAssert.Contains(dataActions, expectedAction);
+
+        var dataPayload = data["payload"]!["properties"]!.AsObject();
+        foreach (var expectedProp in new[] { "matching_entity_name", "page", "cursor" })
+            Assert.IsTrue(dataPayload.ContainsKey(expectedProp), $"manage_data.payload must declare '{expectedProp}'.");
+        Assert.IsFalse(dataPayload.ContainsKey("job_id"));
+    }
 }

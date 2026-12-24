@@ -735,16 +735,19 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="custom-action" data-status="part" data-via="mcp cli vsix" data-vsix="code">
-          <th scope="row">Classic Custom Action<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>messages</code> đọc SDK message và Custom Action thuộc <code>category=3</code>, gồm chi tiết theo tên.</td>
+        <tr id="custom-action" class="task-done" data-status="ok" data-via="mcp cli vsix" data-vsix="code">
+          <th scope="row">Classic Custom Action<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>messages</code> đọc SDK message và Custom Action thuộc <code>category=3</code>. <code>manage_logic(resource='classic_action')</code> hỗ trợ <code>list</code>, <code>detail</code> (trích chữ ký input/output từ XAML), <code>validate</code>, <code>activate</code>, <code>deactivate</code>, <code>delete</code> (yêu cầu Draft, kiểm tra step/layer/<code>RetrieveDependenciesForDelete</code>, giữ nguyên assembly dùng chung) và chặn <code>create</code>/<code>update</code> XAML tự suy kèm hướng dẫn Designer/Solution.</td>
           <td data-label="CLI"><code>new-item --type CustomAction</code> tạo handler. <code>devkit server</code> đăng ký step cho message có sẵn.</td>
           <td data-label="VSIX"><span class="kind">Sinh mã và script</span>Wizard CustomAction tra cứu action có sẵn theo bảng hoặc global và tạo handler C#.</td>
-          <td data-label="Phạm vi">Chưa thấy lệnh tạo, chỉnh sửa hoặc quản lý trạng thái của chính định nghĩa Classic Action.
+          <td data-label="Phạm vi">Tách biệt hoàn toàn khỏi <code>custom_api</code> (giữ hồi quy <code>L363.1</code>). Chặn tự tạo/sửa XAML chữ ký và sửa khi Active với 0 request ghi, hỗ trợ dry-run và xác nhận xóa.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetMessagesTool.cs" target="_blank" rel="noopener">GetMessagesTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs" target="_blank" rel="noopener">ManageLogicTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/ClassicActionOperations.cs" target="_blank" rel="noopener">ClassicActionOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/GetWorkflows/GetWorkflowsToolTests_ClassicAction.cs" target="_blank" rel="noopener">GetWorkflowsToolTests_ClassicAction.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs" target="_blank" rel="noopener">TaskServer.cs</a>
                 <a href="../DynamicsCrm.DevKit.Vsix/Wizard/ItemTemplates/CustomAction.cs" target="_blank" rel="noopener">CustomAction.cs</a>
                 <a href="../DynamicsCrm.DevKit.Vsix/Lib/Forms/FormPlugin.xaml.cs" target="_blank" rel="noopener">FormPlugin.xaml.cs</a>
@@ -753,11 +756,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-393">393</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="custom-action" data-mode="V" data-test-filter="FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="custom-action" data-mode="V" data-test-filter="FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-CUSTOM-ACTION-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CUSTOM-ACTION-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CUSTOM-ACTION-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / classic_action</dd>
@@ -3009,18 +3012,20 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col" class="cli">Qua CLI</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="rules" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Business Rule<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>business_rules</code> đọc định nghĩa. <code>business_rule</code> có validate, create, update, activate, deactivate, delete, undo. Ba scope là entity, all_forms và form. Có 14 toán tử và 11 loại hành động.</td>
+        <tr id="rules" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Business Rule<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>business_rules</code> đọc định nghĩa. <code>business_rule</code> có validate, create, update, activate, deactivate, delete, undo cho 3 scope (entity, all_forms, form) với chuỗi IF/ELSE IF/ELSE phẳng. Chặn ghi (0 request ghi) kèm node path chính xác cho nhánh IF lồng (<code>NESTED_BRANCH_NOT_SUPPORTED</code>), điều kiện BPF stage (<code>unsupported_bpf_stage_condition</code>) và cột bảng liên quan (<code>unsupported_related_entity_condition</code> / <code>RELATED_FIELD_NOT_SUPPORTED</code>) với hướng dẫn BPF Designer / Formula / JS / Plug-in.</td>
           <td data-label="CLI"><code>devkit tool doc</code> liệt kê quy tắc theo bảng từ <code>workflow</code> có <code>category=2</code>. Lọc rule theo ID trên bảng chỉ chọn thành phần và trình bày logic dạng DSL.</td>
-          <td data-label="Phạm vi">Định nghĩa dùng chuỗi IF, ELSE IF, ELSE phẳng. Chưa thấy điều kiện riêng cho BPF stage hoặc cột bảng liên quan. Không tính mọi cấu trúc IF lồng là yêu cầu khả thi.
+          <td data-label="Phạm vi">Bảo toàn chuỗi IF/ELSE IF/ELSE phẳng, không tự làm phẳng làm thay đổi ngữ nghĩa hay bỏ điều kiện để phát hành rule rút gọn.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentGeneratorDslTests.cs" target="_blank" rel="noopener">TaskDocumentGeneratorDslTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BusinessRuleDefinition.cs" target="_blank" rel="noopener">BusinessRuleDefinition.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BusinessRuleValidator.cs" target="_blank" rel="noopener">BusinessRuleValidator.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BusinessRuleAuthoring.cs" target="_blank" rel="noopener">BusinessRuleAuthoring.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/GetBusinessRules/BusinessRuleValidatorAndAuthoringTests.Step6B.cs" target="_blank" rel="noopener">BusinessRuleValidatorAndAuthoringTests.Step6B.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/server_logic_guide.md" target="_blank" rel="noopener">server_logic_guide.md</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
@@ -3028,11 +3033,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-357">357</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="rules" data-mode="V" data-test-filter="FullyQualifiedName~BusinessRuleValidatorAndAuthoringTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="rules" data-mode="V" data-test-filter="FullyQualifiedName~BusinessRuleValidatorAndAuthoringTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-RULES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RULES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RULES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / business_rule</dd>
@@ -3127,11 +3132,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="workflow" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Định nghĩa classic workflow<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>workflows</code> liệt kê, xem chi tiết và giải mã XAML. <code>workflow</code> cho activate, deactivate, delete, undo dưới dạng Draft.</td>
+        <tr id="workflow" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Định nghĩa classic workflow<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>workflows</code> liệt kê, xem chi tiết và giải mã XAML. <code>manage_logic(resource='workflow')</code> hỗ trợ <code>validate</code>, <code>create</code> (từ template qua <code>CreateWorkflowFromTemplateRequest</code> hoặc XAML đã xuất hợp lệ), <code>update</code> (chỉ bản Draft, kiểm tra <code>expected_version</code> và đọc lại), <code>execute_workflow</code> (chỉ workflow Active + on-demand + đúng bảng, gửi <code>ExecuteWorkflowRequest</code> đúng 1 lần trả <code>jobId</code>), cùng <code>activate</code>, <code>deactivate</code>, <code>delete</code>, <code>undo</code> về Draft.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>Automations.md</code> mô tả workflow cổ điển (category 0), mode, scope, trigger, trạng thái và DSL khi đọc được XAML.</td>
-          <td data-label="Phạm vi">Chưa có trình tạo hoặc sửa định nghĩa quy trình hay chạy theo yêu cầu. Triển khai DLL activity qua CLI được tính riêng ở nhóm máy chủ.
+          <td data-label="Phạm vi">Chặn sửa workflow Active, chặn DSL tóm tắt/XAML tự bịa và không gọi message nội bộ <code>CreateProcessWithWfomJson</code>/<code>UpdateProcessWithWfomJson</code>. Hỗ trợ dry-run 0 write.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3139,16 +3144,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetWorkflowsTool.cs" target="_blank" rel="noopener">GetWorkflowsTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs" target="_blank" rel="noopener">ManageLogicTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/ClassicWorkflowOperations.cs" target="_blank" rel="noopener">ClassicWorkflowOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/GetWorkflows/GetWorkflowsToolTests_ClassicWorkflow.cs" target="_blank" rel="noopener">GetWorkflowsToolTests_ClassicWorkflow.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-375">375</a> · <a href="#old-435">435</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="workflow" data-mode="V" data-test-filter="FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="workflow" data-mode="V" data-test-filter="FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-WORKFLOW-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-WORKFLOW-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-WORKFLOW-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / workflow</dd>
@@ -3413,15 +3420,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="duplicates" data-status="ro" data-via="mcp" data-vsix="">
-          <th scope="row">Định nghĩa quy tắc phát hiện trùng<span class="tag ro">Chỉ đọc</span></th>
-          <td data-label="MCP"><code>duplicate_rules</code> đọc quy tắc và điều kiện. <code>env_setting</code> và <code>table</code> cấu hình bật phát hiện trùng ở phạm vi tương ứng.</td>
+        <tr id="duplicates" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Định nghĩa quy tắc phát hiện trùng<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>manage_logic(resource='duplicate_rule')</code> hỗ trợ CRUD <code>duplicaterule</code>/<code>duplicaterulecondition</code> (<code>list</code>, <code>detail</code>, <code>create</code>, <code>update</code>, <code>publish</code>, <code>unpublish</code>, <code>delete</code>, chặn sửa/xóa khi Published, xác minh 0 điều kiện mồ côi). <code>manage_data(resource='duplicates')</code> hỗ trợ <code>retrieve</code> (<code>RetrieveDuplicatesRequest</code>), <code>bulk_detect</code> (<code>BulkDetectDuplicatesRequest</code>) và <code>results</code> (phân trang <code>duplicaterecord</code>, không merge/xóa bản ghi nguồn).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy CRUD hoặc publish rule, chạy <code>BulkDetectDuplicates</code>, <code>RetrieveDuplicates</code> hay báo cáo <code>duplicaterecord</code> chuyên biệt.
+          <td data-label="Phạm vi">Kiểm tra kiểu cột &amp; toán tử, cấu hình org/bảng, trạng thái job publish/detect, hỗ trợ dry-run và xác nhận xóa. Không thay đổi dữ liệu nguồn.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Automation/EnterpriseRulesInspector.cs" target="_blank" rel="noopener">EnterpriseRulesInspector.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/DuplicateRuleOperations.cs" target="_blank" rel="noopener">DuplicateRuleOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/DuplicateDetectionOperations.cs" target="_blank" rel="noopener">DuplicateDetectionOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageTable/TableCapabilitiesTests_Duplicates.cs" target="_blank" rel="noopener">TableCapabilitiesTests_Duplicates.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OrganizationSettings.cs" target="_blank" rel="noopener">OrganizationSettings.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
               </div>
@@ -3429,11 +3439,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-535">535</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="duplicates" data-mode="W" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="duplicates" data-mode="W" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-DUPLICATES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-DUPLICATES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-DUPLICATES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / duplicate_rule + manage_data / duplicates</dd>

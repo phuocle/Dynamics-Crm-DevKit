@@ -44,14 +44,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Custom API definitions, Dataverse Power Fx functions, and automation activation.\n" +
+            "Manage Custom API definitions, Classic Custom Actions, Dataverse Power Fx functions, duplicate detection rules, and automation lifecycle.\n" +
             "- 'custom_api': list | detail | create | update | delete | undo | invoke\n" +
+            "- 'classic_action': list | detail | validate | create | update | activate | deactivate | delete (category=3; XAML authoring blocked with Designer/Solution guidance)\n" +
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
-            "- 'business_rule': validate | create | update | activate | deactivate | delete | undo\n" +
-            "- 'flow' | 'workflow': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
+            "- 'business_rule': validate | create | update | activate | deactivate | delete | undo (flat IF/ELSE IF/ELSE only; blocks nested IF, BPF stage, and related-entity conditions)\n" +
+            "- 'workflow': validate | create | update | execute_workflow | activate | deactivate | delete | undo (Draft-only authoring from template/exported XAML; Active on-demand execute_workflow)\n" +
+            "- 'flow': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
             "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n" +
+            "- 'duplicate_rule': list | detail | create | update | publish | unpublish | delete (requires unpublish before update/delete)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: custom_api, function, business_rule_authoring; activate/deactivate=set_state\n" +
+            "- docs://server_logic_guide | sections: custom_api, classic_action, function, business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
             "Inspection: inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,
@@ -66,13 +69,117 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', 'bpf'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'custom_api', 'classic_action', 'function', 'flow', 'workflow', 'business_rule', 'bpf', 'duplicate_rule'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
             var p = McpPayload.From(payload);
+
+            if (normalizedResource == "classic_action")
+            {
+                var caKeyError = p.ValidateAllowedKeys(ClassicActionOperations.PayloadKeys, "manage_logic(classic_action)", "docs://server_logic_guide",
+                    ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                if (caKeyError != null)
+                    return Task.FromResult(caKeyError);
+
+                return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                {
+                    try
+                    {
+                        return await ClassicActionOperations.RunAsync(
+                            conn,
+                            action ?? "",
+                            id,
+                            name,
+                            entity_name,
+                            solution_name,
+                            p,
+                            Helper.InteractiveConfirmation.FormHandler(server),
+                            () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: classic_action).");
+                    }
+                }, cancellationToken);
+            }
+
+            if (normalizedResource == "duplicate_rule")
+            {
+                var drKeyError = p.ValidateAllowedKeys(DuplicateRuleOperations.PayloadKeys, "manage_logic(duplicate_rule)", "docs://server_logic_guide",
+                    ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                if (drKeyError != null)
+                    return Task.FromResult(drKeyError);
+
+                return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                {
+                    try
+                    {
+                        return await DuplicateRuleOperations.RunAsync(
+                            conn,
+                            action ?? "",
+                            id,
+                            name,
+                            entity_name,
+                            p,
+                            Helper.InteractiveConfirmation.FormHandler(server),
+                            cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: duplicate_rule).");
+                    }
+                }, cancellationToken);
+            }
+
             if (normalizedResource is "flow" or "workflow" or "business_rule" or "bpf")
             {
                 var stateAction = action?.Trim().ToLowerInvariant();
+                if (normalizedResource == "workflow" && stateAction is "validate" or "create" or "update" or "execute_workflow")
+                {
+                    var wfAllowedKeys = stateAction == "execute_workflow"
+                        ? ClassicWorkflowOperations.ExecuteKeys
+                        : ClassicWorkflowOperations.AuthoringKeys;
+                    var wfKeyError = p.ValidateAllowedKeys(wfAllowedKeys, $"manage_logic(workflow:{stateAction})", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                    if (wfKeyError != null)
+                        return Task.FromResult(wfKeyError);
+
+                    if (stateAction == "create")
+                    {
+                        if (!string.IsNullOrWhiteSpace(id))
+                            return Task.FromResult(Error("workflow 'create' does not accept id. Omit id and pass name with payload.template_id or payload.xaml."));
+                        if (string.IsNullOrWhiteSpace(name))
+                            return Task.FromResult(Error("name is required for workflow 'create'.",
+                                "Pass the new workflow display name in top-level name along with payload.template_id or payload.xaml."));
+                    }
+                    else if (stateAction is "update" or "execute_workflow")
+                    {
+                        if (!Guid.TryParse(id?.Trim(), out var parsedWfId) || parsedWfId == Guid.Empty)
+                            return Task.FromResult(Error($"id must be a non-empty classic workflow GUID for '{stateAction}'.",
+                                "Use inspect_automation(resource='workflows') to find the workflowid."));
+                    }
+
+                    return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                    {
+                        try
+                        {
+                            return await ClassicWorkflowOperations.RunAsync(
+                                conn,
+                                stateAction,
+                                id,
+                                name,
+                                entity_name,
+                                solution_name,
+                                p,
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: workflow_authoring).");
+                        }
+                    }, cancellationToken);
+                }
                 if (normalizedResource == "business_rule" && stateAction is "validate" or "create" or "update")
                 {
                     var brKeyError = p.ValidateAllowedKeys(BusinessRuleAuthoringKeys, "manage_logic(business_rule)", "docs://server_logic_guide",
@@ -139,6 +246,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         "bpf" => "BPF action must be 'activate', 'deactivate', or 'delete'.",
                         "business_rule" => "Business rule action must be 'validate', 'create', 'update', 'activate', 'deactivate', 'delete', or 'undo'.",
+                        "workflow" => "Workflow action must be 'validate', 'create', 'update', 'execute_workflow', 'activate', 'deactivate', 'delete', or 'undo'.",
                         _ => "Automation action must be 'activate', 'deactivate', 'delete', or 'undo'."
                     }));
                 if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
@@ -164,7 +272,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (normalizedResource is not ("custom_api" or "function"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'custom_api', 'function', 'flow', 'workflow', 'business_rule', 'bpf'."));
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'custom_api', 'classic_action', 'function', 'flow', 'workflow', 'business_rule', 'bpf', 'duplicate_rule'."));
 
             var effectiveName = !string.IsNullOrWhiteSpace(name) ? name.Trim() : (id?.Trim() ?? "");
 

@@ -817,15 +817,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["custom_api", "function", "flow", "workflow", "business_rule", "bpf"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate"]
+                    ["resource"] = ["custom_api", "classic_action", "function", "flow", "workflow", "business_rule", "bpf", "duplicate_rule"],
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate", "execute_workflow", "publish", "unpublish"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
                 {
-                    ["display_name"] = Str("custom_api"),
-                    ["description"] = Str("custom_api"),
+                    ["unique_name"] = Str("classic_action: unique name"),
+                    ["display_name"] = Str("custom_api/classic_action"),
+                    ["description"] = Str("custom_api/classic_action/workflow/duplicate_rule"),
                     ["binding_type"] = StrEnum("custom_api", ["Global", "Entity", "EntityCollection"]),
+                    ["binding"] = StrEnum("classic_action", ["global", "bound"]),
                     ["is_function"] = Bool("custom_api"),
                     ["is_private"] = Bool("custom_api"),
                     ["allowed_custom_processing_step_type"] = StrEnum("custom_api", ["None", "AsyncOnly", "SyncAndAsync"]),
@@ -833,9 +835,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["execute_privilege_name"] = Str("custom_api"),
                     ["request_parameters"] = CustomApiItems("custom_api"),
                     ["response_properties"] = CustomApiItems("custom_api", includeIsOptional: false),
+                    ["input_parameters"] = ArrayOf("classic_action validate: input parameter descriptors", ObjectWith(null, new JsonObject { ["name"] = Str(), ["type"] = Str() })),
+                    ["output_parameters"] = ArrayOf("classic_action validate: output parameter descriptors", ObjectWith(null, new JsonObject { ["name"] = Str(), ["type"] = Str() })),
                     ["include_microsoft"] = Bool("custom_api list: managed including 3rd-party", false),
-                    ["status"] = StrEnum("custom_api list", ["active", "inactive", "all"], "active"),
-                    ["definition_json"] = ObjectWith("function/business_rule JSON", new JsonObject
+                    ["status"] = StrEnum("custom_api/classic_action/duplicate_rule list", ["active", "inactive", "draft", "suspended", "published", "unpublished", "all"], "active"),
+                    ["definition_json"] = ObjectWith("function/business_rule/classic_action JSON", new JsonObject
                     {
                         ["displayName"] = Str(),
                         ["formula"] = Str("Power Fx {..}"),
@@ -858,15 +862,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }))
                     }, acceptString: true),
                     ["activate"] = Bool("business_rule"),
-                    ["expected_version"] = Str("business_rule version guard"),
+                    ["expected_version"] = Str("business_rule/workflow versionnumber guard"),
+                    ["xaml"] = Str("workflow validate/create/update: exported Workflow Foundation XAML (never freeform/DSL)"),
+                    ["template_id"] = Str("workflow create: workflow template GUID (type=3, category=0)"),
+                    ["mode"] = StrEnum("workflow create", ["background", "realtime"]),
+                    ["scope"] = StrEnum("workflow create", ["user", "business_unit", "parent_child_bu", "organization"]),
+                    ["ondemand"] = Bool("workflow create/update: allow on-demand execution"),
+                    ["matching_entity_name"] = Str("duplicate_rule: matching table logical name (defaults to entity_name)"),
+                    ["exclude_inactive_records"] = Bool("duplicate_rule: exclude inactive records", true),
+                    ["is_case_sensitive"] = Bool("duplicate_rule: case-sensitive matching", false),
+                    ["conditions"] = ArrayOf("duplicate_rule create/update: duplicaterulecondition entries",
+                        ObjectWith(null, new JsonObject
+                        {
+                            ["base_attribute"] = Str("Base table attribute logical name"),
+                            ["matching_attribute"] = Str("Matching table attribute logical name"),
+                            ["operator"] = Str("exact_match|same_first_characters|same_last_characters|same_date|same_date_and_time|exact_match_picklist_label|exact_match_picklist_value"),
+                            ["operator_param"] = Int("Character count 1-450 for first/last characters", minimum: 1),
+                            ["ignore_blank_values"] = Bool(null, false)
+                        })),
+                    ["wait_for_completion"] = Bool("duplicate_rule publish: poll publish job status", true),
                     ["arguments_json"] = ObjectWith("invoke inputs", new JsonObject
                     {
                         ["inputName"] = TypedValue("Input value")
                     }),
-                    ["record_id"] = Str("invoke GUID"),
+                    ["record_id"] = Str("invoke or workflow execute_workflow target record GUID"),
                     ["redact_fields"] = TypedValue("custom_api invoke: bool or output names"),
-                    ["max_records"] = Int("custom_api/function"),
-                    ["include_managed"] = Bool("function list", false),
+                    ["max_records"] = Int("custom_api/classic_action/function/duplicate_rule"),
+                    ["include_managed"] = Bool("function/classic_action list", false),
                     ["backup_path"] = Str("undo v2 file"),
                 }),
 
@@ -932,7 +954,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["record", "bulk", "file", "deleted", "demo"],
+                    ["resource"] = ["record", "bulk", "file", "deleted", "duplicates", "demo"],
                     ["action"] =
                     [
                         "create", "read", "read_by_key", "update", "delete", "associate", "disassociate", "add_to_solution",
@@ -941,7 +963,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "remove_from_access_team", "remove_from_queue", "upsert", "update_only", "delete_job",
                         "async_delete", "delete_job_status", "count", "schedule_delete", "list_schedules", "cancel_schedule",
                         "transaction", "info", "upload", "download", "list", "detail",
-                        "undo", "status", "turn", "set_retention", "empty", "generate"
+                        "undo", "status", "turn", "set_retention", "empty", "retrieve", "bulk_detect", "results", "generate"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -1024,8 +1046,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["key_fields"] = StrArray("bulk upsert: alternate key logical names"),
                     ["record_ids"] = StrArray("bulk delete or deleted undo: GUIDs"),
                     ["preview"] = Bool("bulk delete/delete_job", true),
-                    ["fetchxml"] = Str("bulk delete_job"),
-                    ["job_name"] = Str("bulk delete_job"),
+                    ["fetchxml"] = Str("bulk delete_job / duplicates bulk_detect"),
+                    ["job_name"] = Str("bulk delete_job / duplicates bulk_detect"),
+                    ["matching_entity_name"] = Str("duplicates retrieve: matching table logical name"),
+                    ["template_id"] = Str("duplicates bulk_detect: email template GUID"),
+                    ["recurrence_start_time"] = Str("duplicates bulk_detect: ISO 8601 start time"),
+                    ["page"] = Int("duplicates retrieve/results: 1-based page number", minimum: 1),
+                    ["cursor"] = Str("duplicates retrieve/results: opaque paging cookie"),
                     ["batch_size"] = Int("bulk delete: 1-100", 25),
                     ["max_parallelism"] = Int("bulk delete 1-4 (default 4), upsert 0 server hint or 1-52"),
                     ["importsequencenumber"] = Int("bulk delete: positive"),

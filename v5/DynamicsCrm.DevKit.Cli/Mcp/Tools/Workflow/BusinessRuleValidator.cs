@@ -325,7 +325,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     if (rc != null) resolvedConditions.Add(rc);
                 }
 
-                if (b.Actions.Count == 0)
+                if (b.Actions.Count == 0 && !b.HasNestedBranches)
                     errors.Add(new BusinessRuleValidationIssue("MISSING_ACTIONS", $"{bPath}.actions", "Each branch must have at least one action."));
 
                 var resolvedActions = new List<ResolvedAction>();
@@ -410,6 +410,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             HashSet<string> referencedFields,
             List<BusinessRuleValidationIssue> errors)
         {
+            if (cond.BpfStageProperties.Count > 0)
+            {
+                var props = FormatProperties(cond.BpfStageProperties);
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_bpf_stage_condition",
+                    path,
+                    $"Business Rules cannot evaluate Business Process Flow (BPF) stage condition ({props}) in any scope ('entity', 'all_forms', 'form'). Write is blocked without dropping the condition or publishing a partial rule.",
+                    "Use the BPF Designer to configure stage-specific steps or conditional branches, or implement custom logic with a JavaScript form script / Plug-in."));
+                return null;
+            }
+
+            if (cond.RelatedEntityProperties.Count > 0)
+            {
+                var props = FormatProperties(cond.RelatedEntityProperties);
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_related_entity_condition",
+                    path,
+                    $"Business Rules cannot evaluate related-entity / cross-table condition ({props}) in any scope ('entity', 'all_forms', 'form') because XAML only accesses primaryEntity. Write is blocked without dropping the condition or publishing a partial rule.",
+                    "Use a Formula/Calculated column (Power Fx formula_expression or formula_source_type='calculated' with raw_formula_definition), a JavaScript form script, or a Plug-in/Custom logic."));
+                return null;
+            }
+
             if (!TryResolveField(cond.Field, $"{path}.field", attributes, allowImage: true, out var fieldMeta, out var fieldType, errors))
                 return null;
 
@@ -514,6 +536,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             HashSet<string> clientOnlyActionsUsed,
             List<BusinessRuleValidationIssue> errors)
         {
+            if (act.IsNestedBranch)
+                return null;
+
+            if (act.BpfStageProperties.Count > 0)
+            {
+                var props = FormatProperties(act.BpfStageProperties);
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_bpf_stage_condition",
+                    path,
+                    $"Business Rules cannot reference Business Process Flow (BPF) stage property ({props}) in any scope ('entity', 'all_forms', 'form'). Write is blocked without dropping the step or publishing a partial rule.",
+                    "Use the BPF Designer to configure stage-specific steps or conditional branches, or implement custom logic with a JavaScript form script / Plug-in."));
+                return null;
+            }
+
+            if (act.RelatedEntityProperties.Count > 0)
+            {
+                var props = FormatProperties(act.RelatedEntityProperties);
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_related_entity_condition",
+                    path,
+                    $"Business Rules cannot target related-entity / cross-table columns ({props}) in any scope ('entity', 'all_forms', 'form') because XAML only accesses primaryEntity. Write is blocked without dropping the step or publishing a partial rule.",
+                    "Use a Formula/Calculated column (Power Fx formula_expression or formula_source_type='calculated' with raw_formula_definition), a JavaScript form script, or a Plug-in/Custom logic."));
+                return null;
+            }
+
             if (!TryParseActionKind(act.Type, out var kind))
             {
                 errors.Add(new BusinessRuleValidationIssue(
@@ -1099,14 +1146,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
 
             var trimmed = fieldInput.Trim();
+            if (IsBpfStageField(trimmed))
+            {
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_bpf_stage_condition",
+                    path,
+                    $"Business Rules cannot evaluate Business Process Flow (BPF) stage field '{trimmed}' in any scope ('entity', 'all_forms', 'form'). Write is blocked without dropping the condition or publishing a partial rule.",
+                    "Use the BPF Designer to configure stage-specific steps or conditional branches, or implement custom logic with a JavaScript form script / Plug-in."));
+                return false;
+            }
+
             if (trimmed.Contains('.', StringComparison.Ordinal))
             {
                 var parts = trimmed.Split('.', 2);
                 errors.Add(new BusinessRuleValidationIssue(
                     "RELATED_FIELD_NOT_SUPPORTED",
                     path,
-                    $"Business Rules cannot read related-table path '{trimmed}' directly (XAML only has primaryEntity).",
-                    $"2-step workaround: (1) Create an intermediate column on the primary table via manage_schema(resource='column', action='create'): use Power Fx formula_expression for plain Text columns, or formula_source_type='calculated' with raw_formula_definition (InputEntities(\"related_{parts[0]}#<target>\")) for Email-format columns. (2) Reference the new column in this business rule."));
+                    $"Business Rules cannot read related-table path '{trimmed}' directly in any scope ('entity', 'all_forms', 'form') because XAML only accesses primaryEntity. Write is blocked without dropping the condition or publishing a partial rule.",
+                    $"2-step workaround: (1) Create an intermediate Formula/Calculated column on the primary table via manage_schema(resource='column', action='create'): use Power Fx formula_expression for plain Text columns, or formula_source_type='calculated' with raw_formula_definition (InputEntities(\"related_{parts[0]}#<target>\")) for Email-format columns. (2) Reference the new column in this business rule, or use a JavaScript form script / Plug-in/Custom logic."));
                 return false;
             }
 
@@ -1420,6 +1477,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (IsNumericOrMoney(a) && IsNumericOrMoney(b)) return true;
             return false;
         }
+
+        private static readonly HashSet<string> BpfStageFieldNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "stageid", "processid", "activestageid", "traversedpath"
+        };
+
+        private static bool IsBpfStageField(string fieldName)
+        {
+            if (BpfStageFieldNames.Contains(fieldName))
+                return true;
+            return fieldName.StartsWith("processstage.", StringComparison.OrdinalIgnoreCase)
+                || fieldName.StartsWith("bpf.", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string FormatProperties(List<KeyValuePair<string, string?>> props) =>
+            string.Join(", ", props.Select(kv => string.IsNullOrEmpty(kv.Value) ? kv.Key : $"{kv.Key}={kv.Value}"));
 
         private static string? GetLabel(Label? label) =>
             label?.UserLocalizedLabel?.Label ?? label?.LocalizedLabels?.FirstOrDefault()?.Label;

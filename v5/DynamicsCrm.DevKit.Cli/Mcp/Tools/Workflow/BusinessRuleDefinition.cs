@@ -113,7 +113,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 return new BusinessRuleDefinition();
             }
 
-            CheckAllowedKeys(obj, "$", ["name", "description", "scope", "form", "form_id", "branches"], errors);
+            CheckAllowedKeys(obj, "$", ["name", "description", "scope", "form", "form_id", "branches"], errors, BpfStageKeys);
+            ReportBpfStageProperties(obj, "$", errors);
 
             var branches = new List<BusinessRuleBranchDefinition>();
             if (obj["branches"] is JsonArray branchArr)
@@ -144,17 +145,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             };
         }
 
+        private static readonly HashSet<string> NestedBranchKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "branches", "nested_branches", "nestedBranches", "children",
+            "sub_branches", "subBranches", "else_branch", "elseBranch",
+            "then_branch", "thenBranch", "if", "nested_if", "nestedIf"
+        };
+
+        private static readonly HashSet<string> ActionNestedKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "branches", "nested_branches", "nestedBranches", "children",
+            "sub_branches", "subBranches", "else_branch", "elseBranch",
+            "then_branch", "thenBranch", "if", "nested_if", "nestedIf",
+            "conditions", "rules", "then", "else"
+        };
+
+        private static readonly HashSet<string> NestedActionTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "if", "else_if", "elseif", "else", "branch", "nested_if", "condition"
+        };
+
+        private static readonly HashSet<string> BpfStageKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "bpf_stage", "bpfStage", "stage", "stage_id", "stageId",
+            "process_stage", "processStage", "bpf", "bpf_name", "bpfName",
+            "process_name", "processName"
+        };
+
+        private static readonly HashSet<string> RelatedEntityKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "related_entity", "relatedEntity", "lookup_path", "lookupPath",
+            "relationship", "related_table", "relatedTable"
+        };
+
         private static BusinessRuleBranchDefinition ParseBranch(JsonObject obj, string path, List<BusinessRuleValidationIssue> errors)
         {
-            CheckAllowedKeys(obj, path, ["name", "description", "is_else", "logic", "conditions", "rules", "actions", "steps"], errors);
+            var ignoredKeys = new HashSet<string>(NestedBranchKeys, StringComparer.OrdinalIgnoreCase);
+            ignoredKeys.UnionWith(BpfStageKeys);
+            CheckAllowedKeys(obj, path, ["name", "description", "is_else", "logic", "conditions", "rules", "actions", "steps"], errors, ignoredKeys);
 
-            if (obj.ContainsKey("branches"))
-            {
-                errors.Add(new BusinessRuleValidationIssue(
-                    "NESTED_BRANCH_NOT_SUPPORTED",
-                    $"{path}.branches",
-                    "Dataverse Business Rules do not support nested IF branches inside another branch. Flatten into top-level IF / ELSE IF / ELSE branches."));
-            }
+            var hasNestedBranches = ReportNestedBranches(obj, path, NestedBranchKeys, errors);
+            ReportBpfStageProperties(obj, path, errors);
 
             var conditionsNode = obj["conditions"] ?? obj["rules"];
             var conditions = new List<BusinessRuleConditionDefinition>();
@@ -201,6 +232,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 Name = ReadString(obj, "name", path, errors) ?? ReadString(obj, "description", path, errors),
                 IsElse = ReadBool(obj, "is_else", path, errors) ?? false,
                 Logic = ReadString(obj, "logic", path, errors),
+                HasNestedBranches = hasNestedBranches,
                 Conditions = conditions,
                 Actions = actions
             };
@@ -208,7 +240,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
         private static BusinessRuleConditionDefinition ParseCondition(JsonObject obj, string path, List<BusinessRuleValidationIssue> errors)
         {
-            CheckAllowedKeys(obj, path, ["field", "operator", "op", "value", "compare_field", "lookup", "formula"], errors);
+            var ignoredKeys = new HashSet<string>(BpfStageKeys, StringComparer.OrdinalIgnoreCase);
+            ignoredKeys.UnionWith(RelatedEntityKeys);
+            CheckAllowedKeys(obj, path, ["field", "operator", "op", "value", "compare_field", "lookup", "formula"], errors, ignoredKeys);
+
+            var bpfStageProps = CollectMatchingProperties(obj, BpfStageKeys);
+            var relatedEntityProps = CollectMatchingProperties(obj, RelatedEntityKeys);
 
             JsonElement? valueElement = null;
             var hasValue = obj.ContainsKey("value");
@@ -241,15 +278,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 Value = valueElement,
                 CompareField = ReadString(obj, "compare_field", path, errors),
                 Lookup = lookup,
-                Formula = formula
+                Formula = formula,
+                BpfStageProperties = bpfStageProps,
+                RelatedEntityProperties = relatedEntityProps
             };
         }
 
         private static BusinessRuleActionDefinition ParseAction(JsonObject obj, string path, List<BusinessRuleValidationIssue> errors)
         {
+            var actionType = obj.TryGetPropertyValue("type", out var typeNode) && typeNode is JsonValue tv && tv.TryGetValue<string>(out var ts)
+                ? ts?.Trim()
+                : null;
+            var hasNestedActionType = !string.IsNullOrEmpty(actionType) && NestedActionTypes.Contains(actionType);
+            var hasNestedActionKey = false;
+            foreach (var kv in obj)
+            {
+                if (ActionNestedKeys.Contains(kv.Key))
+                {
+                    hasNestedActionKey = true;
+                    break;
+                }
+            }
+
+            if (hasNestedActionType || hasNestedActionKey)
+            {
+                var emittedChild = ReportNestedBranches(obj, path, NestedBranchKeys, errors);
+                if (!emittedChild)
+                {
+                    errors.Add(new BusinessRuleValidationIssue(
+                        "NESTED_BRANCH_NOT_SUPPORTED",
+                        path,
+                        "Dataverse Business Rule XAML cannot faithfully represent nested IF/conditional actions inside a branch without altering branch semantics. Write is blocked without flattening or dropping conditions.",
+                        "Rewrite as mutually exclusive top-level IF / ELSE IF / ELSE branches if semantics allow, or use a JavaScript form script / Plug-in."));
+                }
+
+                return new BusinessRuleActionDefinition
+                {
+                    Type = actionType,
+                    IsNestedBranch = true
+                };
+            }
+
+            var ignoredKeys = new HashSet<string>(BpfStageKeys, StringComparer.OrdinalIgnoreCase);
+            ignoredKeys.UnionWith(RelatedEntityKeys);
             CheckAllowedKeys(obj, path,
                 ["type", "field", "label", "value", "source_field", "lookup", "formula", "message", "title", "details", "language_code", "actions"],
-                errors);
+                errors, ignoredKeys);
+
+            var bpfStageProps = CollectMatchingProperties(obj, BpfStageKeys);
+            var relatedEntityProps = CollectMatchingProperties(obj, RelatedEntityKeys);
 
             JsonElement? valueElement = null;
             var hasValue = obj.ContainsKey("value");
@@ -307,7 +384,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 Title = ReadString(obj, "title", path, errors),
                 Details = ReadString(obj, "details", path, errors),
                 LanguageCode = ReadInt(obj, "language_code", path, errors),
-                Actions = childActions
+                Actions = childActions,
+                BpfStageProperties = bpfStageProps,
+                RelatedEntityProperties = relatedEntityProps
             };
         }
 
@@ -346,10 +425,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             };
         }
 
-        private static void CheckAllowedKeys(JsonObject obj, string path, HashSet<string> allowed, List<BusinessRuleValidationIssue> errors)
+        private static void CheckAllowedKeys(JsonObject obj, string path, HashSet<string> allowed, List<BusinessRuleValidationIssue> errors, HashSet<string>? handledElsewhere = null)
         {
             foreach (var kv in obj)
             {
+                if (handledElsewhere != null && handledElsewhere.Contains(kv.Key))
+                    continue;
                 if (!allowed.Contains(kv.Key))
                 {
                     errors.Add(new BusinessRuleValidationIssue(
@@ -358,6 +439,74 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         $"Unknown property '{kv.Key}'. Allowed keys: {string.Join(", ", allowed)}."));
                 }
             }
+        }
+
+        private static bool ReportNestedBranches(JsonObject obj, string path, HashSet<string> nestedKeys, List<BusinessRuleValidationIssue> errors)
+        {
+            var found = false;
+            foreach (var kv in obj)
+            {
+                if (!nestedKeys.Contains(kv.Key)) continue;
+                found = true;
+                var keyPath = $"{path}.{kv.Key}";
+                if (kv.Value is JsonArray arr && arr.Count > 0)
+                {
+                    for (var i = 0; i < arr.Count; i++)
+                    {
+                        var childPath = $"{keyPath}[{i}]";
+                        var childName = arr[i] is JsonObject childObj && childObj.TryGetPropertyValue("name", out var n) && n is JsonValue nv && nv.TryGetValue<string>(out var ns) && !string.IsNullOrWhiteSpace(ns)
+                            ? $" '{ns.Trim()}'"
+                            : "";
+                        errors.Add(new BusinessRuleValidationIssue(
+                            "NESTED_BRANCH_NOT_SUPPORTED",
+                            childPath,
+                            $"Nested IF branch{childName} at '{childPath}' cannot be faithfully represented in flat Dataverse Business Rule XAML without altering branch semantics. Write is blocked without flattening or dropping conditions.",
+                            "Rewrite as mutually exclusive top-level IF / ELSE IF / ELSE branches if semantics allow, or use a JavaScript form script / Plug-in."));
+                    }
+                }
+                else
+                {
+                    errors.Add(new BusinessRuleValidationIssue(
+                        "NESTED_BRANCH_NOT_SUPPORTED",
+                        keyPath,
+                        "Dataverse Business Rules do not support nested IF branches inside another branch without altering branch semantics. Write is blocked without flattening or dropping conditions.",
+                        "Rewrite as mutually exclusive top-level IF / ELSE IF / ELSE branches if semantics allow, or use a JavaScript form script / Plug-in."));
+                }
+            }
+            return found;
+        }
+
+        private static void ReportBpfStageProperties(JsonObject obj, string path, List<BusinessRuleValidationIssue> errors)
+        {
+            foreach (var kv in obj)
+            {
+                if (!BpfStageKeys.Contains(kv.Key)) continue;
+                var valText = FormatPropertyValue(kv.Value);
+                var propDesc = string.IsNullOrEmpty(valText) ? $"'{kv.Key}'" : $"'{kv.Key}={valText}'";
+                errors.Add(new BusinessRuleValidationIssue(
+                    "unsupported_bpf_stage_condition",
+                    $"{path}.{kv.Key}",
+                    $"Business Rules cannot evaluate Business Process Flow (BPF) stage property {propDesc} in any scope ('entity', 'all_forms', 'form'). Write is blocked without dropping the condition or publishing a partial rule.",
+                    "Use the BPF Designer to configure stage-specific steps or conditional branches, or implement custom logic with a JavaScript form script / Plug-in."));
+            }
+        }
+
+        private static List<KeyValuePair<string, string?>> CollectMatchingProperties(JsonObject obj, HashSet<string> keys)
+        {
+            var matches = new List<KeyValuePair<string, string?>>();
+            foreach (var kv in obj)
+            {
+                if (keys.Contains(kv.Key))
+                    matches.Add(new KeyValuePair<string, string?>(kv.Key, FormatPropertyValue(kv.Value)));
+            }
+            return matches;
+        }
+
+        private static string? FormatPropertyValue(JsonNode? node)
+        {
+            if (node == null) return null;
+            if (node is JsonValue v && v.TryGetValue<string>(out var s)) return s;
+            return node.ToJsonString();
         }
 
         private static string? ReadString(JsonObject obj, string key, string path, List<BusinessRuleValidationIssue> errors)
@@ -390,6 +539,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         public string? Name { get; init; }
         public bool IsElse { get; init; }
         public string? Logic { get; init; }
+        public bool HasNestedBranches { get; init; }
         public List<BusinessRuleConditionDefinition> Conditions { get; init; } = [];
         public List<BusinessRuleActionDefinition> Actions { get; init; } = [];
     }
@@ -403,6 +553,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         public string? CompareField { get; init; }
         public BusinessRuleLookupDefinition? Lookup { get; init; }
         public BusinessRuleFormulaDefinition? Formula { get; init; }
+        public List<KeyValuePair<string, string?>> BpfStageProperties { get; init; } = [];
+        public List<KeyValuePair<string, string?>> RelatedEntityProperties { get; init; } = [];
     }
 
     internal sealed class BusinessRuleActionDefinition
@@ -419,7 +571,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         public string? Title { get; init; }
         public string? Details { get; init; }
         public int? LanguageCode { get; init; }
+        public bool IsNestedBranch { get; init; }
         public List<BusinessRuleActionDefinition> Actions { get; init; } = [];
+        public List<KeyValuePair<string, string?>> BpfStageProperties { get; init; } = [];
+        public List<KeyValuePair<string, string?>> RelatedEntityProperties { get; init; } = [];
     }
 
     internal sealed class BusinessRuleLookupDefinition

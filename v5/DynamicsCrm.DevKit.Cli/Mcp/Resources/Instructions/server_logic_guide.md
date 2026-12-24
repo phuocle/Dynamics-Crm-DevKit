@@ -307,12 +307,34 @@ Author, validate, and update Dataverse Business Rules from structured JSON defin
 
 ### Supported Values & Rules
 - **Scopes:** `entity` (`processtriggerscope=2`, generates server-side `type=2` Activation), `all_forms` (`processtriggerscope=1`), `form` (`processtriggerscope=1` + `form` Main form name or GUID).
-- **Flat chains only:** Dataverse Business Rules do not support nested IFs; flatten into ordered top-level `IF / ELSE IF / ELSE` branches (`is_else: true` only on the last branch).
+- **Flat chains only (`L357.1`):** Dataverse Business Rules do not support nested IFs (`branches`, `nested_branches`, `children`, `else_branch`, action `type: "if"`). Any nested branch or nested conditional action is rejected with `NESTED_BRANCH_NOT_SUPPORTED` at the exact node path (0 Dataverse writes); never flattened into altered semantics.
+- **Blocked conditions (`L357.2`):** BPF stage conditions (`stage`, `bpf_stage`, `stage_id`, `process_stage`, `bpf`, `bpf_name`, or fields `stageid`, `processid`, `activestageid`, `traversedpath`, `processstage.*`, `bpf.*`) are blocked across all scopes (`entity`, `all_forms`, `form`) with `unsupported_bpf_stage_condition` (0 writes; use BPF Designer or custom logic). Related-entity conditions (`related_entity`, `lookup_path`, `relationship`, or dot-path `lookup.column`) are blocked across all scopes with `unsupported_related_entity_condition` / `RELATED_FIELD_NOT_SUPPORTED` (0 writes; use Formula/Calculated columns, JS form scripts, or plugins).
 - **Condition operators:** `equal`, `not_equal`, `greater_than`, `greater_or_equal`, `less_than`, `less_or_equal`, `contains`, `does_not_contain`, `begins_with`, `does_not_begin_with`, `ends_with`, `does_not_end_with`, `null`, `not_null`.
 - **Condition operands:** `value` (scalar, choice label or code, ISO date), `compare_field` (same table), `lookup` (`{"entity","id","name"?}` — display name resolved & encoded automatically), or `formula` (`{"field","op":"add|subtract|multiply|divide","value"|"value_field"|timespan}`).
 - **Action types:** `lock`, `unlock`, `show`, `hide`, `set_required`, `set_optional`, `set_value` (`value` | `source_field` | `lookup` | `formula`), `clear`, `set_default`, `show_error` (`message`), `recommendation` (`title`, optional `details`, child `actions` with `set_value`/`clear`).
 - **Limits & guardrails:** `name` max 100 chars; Multi-select and File columns rejected; Image allowed only with `null`/`not_null`; dot-path related fields (e.g. `primarycontactid.emailaddress1`) return `RELATED_FIELD_NOT_SUPPORTED` with the 2-step Power Fx / Calculated column workaround.
 - **Lifecycle safety:** `create` rolls back the draft if activation fails; `update` saves a JSON backup, deactivates if active, updates XAML, re-activates as requested, and attempts automatic restore on failure. Both return the decompiled `ruleText` DSL preview.
+
+## `classic_action` — manage_logic(resource='classic_action')
+
+Manages Classic Custom Actions (`workflow` `category=3`, `type=1`) independently of `custom_api`:
+- **`list` / `detail`**: Reads unique name, `primaryentity`, `binding` (`global`/`bound`), state, version, and extracts input/output parameter signatures from XAML.
+- **`validate`**: Checks unique name conflicts, binding, parameter types, and Draft status.
+- **`create` / `update`**: Blocked with `unsupported_xaml_authoring` (or `active_process_blocked` when Active) and Power Apps Designer / Solution authoring guidance; never synthesizes XAML signatures or redirects to `custom_api` (0 writes).
+- **`activate` / `deactivate`**: Validated state transitions with row-version concurrency and read-back verification.
+- **`delete`**: Requires Draft (`statecode=0`), unmanaged, and checks `sdkmessageprocessingstep`, solution layers, and `RetrieveDependenciesForDeleteRequest` (ComponentType 29); preserves shared plugin assemblies; supports dry-run and confirmation.
+
+## `workflow_authoring` — manage_logic(resource='workflow')
+
+- **`validate` / `create` / `update`**: Authoring for Classic Workflows (`category=0`, `type=1`). `create` accepts either a verified workflow template (`template_id`, `CreateWorkflowFromTemplateRequest`) or validated exported Workflow Foundation XAML (rejects summary DSL, invalid XML, and never calls private `CreateProcessWithWfomJson`/`UpdateProcessWithWfomJson`). `update` requires Draft (`statecode=0`), blocks overwriting Active workflows, checks `expected_version` (`IfRowVersionMatches`), and reads back after saving.
+- **`execute_workflow`**: Executes an Active, on-demand Classic Workflow (`category=0`) against a verified record on the matching `primaryentity` using `ExecuteWorkflowRequest` exactly once (no retry); returns `status="accepted"` with `jobId`/`asyncOperationId` for tracking via `inspect_diagnostics(resource='system_jobs')` or `workflow_log`.
+
+## `duplicate_rule` — manage_logic(resource='duplicate_rule')
+
+CRUD and publish lifecycle for `duplicaterule` and `duplicaterulecondition` (`list`, `detail`, `create`, `update`, `publish`, `unpublish`, `delete`):
+- Validates column types and matching operators (`exact_match`, `same_first_characters`, `same_last_characters`, `same_date`, `same_date_and_time`, `exact_match_picklist_label`, `exact_match_picklist_value`, and `*_ignore_blank`).
+- Blocks `update` and `delete` while Published (`blocked_published`; call `unpublish` first).
+- `publish` (`PublishDuplicateRuleRequest`) polls the publish job and reports `publish_job_failed` on failure. `delete` removes conditions and verifies zero orphaned `duplicaterulecondition` rows remain.
 
 ## `messages` — inspect_automation(resource='messages')
 
