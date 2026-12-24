@@ -23,7 +23,7 @@
 - For column names and widths only, use payload.include_view_definition=false on list/detail. This omits FetchXML, LayoutXML, layout JSON and conditional formatting from detail results. Do not combine it with include_layoutjson=true.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
-## `set_state` — Activate or deactivate a Public View
+## `set_state` — Activate or deactivate a Public View or Personal View
 
 Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `payload.state` set to `active` or `inactive`. Optionally pass an unmanaged `solution_name` to apply the change in that solution.
 
@@ -32,7 +32,7 @@ Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `pay
  "payload":{"state":"inactive"}}
 ```
 
-Only Public Views (`querytype=0`) support this action. To deactivate the default view, first use `set_default` to select another active Public View. An already matching state returns `no_changes`.
+For system views (`savedquery`), only Public Views (`querytype=0`) support `create` and `set_state`. System view `create` blocks `AdvancedFind (1)`, `Associated (2)`, `QuickFind (4)`, and `Lookup (64)` — use `update` on existing views instead (passing exact `id` when multiple views share a `query_type`, e.g. multiple Associated views). For Personal Views (`userquery`, pass `payload.is_personal_view=true` or `payload.scope='personal'`), `set_state` updates `statecode` (`0`/`1`) and optional `status_code` (`1` Active, `2` Inactive, `3` All) without publishing. Custom control actions (`bind_control`, `update_control`, `unbind_control`) are blocked on Personal Views (0 writes). To deactivate the default Public View, first use `set_default` to select another active Public View. An already matching state returns `no_changes`.
 
 Server dry-run previews the change without updating or publishing. The result shows `isActive` for the current state and `requestedState` for the target. A state change publishes the table. If the result is `state_changed_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
@@ -63,6 +63,10 @@ For Personal Views (`payload.is_personal_view=true`), `delete` checks sharing (`
 Both actions use a Personal View (`userquery`) GUID and exactly one Dataverse `user_id` (`systemuserid`) or `team_id` (`teamid`). You can supply either recipient type for each action. Find Personal View IDs with `list` and `payload.is_personal_view=true`. Optional `entity_name` must match the view's table.
 
 `share` grants Read on the view and preserves existing shared rights. `unshare` removes the specified recipient's direct share. Access from roles, ownership, or other team shares can still apply. Sharing the view does not grant access to records returned by the view. An already satisfied request returns `no_changes`. Server dry-run reads current sharing permissions and previews the change without writing. These record-level actions require no publish.
+
+For bulk sharing and inspecting direct shares on a Personal View (`userquery`):
+- `action='list_shares'` (read-only, 0 writes): returns direct shares per `systemuser` and `team` with paging (`payload.max_records`, `payload.page`), separating direct vs effective access.
+- `action='share_batch'`: accepts `payload.recipients` (`[{user_id|team_id, access_rights?, replace?}]`) or `user_ids`/`team_ids` + `access_rights`, deduplicates repeated principal IDs, reports per-principal outcomes/errors, and supports dry-run.
 
 ## `description_solution` — System View Description and Solution Membership
 

@@ -33,6 +33,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         public (string ModifiedFormXml, List<string> OperationSummaries, Dictionary<string, string> ClassIdMap)
             Run(string currentFormXml, string entityName, List<JsonElement> ops)
         {
+            // 0. Fail fast on deprecated model-driven form footer operations before any metadata read or mutation.
+            foreach (var op in ops)
+            {
+                var preAction = FormXmlHelpers.GetStringProp(op, "action")?.ToLowerInvariant();
+                var preManageAction = NormalizeManageAction(FormXmlHelpers.GetStringProp(op, "manage_action"));
+                RejectDeprecatedFooterOperation(op, preAction, preManageAction);
+            }
+
             // 1. Collect field names referenced by ops + load metadata + validate
             var referencedFields = FormFieldMetadata.CollectFieldNames(ops);
 
@@ -92,6 +100,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
                 var action       = actionProp.GetString()?.ToLowerInvariant();
                 var manageAction = NormalizeManageAction(FormXmlHelpers.GetStringProp(op, "manage_action"));
+                RejectDeprecatedFooterOperation(op, action, manageAction);
                 var removesControls = (action is "manage_tab" or "manage_section" or "manage_fields" or "manage_subgrid" or "manage_webresource" or "manage_form_component") &&
                     (manageAction is "remove" or "remove_header") &&
                     formDoc.Root.Element("controlDescriptions") != null;
@@ -163,13 +172,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         });
                         break;
                     case "manage_event":
-                        opSummaries.Add(manageAction switch
+                        var eventAction = string.IsNullOrEmpty(manageAction)
+                            ? NormalizeManageAction(FormXmlHelpers.GetStringProp(op, "event_action"))
+                            : manageAction;
+                        opSummaries.Add(eventAction switch
                         {
-                            "add"    => FormFieldEventOperations.ExecuteAddEvent(formDoc, op),
-                            "remove" => FormFieldEventOperations.ExecuteRemoveEvent(formDoc, op),
+                            "add"                                        => FormFieldEventOperations.ExecuteAddEvent(formDoc, op),
+                            "update" or "update_event" or "update_handler" => FormFieldEventOperations.ExecuteUpdateEvent(formDoc, op),
+                            "remove"                                     => FormFieldEventOperations.ExecuteRemoveEvent(formDoc, op),
                             _ => throw new InvalidOperationException(
-                                $"Unknown manage_action '{manageAction}' for manage_event. Valid: add, remove")
+                                $"Unknown manage_action '{eventAction}' for manage_event. Valid: add, update, remove")
                         });
+                        break;
+                    case "update_event":
+                    case "update_handler":
+                        opSummaries.Add(FormFieldEventOperations.ExecuteUpdateEvent(formDoc, op));
                         break;
                     case "manage_navigation":
                         navigation ??= new FormNavigation(_orgService, entityName, _entityCatalog);
@@ -229,6 +246,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             var modifiedFormXml = formDoc.ToString(SaveOptions.None);
             return (modifiedFormXml, opSummaries, classIdMap);
+        }
+
+        private static void RejectDeprecatedFooterOperation(JsonElement op, string action, string manageAction)
+        {
+            var isFooterAction = !string.IsNullOrEmpty(action) && action.Contains("footer", StringComparison.OrdinalIgnoreCase);
+            var isFooterManageAction = !string.IsNullOrEmpty(manageAction) && manageAction.Contains("footer", StringComparison.OrdinalIgnoreCase);
+            var tab = FormXmlHelpers.GetStringProp(op, "tab")?.Trim();
+            var target = FormXmlHelpers.GetStringProp(op, "target")?.Trim();
+            var isFooterTarget = string.Equals(tab, "footer", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(target, "footer", StringComparison.OrdinalIgnoreCase);
+            var hasFooterProperty = op.ValueKind == JsonValueKind.Object &&
+                op.EnumerateObject().Any(prop => prop.Name.Contains("footer", StringComparison.OrdinalIgnoreCase));
+
+            if (isFooterAction || isFooterManageAction || isFooterTarget || hasFooterProperty)
+                throw new InvalidOperationException(
+                    "Model-driven form footers are deprecated (since October 2021) and cannot be created or edited. " +
+                    "Existing legacy <footer> XML is preserved unchanged when modifying other parts of FormXML. " +
+                    "(Dialog type 8 button footers are managed via manage_ui(resource='dialog').)");
         }
 
         private static string NormalizeManageAction(string manageAction)

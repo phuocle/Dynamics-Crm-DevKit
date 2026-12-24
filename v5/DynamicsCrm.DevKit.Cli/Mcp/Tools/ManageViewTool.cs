@@ -37,6 +37,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly McpExecutionContext _context;
         private string _workspaceFolder;
         private bool _publishOnUpdate = true;
+        private int? _requestedQueryType;
         internal string _envFolder = "default";
         internal string _environmentHost;
         internal bool IncludeViewDefinition { get; init; } = true;
@@ -90,12 +91,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Public view set_state only: 'active' or 'inactive'.")] string state = null,
             [Description("Delete only: publish the view's table after deletion. Defaults to true.")] bool publish = true,
             [Description("Share/unshare only: systemuserid GUID. Pass exactly one of user_id or team_id.")] string user_id = null,
-            [Description("Share/unshare only: teamid GUID. Pass exactly one of user_id or team_id.")] string team_id = null)
+            [Description("Share/unshare only: teamid GUID. Pass exactly one of user_id or team_id.")] string team_id = null,
+            [Description("Optional system view querytype for create/update/list: 0/'public', 1/'advanced_find', 2/'associated', 4/'quick_find', 64/'lookup'.")] string query_type = null)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new ManageViewTool(conn.OrgService, conn.Options, conn.Context, conn.WebApi) { _envFolder = conn.EnvFolderName, _environmentHost = conn.EnvironmentHost };
-                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state, publish, user_id, team_id);
+                return worker.manage_view(server, action, entity_name, view_id, view_name, is_personal_view, fetchxml, layoutxml, cell_updates_json, include_layoutjson, description, solution_name, state, publish, user_id, team_id, query_type: query_type);
             }, cancellationToken);
         }
 
@@ -117,14 +119,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string user_id = null,
             string team_id = null,
             string backup_path = null,
-            string backup_path2 = null)
+            string backup_path2 = null,
+            string query_type = null)
         {
             try
             {
+                _requestedQueryType = null;
                 if (string.IsNullOrWhiteSpace(action))
                     return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'set_state', 'delete', 'share', 'unshare', 'undo'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(query_type))
+                {
+                    if (!TryParseQueryType(query_type, out var parsedQueryType, out var queryTypeError))
+                        return Error(queryTypeError, "Valid query_type values: 0 ('public'), 1 ('advanced_find'), 2 ('associated'), 4 ('quick_find'), 64 ('lookup').");
+                    if (normalizedAction is not ("create" or "update"))
+                        return Error("payload.query_type is supported only for action='create' or 'update'.");
+                    if (normalizedAction == "create" && parsedQueryType.HasValue && parsedQueryType.Value != 0)
+                        return Error(
+                            $"Creating a system view with querytype={parsedQueryType.Value} ({MapQueryType(parsedQueryType.Value)}) is not supported — only Public views (querytype=0) can be created.",
+                            $"Use action='update' on the existing {MapQueryType(parsedQueryType.Value)} view (pass id, or entity_name + query_type={parsedQueryType.Value}) instead.");
+                    _requestedQueryType = parsedQueryType;
+                }
                 if (normalizedAction == "delete")
                 {
                     if (!string.IsNullOrWhiteSpace(solution_name))
@@ -574,9 +590,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string fetchxml, string layoutxml,
             string cellUpdatesJson, string description, string solutionUniqueName)
         {
-            if (string.IsNullOrWhiteSpace(viewId) && string.IsNullOrWhiteSpace(viewName))
+            if (string.IsNullOrWhiteSpace(viewId) && string.IsNullOrWhiteSpace(viewName) && !_requestedQueryType.HasValue)
                 return Error("view_id or view_name is required when action='update'.",
-                    "Use manage_ui(resource='view') action='list' to find views, then pass view_id or a unique view_name.");
+                    "Use manage_ui(resource='view') action='list' to find views, then pass view_id, a unique view_name, or payload.query_type.");
 
             Guid updateId;
             if (!string.IsNullOrWhiteSpace(viewId))
@@ -585,11 +601,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"'{viewId}' is not a valid GUID.",
                         "Use manage_ui(resource='view') action='list' to find views, then pass a valid view_id GUID.");
             }
-            else
+            else if (!string.IsNullOrWhiteSpace(viewName))
             {
-                var resolved = ResolveViewByName(entityName, viewName, isPersonalView, "update");
+                var resolved = ResolveViewByName(entityName, viewName, isPersonalView, "update", _requestedQueryType);
                 if (!string.IsNullOrEmpty(resolved.Error))
                     return Error(resolved.Error, resolved.Hint, details: resolved.Candidates);
+                updateId = resolved.ViewId;
+            }
+            else
+            {
+                var resolved = ResolveViewByQueryType(entityName, _requestedQueryType.Value, isPersonalView, "update");
+                if (!string.IsNullOrEmpty(resolved.Error))
+                    return Error(resolved.Error, resolved.Hint, details: resolved.Details);
                 updateId = resolved.ViewId;
             }
 
@@ -610,9 +633,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     $"View not found (view_id={updateId}).",
                     $"Use manage_ui(resource='view') action='list' entity_name='{entityName}' to find valid view IDs.");
 
+            var actualReturnedTypeCode = currentView.GetAttributeValue<string>("returnedtypecode");
+            if (!string.IsNullOrWhiteSpace(actualReturnedTypeCode) &&
+                !string.Equals(actualReturnedTypeCode, entityName, StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"View '{updateId:D}' belongs to table '{actualReturnedTypeCode}', not '{entityName}'.",
+                    $"Pass entity_name='{actualReturnedTypeCode}' or provide a view GUID belonging to '{entityName}'.");
+            }
+
             var isPersonal = currentView.LogicalName == "userquery";
             if (isPersonal && (description != null || solutionUniqueName != null))
                 return Error("description and solution_name are only supported for system views (savedquery).");
+
+            var currentQueryType = currentView.GetAttributeValue<int>("querytype");
+            if (_requestedQueryType.HasValue && currentQueryType != _requestedQueryType.Value)
+            {
+                return Error(
+                    $"View '{updateId:D}' is {MapQueryType(currentQueryType)} (querytype={currentQueryType}), which does not match requested query_type={_requestedQueryType.Value} ({MapQueryType(_requestedQueryType.Value)}).",
+                    "Omit query_type when updating by id, or pass the matching query_type.");
+            }
 
             if (CheckViewCustomizable(currentView, entityName, "update") is { } nonCustomizableUpdateError)
                 return nonCustomizableUpdateError;
@@ -623,8 +663,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var currentFetchXml = currentView.GetAttributeValue<string>("fetchxml") ?? "";
             var currentLayoutXml = currentView.GetAttributeValue<string>("layoutxml") ?? "";
             var currentViewName = currentView.GetAttributeValue<string>("name") ?? "";
-            var returnedTypeCode = currentView.GetAttributeValue<string>("returnedtypecode") ?? entityName;
-            var currentQueryType = currentView.GetAttributeValue<int>("querytype");
+            var returnedTypeCode = actualReturnedTypeCode ?? entityName;
 
             if (newFetchXml != null)
             {
@@ -749,6 +788,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Entity = entityName,
                     ViewId = updateId.ToString(),
                     ViewName = currentViewName,
+                    QueryType = currentQueryType,
+                    QueryTypeName = MapQueryType(currentQueryType),
                     Status = "not_executed",
                     Validated = true,
                     UpdatedParts = updatedParts,
@@ -772,6 +813,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return CompleteMutation(text, new UpsertViewResult
             {
                 Action = "updated", Entity = entityName, ViewId = updateId.ToString(), ViewName = currentViewName,
+                QueryType = currentQueryType, QueryTypeName = MapQueryType(currentQueryType),
                 Status = "updated", Validated = true,
                 UpdatedParts = updatedParts, Description = description, ValidationWarnings = cellPatchWarnings,
                 FetchXmlBackupPath = fetchBackupPath, LayoutXmlBackupPath = layoutBackupPath, Published = published,
@@ -1695,7 +1737,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string entityName,
             string viewName,
             bool isPersonalView,
-            string actionName)
+            string actionName,
+            int? queryTypeFilter = null)
         {
             if (string.IsNullOrWhiteSpace(viewName))
                 return (Guid.Empty, null, $"view_name is required for '{actionName}' action.",
@@ -1709,13 +1752,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? FindPersonalViewsByNameContains(entityName, nameFilter).ToList()
                 : new List<Entity>();
 
-            var matches = PreferExactViewNameMatches(systemMatches.Concat(personalMatches), nameFilter);
+            IEnumerable<Entity> combined = systemMatches.Concat(personalMatches);
+            if (queryTypeFilter.HasValue)
+                combined = combined.Where(v => v.GetAttributeValue<int?>("querytype") == queryTypeFilter.Value);
+
+            var matches = PreferExactViewNameMatches(combined, nameFilter);
 
             if (matches.Count == 0)
             {
                 var scope = isPersonalView ? "personal view" : "system view";
+                var qtSuffix = queryTypeFilter.HasValue ? $" with querytype={queryTypeFilter.Value} ({MapQueryType(queryTypeFilter.Value)})" : "";
                 return (Guid.Empty, null,
-                    $"No {scope} found matching name '{nameFilter}' for entity '{entityName}'.",
+                    $"No {scope} found matching name '{nameFilter}'{qtSuffix} for entity '{entityName}'.",
                     $"Use manage_ui(resource='view') action='list' entity_name='{entityName}' to find valid view names.", null);
             }
 
@@ -1729,6 +1777,92 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return (Guid.Empty, null,
                 $"Multiple views match '{nameFilter}' on '{entityName}'.",
                 "Provide view_id to disambiguate.", candidates);
+        }
+
+        private (Guid ViewId, Entity View, string Error, string Hint, UpsertViewResult Details) ResolveViewByQueryType(
+            string entityName,
+            int queryType,
+            bool isPersonalView,
+            string actionName)
+        {
+            var tableName = isPersonalView ? "userquery" : "savedquery";
+            var columns = isPersonalView
+                ? new ColumnSet("userqueryid", "name", "querytype", "statecode", "modifiedon", "returnedtypecode")
+                : new ColumnSet("savedqueryid", "name", "querytype", "isdefault", "statecode", "ismanaged", "modifiedon", "returnedtypecode");
+
+            var query = new QueryExpression(tableName) { ColumnSet = columns };
+            query.Criteria.AddCondition("returnedtypecode", ConditionOperator.Equal, entityName);
+            query.Criteria.AddCondition("querytype", ConditionOperator.Equal, queryType);
+            query.AddOrder("name", OrderType.Ascending);
+
+            var matches = _orgService.RetrieveMultiple(query).Entities;
+            if (matches.Count == 0)
+            {
+                var scope = isPersonalView ? "personal view" : "system view";
+                return (Guid.Empty, null,
+                    $"No {scope} found on '{entityName}' with querytype={queryType} ({MapQueryType(queryType)}).",
+                    $"Use manage_ui(resource='view', action='list', entity_name='{entityName}') to inspect available views.",
+                    null);
+            }
+
+            if (matches.Count == 1)
+            {
+                var match = matches[0];
+                return (GetViewId(match), match, null, null, null);
+            }
+
+            // Never assume uniqueness by querytype (e.g., account has multiple Active Associated views).
+            var candidates = matches.Select(ToViewListEntry).ToList();
+            var summaryList = string.Join(", ", candidates.Select(c => $"'{c.ViewName}' ({c.ViewId})"));
+            return (Guid.Empty, null,
+                $"Ambiguous lookup for action='{actionName}': found {candidates.Count} {MapQueryType(queryType)} views (querytype={queryType}) on '{entityName}': {summaryList}. Pass the exact view GUID in id.",
+                "Select one of the returned views and re-call with id='<view GUID>'.",
+                new UpsertViewResult
+                {
+                    Action = actionName,
+                    Entity = entityName,
+                    QueryType = queryType,
+                    QueryTypeName = MapQueryType(queryType),
+                    TotalCount = candidates.Count,
+                    Views = candidates,
+                    Status = "ambiguous"
+                });
+        }
+
+        internal static bool TryParseQueryType(string raw, out int? queryType, out string error)
+        {
+            queryType = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(raw))
+                return true;
+
+            var trimmed = raw.Trim();
+            if (int.TryParse(trimmed, out var numeric))
+            {
+                if (numeric is 0 or 1 or 2 or 4 or 64 or 131072)
+                {
+                    queryType = numeric;
+                    return true;
+                }
+                error = $"Unsupported query_type '{trimmed}'.";
+                return false;
+            }
+
+            queryType = trimmed.ToLowerInvariant().Replace("-", "_").Replace(" ", "_") switch
+            {
+                "public" => 0,
+                "advancedfind" or "advanced_find" => 1,
+                "associated" => 2,
+                "quickfind" or "quick_find" => 4,
+                "lookup" => 64,
+                _ => null
+            };
+
+            if (queryType.HasValue)
+                return true;
+
+            error = $"Invalid query_type '{trimmed}'.";
+            return false;
         }
 
         private static List<Entity> PreferExactViewNameMatches(IEnumerable<Entity> views, string nameFilter)
@@ -1885,6 +2019,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var qfErrors = ViewXmlHelper.ValidateQuickFindPreservation(currentFetchXml, newFetchXml);
                 allErrors.AddRange(qfErrors);
+                if (qfErrors.Count == 0 &&
+                    ExtractQuickFindColumns(currentFetchXml).Count > 0 &&
+                    ExtractQuickFindColumns(newFetchXml).Count == 0)
+                {
+                    allErrors.Add(
+                        "QuickFind: The <filter isquickfindfields=\"1\"> block must retain at least one find-column <condition>.");
+                }
             }
 
             if (allErrors.Count > 0)

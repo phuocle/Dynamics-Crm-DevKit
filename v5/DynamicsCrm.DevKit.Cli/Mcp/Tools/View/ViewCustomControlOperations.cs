@@ -46,9 +46,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                if (payload.GetBool("is_personal_view", false) ||
+                    string.Equals(payload.GetNullableString("scope")?.Trim(), "personal", StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Action '{action}' is not supported on Personal Views (userquery) because Dataverse customcontroldefaultconfig has no userquery lookup. Never pass a userqueryid as savedqueryid.",
+                        "Use custom control actions only on System Views (savedquery).");
+                }
+
                 var (view, resolveError) = ResolveView(orgService, action, viewId, entityName, viewName, payload);
                 if (resolveError != null || view == null)
                     return resolveError!;
+
+                if (string.Equals(view.LogicalName, "userquery", StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"View '{view.Id:D}' is a Personal View (userquery). Action '{action}' is not supported on Personal Views because Dataverse customcontroldefaultconfig has no userquery lookup — never use userqueryid as savedqueryid.",
+                        "Use custom control actions only on System Views (savedquery).");
+                }
 
                 var resolvedViewId = view.Id;
                 var resolvedViewName = view.GetAttributeValue<string>("name") ?? resolvedViewId.ToString("D");
@@ -261,7 +276,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 query.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId.Value);
                 var found = orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
                 if (found == null)
+                {
+                    var personalQuery = new QueryExpression("userquery")
+                    {
+                        ColumnSet = new ColumnSet("userqueryid", "name"),
+                        TopCount = 1
+                    };
+                    personalQuery.Criteria.AddCondition("userqueryid", ConditionOperator.Equal, viewId.Value);
+                    var personalView = orgService.RetrieveMultiple(personalQuery)?.Entities?.FirstOrDefault();
+                    if (personalView != null)
+                    {
+                        var personalName = personalView.GetAttributeValue<string>("name") ?? viewId.Value.ToString("D");
+                        return (null, McpToolResults.Error(
+                            $"View '{personalName}' ({viewId.Value:D}) is a Personal View (userquery). Action '{action}' is not supported on Personal Views because Dataverse customcontroldefaultconfig has no userquery lookup — never use userqueryid as savedqueryid.",
+                            "Use custom control actions only on System Views (savedquery)."));
+                    }
                     return (null, McpToolResults.Error($"No system view found with ID '{viewId.Value:D}'."));
+                }
                 return (found, null);
             }
 

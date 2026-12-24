@@ -556,7 +556,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     [
                         "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
                         "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
-                        "clone", "publish", "share", "unshare", "bind_control", "update_control",
+                        "clone", "publish", "share", "unshare", "list_shares", "share_batch", "bind_control", "update_control",
                         "unbind_control", "update_navigation", "add_components", "remove_components",
                         "get_settings", "set_setting", "set_settings", "reset_setting", "validate", "add_entity", "remove_entity"
                     ]
@@ -577,6 +577,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["new_name"] = Str("copy/clone name"),
                     ["description"] = Str(),
                     ["is_personal_view"] = Bool("view", false),
+                    ["query_type"] = StringOrInt("view create/update: 0 Public (create only), 1 AdvancedFind, 2 Associated, 4 QuickFind, 64 Lookup"),
+                    ["status_code"] = Int("personal view set_state: 1 Active, 2 Inactive, 3 All"),
                     ["fetchxml"] = Str("view"),
                     ["layoutxml"] = Str("view LayoutXML (omit for auto)"),
                     ["cell_updates_json"] = CellUpdates(),
@@ -584,6 +586,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_view_definition"] = Bool("view: false omits XML/layout", true),
                     ["user_id"] = Str("view share GUID"),
                     ["team_id"] = Str("view share GUID"),
+                    ["recipients"] = ArrayOf("view share_batch: principal entries (deduplicated)", ObjectWith(null, new JsonObject
+                    {
+                        ["user_id"] = Str(),
+                        ["team_id"] = Str(),
+                        ["access_rights"] = StrEnumArray(null, ["Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share"]),
+                        ["replace"] = Bool()
+                    })),
+                    ["user_ids"] = StrArray("view share_batch: systemuser GUIDs"),
+                    ["team_ids"] = StrArray("view share_batch: team GUIDs"),
+                    ["access_rights"] = StrEnumArray("view share_batch: default ['Read']", ["Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share"]),
+                    ["replace"] = Bool("view share_batch: true replaces direct rights", false),
+                    ["page"] = Int("view list_shares: 1-based page", 1, minimum: 1),
                     ["publish"] = Bool("false to batch publish", true),
                     ["view_type"] = StrEnum("view grid selector", ["public", "associated", "quick_find", "lookup", "advanced_find"]),
                     ["custom_control_name"] = Str("grid PCF name"),
@@ -641,6 +655,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["measures"] = Str("chart col:agg[:label[:type]];..."),
                     ["filter"] = Str("chart or app get_settings"),
                     ["presentationdescription"] = Str("chart XML"),
+                    ["datadescription"] = Str("chart create/update: raw datadescription XML (mutually exclusive with spec params)"),
+                    ["owner_id"] = Str("chart (scope='personal'): owner GUID"),
                     ["validate"] = Bool("chart", true),
                     ["confirmed"] = Bool("chart create", false),
                     ["app"] = Str("app GUID/name"),
@@ -686,7 +702,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["expected_digest"] = Str("dialog publish digest"),
                     ["include_spec"] = Bool("dialog detail", true),
                     ["continuation_token"] = Str("dialog list"),
-                    ["scope"] = StrEnum("dashboard: 'system' (systemform, default) or 'personal' (userform, standard only)", ["system", "personal"], "system"),
+                    ["scope"] = StrEnum("dashboard/chart/view: 'system' (default) or 'personal'", ["system", "personal"], "system"),
                     ["kind"] = StrEnum("dashboard (powerbi: system list/detail read-only)", ["standard", "interactive_multi", "interactive_single", "powerbi", "all"], "standard"),
                     ["layout"] = StrEnum("dashboard", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
                     ["tiles"] = ArrayOf("dashboard tiles",

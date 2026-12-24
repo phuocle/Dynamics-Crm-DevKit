@@ -38,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ViewKeys =
         [
-            "is_personal_view", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state", "publish", "backup_path", "backup_path2"
+            "is_personal_view", "scope", "query_type", "fetchxml", "layoutxml", "cell_updates_json", "include_layoutjson", "description", "state", "status_code", "statuscode", "publish", "backup_path", "backup_path2"
         ];
         private static readonly string[] ViewUndoKeys = ["backup_path", "backup_path2", "is_personal_view", "publish"];
 
@@ -49,10 +49,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ViewCopyKeys = ["new_name", "description", "is_personal_view", "publish"];
 
         private static readonly string[] ViewSharingKeys = ["user_id", "team_id"];
+        private static readonly string[] ViewListSharesKeys = ["max_records", "page", "is_personal_view", "scope"];
+        private static readonly string[] ViewShareBatchKeys = ["recipients", "user_ids", "team_ids", "access_rights", "replace", "is_personal_view", "scope"];
 
         private static readonly string[] ViewControlKeys =
         [
-            .. PowerAppsGridControlBuilder.SharedGridOptionKeys, "view_type", "publish"
+            .. PowerAppsGridControlBuilder.SharedGridOptionKeys, "view_type", "is_personal_view", "scope", "publish"
         ];
 
         private static readonly string[] TableGridControlKeys =
@@ -63,6 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] ChartKeys =
         [
+            "scope", "owner_id", "datadescription",
             "chart_type", "group_by_column", "secondary_group_by_column", "date_grouping",
             "top_count", "bottom_count", "series_colors",
             "aggregate_column", "aggregate_type", "measures",
@@ -110,12 +113,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| Resource | Actions | Key params |\n" +
             "| --- | --- | --- |\n" +
             "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name; id/name |\n" +
-            "| dialog | list, detail, validate, create, publish, update, undo | type 8; omit entity_name; name+solution_name+spec; expected_version |\n" +
+            "| dialog | list, detail, validate, create, publish, update, copy, delete, undo | type 8 global only (set_state & entity-bound blocked); omit entity_name; name+solution_name+spec |\n" +
             "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo, get_roles, set_roles | id/name; omit entity_name for global; payload.scope='system'|'personal' |\n" +
             "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
-            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
+            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, list_shares, share_batch, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
             "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
-            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name |\n" +
+            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name; payload.scope='system'|'personal', datadescription |\n" +
             "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | id/name; create: solution_name+display_name |\n" +
             "| sitemap | delete | id (unmanaged, unreferenced, non-default) |\n" +
             "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | id/name; entity_name for entity edits |\n" +
@@ -144,7 +147,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var normalizedResource = resource.Trim().ToLowerInvariant();
             if (normalizedResource == "dialog")
                 return DialogOperations.InvokeAsync(connections, action, entity_name, id, name, solution_name, payload, env, cancellationToken,
-                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken));
+                    () => WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                    InteractiveConfirmation.FormHandler(server));
 
             if (normalizedResource is not ("form" or "dashboard" or "theme" or "view" or "table_grid" or "chart" or "app" or "sitemap" or "offline_profile"))
                 return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'form', 'dialog', 'dashboard', 'theme', 'view', 'table_grid', 'chart', 'app', 'sitemap', 'offline_profile'."));
@@ -169,6 +173,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "view" when normalizedAction == "copy" => (ViewCopyKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "undo" => (ViewUndoKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "share" or "unshare" => (ViewSharingKeys, "docs://instructions_for_views"),
+                "view" when normalizedAction == "list_shares" => (ViewListSharesKeys, "docs://instructions_for_views"),
+                "view" when normalizedAction == "share_batch" => (ViewShareBatchKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction is "bind_control" or "update_control" or "unbind_control" => (ViewControlKeys, "docs://instructions_for_views"),
                 "view" => (ViewKeys, "docs://instructions_for_views"),
                 "table_grid" when string.IsNullOrEmpty(normalizedAction) || normalizedAction == "detail" => (Array.Empty<string>(), "docs://instructions_for_views"),
@@ -438,6 +444,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken)), cancellationToken);
             }
 
+            if (normalizedResource == "view" && normalizedAction == "set_state" &&
+                (p.GetBool("is_personal_view", false) || string.Equals(p.GetNullableString("scope")?.Trim(), "personal", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!Guid.TryParse(id, out var viewId) || viewId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty Personal View (userquery) GUID for set_state."));
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(ViewPersonalAndCopyOperations.SetPersonalViewState(conn, viewId, entity_name, p, solution_name, cancellationToken)),
+                    cancellationToken);
+            }
+
+            if (normalizedResource == "view" && normalizedAction == "list_shares")
+            {
+                if (!Guid.TryParse(id, out var viewId) || viewId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty Personal View (userquery) GUID for list_shares."));
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(ViewPersonalSharingOperations.ListShares(conn, viewId, entity_name, p, cancellationToken)),
+                    cancellationToken);
+            }
+
+            if (normalizedResource == "view" && normalizedAction == "share_batch")
+            {
+                if (!Guid.TryParse(id, out var viewId) || viewId == Guid.Empty)
+                    return Task.FromResult(Error("id must be a non-empty Personal View (userquery) GUID for share_batch."));
+                return McpToolInvocation.InvokeAsync(connections, env,
+                    conn => Task.FromResult(ViewPersonalSharingOperations.ShareBatch(conn, viewId, entity_name, p, cancellationToken)),
+                    cancellationToken);
+            }
+
             if (normalizedResource == "table_grid")
             {
                 return McpToolInvocation.InvokeAsync(connections, env,
@@ -521,7 +555,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetNullableString("user_id"),
                                 p.GetNullableString("team_id"),
                                 p.GetNullableString("backup_path"),
-                                p.GetNullableString("backup_path2")).ConfigureAwait(false);
+                                p.GetNullableString("backup_path2"),
+                                query_type: p.GetJsonElement("query_type") is { ValueKind: JsonValueKind.Number } qtNum
+                                    ? qtNum.GetRawText()
+                                    : p.GetNullableString("query_type")).ConfigureAwait(false);
 
                         case "chart":
                         {
@@ -565,7 +602,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetString("date_grouping"),
                                 p.HasKey("top_count") ? p.GetInt("top_count", 0) : null,
                                 p.HasKey("bottom_count") ? p.GetInt("bottom_count", 0) : null,
-                                seriesColors).ConfigureAwait(false);
+                                seriesColors,
+                                p.GetNullableString("scope") ?? "system",
+                                p.GetString("owner_id"),
+                                p.GetString("datadescription")).ConfigureAwait(false);
                         }
 
                         default:

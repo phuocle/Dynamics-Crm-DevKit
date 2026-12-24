@@ -143,6 +143,18 @@ internal sealed class DialogRecords(ConnectionBundle connection, CancellationTok
         return Read(q, draft);
     }
 
+    internal EntityCollection FindByIdRaw(Guid id, bool draft = false)
+    {
+        var q = new QueryExpression("systemform")
+        {
+            ColumnSet = new ColumnSet("formid", "type", "name", "uniquename", "description", "objecttypecode",
+                "formactivationstate", "ismanaged", "iscustomizable", "canbedeleted", "formxml", "versionnumber", "componentstate"),
+            TopCount = 2
+        };
+        q.Criteria.AddCondition("formid", ConditionOperator.Equal, id);
+        return Read(q, draft);
+    }
+
     internal static bool IsDialog(Entity e) => e.GetAttributeValue<OptionSetValue>("type")?.Value == Type;
     internal static string? Version(Entity e) => e.RowVersion ?? e.GetAttributeValue<long?>("versionnumber")?.ToString();
     internal static string Digest(Entity e)

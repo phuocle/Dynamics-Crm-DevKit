@@ -23,23 +23,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal static async Task<CallToolResult> SetAsync(ConnectionBundle connection, string entity,
             IReadOnlyList<Guid>? desiredIds, bool dryRun, Func<Task<string>> resolveWorkspace, CancellationToken cancellationToken, int formType)
         {
-            if (formType is not (2 or 6 or 7 or 11))
-                return McpToolResults.Error($"Unsupported form_type '{formType}' for form set_order.",
-                    "Valid values: 2 (Main, default), 6 (Quick View), 7 (Quick Create), 11 (Card).");
-
-            var formKind = formType switch
+            if (!MainFormRecords.IsWritableEntityFormType(formType))
             {
-                6 => "Quick View Form",
-                7 => "Quick Create Form",
-                11 => "Card Form",
-                _ => "Main Form"
-            };
+                var prefix = MainFormRecords.IsReadOnlyEntityFormType(formType)
+                    ? $"Form type {formType} ({MainFormRecords.GetFormTypeName(formType)}) is read-only and does not support 'set_order'. "
+                    : "";
+                return McpToolResults.Error($"{prefix}Unsupported form_type '{formType}' for form set_order.",
+                    "Valid values: 2 (Main, default), 6 (Quick View), 7 (Quick Create), 11 (Card).");
+            }
+
+            var formKind = MainFormRecords.GetFormKindLabel(formType);
             var orgService = connection.OrgService;
             try
             {
                 var records = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);
                 var forms = records
-                    .Values.Select(form => new MainForm(form, FormSecurityRoles.ReadConfiguration(form, form.Id)))
+                    .Values.Select(form => new MainForm(form, FormSecurityRoles.ReadConfiguration(form, form.Id, formType)))
                     .ToDictionary(form => form.Id);
                 var currentOrder = forms.Values.OrderBy(form => form.Order == null).ThenBy(form => form.Order)
                     .ThenBy(form => form.Id).Select(form => form.Describe(form.Order)).ToArray();
@@ -74,17 +73,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 {
                     var form = forms[target.formId];
                     if (form.Record.GetAttributeValue<BooleanManagedProperty>("iscustomizable")?.Value == false)
-                        return McpToolResults.Error($"Main Form '{form.Id:D}' is protected from customization.",
+                        return McpToolResults.Error($"{formKind} '{form.Id:D}' is protected from customization.",
                             details: Details("blocked_protected", desiredOrder, changes.Length));
                     var version = FormSecurityRoles.GetFormRowVersion(drafts[form.Id]);
                     if (version == null)
-                        return McpToolResults.Error($"Dataverse did not return a usable row version for Main Form '{form.Id:D}'.",
+                        return McpToolResults.Error($"Dataverse did not return a usable row version for {formKind} '{form.Id:D}'.",
                             details: Details("row_version_missing", desiredOrder, changes.Length));
                     form.Configuration.GetOrCreateDisplayConditions().SetAttributeValue("Order", target.order);
                     var xml = form.Configuration.Root.ToString(SaveOptions.DisableFormatting);
                     var (errors, _) = ManageFormTool.ValidateFormXml(xml);
                     if (errors.Count > 0)
-                        return McpToolResults.Error($"FormXML validation failed for Main Form '{form.Id:D}': {errors[0]}",
+                        return McpToolResults.Error($"FormXML validation failed for {formKind} '{form.Id:D}': {errors[0]}",
                             details: Details("blocked_validation", desiredOrder, changes.Length));
                     requests.Add(new UpdateRequest
                     {
@@ -116,7 +115,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    return McpToolResults.Error($"Could not complete the Main Form order transaction for '{entity}': {ex.Message}",
+                    return McpToolResults.Error($"Could not complete the {formKind} order transaction for '{entity}': {ex.Message}",
                         details: Details("transaction_failed", desiredOrder, changes.Length, backups: backups));
                 }
                 if (!PublishHelper.PublishEntity(connection.Context, orgService, entity))
@@ -131,7 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 {
                     var published = MainFormRecords.ReadTable(orgService, entity, unpublished: false, formType, cancellationToken);
                     if (published.Count == desiredOrder.Length && desiredOrder.All(target =>
-                        published.TryGetValue(target.formId, out var form) && Matches(form, target, forms[target.formId].Configuration)))
+                        published.TryGetValue(target.formId, out var form) && Matches(form, target, forms[target.formId].Configuration, formType)))
                         return McpToolResults.Success($"Updated and verified {change}",
                             Details("updated", desiredOrder, changes.Length, published: true, backups: backups));
                     return McpToolResults.Partial($"Published {change} The published forms did not match the expected order, roles, or fallback.",
@@ -153,9 +152,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
         }
 
-        private static bool Matches(Entity form, FormEntry target, FormSecurityRoles.FormConfiguration original)
+        private static bool Matches(Entity form, FormEntry target, FormSecurityRoles.FormConfiguration original, int formType)
         {
-            var current = FormSecurityRoles.ReadConfiguration(form, form.Id);
+            var current = FormSecurityRoles.ReadConfiguration(form, form.Id, formType);
             return ParseOrder(current.Order) == target.order && current.IsFallback == original.IsFallback &&
                 current.AccessMode == original.AccessMode && current.RoleIds.SetEquals(original.RoleIds);
         }

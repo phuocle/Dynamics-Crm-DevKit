@@ -48,11 +48,14 @@ internal sealed partial class DialogWriter
         }
     }
 
-    internal CallToolResult Undo(Guid id, string version, string path, string? solution, bool publish, string root)
+    internal CallToolResult Undo(Guid id, string? version, string path, string? solution, bool publish, string root)
     {
         if (Policy("undo") is { } denied) return denied;
         try
         {
+            if (LoadDeleteBackup(root, id, path) is { } deleted)
+                return RestoreDeleted(id, deleted, path, publish);
+            if (string.IsNullOrWhiteSpace(version)) return Block("undo", "Backup scope or postimage mismatch.");
             var data = Load(root, id, path);
             if (data == null || data.PostVersion != version || solution != null && solution != data.Solution) return Block("undo", "Backup scope or postimage mismatch.");
             lock (Gate(data.UniqueName))
@@ -78,6 +81,71 @@ internal sealed partial class DialogWriter
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception) { return Block("undo", "Backup or restore preconditions unavailable."); }
+    }
+
+    private CallToolResult RestoreDeleted(Guid id, DeleteSnapshot deleted, string path, bool publish)
+    {
+        var lockKey = string.IsNullOrWhiteSpace(deleted.UniqueName) ? id.ToString("D") : deleted.UniqueName;
+        lock (Gate(lockKey))
+        {
+            if (Single(id, false) != null || Single(id, true) != null)
+                return Block("undo", "Dialog already exists; cannot restore delete backup over an existing record.");
+            var restored = new Entity("systemform")
+            {
+                ["type"] = new OptionSetValue(DialogRecords.Type),
+                ["name"] = deleted.Name,
+                ["formxml"] = deleted.FormXml,
+                ["introducedversion"] = "1.0.0.0"
+            };
+            if (!string.IsNullOrWhiteSpace(deleted.UniqueName)) restored["uniquename"] = deleted.UniqueName;
+            if (deleted.Description != null) restored["description"] = deleted.Description;
+            ct.ThrowIfCancellationRequested();
+            var newId = DataverseMutationExecutor.Create(connection.Context, orgService, restored);
+            if (newId == Guid.Empty) return Block("undo", "Dataverse did not return an ID when restoring the deleted dialog.");
+            bool published = false;
+            if (publish && !PublishHelper.IsPublishSuppressed)
+            {
+                var xml = new XElement("importexportxml", new XElement("dialogs", new XElement("dialog", newId.ToString("D"))));
+                try
+                {
+                    DataverseMutationExecutor.Execute(connection.Context, orgService, new Microsoft.Crm.Sdk.Messages.PublishXmlRequest
+                    {
+                        ParameterXml = xml.ToString(SaveOptions.DisableFormatting)
+                    });
+                    published = true;
+                }
+                catch (Exception)
+                {
+                    lock (VerifiedFiles) VerifiedFiles.Remove(path);
+                    return McpToolResults.Partial("Restored deleted dialog, but publishing failed.", new
+                    {
+                        action = "undo",
+                        status = "restored_publish_failed",
+                        formType = DialogRecords.Type,
+                        originalFormId = id,
+                        formId = newId,
+                        name = deleted.Name,
+                        uniqueName = deleted.UniqueName,
+                        backupPath = path,
+                        published = false
+                    });
+                }
+            }
+            lock (VerifiedFiles) VerifiedFiles.Remove(path);
+            return McpToolResults.Success("Restored deleted dialog from Envelope v2 backup.", new
+            {
+                action = "undo",
+                status = published ? "restored" : "restored_unpublished",
+                formType = DialogRecords.Type,
+                originalFormId = id,
+                formId = newId,
+                name = deleted.Name,
+                uniqueName = deleted.UniqueName,
+                objectTypeCode = deleted.ObjectTypeCode,
+                backupPath = path,
+                published
+            });
+        }
     }
 
     private static Entity Content(Guid id, string unique, string name, string? description, string xml) => new("systemform", id)
