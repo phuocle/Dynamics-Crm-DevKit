@@ -232,7 +232,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["mode"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["mode"] = ["fetchxml", "sql", "search", "search_status"],
+                    ["mode"] = ["fetchxml", "sql", "search", "suggest", "autocomplete", "search_status"],
                     ["detail_level"] = ["compact", "full"],
                     ["export_format"] = ["auto", "none", "csv", "json", "import_json"]
                 }),
@@ -321,7 +321,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["audit", "plugin_traces", "system_jobs", "record_access", "poa_report", "health_check"]
+                    ["resource"] = ["audit", "plugin_traces", "system_jobs", "record_access", "poa_report", "workflow_log", "health_check"]
                 },
                 ObjectParamName: "options",
                 ObjectProperties: new()
@@ -329,16 +329,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["user_filter"] = Str("audit: display name/email"),
                     ["operation"] = StrEnum("audit: no Access/Share", ["Create", "Update", "Delete", "Activate", "Deactivate", "Assign", "Merge", "Cascade", "SetState"]),
                     ["attribute_name"] = Str("audit: logical name"),
-                    ["from_date"] = Str("audit: ISO 8601"),
-                    ["to_date"] = Str("audit: ISO 8601"),
+                    ["from_date"] = Str("audit/workflow_log: ISO 8601"),
+                    ["to_date"] = Str("audit/workflow_log: ISO 8601"),
                     ["type_name"] = Str("plugin_traces: class"),
                     ["message_name"] = Str("plugin_traces"),
                     ["mode"] = StrEnum("plugin_traces", ["sync", "async"]),
-                    ["status"] = StrEnum("system_jobs", ["failed", "succeeded", "waiting", "in_progress", "canceled", "all"], "failed"),
+                    ["status"] = StrEnum("system_jobs/workflow_log", ["failed", "succeeded", "waiting", "in_progress", "canceled", "all"], "failed"),
                     ["operation_type"] = StrEnum("system_jobs", ["plugin", "workflow", "bulk_delete", "import", "goal_rollup", "solution", "all"]),
                     ["name_filter"] = Str("system_jobs"),
                     ["user_id"] = Str("record_access GUID"),
                     ["team_id"] = Str("record_access GUID"),
+                    ["scope"] = StrEnum("poa_report", ["activity", "table", "organization"]),
+                    ["top_n"] = Int("poa_report (scope='organization'): 1-100", minimum: 1),
+                    ["cursor"] = Str("poa_report/workflow_log: opaque nextCursor for paging"),
+                    ["action"] = StrEnum("workflow_log", ["list", "steps", "detail"]),
+                    ["workflow_id"] = Str("workflow_log: classic workflow GUID (category=0)"),
+                    ["instance_id"] = Str("workflow_log: workflow instance/asyncoperation GUID"),
+                    ["asyncoperation_id"] = Str("workflow_log: alias for instance_id"),
                     ["solution_name"] = Str("health_check: display/unique name"),
                     ["checks"] = StrEnumArray("health_check", ["active_layers", "missing_dependencies", "plugin_filtering", "env_vars", "audit_summary"]),
                     ["include_findings"] = Bool("health_check: false for status and counts only", true),
@@ -522,7 +529,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["backup_path"] = Str("undo v2 or .fetchxml.xml"),
                     ["backup_path2"] = Str("view undo: .layoutxml.xml"),
                     ["operations"] = Operations("form/app edit ops"),
-                    ["role_ids"] = StrArray("form/app role GUIDs"),
+                    ["role_ids"] = StrArray("form/app/dashboard role GUIDs"),
                     ["is_fallback"] = Bool("form set_roles"),
                     ["form_ids"] = StrArray("form/app GUIDs"),
                     ["state"] = StrEnum("form/view", ["active", "inactive"]),
@@ -638,7 +645,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["expected_digest"] = Str("dialog publish digest"),
                     ["include_spec"] = Bool("dialog detail", true),
                     ["continuation_token"] = Str("dialog list"),
-                    ["kind"] = StrEnum("dashboard", ["standard", "interactive_multi", "interactive_single", "all"], "standard"),
+                    ["scope"] = StrEnum("dashboard: 'system' (systemform, default) or 'personal' (userform, standard only)", ["system", "personal"], "system"),
+                    ["kind"] = StrEnum("dashboard (powerbi: system list/detail read-only)", ["standard", "interactive_multi", "interactive_single", "powerbi", "all"], "standard"),
                     ["layout"] = StrEnum("dashboard", ["2_column_regular", "3_column_regular", "3_column_overview", "4_column_overview", "focal_left"]),
                     ["tiles"] = ArrayOf("dashboard tiles",
                         ObjectWith(null, new JsonObject

@@ -28,9 +28,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public long? TotalCount { get; set; }
 
+        [JsonPropertyName("skip")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Skip { get; set; }
+
         [JsonPropertyName("records")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<SearchRecordEntry> Records { get; set; }
+
+        [JsonPropertyName("facets")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, List<SearchFacetEntry>> Facets { get; set; }
+
+        [JsonPropertyName("suggestions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<SearchSuggestionEntry> Suggestions { get; set; }
+
+        [JsonPropertyName("value")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Value { get; set; }
+
+        [JsonPropertyName("completedQuery")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string CompletedQuery { get; set; }
 
         [JsonPropertyName("queryContext")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -63,6 +83,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("errorCode")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ErrorCode { get; set; }
+
+        [JsonPropertyName("errorCategory")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ErrorCategory { get; set; }
 
         [JsonPropertyName("errorMessage")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

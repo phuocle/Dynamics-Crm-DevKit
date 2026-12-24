@@ -2512,12 +2512,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="dashboard" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Dashboard<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>dashboard</code> có Standard (0), Interactive Multi và Single Stream (10), rename, set_default, delete, undo.</td>
+        <tr id="dashboard" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Dashboard<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>dashboard</code> hỗ trợ Standard (0), Interactive Multi/Single Stream (10), nhận diện Power BI (103, chỉ đọc <code>list</code>/<code>detail</code> và chặn <code>create</code>/<code>update</code> kèm hướng dẫn maker), personal dashboard (<code>scope='personal'</code> trên <code>userform</code> type=0 không ghi <code>systemform</code>), <code>get_roles</code>/<code>set_roles</code> theo metadata công khai (trả <code>unsupported</code> khi thiếu quan hệ hoặc sai scope, không thay bằng <code>GrantAccess</code>), <code>rename</code>, <code>set_default</code>, <code>delete</code>, <code>undo</code>.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>ReportsAndDashboards.md</code> lọc <code>systemform.type</code> bằng 0 hoặc 10. Không bao gồm Power BI loại 103.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Thông báo chuyển hướng từ form nhắc Power BI nhưng handler từ chối <code>kind=powerbi</code> và test xác nhận. Cũng chưa thấy quản lý dashboard cá nhân <code>userform</code> hoặc vai trò dashboard riêng. Bản gốc nêu type 103. Cần kiểm tra mã loại trước khi suy ra khả năng nhúng từ tên Power BI.
+          <td data-label="Phạm vi">Đã đồng bộ thông báo chuyển hướng từ form sang dashboard, hỗ trợ đọc Power BI type 103 (chặn create/update có chủ đích vì thiếu hợp đồng FormXml chung), CRUD <code>userform</code> cho dashboard cá nhân và <code>get_roles</code>/<code>set_roles</code> có kiểm tra metadata công khai.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2525,17 +2525,20 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dashboard/ManageDashboardTool.cs" target="_blank" rel="noopener">ManageDashboardTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dashboard/PersonalDashboardOperations.cs" target="_blank" rel="noopener">PersonalDashboardOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dashboard/DashboardSecurityRoles.cs" target="_blank" rel="noopener">DashboardSecurityRoles.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDashboard/ManageDashboardToolTests.cs" target="_blank" rel="noopener">ManageDashboardToolTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageDashboard/ManageDashboardToolBoostTests.cs" target="_blank" rel="noopener">ManageDashboardToolBoostTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-294">294</a> · <a href="#old-564">564</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="dashboard" data-mode="V" data-test-filter="FullyQualifiedName~ManageDashboardToolTests|FullyQualifiedName~ManageDashboardToolBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="dashboard" data-mode="V" data-test-filter="FullyQualifiedName~ManageDashboardToolTests|FullyQualifiedName~ManageDashboardToolBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-DASHBOARD-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-DASHBOARD-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-DASHBOARD-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / dashboard</dd>
@@ -3774,25 +3777,26 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-453">453</a></span>
           </td>
         </tr>
-        <tr id="search-data" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Dataverse Search<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>search</code> hỗ trợ từ khóa, entities và filter, tối đa 100 kết quả. <code>search_status</code> xem tình trạng chỉ mục.</td>
-          <td data-label="Phạm vi">Chưa có tham số skip, facets, orderby hoặc chế độ suggest và autocomplete. Muốn đếm toàn bảng theo <code>RetrieveTotalRecordCount</code>, xem mục xóa và đếm dữ liệu hàng loạt.
+        <tr id="search-data" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Dataverse Search<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>search</code> hỗ trợ từ khóa, entities, filter, <code>skip</code>, <code>facets</code>, <code>orderby</code> (tối đa 100 kết quả, giữ nguyên shape mặc định khi bỏ tham số mới). Bổ sung <code>suggest</code> (<code>searchsuggest</code>) và <code>autocomplete</code> (<code>searchautocomplete</code>) tách biệt schema, phân loại lỗi disabled/index chưa sẵn sàng/429/invalid_field. <code>search_status</code> xem tình trạng chỉ mục.</td>
+          <td data-label="Phạm vi">Chỉ đọc hoàn toàn (0 request ghi, không gọi <code>RetrieveTotalRecordCount</code> ngầm). Muốn đếm toàn bảng theo <code>RetrieveTotalRecordCount</code>, xem mục xóa và đếm dữ liệu hàng loạt.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/QueryDataTool.cs" target="_blank" rel="noopener">QueryDataTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/SearchRecordsTool.cs" target="_blank" rel="noopener">SearchRecordsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SearchRecords/SearchRecordsToolTests.AdvancedSearch.cs" target="_blank" rel="noopener">SearchRecordsToolTests.AdvancedSearch.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-454">454</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="search-data" data-mode="R" data-test-filter="FullyQualifiedName~SearchRecordsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="search-data" data-mode="R" data-test-filter="FullyQualifiedName~SearchRecordsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-SEARCH-DATA-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SEARCH-DATA-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SEARCH-DATA-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>query_data / search</dd>
@@ -4271,28 +4275,29 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="health" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Sức khỏe hệ thống và quyền truy cập<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>health_check</code> rà lớp Active, phụ thuộc, plug-in Update, biến môi trường và audit/trace. <code>poa_report</code> thống kê PrincipalObjectAccess theo loại và nguồn Activity. Biến bắt buộc thiếu cả mặc định lẫn giá trị hiện tại được báo mức lỗi.</td>
+        <tr id="health" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Sức khỏe hệ thống và quyền truy cập<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>health_check</code> rà lớp Active, phụ thuộc, plug-in Update, biến môi trường và audit/trace. <code>poa_report</code> thống kê PrincipalObjectAccess cho Activity (mặc định, giữ nguyên hành vi cũ), bảng thường (<code>scope='table'</code>) và xếp hạng toàn tổ chức (<code>scope='organization'</code>, <code>top_n</code>) với truy vấn giới hạn, phân trang <code>cursor</code>, đồng hạng ổn định và cảnh báo cắt ngắn. Biến bắt buộc thiếu cả mặc định lẫn giá trị hiện tại được báo mức lỗi.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy POA cho bảng thường hoặc xếp hạng toàn tổ chức. Không đồng nhất health_check với Solution Checker.
+          <td data-label="Phạm vi">Chỉ đọc hoàn toàn, phân biệt thiếu quyền với số 0, chặn bảng không hỗ trợ POA. Không đồng nhất <code>health_check</code> với Solution Checker.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageEnvironmentVariable/ManageEnvironmentVariableAdvancedOptionsTests.cs" target="_blank" rel="noopener">ManageEnvironmentVariableAdvancedOptionsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Diagnostics/HealthCheckInspector.cs" target="_blank" rel="noopener">HealthCheckInspector.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Diagnostics/ActivityPoaReport.cs" target="_blank" rel="noopener">ActivityPoaReport.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Diagnostics/ActivityPoaReportTests.cs" target="_blank" rel="noopener">ActivityPoaReportTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-518">518</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="health" data-mode="R" data-test-filter="FullyQualifiedName~ActivityPoaReportTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="health" data-mode="R" data-test-filter="FullyQualifiedName~ActivityPoaReportTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-HEALTH-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-HEALTH-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-HEALTH-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_diagnostics / poa_report</dd>
@@ -4982,17 +4987,25 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="workflow-log" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Nhật ký bước của workflow<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">System jobs hỗ trợ tra cứu tác vụ, chưa thấy trình đọc riêng cho <code>workflowlog</code> theo bước của classic workflow.
+        <tr id="workflow-log" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Nhật ký bước của workflow<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>inspect_diagnostics(resource='workflow_log')</code> đọc chỉ đọc <code>workflowlog</code> của classic workflow (<code>list</code>, <code>steps</code>, <code>detail</code>) theo <code>workflow_id</code>, <code>instance_id</code>/<code>asyncoperation_id</code>, trạng thái và khoảng thời gian; trả thứ tự bước ổn định, thời lượng <code>durationMs</code>, lỗi đã che thông tin nhạy cảm và phân trang <code>cursor</code> không trộn instance. Từ chối cloud flow (<code>category=5</code>) và system job không phải workflow.
+            <details>
+              <summary>Nguồn trong repo</summary>
+              <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectDiagnosticsTool.cs" target="_blank" rel="noopener">InspectDiagnosticsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Diagnostics/WorkflowLogInspector.cs" target="_blank" rel="noopener">WorkflowLogInspector.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Diagnostics/WorkflowLogInspectorTests.cs" target="_blank" rel="noopener">WorkflowLogInspectorTests.cs</a>
+              </div>
+            </details>
             <span class="origin-links">Dòng gốc <a href="#old-582">582</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="workflow-log" data-mode="R" data-test-filter="FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="workflow-log" data-mode="R" data-test-filter="FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~WorkflowLogInspectorTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-WORKFLOW-LOG-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-WORKFLOW-LOG-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-WORKFLOW-LOG-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_diagnostics / workflow_log</dd>

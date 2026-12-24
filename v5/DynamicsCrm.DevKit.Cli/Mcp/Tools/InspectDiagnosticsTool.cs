@@ -18,6 +18,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] PluginTraceOptionKeys = ["type_name", "message_name", "mode"];
         private static readonly string[] SystemJobOptionKeys = ["status", "operation_type", "name_filter"];
         private static readonly string[] RecordAccessOptionKeys = ["user_id", "team_id"];
+        private static readonly string[] PoaReportOptionKeys = ["scope", "top_n", "cursor"];
+        private static readonly string[] WorkflowLogOptionKeys = ["action", "workflow_id", "instance_id", "asyncoperation_id", "status", "from_date", "to_date", "cursor"];
         private static readonly string[] HealthCheckOptionKeys = ["solution_name", "checks", "severity_filter", "include_findings"];
 
         [McpServerTool(
@@ -33,11 +35,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'audit': events or field changes (record_id + entity_name)\n" +
             "- 'plugin_traces' and 'system_jobs': list or detail by record_id. Jobs default to failed.\n" +
             "- 'record_access': direct shares and effective user/team rights\n" +
-            "- 'poa_report': Activity POA counts by type and source\n" +
+            "- 'poa_report': POA counts for Activity, regular table (scope='table'), or org-wide top_n (scope='organization')\n" +
+            "- 'workflow_log': Classic workflow execution step logs (list, steps, detail) with redacted errors and cursor paging\n" +
             "- 'health_check': active layers, dependencies, unfiltered Update plugins, empty env vars, audit/trace\n" +
             "Cloud runs: inspect_automation flows. Audit config: manage_admin audit.\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_access, poa_report")]
+            "- docs://data_operations_guide | sections: record_access, poa_report, workflow_log")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,
             [Description("Detail GUID: trace, job, poa_report or audit (+entity_name). Required for record_access")] string? record_id = null,
@@ -52,13 +55,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access" or "poa_report" or "health_check"))
+            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access" or "poa_report" or "workflow_log" or "health_check"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -66,12 +69,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "audit" => AuditOptionKeys,
                 "plugin_traces" => PluginTraceOptionKeys,
                 "record_access" => RecordAccessOptionKeys,
-                "poa_report" => Array.Empty<string>(),
+                "poa_report" => PoaReportOptionKeys,
+                "workflow_log" => WorkflowLogOptionKeys,
                 "health_check" => HealthCheckOptionKeys,
                 _ => SystemJobOptionKeys
             };
             var keyError = payload.ValidateAllowedKeys(allowedKeys, $"inspect_diagnostics({normalizedResource})",
-                normalizedResource is "record_access" or "poa_report" ? "docs://data_operations_guide" : null,
+                normalizedResource is "record_access" or "poa_report" or "workflow_log" ? "docs://data_operations_guide" : null,
                 ["resource", "record_id", "entity_name", "minutes_ago", "max_records", "correlation_id", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
@@ -106,7 +110,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "record_access" => RecordAccessInspector.Inspect(conn.OrgService, entity_name, record_id,
                             payload.GetNullableString("user_id"), payload.GetNullableString("team_id"), max_records ?? 50),
 
-                        "poa_report" => ActivityPoaReport.Inspect(conn.OrgService, entity_name, record_id, cancellationToken),
+                        "poa_report" => ActivityPoaReport.Inspect(conn.OrgService, entity_name, record_id, payload, max_records, cancellationToken),
+
+                        "workflow_log" => WorkflowLogInspector.Inspect(conn.OrgService, record_id, entity_name, minutes_ago, max_records, correlation_id, payload, cancellationToken),
 
                         "health_check" => HealthCheckInspector.Inspect(conn.OrgService, payload, cancellationToken),
 

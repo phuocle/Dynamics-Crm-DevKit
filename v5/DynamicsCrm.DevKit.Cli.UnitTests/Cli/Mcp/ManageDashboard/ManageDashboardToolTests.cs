@@ -239,8 +239,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         }
 
         [TestMethod]
-        [DataRow("list")]
         [DataRow("create")]
+        [DataRow("update")]
         [DataRow("delete")]
         public async Task ManageDashboard_KindPowerBi_IsRejectedBeforeDataverseWithoutFallback(string action)
         {
@@ -248,6 +248,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             var dataverseTouched = false;
             fake.OnRetrieveMultiple = _ => { dataverseTouched = true; return new EntityCollection(); };
             fake.OnCreate = _ => { dataverseTouched = true; return Guid.NewGuid(); };
+            fake.OnUpdate = _ => { dataverseTouched = true; };
             fake.OnDelete = (_, _) => { dataverseTouched = true; };
 
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
@@ -261,6 +262,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.IsTrue(res.IsError == true, "Expected kind='powerbi' to be rejected.");
             Assert.IsFalse(dataverseTouched, "Dataverse must not be accessed when kind='powerbi' is supplied.");
             StringAssert.Contains(GetText(res), "powerbi");
+            StringAssert.Contains(GetText(res), "make.powerapps.com");
         }
 
         [TestMethod]
@@ -305,8 +307,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.IsFalse(payloadProps.TryGetProperty("powerbi_group_id", out _));
             Assert.IsFalse(payloadProps.TryGetProperty("powerbi_dashboard_id", out _));
             Assert.IsFalse(payloadProps.TryGetProperty("embed_url", out _));
-            var kindDesc = payloadProps.GetProperty("kind").GetProperty("description").GetString() ?? "";
-            Assert.IsFalse(kindDesc.Contains("powerbi", StringComparison.OrdinalIgnoreCase), $"Unexpected 'powerbi' in kind description: {kindDesc}");
+            var kindProp = payloadProps.GetProperty("kind");
+            var kindDesc = kindProp.GetProperty("description").GetString() ?? "";
+            StringAssert.Contains(kindDesc, "read-only");
+            var kindEnum = kindProp.GetProperty("enum").EnumerateArray().Select(e => e.GetString()).ToList();
+            CollectionAssert.Contains(kindEnum, "powerbi");
         }
 
         [TestMethod]

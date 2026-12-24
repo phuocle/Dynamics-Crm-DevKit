@@ -84,9 +84,14 @@ Server-level dry-run previews creation without writing. Enable Quick Create on t
 
 Supply `solution_name` to add the form to an unmanaged solution. Check `formId`, `published`, and `isAddToSolution` when a solution was supplied. For Main, Quick View, and Card, the tool checks for a duplicate name on the same table and type, including unpublished forms, and reads back the new form after publish. If publish failed after creation, use the returned `formId` to identify the existing form and retry publish with `manage_admin(resource='publish')`.
 
-## `dashboards` — System Dashboards
+## `dashboards` — System & Personal Dashboards
 
-System Dashboards moved to `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo')`. Do not use `resource='form'` with `form_type=0`. System Dashboard `delete` checks `ismanaged`, `isdefault`, `canbedeleted`, and dependencies (`component_type=60`), saves a backup, publishes, and emits MCP progress.
+Dashboards use `manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo'|'get_roles'|'set_roles')`. Do not use `resource='form'` with `form_type=0`.
+
+- **Scope**: `payload.scope='system'` (default, `systemform`) or `payload.scope='personal'` (`userform`, Standard `type=0` only; never writes `systemform`, does not publish or accept `solution_name`, and rejects `set_default` and `interactive_*`).
+- **Power BI dashboards (`type=103`, `kind='powerbi'`)**: Read-only (`list` and `detail` on `scope='system'`). `create`, `update`, `delete`, `rename`, `set_default`, `undo`, `get_roles`, `set_roles`, and all `scope='personal'` calls with `kind='powerbi'` are blocked with maker portal guidance (`make.powerapps.com`).
+- **Security roles (`get_roles` / `set_roles`)**: Available only on `scope='system'` when environment metadata exposes a public role relationship on `systemform` (never substitutes `GrantAccess` or private `RetrieveDashboardForms`); returns `unsupported` when unavailable or on `scope='personal'` (`userform` uses sharing, not security roles).
+- System Dashboard `delete` checks `ismanaged`, `isdefault`, `canbedeleted`, and dependencies (`component_type=60`), saves a backup, publishes, and emits MCP progress.
 
 ## `operation_contract` — Operation JSON Contract
 Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the JSON array in `payload.operations`. Each operation object uses:

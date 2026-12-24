@@ -18,8 +18,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 {
     internal static class ManageDashboardTool
     {
-        private const int StandardDashboardType = 0;
-        private const int InteractiveDashboardType = 10;
+        internal const int StandardDashboardType = 0;
+        internal const int InteractiveDashboardType = 10;
+        internal const int PowerBiDashboardType = 103;
         private const int SystemFormComponentType = 60;
 
         internal static async Task<CallToolResult> RunAsync(
@@ -39,13 +40,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
+                var scope = (payload.GetNullableString("scope") ?? "system").Trim().ToLowerInvariant();
+                if (scope is not ("system" or "personal"))
+                    return McpToolResults.Error($"Invalid payload.scope '{scope}'.",
+                        "Valid values for payload.scope: 'system' (default, systemform) or 'personal' (userform).");
+
                 var kind = (payload.GetNullableString("kind") ?? "standard").Trim().ToLowerInvariant();
-                if (kind == "powerbi")
-                    return McpToolResults.Error("Power BI dashboards (payload.kind='powerbi') are not supported by DevKit MCP.",
-                        "Valid values for payload.kind: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10, optional entity_name), or 'all' (list only).");
-                if (kind is not ("standard" or "interactive_multi" or "interactive_single" or "all"))
+                if (kind is not ("standard" or "interactive_multi" or "interactive_single" or "powerbi" or "all"))
                     return McpToolResults.Error($"Invalid payload.kind '{kind}'.",
-                        "Valid values: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10, optional entity_name), or 'all' (list only).");
+                        "Valid values: 'standard' (default, type=0), 'interactive_multi' (type=10), 'interactive_single' (type=10, optional entity_name), 'powerbi' (type=103, system list/detail only), or 'all' (list only).");
+
+                if (scope == "personal")
+                    return await PersonalDashboardOperations.RunAsync(
+                        connection, normalizedAction, kind, id, name, solutionName, payload, resolveWorkspace, cancellationToken, askUser).ConfigureAwait(false);
+
+                if (kind == "powerbi" && normalizedAction is not ("list" or "detail"))
+                    return BuildPowerBiMutationBlockedError(normalizedAction);
 
                 return normalizedAction switch
                 {
@@ -57,8 +67,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                     "set_default" => HandleSetDefault(connection, id, payload),
                     "delete" => await HandleDeleteAsync(connection, id, payload, resolveWorkspace, askUser, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(connection, id, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "get_roles" => DashboardSecurityRoles.HandleGetRoles(orgService, id, cancellationToken),
+                    "set_roles" => DashboardSecurityRoles.HandleSetRoles(connection, id, payload, cancellationToken),
                     _ => McpToolResults.Error($"Invalid dashboard action '{action}'.",
-                        "Valid actions: list, detail, create, update, rename, set_default, delete, undo.")
+                        "Valid actions: list, detail, create, update, rename, set_default, delete, undo, get_roles, set_roles.")
                 };
             }
             catch (InvalidOperationException ex)
@@ -71,6 +83,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             }
         }
 
+        internal static CallToolResult BuildPowerBiMutationBlockedError(string action, Guid? dashboardId = null, string? dashboardName = null)
+        {
+            var targetDesc = dashboardId.HasValue
+                ? $" '{dashboardName ?? dashboardId.Value.ToString("D")}' ({dashboardId.Value:D})"
+                : "";
+            return McpToolResults.Error(
+                $"Power BI dashboard{targetDesc} (type={PowerBiDashboardType}, payload.kind='powerbi') does not support action '{action}' in DevKit MCP because Dataverse does not expose a public FormXml contract for Power BI workspace/report bindings.",
+                "Create or edit Power BI embedded dashboards in Power Apps maker portal (make.powerapps.com). Use manage_ui(resource='dashboard', action='list'|'detail', payload={'kind':'powerbi'}) to inspect existing Power BI dashboards, or use payload.kind='standard', 'interactive_multi', or 'interactive_single' for supported dashboard mutations.",
+                details: new { action, scope = "system", kind = "powerbi", formType = PowerBiDashboardType, dashboardId, status = "unsupported" });
+        }
+
         private static CallToolResult HandleList(IOrganizationService orgService, string kind, string? entityName, string? name, bool includeFormXml)
         {
             var cols = new List<string> { "formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "formactivationstate" };
@@ -81,8 +104,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 query.Criteria.AddCondition("type", ConditionOperator.Equal, StandardDashboardType);
             else if (kind is "interactive_multi" or "interactive_single")
                 query.Criteria.AddCondition("type", ConditionOperator.Equal, InteractiveDashboardType);
+            else if (kind == "powerbi")
+                query.Criteria.AddCondition("type", ConditionOperator.Equal, PowerBiDashboardType);
             else
-                query.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType);
+                query.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType, PowerBiDashboardType);
 
             if (!string.IsNullOrWhiteSpace(entityName))
                 query.Criteria.AddCondition("objecttypecode", ConditionOperator.Equal, entityName.Trim().ToLowerInvariant());
@@ -94,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var dashboards = entities.Select(e => DescribeDashboard(e, includeFormXml)).ToList();
             return McpToolResults.Success(
                 $"Found {dashboards.Count} dashboard(s) (kind='{kind}').",
-                new { action = "list", kind, totalCount = dashboards.Count, dashboards });
+                new { action = "list", scope = "system", kind, totalCount = dashboards.Count, dashboards });
         }
 
         private static CallToolResult HandleDetail(IOrganizationService orgService, string? id, string? name, bool includeFormXml)
@@ -107,7 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 ColumnSet = new ColumnSet("formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "formactivationstate", "formxml"),
                 TopCount = 2
             };
-            query.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType);
+            query.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType, PowerBiDashboardType);
             if (!string.IsNullOrWhiteSpace(id))
             {
                 if (!Guid.TryParse(id.Trim(), out var guid) || guid == Guid.Empty)
@@ -197,11 +222,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             if (!Guid.TryParse(id, out var dashboardId) || dashboardId == Guid.Empty)
                 return McpToolResults.Error("id (non-empty dashboard GUID) is required for dashboard update.");
 
-            var existing = RetrieveDashboardById(orgService, dashboardId);
+            var existing = RetrieveSystemDashboardById(orgService, dashboardId);
             if (existing == null)
                 return McpToolResults.Error($"Dashboard '{dashboardId:D}' not found.");
 
             var existingName = existing.GetAttributeValue<string>("name") ?? dashboardId.ToString("D");
+            var existingType = existing.GetAttributeValue<OptionSetValue>("type")?.Value;
+            if (existingType == PowerBiDashboardType)
+                return BuildPowerBiMutationBlockedError("update", dashboardId, existingName);
+
             var existingXml = existing.GetAttributeValue<string>("formxml") ?? "";
             var entity = existing.GetAttributeValue<string>("objecttypecode");
 
@@ -226,7 +255,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 catch { }
             }
 
-            var existingType = existing.GetAttributeValue<OptionSetValue>("type")?.Value;
             var effectiveKind = payload.HasKey("kind")
                 ? kind
                 : (existingType == InteractiveDashboardType
@@ -425,9 +453,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 return loadError;
 
             var data = loaded!.Envelope.Data;
+            var backupScope = (McpUndoPipeline.GetString(data, "scope") ?? "system").Trim().ToLowerInvariant();
+            if (backupScope == "personal")
+            {
+                if (payload.HasKey("scope"))
+                    return McpToolResults.Error(
+                        $"Backup file '{loaded.ResolvedPath}' is for a personal dashboard, not a system dashboard.",
+                        "Pass payload.scope='personal' (or omit payload.scope) to restore this personal dashboard backup.");
+
+                return await PersonalDashboardOperations.HandleUndoAsync(
+                    connection, id, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false);
+            }
+
             var kind = McpUndoPipeline.GetString(data, "kind");
-            if (string.Equals(kind, "powerbi", StringComparison.OrdinalIgnoreCase))
-                return McpToolResults.Error("Power BI dashboards (kind='powerbi') are not supported by DevKit MCP.");
+            var backupType = McpUndoPipeline.GetInt(data, "type") ?? StandardDashboardType;
+            if (string.Equals(kind, "powerbi", StringComparison.OrdinalIgnoreCase) || backupType == PowerBiDashboardType)
+                return BuildPowerBiMutationBlockedError("undo");
 
             var backupDashboardId = McpUndoPipeline.GetGuid(data, "dashboardId") ?? Guid.Empty;
             if (requestedId != Guid.Empty && backupDashboardId != Guid.Empty && requestedId != backupDashboardId)
@@ -444,7 +485,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
             var backupName = McpUndoPipeline.GetString(data, "name") ?? "Restored Dashboard";
             var backupDescription = McpUndoPipeline.GetString(data, "description");
-            var backupType = McpUndoPipeline.GetInt(data, "type") ?? StandardDashboardType;
             var backupEntity = McpUndoPipeline.GetString(data, "objecttypecode", "objectTypeCode");
             var backupActivation = McpUndoPipeline.GetInt(data, "formactivationstate", "formActivationState");
 
@@ -517,6 +557,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 });
         }
 
+        internal static Entity? RetrieveSystemDashboardById(IOrganizationService orgService, Guid id)
+        {
+            var q = new QueryExpression("systemform")
+            {
+                ColumnSet = new ColumnSet("formid", "name", "description", "type", "objecttypecode", "isdefault", "ismanaged", "canbedeleted", "formxml"),
+                TopCount = 1
+            };
+            q.Criteria.AddCondition("formid", ConditionOperator.Equal, id);
+            q.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType, PowerBiDashboardType);
+            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+        }
+
         private static Entity? RetrieveDashboardById(IOrganizationService orgService, Guid id)
         {
             var q = new QueryExpression("systemform")
@@ -536,6 +588,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             return new
             {
                 dashboardId = e.Id,
+                scope = "system",
                 name = e.GetAttributeValue<string>("name"),
                 description = e.GetAttributeValue<string>("description"),
                 formType = typeVal,
@@ -549,6 +602,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
         internal static string DetectDashboardKind(int typeVal, string? entity, string? formXml)
         {
+            if (typeVal == PowerBiDashboardType)
+                return "powerbi";
+
             if (typeVal != InteractiveDashboardType)
                 return "standard";
 
@@ -568,7 +624,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 : "interactive_single";
         }
 
-        private static string ResolveFormXmlInput(string raw)
+        internal static string ResolveFormXmlInput(string raw)
         {
             var trimmed = raw.Trim();
             if (!trimmed.StartsWith("<", StringComparison.Ordinal) && File.Exists(trimmed))
@@ -605,7 +661,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 });
         }
 
-        private static bool PublishDashboard(ConnectionBundle connection, Guid dashboardId, string? entity)
+        internal static bool PublishDashboard(ConnectionBundle connection, Guid dashboardId, string? entity)
         {
             if (PublishHelper.IsPublishSuppressed)
                 return false;

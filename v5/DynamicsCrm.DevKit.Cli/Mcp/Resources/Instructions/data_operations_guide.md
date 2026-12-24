@@ -57,11 +57,30 @@ All batch actions below enforce `ProtectedSystemTables`, cap batch size at 500 i
 
 ```json
 {"resource":"poa_report","entity_name":"email","record_id":"11111111-1111-1111-1111-111111111111"}
+{"resource":"poa_report","entity_name":"account","max_records":5000,"options":{"scope":"table"}}
+{"resource":"poa_report","max_records":5000,"options":{"scope":"organization","top_n":20}}
 ```
 
-Counts PrincipalObjectAccess (POA) rows by Activity type. Omit `record_id` to count all records of the type. Omit `entity_name` for all Activity types with matching POA rows. The report includes POA rows stored under each concrete Activity type code and resolves code `4200` via `principalobjectaccess.objectid = activitypointer.activityid`. Code 4200 rows need a matching ActivityPointer.
+Counts PrincipalObjectAccess (POA) rows with three scopes (strictly read-only):
+- **Activity (default when `scope` is omitted and `entity_name` is empty or an Activity table)**: Counts POA rows by Activity type, including code `4200` resolved via `activitypointer.activityid`. Preserves legacy behavior unchanged.
+- **`scope='table'` (or any non-Activity regular table in `entity_name`)**: Bounded POA scan (`max_records`, default 5000, max 50000) with `options.cursor` paging. Rejects unsupported tables (virtual, org-owned, intersect, `principalobjectaccess`, `activitypointer`). Distinguishes permission denied from zero rows and reports `completeness` (`complete`/`partial`), `isTruncated`, and `warnings`.
+- **`scope='organization'`**: Org-wide top POA ranking by `options.top_n` (1–100, default 20) over bounded POA scan with `options.cursor`. Distinguishes `table` vs `activity` (`tableKind`), uses stable tie-breaking (`poaRows` desc, then `entity` asc), and reports `completeness`/`isTruncated`/`warnings`.
 
-`poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`. A single activity can have several POA rows. The report uses aggregate counts and falls back to paged reads if the aggregate limit is reached. `max_records` applies to other diagnostics resources and does not cap this report.
+`poaRows` is the sum of four disjoint counts: `directOnlyRows`, `inheritedOnlyRows`, `bothRows`, and `noRightsRows`.
+
+## `workflow_log` — inspect_diagnostics(resource='workflow_log')
+
+```json
+{"resource":"workflow_log","options":{"action":"steps","instance_id":"11111111-1111-1111-1111-111111111111"}}
+{"resource":"workflow_log","options":{"action":"list","workflow_id":"22222222-2222-2222-2222-222222222222","status":"failed"}}
+{"resource":"workflow_log","record_id":"33333333-3333-3333-3333-333333333333","options":{"action":"detail"}}
+```
+
+Read-only inspection of Classic Workflow (`workflow.category=0`, `asyncoperation.operationtype=10`) execution step logs (`workflowlog`):
+- **`action='list'`**: Lists classic workflow log entries filtered by `workflow_id`, `instance_id`/`asyncoperation_id`, `status`, `from_date`, `to_date`, `minutes_ago`, `correlation_id`.
+- **`action='steps'`**: Returns ordered steps for a workflow instance (`startedon`, `completedon`, `stepName`, `workflowLogId` tie-breaking), `durationMs`, and redacted error messages (Bearer/Basic tokens, secrets, passwords, API keys, SAS signatures masked with `messageRedacted=true`). Cursor paging (`options.cursor`) is bound to `action`/`instance_id`/`workflow_id` so instances are never mixed.
+- **`action='detail'`**: Returns one `workflowlog` entry by `record_id` (`workflowlogid`) with duration and redacted message.
+- Cloud Flows (`category=5`) and non-workflow system jobs (`operationtype!=10`) are rejected with guidance to use `inspect_automation(resource='flows')` or `inspect_diagnostics(resource='system_jobs')`.
 
 ## `bulk_upsert` — manage_data(resource='bulk') -- Batch create and upsert
 - Each `action="upsert"` call accepts up to **5,000 rows**. Choose one input source: an inline array in `payload.records_json` or the path to a local `.json` or `.csv` file in `payload.records_file_path`.
@@ -272,6 +291,12 @@ Relevance Search must be enabled in Power Platform admin center:
 2. Select environment -> Settings -> Product -> Features
 3. Under 'Dataverse Search', select 'On'
 4. Save and wait for indexing to complete
+
+### Advanced Search, Suggest & Autocomplete
+- **`mode='search'`**: Supports `skip` (0–1000 for multi-page paging), `facets` (CSV/semicolon or JSON array, e.g. `address1_city,count:5;industrycode`), and `orderby` (e.g. `name asc, createdon desc`). Omitting these preserves the default output shape. Never triggers `RetrieveTotalRecordCount` (use `manage_data` bulk delete/count for exact table counts).
+- **`mode='suggest'`**: Calls `searchsuggest` and returns `suggestions: [{ text, entity, recordId, objectTypeCode, attributes }]` (supports `entities`, `filter`, `orderby`, `fuzzy`, `max_records`; rejects `skip`/`facets`).
+- **`mode='autocomplete'`**: Calls `searchautocomplete` and returns `value` + `completedQuery` (supports `entities`, `filter`, `fuzzy`; rejects `skip`/`facets`/`orderby`).
+- Search errors are categorized (`search_disabled`, `index_not_ready`, `throttled` for HTTP 429, `invalid_field`).
 
 ### Limitations
 - Max 100 results per query

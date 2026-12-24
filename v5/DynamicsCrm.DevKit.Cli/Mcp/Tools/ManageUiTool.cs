@@ -78,8 +78,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] DashboardKeys =
         [
-            "kind", "layout", "tiles", "formxml", "include_formxml",
-            "filter_by_column", "timeframe", "backup_path", "publish"
+            "scope", "kind", "layout", "tiles", "formxml", "include_formxml",
+            "filter_by_column", "timeframe", "description", "role_ids", "backup_path", "publish"
         ];
 
         private static readonly string[] ThemeKeys =
@@ -111,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| --- | --- | --- |\n" +
             "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name; id/name |\n" +
             "| dialog | list, detail, validate, create, publish, update, undo | type 8; omit entity_name; name+solution_name+spec; expected_version |\n" +
-            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo | id/name; omit entity_name for global |\n" +
+            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo, get_roles, set_roles | id/name; omit entity_name for global; payload.scope='system'|'personal' |\n" +
             "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
             "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
@@ -274,7 +274,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return Task.FromResult(Error(
                     "System Dashboards moved to manage_ui(resource='dashboard').",
-                    "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo') for Standard, Interactive, and Power BI dashboards."));
+                    "Use manage_ui(resource='dashboard', action='list'|'detail'|'create'|'update'|'rename'|'set_default'|'delete'|'undo'|'get_roles'|'set_roles') for Standard and Interactive system dashboards (or payload.scope='personal' for userform standard dashboards). Power BI dashboards (type=103) are read-only (list/detail only; create/update in make.powerapps.com)."));
             }
 
             if (normalizedResource == "form" && normalizedAction is ("get_roles" or "set_roles"))

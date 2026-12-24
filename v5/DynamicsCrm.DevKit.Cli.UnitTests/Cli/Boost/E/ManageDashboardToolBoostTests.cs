@@ -64,7 +64,8 @@ public sealed class ManageDashboardToolBoostTests
     public async Task Validation_Paths()
     {
         using var s = Seed();
-        Assert.AreEqual(true, (await Run(s, "list", payload: new JsonObject { ["kind"] = "powerbi" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "create", name: "Pbi", payload: new JsonObject { ["kind"] = "powerbi" })).IsError);
+        Assert.AreEqual(true, (await Run(s, "update", id: _id.ToString(), payload: new JsonObject { ["kind"] = "powerbi" })).IsError);
         Assert.AreEqual(true, (await Run(s, "list", payload: new JsonObject { ["kind"] = "zzz" })).IsError);
         Assert.AreEqual(true, (await Run(s, "bogus")).IsError);
         Assert.AreEqual(true, (await Run(s, "detail")).IsError);

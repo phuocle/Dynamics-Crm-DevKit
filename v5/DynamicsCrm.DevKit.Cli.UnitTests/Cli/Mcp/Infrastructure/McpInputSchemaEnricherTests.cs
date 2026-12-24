@@ -396,7 +396,7 @@ public sealed class McpInputSchemaEnricherTests
         // Spot-check key enums
         var queryProps = ParseSchema(tools["query_data"])["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(
-            new[] { "fetchxml", "sql", "search", "search_status" },
+            new[] { "fetchxml", "sql", "search", "suggest", "autocomplete", "search_status" },
             GetStringArray(queryProps["mode"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(
             new[] { "compact", "full" },
@@ -634,6 +634,14 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.Contains(GetStringArray(diagOpts["operation"]!.AsObject(), "enum"), "SetState");
         CollectionAssert.AreEquivalent(new[] { "sync", "async" }, GetStringArray(diagOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(diagOpts["checks"]!["items"]!.AsObject(), "enum"), "active_layers");
+        CollectionAssert.AreEquivalent(new[] { "activity", "table", "organization" }, GetStringArray(diagOpts["scope"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "list", "steps", "detail" }, GetStringArray(diagOpts["action"]!.AsObject(), "enum"));
+        Assert.IsTrue(diagOpts.ContainsKey("top_n"));
+        Assert.IsTrue(diagOpts.ContainsKey("cursor"));
+        Assert.IsTrue(diagOpts.ContainsKey("workflow_id"));
+        Assert.IsTrue(diagOpts.ContainsKey("instance_id"));
+        var diagResources = GetStringArray(ParseSchema(tools["inspect_diagnostics"])["properties"]!["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(diagResources, "workflow_log");
 
         var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "User", "Organization" }, GetStringArray(schemaPayload["ownership_type"]!.AsObject(), "enum"));
@@ -651,6 +659,8 @@ public sealed class McpInputSchemaEnricherTests
         Assert.AreEqual(1, uiPayload["top_count"]!["minimum"]!.GetValue<int>());
         Assert.AreEqual(1, uiPayload["bottom_count"]!["minimum"]!.GetValue<int>());
         Assert.IsTrue(uiPayload.ContainsKey("series_colors"));
+        CollectionAssert.AreEquivalent(new[] { "system", "personal" }, GetStringArray(uiPayload["scope"]!.AsObject(), "enum"));
+        CollectionAssert.Contains(GetStringArray(uiPayload["kind"]!.AsObject(), "enum"), "powerbi");
         CollectionAssert.AreEquivalent(new[] { "related_only", "all_records", "other", "custom_filter" }, GetStringArray(uiPayload["criteria"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(uiPayload["layout"]!.AsObject(), "enum"), "focal_left");
         var tileColumnSchema = uiPayload["tiles"]!["items"]!["properties"]!["column"]!.AsObject();
