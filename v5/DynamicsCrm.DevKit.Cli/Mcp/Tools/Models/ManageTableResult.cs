@@ -25,6 +25,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string TableType { get; set; }
 
+        [JsonPropertyName("activityTypeMask")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ActivityTypeMask { get; set; }
+
+        [JsonPropertyName("entityColor")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string EntityColor { get; set; }
+
         [JsonPropertyName("dataProviderId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string DataProviderId { get; set; }

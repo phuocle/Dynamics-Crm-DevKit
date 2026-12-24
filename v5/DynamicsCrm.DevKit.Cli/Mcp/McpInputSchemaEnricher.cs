@@ -363,10 +363,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["table", "column", "relationship", "key", "choice"],
+                    ["resource"] = ["table", "column", "relationship", "attribute_map", "key", "choice"],
                     ["action"] =
                     [
-                        "upsert", "create", "update", "enable_capabilities", "virtual_events", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate"
+                        "upsert", "create", "update", "enable_capabilities", "virtual_events", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate",
+                        "reorder", "update_external_values", "update_state_labels", "update_option_descriptions"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -392,6 +393,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["icon_small_name"] = Str("table. Legacy 16x16 raster web resource name (not GUID/binary)."),
                     ["icon_medium_name"] = Str("table. Legacy 32x32 raster web resource name (not GUID/binary)."),
                     ["icon_large_name"] = Str("table. Legacy 64x64 raster web resource name (not GUID/binary)."),
+                    ["activity_type_mask"] = IntEnum("table create only (custom Activity): 1 shown in activity menu (default), 0 hidden; rejected on update", [0, 1]),
+                    ["entity_color"] = Str("table create/update: #RRGGBB hex color (case-insensitive, preserves leading zeros; omit to keep current)"),
                     ["is_quick_create_enabled"] = Bool(),
                     ["is_audit_enabled"] = Bool("create only; existing: manage_admin audit"),
                     ["is_duplicate_detection_enabled"] = Bool(),
@@ -530,6 +533,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["filter"] = Str("choice list"),
                     ["remove_options"] = Str("choice CSV"),
                     ["option_colors"] = Str("choice only: label/value:#RRGGBB;... (column: item color)"),
+                    ["option_order"] = ArrayOf("choice/column reorder: exact permutation of integer option values (blocks statuscode/statecode)", new JsonObject { ["type"] = "integer" }),
+                    ["external_values"] = ArrayOf("choice/column update_external_values: [{value, external_value}] via Web API UpdateOptionValue",
+                        ObjectWith(null, new JsonObject
+                        {
+                            ["value"] = Int("Option integer value"),
+                            ["external_value"] = Str("ExternalValue string")
+                        })),
+                    ["state_labels"] = ArrayOf("column update_state_labels (statecode only): [{value, label, description?, lcid?, default_status_code?}]",
+                        ObjectWith(null, new JsonObject
+                        {
+                            ["value"] = Int("State integer value"),
+                            ["label"] = Str("New state label"),
+                            ["description"] = Str("Optional state description"),
+                            ["lcid"] = Int("Language LCID", 1033),
+                            ["default_status_code"] = Int("Optional DefaultStatusCode")
+                        })),
+                    ["option_descriptions"] = ArrayOf("choice update / update_option_descriptions: [{value, description, lcid?}]",
+                        ObjectWith(null, new JsonObject
+                        {
+                            ["value"] = Int("Option integer value"),
+                            ["description"] = Str("Option description"),
+                            ["lcid"] = Int("Language LCID", 1033)
+                        })),
+                    ["source_entity"] = Str("attribute_map: source table logical name"),
+                    ["target_entity"] = Str("attribute_map: target table logical name"),
+                    ["source_attribute"] = Str("attribute_map: source column logical name"),
+                    ["target_attribute"] = Str("attribute_map: target column logical name"),
+                    ["entity_map_id"] = Str("attribute_map: entitymap GUID"),
+                    ["attribute_map_id"] = Str("attribute_map: attributemap GUID"),
+                    ["include_system"] = Bool("attribute_map list: include system mappings", false),
+                    ["max_records"] = Int("attribute_map list: max mappings returned", 100),
+                    ["lcid"] = Int("key create/undo: verified provisioned language LCID (omit for org default / backup labels)", minimum: 1),
+                    ["wait_for_index"] = Bool("key create/reactivate: poll EntityKeyIndexStatus until Active/Failed/timeout", false),
+                    ["timeout_seconds"] = Int("key wait_for_index: bounded wait seconds (1-600)", 60, minimum: 1),
+                    ["poll_interval_ms"] = Int("key wait_for_index: poll interval ms (100-60000)", 2000, minimum: 100),
                     ["on_external_created"] = Bool(),
                     ["on_external_updated"] = Bool(),
                     ["on_external_deleted"] = Bool(),
@@ -1035,7 +1073,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["relationship_name"] = Str("associate/disassociate: schema name"),
                     ["component_type"] = StringOrInt("add_solution_component: name/code"),
                     ["bypass_custom_logic"] = Bool("Skip plugins/workflows. SysAdmin only", false),
-                    ["partition_id"] = Str("Elastic partitionId for record/bulk delete"),
+                    ["partition_id"] = Str("Elastic partitionId for record create/read/delete (and bulk delete); blocked on record update"),
                     ["user_id"] = Str("share/unshare/remove_from_access_team GUID"),
                     ["team_id"] = Str("share/unshare GUID"),
                     ["team_template_id"] = Str("remove_from_access_team GUID"),

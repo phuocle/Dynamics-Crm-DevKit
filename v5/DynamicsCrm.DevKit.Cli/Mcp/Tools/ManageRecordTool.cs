@@ -120,8 +120,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"action is required. Valid values: {SupportedActions}.", $"Provide one of: {SupportedActions}.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
-                if (!string.IsNullOrWhiteSpace(partition_id) && normalizedAction != "delete")
-                    return Error("partition_id is supported only for record 'delete' on Elastic tables.");
+                if (!string.IsNullOrWhiteSpace(partition_id))
+                {
+                    if (normalizedAction == "update")
+                        return Error(
+                            "Cannot change 'partitionid' after record creation. partition_id cannot be updated on Elastic tables.",
+                            "Omit partition_id when updating. partition_id is supported for 'create', 'read', and 'delete' on Elastic tables.");
+                    if (normalizedAction is not ("create" or "read" or "delete"))
+                        return Error("partition_id is supported only for record 'create', 'read', and 'delete' on Elastic tables.");
+                }
                 if (bypass_custom_logic && normalizedAction is not ("create" or "update" or "delete" or "associate" or "disassociate"))
                     return Error("bypass_custom_logic is supported only for record mutations: 'create', 'update', 'delete', 'associate', and 'disassociate'.");
                 if (normalizedAction == "add_solution_component")
@@ -185,8 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 return normalizedAction switch
                 {
-                    "create" => HandleCreate(entityName, fields_json, solution_name, bypass_custom_logic),
-                    "read" => HandleRead(entityName, record_id, columns),
+                    "create" => HandleCreate(entityName, entityResult.Value, fields_json, solution_name, bypass_custom_logic, partition_id),
+                    "read" => HandleRead(entityName, entityResult.Value, record_id, columns, partition_id),
                     "update" => HandleUpdate(entityName, record_id, fields_json, bypass_custom_logic),
                     "delete" => await HandleDeleteAsync(entityName, record_id, bypass_custom_logic, cancellationToken, partition_id).ConfigureAwait(false),
                     "associate" => HandleAssociate(entityName, record_id, related_entity_name, related_record_id, relationship_name, bypass_custom_logic),
@@ -219,9 +226,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private CallToolResult HandleCreate(string entityName, string fieldsJson, string solutionName, bool bypassCustomLogic = false)
+        private CallToolResult HandleCreate(string entityName, Microsoft.Xrm.Sdk.Metadata.EntityMetadata entityMeta, string fieldsJson, string solutionName, bool bypassCustomLogic = false, string partitionId = null)
         {
-            var fieldCount = CountFields(fieldsJson);
+            if (!TryExtractElasticCreateFields(fieldsJson, partitionId, out var remainingFieldsJson, out var ttlInSeconds, out var effectivePartitionId, out var fieldCount, out var elasticError))
+                return elasticError;
+
+            if (ttlInSeconds.HasValue || effectivePartitionId != null)
+            {
+                var isElastic = string.Equals(entityMeta?.TableType, "Elastic", StringComparison.OrdinalIgnoreCase);
+                if (!isElastic)
+                    return Error(
+                        $"Elastic row properties (ttlinseconds / partitionid) are only supported for Elastic tables ('{entityName}' has TableType='{entityMeta?.TableType ?? "Standard"}').",
+                        "Omit ttlinseconds and partitionid/partition_id when creating records on standard SQL Dataverse tables.");
+            }
+
             string solutionUniqueName = null;
             if (!string.IsNullOrWhiteSpace(solutionName))
             {
@@ -233,19 +251,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var solutionText = solutionUniqueName == null ? "" : $" in solution '{solutionUniqueName}'";
+            var partitionText = effectivePartitionId != null ? $" (partitionId='{effectivePartitionId}')" : "";
             var bypassText = FormatBypassText(bypassCustomLogic);
 
             if (_options.DryRun)
-                return DryRun($"Would CREATE a '{entityName}' record with {fieldCount} field(s){solutionText}{bypassText}.", new CrudResult
+                return DryRun($"Would CREATE a '{entityName}' record with {fieldCount} field(s){partitionText}{solutionText}{bypassText}.", new CrudResult
                 {
                     Action = "create",
                     Entity = entityName,
                     Status = "not_executed",
                     FieldsUpdated = fieldCount,
-                    BypassCustomLogic = bypassCustomLogic ? true : null
+                    BypassCustomLogic = bypassCustomLogic ? true : null,
+                    PartitionId = effectivePartitionId
                 });
 
-            var entity = EntityParserHelper.ParseFieldsToEntity(_orgService, entityName, fieldsJson);
+            var entity = remainingFieldsJson != null
+                ? EntityParserHelper.ParseFieldsToEntity(_orgService, entityName, remainingFieldsJson)
+                : new Entity(entityName);
+            if (ttlInSeconds.HasValue)
+                entity["ttlinseconds"] = ttlInSeconds.Value;
+            if (effectivePartitionId != null)
+                entity["partitionid"] = effectivePartitionId;
+
             Guid newId;
             if (solutionUniqueName == null && !bypassCustomLogic)
             {
@@ -268,9 +295,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Id = newId.ToString(),
                 Status = "created",
                 FieldsUpdated = fieldCount,
-                BypassCustomLogic = bypassCustomLogic ? true : null
+                BypassCustomLogic = bypassCustomLogic ? true : null,
+                PartitionId = effectivePartitionId
             };
-            return Success($"Created {entityName} {newId} ({fieldCount} field(s)){solutionText}{bypassText}", structured);
+            return Success($"Created {entityName} {newId} ({fieldCount} field(s)){partitionText}{solutionText}{bypassText}", structured);
         }
 
         private CallToolResult HandleAddSolutionComponent(string recordId, string solutionName, JsonElement? typeInput)
@@ -479,12 +507,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return query;
         }
 
-        private CallToolResult HandleRead(string entityName, string recordId, string columns)
+        private CallToolResult HandleRead(string entityName, Microsoft.Xrm.Sdk.Metadata.EntityMetadata entityMeta, string recordId, string columns, string partitionId = null)
         {
             var id = Guid.Parse(recordId.Trim());
+            var effectivePartitionId = string.IsNullOrWhiteSpace(partitionId) ? null : partitionId.Trim();
+            var partitionText = effectivePartitionId != null ? $" (partitionId='{effectivePartitionId}')" : "";
+
+            if (effectivePartitionId != null)
+            {
+                var isElastic = string.Equals(entityMeta?.TableType, "Elastic", StringComparison.OrdinalIgnoreCase);
+                if (!isElastic)
+                    return Error(
+                        $"partition_id is only supported for Elastic tables ('{entityName}' has TableType='{entityMeta?.TableType ?? "Standard"}').",
+                        "Omit partition_id when reading from standard SQL Dataverse tables.");
+            }
 
             var columnSet = BuildColumnSet(_orgService, entityName, columns);
-            var entity = _orgService.Retrieve(entityName, id, columnSet);
+            Entity entity;
+            if (effectivePartitionId != null)
+            {
+                var target = new EntityReference(entityName, id);
+                target.KeyAttributes["partitionid"] = effectivePartitionId;
+                var retrieveReq = new RetrieveRequest
+                {
+                    Target = target,
+                    ColumnSet = columnSet
+                };
+                retrieveReq.Parameters["partitionId"] = effectivePartitionId;
+                entity = ((RetrieveResponse)DataverseMutationExecutor.ExecuteReadOnly(_orgService, retrieveReq))?.Entity;
+            }
+            else
+            {
+                entity = _orgService.Retrieve(entityName, id, columnSet);
+            }
+
+            if (entity == null)
+                return Error($"No '{entityName}' record found with ID '{id:D}'{partitionText}.", "Verify entity_name, record_id, and partition_id.");
+
             var fields = FormatRecordFields(entity);
 
             var hasOversizedField = fields.Values.Any(v => v != null && v.Length > ReadFieldCharLimit);
@@ -498,9 +557,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Entity = entityName,
                     Id = id.ToString(),
                     Status = "read",
+                    PartitionId = effectivePartitionId,
                     Fields = fields
                 };
-                return Success($"Read '{entityName}' record {id} ({fields.Count} field(s)).", structured);
+                return Success($"Read '{entityName}' record {id}{partitionText} ({fields.Count} field(s)).", structured);
             }
 
             var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "record", entityName);
@@ -553,6 +613,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Entity = entityName,
                 Id = id.ToString(),
                 Status = "read",
+                PartitionId = effectivePartitionId,
                 Fields = inlineFields,
                 FilePath = filePath,
                 TruncatedFields = truncatedFields.Count > 0 ? truncatedFields : null,
@@ -570,6 +631,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleUpdate(string entityName, string recordId, string fieldsJson, bool bypassCustomLogic = false)
         {
             var id = Guid.Parse(recordId.Trim());
+            if (TryFindPartitionKeyInJson(fieldsJson, out var partitionKeyName))
+                return Error(
+                    $"Cannot update '{partitionKeyName}' on table '{entityName}'. Partition keys ('partitionid') on Elastic tables cannot be changed after record creation.",
+                    "Omit partitionid/partition_id from fields_json when updating. To move a record to another partition, create a new record in the target partition and delete the old one.");
+
             var fieldCount = CountFields(fieldsJson);
             var bypassText = FormatBypassText(bypassCustomLogic);
 
@@ -960,6 +1026,115 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 .ToDictionary(
                     attr => attr.Key,
                     attr => DataverseValueFormatter.FormatValue(entity, attr.Key));
+        }
+
+        private static bool TryFindPartitionKeyInJson(string fieldsJson, out string matchedKey)
+        {
+            matchedKey = null;
+            using var doc = JsonDocument.Parse(fieldsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name.Equals("partitionid", StringComparison.OrdinalIgnoreCase) ||
+                    prop.Name.Equals("partition_id", StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedKey = prop.Name;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool TryExtractElasticCreateFields(
+            string fieldsJson,
+            string paramPartitionId,
+            out string remainingFieldsJson,
+            out int? ttlInSeconds,
+            out string effectivePartitionId,
+            out int fieldCount,
+            out CallToolResult errorResult)
+        {
+            remainingFieldsJson = null;
+            ttlInSeconds = null;
+            effectivePartitionId = null;
+            fieldCount = 0;
+            errorResult = null;
+
+            using var doc = JsonDocument.Parse(fieldsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                errorResult = Error("fields_json must be a JSON object.", "Provide a JSON object with field logical names as keys.");
+                return false;
+            }
+
+            var remaining = new Dictionary<string, JsonElement>();
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string jsonPartitionId = null;
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name.Equals("ttlinseconds", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Number || !prop.Value.TryGetInt32(out var ttl) || ttl <= 0)
+                    {
+                        errorResult = Error(
+                            "ttlinseconds must be a positive integer representing time-to-live in seconds (e.g. 3600).",
+                            "Pass a positive integer value for ttlinseconds on Elastic table records.");
+                        return false;
+                    }
+                    ttlInSeconds = ttl;
+                    seenNames.Add("ttlinseconds");
+                    continue;
+                }
+
+                if (prop.Name.Equals("partitionid", StringComparison.OrdinalIgnoreCase) ||
+                    prop.Name.Equals("partition_id", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (jsonPartitionId != null)
+                    {
+                        errorResult = Error(
+                            "Specify only one of 'partitionid' or 'partition_id' in fields_json.",
+                            "Pass a single partition key using 'partitionid' (or alias 'partition_id').");
+                        return false;
+                    }
+                    if (prop.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(prop.Value.GetString()))
+                    {
+                        errorResult = Error(
+                            $"'{prop.Name}' must be a non-empty string.",
+                            "Pass a non-empty partition key string for Elastic table records.");
+                        return false;
+                    }
+                    jsonPartitionId = prop.Value.GetString().Trim();
+                    seenNames.Add("partitionid");
+                    continue;
+                }
+
+                EntityParserHelper.ParseFieldKey(prop.Name);
+                remaining[prop.Name] = prop.Value;
+                seenNames.Add(prop.Name);
+            }
+
+            var trimmedParamPartitionId = string.IsNullOrWhiteSpace(paramPartitionId) ? null : paramPartitionId.Trim();
+            if (trimmedParamPartitionId != null && jsonPartitionId != null &&
+                !string.Equals(trimmedParamPartitionId, jsonPartitionId, StringComparison.Ordinal))
+            {
+                errorResult = Error(
+                    $"Conflicting partition values: partition_id='{trimmedParamPartitionId}' vs fields_json '{jsonPartitionId}'.",
+                    "Provide the same partition value or specify it in only one place.");
+                return false;
+            }
+
+            effectivePartitionId = trimmedParamPartitionId ?? jsonPartitionId;
+            if (effectivePartitionId != null)
+                seenNames.Add("partitionid");
+
+            fieldCount = seenNames.Count;
+            if (remaining.Count > 0)
+                remainingFieldsJson = JsonSerializer.Serialize(remaining);
+
+            return true;
         }
 
         private static int CountFields(string fieldsJson)
