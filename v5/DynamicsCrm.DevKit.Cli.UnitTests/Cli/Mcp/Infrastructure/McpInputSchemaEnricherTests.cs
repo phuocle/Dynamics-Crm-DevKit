@@ -837,4 +837,34 @@ public sealed class McpInputSchemaEnricherTests
         Assert.IsFalse(payload.ContainsKey("job_id"));
         Assert.IsFalse(payload.ContainsKey("record_id"));
     }
+
+    [TestMethod]
+    public void Step4A_ManageSchemaTableOptionsFlagsAndRelations_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+        var manageSchema = tools["manage_schema"];
+        var schema = ParseSchema(manageSchema);
+        var props = schema["properties"]!.AsObject();
+        var actions = GetStringArray(props["action"]!.AsObject(), "enum");
+        CollectionAssert.Contains(actions, "undo");
+
+        var payload = props["payload"]!["properties"]!.AsObject();
+        foreach (var expectedProp in new[]
+        {
+            "icon_small_name", "icon_medium_name", "icon_large_name",
+            "is_archival_enabled", "auto_route_to_owner_queue",
+            "is_ms_teams_integration_enabled", "is_enabled_for_external_channels",
+            "managed_properties", "cascade_rollup_view",
+            "menu_label", "menu_label_lcid", "entity1_menu", "entity2_menu", "menu_side"
+        })
+        {
+            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_schema.payload must declare '{expectedProp}'.");
+        }
+
+        var rollupEnum = GetStringArray(payload["cascade_rollup_view"]!.AsObject(), "enum");
+        CollectionAssert.AreEquivalent(new[] { "NoCascade", "Cascade" }, rollupEnum);
+        Assert.IsFalse(payload.ContainsKey("cascade_archive"), "Internal Archive must not be advertised as writable.");
+        Assert.IsFalse(payload.ContainsKey("is_reading_pane_enabled"), "Internal IsReadingPaneEnabled must not be advertised as writable.");
+        Assert.IsFalse(payload.ContainsKey("has_email_addresses"), "Read-only HasEmailAddresses must not be advertised as writable.");
+    }
 }

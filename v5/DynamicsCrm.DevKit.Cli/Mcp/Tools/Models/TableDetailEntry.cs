@@ -75,6 +75,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? EnforceStateTransitions { get; set; }
 
+        [JsonPropertyName("tableOptionsSource")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TableOptionsSource { get; set; }
+
+        [JsonPropertyName("tableOptions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TableOptionsEntry TableOptions { get; set; }
+
+        [JsonPropertyName("draftTableOptions")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TableOptionsEntry DraftTableOptions { get; set; }
+
+        [JsonPropertyName("pendingOptionChanges")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string[] PendingOptionChanges { get; set; }
+
+        [JsonPropertyName("managedProperties")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, ManagedPropertyEntry> ManagedProperties { get; set; }
+
         [JsonPropertyName("primaryIdAttribute")]
         public string PrimaryIdAttribute { get; set; }
 

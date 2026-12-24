@@ -173,6 +173,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 table.DraftCapabilities = TableCapabilitiesOperation.Describe(resolved.Value);
                 table.PendingPublish = pendingPublish;
             }
+            if (detailLevel == "full")
+            {
+                var pendingOptionChanges = TableOptionsHelper.PendingOptionChanges(resolved.Value, metadata);
+                if (pendingOptionChanges.Length > 0)
+                {
+                    table.DraftTableOptions = TableOptionsHelper.BuildTableOptions(resolved.Value);
+                    table.PendingOptionChanges = pendingOptionChanges;
+                }
+            }
             var structured = new GetTablesResult
             {
                 Mode = "detail",
@@ -414,6 +423,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Capabilities = TableCapabilitiesOperation.Describe(metadata),
                 IsInteractionCentricEnabled = metadata.IsInteractionCentricEnabled == true,
                 EnforceStateTransitions = metadata.EnforceStateTransitions,
+                TableOptionsSource = full ? "published" : null,
+                TableOptions = full ? TableOptionsHelper.BuildTableOptions(metadata) : null,
+                ManagedProperties = full ? TableOptionsHelper.BuildManagedProperties(metadata) : null,
                 PrimaryIdAttribute = metadata.PrimaryIdAttribute,
                 PrimaryNameAttribute = metadata.PrimaryNameAttribute,
                 Attributes = attributes.Count > 0 ? attributes : null,

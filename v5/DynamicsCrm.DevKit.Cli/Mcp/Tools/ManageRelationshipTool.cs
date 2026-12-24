@@ -12,6 +12,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Shared;
 using System.Threading;
@@ -30,6 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal Func<ModelContextProtocol.Protocol.ElicitRequestParams, System.Threading.CancellationToken, System.Threading.Tasks.Task<ModelContextProtocol.Protocol.ElicitResult>> AskUser { get; set; }
         internal string EnvironmentLabel { get; set; }
+        internal string EnvironmentHost { get; set; }
         internal string WorkspaceFolder { get; set; }
 
         public ManageRelationshipTool(IOrganizationService orgService, McpDryRunOptions options, McpExecutionContext context) : this(orgService, options, context, null) { }
@@ -47,21 +49,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [Description(
             "Manage Dataverse 1:N, N:N relationships and polymorphic lookup targets.\n" +
             "create_1n auto-creates the lookup column; create_nn auto-creates the intersect entity; " +
-            "update adjusts cascade/menu/hierarchy; add_target/remove_target manage polymorphic lookup targets (remove_target deletes the target's data).\n" +
+            "update adjusts cascade/menu/hierarchy (including N:N AssociatedMenuConfiguration); delete saves a local snapshot; undo recreates from a delete snapshot; add_target/remove_target manage polymorphic lookup targets (remove_target deletes the target's data).\n" +
             "is_hierarchical: self-referential 1:N only (referenced=referencing), max 1/entity. " +
             "Cascade presets: Parental (all Cascade) | Referential (NoCascade + RemoveLink) | ReferentialRestrictDelete (NoCascade + Restrict). " +
-            "Cascade types: Cascade | NoCascade | RemoveLink | Restrict | Active | UserOwned.\n\n" +
+            "Cascade types: Cascade | NoCascade | RemoveLink | Restrict | Active | UserOwned (RollupView allows only Cascade | NoCascade; Archive is internal and blocked).\n\n" +
             "WHEN TO USE:\n" +
             "- Create a 1:N relationship (with auto lookup) or an N:N relationship (with auto intersect).\n" +
             "- Adjust cascade behaviors, relationship menu display, or hierarchy.\n" +
-            "- Add or remove a polymorphic lookup target.\n\n" +
+            "- Add or remove a polymorphic lookup target, or undo a deleted relationship from its backup snapshot.\n\n" +
             "Read docs://schema_tools_guide before relationship changes for cascade, hierarchy and polymorphic lookup rules.\n\n" +
             "RELATED TOOLS:\n" +
             "- inspect_metadata(resource='tables') → discover relationships\n" +
             "- manage_schema(resource='column') → lookup columns\n" +
             "- manage_admin(resource='publish') → batch publish after multiple relationship changes")]
         public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
-            [Description("create_1n / create_nn / update / delete / add_target / remove_target.")] string action = "",
+            [Description("create_1n / create_nn / update / delete / undo / add_target / remove_target.")] string action = "",
             [Description("Schema name. Required: update/delete. Auto-generated on create.")] string relationship_name = "",
             [Description("Parent (1:N create, add/remove target).")] string referenced_entity = "",
             [Description("Child (1:N create).")] string referencing_entity = "",
@@ -81,20 +83,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Details / Sales / Service / Marketing.")] string menu_group = "",
             [Description("Associated relationship menu order for create_1n/create_nn/add_target; default 10000. For update, 10000 means leave the existing order unchanged.")] int menu_order = 10000,
             [Description("1:N create only.")] string lookup_display_name = "",
-            [Description("Unmanaged solution unique or display name. Required for create_1n, create_nn, add_target. Optional on update to add the changed relationship to the solution.")] string solution_name = "",
-            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing.")] bool is_hierarchical = false,
+            [Description("Unmanaged solution unique or display name. Required for create_1n, create_nn, add_target. Optional on update/undo to add the relationship to the solution.")] string solution_name = "",
+            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing. Pass false explicitly on update to disable; omit (null) to preserve current value.")] bool? is_hierarchical = null,
+            [Description("Override cascade RollupView behavior (NoCascade / Cascade only).")] string cascade_rollup_view = "",
+            [Description("Internal in Dataverse — rejected if provided.")] string cascade_archive = "",
+            [Description("Menu display label (required when menu_behavior='UseLabel').")] string menu_label = "",
+            [Description("LCID for menu_label (default 1033).")] int? menu_label_lcid = null,
+            [Description("N:N Entity1 AssociatedMenuConfiguration JSON object ({behavior, group, order, label, lcid}).")] string entity1_menu = "",
+            [Description("N:N Entity2 AssociatedMenuConfiguration JSON object ({behavior, group, order, label, lcid}).")] string entity2_menu = "",
+            [Description("N:N side selector ('entity1', 'entity2', or non-self-ref entity logical name) when using menu_* fields.")] string menu_side = "",
+            [Description("Backup snapshot path for action='undo'.")] string backup_path = "",
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
             System.Threading.CancellationToken cancellationToken = default)
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var worker = new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context);
-                return System.Threading.Tasks.Task.FromResult(worker.manage_relationship(action, relationship_name, referenced_entity, referencing_entity, entity1, entity2, intersect_entity_name, entity_name, attribute_name, cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare, menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical));
+                var worker = new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
+                {
+                    EnvironmentLabel = conn.EnvFolderName,
+                    EnvironmentHost = conn.EnvironmentHost
+                };
+                return worker.manage_relationship_async(action, relationship_name, referenced_entity, referencing_entity, entity1, entity2, intersect_entity_name, entity_name, attribute_name, cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare, menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical, cancellationToken, cascade_rollup_view, cascade_archive, menu_label, menu_label_lcid, entity1_menu, entity2_menu, menu_side, backup_path);
             }, cancellationToken);
         }
 
         public CallToolResult manage_relationship(
-            [Description("create_1n / create_nn / update / delete / add_target / remove_target.")] string action = "",
+            [Description("create_1n / create_nn / update / delete / undo / add_target / remove_target.")] string action = "",
             [Description("Schema name. Required: update/delete. Auto-generated on create.")] string relationship_name = "",
             [Description("Parent (1:N create, add/remove target).")] string referenced_entity = "",
             [Description("Child (1:N create).")] string referencing_entity = "",
@@ -114,13 +128,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Details / Sales / Service / Marketing.")] string menu_group = "",
             [Description("Associated relationship menu order for create_1n/create_nn/add_target; default 10000. For update, 10000 means leave the existing order unchanged.")] int menu_order = 10000,
             [Description("1:N create only.")] string lookup_display_name = "",
-            [Description("Unmanaged solution unique or display name. Required for create_1n, create_nn, add_target. Optional on update to add the changed relationship to the solution.")] string solution_name = "",
-            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing.")] bool is_hierarchical = false) =>
+            [Description("Unmanaged solution unique or display name. Required for create_1n, create_nn, add_target. Optional on update/undo to add the relationship to the solution.")] string solution_name = "",
+            [Description("Self-referential 1:N (create_1n/update). 1 per entity, referenced=referencing.")] bool? is_hierarchical = null,
+            [Description("Override cascade RollupView behavior (NoCascade / Cascade only).")] string cascade_rollup_view = "",
+            [Description("Internal in Dataverse — rejected if provided.")] string cascade_archive = "",
+            [Description("Menu display label (required when menu_behavior='UseLabel').")] string menu_label = "",
+            [Description("LCID for menu_label (default 1033).")] int? menu_label_lcid = null,
+            [Description("N:N Entity1 AssociatedMenuConfiguration JSON object ({behavior, group, order, label, lcid}).")] string entity1_menu = "",
+            [Description("N:N Entity2 AssociatedMenuConfiguration JSON object ({behavior, group, order, label, lcid}).")] string entity2_menu = "",
+            [Description("N:N side selector ('entity1', 'entity2', or non-self-ref entity logical name) when using menu_* fields.")] string menu_side = "",
+            [Description("Backup snapshot path for action='undo'.")] string backup_path = "") =>
             manage_relationship_async(
                 action, relationship_name, referenced_entity, referencing_entity, entity1, entity2, intersect_entity_name,
                 entity_name, attribute_name, cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent,
                 cascade_share, cascade_unshare, menu_behavior, menu_group, menu_order, lookup_display_name, solution_name,
-                is_hierarchical, CancellationToken.None).GetAwaiter().GetResult();
+                is_hierarchical, CancellationToken.None,
+                cascade_rollup_view, cascade_archive, menu_label, menu_label_lcid, entity1_menu, entity2_menu, menu_side, backup_path).GetAwaiter().GetResult();
 
         internal async Task<CallToolResult> manage_relationship_async(
             string action = "",
@@ -144,13 +167,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             int menu_order = 10000,
             string lookup_display_name = "",
             string solution_name = "",
-            bool is_hierarchical = false,
-            CancellationToken cancellationToken = default)
+            bool? is_hierarchical = null,
+            CancellationToken cancellationToken = default,
+            string cascade_rollup_view = "",
+            string cascade_archive = "",
+            string menu_label = "",
+            int? menu_label_lcid = null,
+            string entity1_menu = "",
+            string entity2_menu = "",
+            string menu_side = "",
+            string backup_path = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required. Valid actions: create_1n, create_nn, update, delete, add_target, remove_target");
+                    return Error("action is required. Valid actions: create_1n, create_nn, update, delete, undo, add_target, remove_target");
 
                 action = action.Trim().ToLowerInvariant();
 
@@ -158,18 +189,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "create_1n" => HandleCreate1N(referenced_entity, referencing_entity, relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
-                        menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical, attribute_name),
-                    "create_nn" => HandleCreateNN(entity1, entity2, relationship_name, intersect_entity_name, solution_name),
+                        menu_behavior, menu_group, menu_order, lookup_display_name, solution_name, is_hierarchical == true, attribute_name,
+                        cascade_rollup_view, cascade_archive, menu_label, menu_label_lcid),
+                    "create_nn" => HandleCreateNN(entity1, entity2, relationship_name, intersect_entity_name, solution_name,
+                        entity1_menu, entity2_menu, menu_behavior, menu_group, menu_order, menu_label, menu_label_lcid, menu_side),
                     "update" => HandleUpdate(relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
-                        menu_behavior, menu_group, menu_order, is_hierarchical, solution_name),
+                        menu_behavior, menu_group, menu_order, is_hierarchical, solution_name,
+                        cascade_rollup_view, cascade_archive, menu_label, menu_label_lcid, entity1_menu, entity2_menu, menu_side, entity_name),
                     "delete" => await HandleDeleteAsync(relationship_name, cancellationToken).ConfigureAwait(false),
+                    "undo" => await RelationshipUndoOperation.RunUndoAsync(
+                        _orgService, _options, _context, backup_path, solution_name,
+                        WorkspaceFolder, EnvironmentLabel, EnvironmentHost, AskUser, cancellationToken).ConfigureAwait(false),
                     "add_target" => HandleAddTarget(entity_name, attribute_name, referenced_entity, relationship_name,
                         cascade_preset, cascade_assign, cascade_delete, cascade_merge, cascade_reparent, cascade_share, cascade_unshare,
-                        menu_behavior, menu_group, menu_order, solution_name),
+                        menu_behavior, menu_group, menu_order, solution_name,
+                        cascade_rollup_view, cascade_archive, menu_label, menu_label_lcid),
                     "remove_target" => await HandleRemoveTargetAsync(entity_name, attribute_name, referenced_entity, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Invalid action '{action}'.",
-                        "Provide one of: 'create_1n', 'create_nn', 'update', 'delete', 'add_target', 'remove_target'.")
+                        "Provide one of: 'create_1n', 'create_nn', 'update', 'delete', 'undo', 'add_target', 'remove_target'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -180,7 +218,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleCreate1N(string referencedEntity, string referencingEntity, string relationshipName,
             string cascadePreset, string cascadeAssign, string cascadeDelete, string cascadeMerge, string cascadeReparent, string cascadeShare, string cascadeUnshare,
-            string menuBehavior, string menuGroup, int menuOrder, string lookupDisplayName, string solutionName, bool isHierarchical, string attributeName = "")
+            string menuBehavior, string menuGroup, int menuOrder, string lookupDisplayName, string solutionName, bool isHierarchical, string attributeName = "",
+            string cascadeRollupView = "", string cascadeArchive = "", string menuLabel = "", int? menuLabelLcid = null)
         {
             if (string.IsNullOrWhiteSpace(referencedEntity))
                 return Error("referenced_entity is required for create_1n (the parent/referenced entity).",
@@ -188,6 +227,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(referencingEntity))
                 return Error("referencing_entity is required for create_1n (the child/referencing entity).",
                     "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
+
+            var archiveError = RelationshipUndoOperation.ValidateArchiveNotProvided(cascadeArchive);
+            if (archiveError != null) return archiveError;
+
+            if (!RelationshipUndoOperation.TryParseRollupView(cascadeRollupView, out var rollupView, out var rollupError))
+                return rollupError;
+
+            var menuInput = new RelationshipUndoOperation.MenuConfigInput
+            {
+                Behavior = string.IsNullOrWhiteSpace(menuBehavior) ? null : menuBehavior,
+                Group = string.IsNullOrWhiteSpace(menuGroup) ? null : menuGroup,
+                Order = menuOrder,
+                Label = string.IsNullOrWhiteSpace(menuLabel) ? null : menuLabel,
+                Lcid = menuLabelLcid
+            };
+            if (!RelationshipUndoOperation.TryBuildCreateMenuConfiguration(menuInput, "menu_", out var menuConfig, out var menuError))
+                return menuError;
 
             if (!TryResolveEntityInput(referencedEntity, "referenced_entity", out referencedEntity, out var resolveError))
                 return resolveError;
@@ -238,6 +294,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             var cascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
+            if (rollupView.HasValue)
+                cascade.RollupView = rollupView.Value;
 
             var request = new CreateOneToManyRequest
             {
@@ -247,12 +305,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ReferencedEntity = referencedEntity,
                     ReferencingEntity = referencingEntity,
                     IsHierarchical = isHierarchical,
-                    AssociatedMenuConfiguration = new AssociatedMenuConfiguration
-                    {
-                        Behavior = ParseMenuBehavior(menuBehavior),
-                        Group = ParseMenuGroup(menuGroup),
-                        Order = menuOrder
-                    },
+                    AssociatedMenuConfiguration = menuConfig,
                     CascadeConfiguration = cascade
                 },
                 Lookup = new LookupAttributeMetadata
@@ -277,6 +330,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         ReferencingEntity = referencingEntity,
                         LookupAttributeName = lookupLogicalName,
                         IsHierarchical = isHierarchical,
+                        CascadeRollupView = cascade.RollupView?.ToString(),
                         SolutionName = solResult.UniqueName,
                         CreateMode = "metadata",
                         IsAddToSolution = true,
@@ -324,6 +378,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 CascadeReparent = cascade.Reparent?.ToString(),
                 CascadeShare = cascade.Share?.ToString(),
                 CascadeUnshare = cascade.Unshare?.ToString(),
+                CascadeRollupView = cascade.RollupView?.ToString(),
                 MetadataId = metadataId.ToString(),
                 SolutionName = string.IsNullOrWhiteSpace(solResult.UniqueName) ? null : solResult.UniqueName,
                 CreateMode = SolutionComponentCreateMode.MetadataCreateRequest.ToString(),
@@ -335,7 +390,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleCreateNN(string entity1, string entity2, string relationshipName, string intersectEntityName,
-            string solutionName)
+            string solutionName, string entity1Menu = "", string entity2Menu = "",
+            string menuBehavior = "", string menuGroup = "", int menuOrder = 10000, string menuLabel = "", int? menuLabelLcid = null, string menuSide = "")
         {
             if (string.IsNullOrWhiteSpace(entity1))
                 return Error("entity1 is required for create_nn.",
@@ -344,10 +400,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error("entity2 is required for create_nn.",
                     "Call read_instruction(name='docs://schema_tools_guide', section='relationship') for creation examples.");
 
+            if (!RelationshipUndoOperation.TryParseMenuConfigJson(entity1Menu, "entity1_menu", out var e1MenuInput, out var e1ParseErr))
+                return e1ParseErr;
+            if (!RelationshipUndoOperation.TryParseMenuConfigJson(entity2Menu, "entity2_menu", out var e2MenuInput, out var e2ParseErr))
+                return e2ParseErr;
+
             if (!TryResolveEntityInput(entity1, "entity1", out entity1, out var resolveError))
                 return resolveError;
             if (!TryResolveEntityInput(entity2, "entity2", out entity2, out resolveError))
                 return resolveError;
+
+            var hasTopLevelMenu = !string.IsNullOrWhiteSpace(menuBehavior) || !string.IsNullOrWhiteSpace(menuGroup) ||
+                                  menuOrder != 10000 || !string.IsNullOrWhiteSpace(menuLabel) || menuLabelLcid.HasValue;
+            if (hasTopLevelMenu)
+            {
+                if (!TryResolveManyToManySide(entity1, entity2, relationshipName, menuSide, "", out var side, out var sideErr))
+                    return sideErr;
+
+                var topInput = new RelationshipUndoOperation.MenuConfigInput
+                {
+                    Behavior = string.IsNullOrWhiteSpace(menuBehavior) ? null : menuBehavior,
+                    Group = string.IsNullOrWhiteSpace(menuGroup) ? null : menuGroup,
+                    Order = menuOrder,
+                    Label = string.IsNullOrWhiteSpace(menuLabel) ? null : menuLabel,
+                    Lcid = menuLabelLcid
+                };
+                if (side == 1) e1MenuInput ??= topInput;
+                else e2MenuInput ??= topInput;
+            }
+
+            if (!RelationshipUndoOperation.TryBuildCreateMenuConfiguration(e1MenuInput, "entity1_menu.", out var entity1MenuConfig, out var e1BuildErr))
+                return e1BuildErr;
+            if (!RelationshipUndoOperation.TryBuildCreateMenuConfiguration(e2MenuInput, "entity2_menu.", out var entity2MenuConfig, out var e2BuildErr))
+                return e2BuildErr;
 
             if (string.IsNullOrWhiteSpace(solutionName))
                 return Error("solution_name is required for create_nn so the publisher prefix can be resolved.",
@@ -374,18 +459,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     SchemaName = relationshipName,
                     Entity1LogicalName = entity1,
                     Entity2LogicalName = entity2,
-                    Entity1AssociatedMenuConfiguration = new AssociatedMenuConfiguration
-                    {
-                        Behavior = AssociatedMenuBehavior.UseCollectionName,
-                        Group = AssociatedMenuGroup.Details,
-                        Order = 10000
-                    },
-                    Entity2AssociatedMenuConfiguration = new AssociatedMenuConfiguration
-                    {
-                        Behavior = AssociatedMenuBehavior.UseCollectionName,
-                        Group = AssociatedMenuGroup.Details,
-                        Order = 10000
-                    }
+                    Entity1AssociatedMenuConfiguration = entity1MenuConfig,
+                    Entity2AssociatedMenuConfiguration = entity2MenuConfig
                 }
             };
 
@@ -435,11 +510,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleUpdate(string relationshipName,
             string cascadePreset, string cascadeAssign, string cascadeDelete, string cascadeMerge, string cascadeReparent, string cascadeShare, string cascadeUnshare,
-            string menuBehavior, string menuGroup, int menuOrder, bool isHierarchical, string solutionName)
+            string menuBehavior, string menuGroup, int menuOrder, bool? isHierarchical, string solutionName,
+            string cascadeRollupView = "", string cascadeArchive = "", string menuLabel = "", int? menuLabelLcid = null,
+            string entity1Menu = "", string entity2Menu = "", string menuSide = "", string entityName = "")
         {
             if (string.IsNullOrWhiteSpace(relationshipName))
                 return Error("relationship_name is required for update.",
                     "Use inspect_metadata(resource='tables') with entity_name to find relationship_name. Call read_instruction(name='docs://schema_tools_guide', section='relationship') for cascade preset and type values.");
+
+            var archiveError = RelationshipUndoOperation.ValidateArchiveNotProvided(cascadeArchive);
+            if (archiveError != null) return archiveError;
+
+            if (!RelationshipUndoOperation.TryParseRollupView(cascadeRollupView, out var rollupView, out var rollupError))
+                return rollupError;
 
             relationshipName = relationshipName.Trim();
 
@@ -459,18 +542,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var warnings = new List<string>();
             string entityToPublish = null;
 
+            bool hasStandardCascadeInput = !string.IsNullOrWhiteSpace(cascadePreset) || !string.IsNullOrWhiteSpace(cascadeAssign) ||
+                !string.IsNullOrWhiteSpace(cascadeDelete) || !string.IsNullOrWhiteSpace(cascadeMerge) ||
+                !string.IsNullOrWhiteSpace(cascadeReparent) || !string.IsNullOrWhiteSpace(cascadeShare) || !string.IsNullOrWhiteSpace(cascadeUnshare);
+
             if (metadata is OneToManyRelationshipMetadata oneToMany)
             {
                 entityToPublish = oneToMany.ReferencingEntity;
+                oneToMany.CascadeConfiguration ??= new CascadeConfiguration();
                 var cascade = oneToMany.CascadeConfiguration;
-                var newCascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
 
-                bool hasCascadeInput = !string.IsNullOrWhiteSpace(cascadePreset) || !string.IsNullOrWhiteSpace(cascadeAssign) ||
-                    !string.IsNullOrWhiteSpace(cascadeDelete) || !string.IsNullOrWhiteSpace(cascadeMerge) ||
-                    !string.IsNullOrWhiteSpace(cascadeReparent) || !string.IsNullOrWhiteSpace(cascadeShare) || !string.IsNullOrWhiteSpace(cascadeUnshare);
-
-                if (hasCascadeInput)
+                if (hasStandardCascadeInput)
                 {
+                    var newCascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
                     if (cascade.Assign != newCascade.Assign) { changes["cascadeAssign"] = new UpdateAttributeChange { OldValue = cascade.Assign?.ToString(), NewValue = newCascade.Assign?.ToString() }; cascade.Assign = newCascade.Assign; }
                     if (cascade.Delete != newCascade.Delete) { changes["cascadeDelete"] = new UpdateAttributeChange { OldValue = cascade.Delete?.ToString(), NewValue = newCascade.Delete?.ToString() }; cascade.Delete = newCascade.Delete; }
                     if (cascade.Merge != newCascade.Merge) { changes["cascadeMerge"] = new UpdateAttributeChange { OldValue = cascade.Merge?.ToString(), NewValue = newCascade.Merge?.ToString() }; cascade.Merge = newCascade.Merge; }
@@ -479,46 +563,107 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (cascade.Unshare != newCascade.Unshare) { changes["cascadeUnshare"] = new UpdateAttributeChange { OldValue = cascade.Unshare?.ToString(), NewValue = newCascade.Unshare?.ToString() }; cascade.Unshare = newCascade.Unshare; }
                 }
 
-                if (!string.IsNullOrWhiteSpace(menuBehavior))
+                // L239.1: RollupView updated independently; Archive is never modified and preserved as-is.
+                if (rollupView.HasValue && cascade.RollupView != rollupView.Value)
                 {
-                    var newBehavior = ParseMenuBehavior(menuBehavior);
-                    if (oneToMany.AssociatedMenuConfiguration.Behavior != newBehavior)
-                    {
-                        changes["menuBehavior"] = new UpdateAttributeChange { OldValue = oneToMany.AssociatedMenuConfiguration.Behavior?.ToString(), NewValue = newBehavior.ToString() };
-                        oneToMany.AssociatedMenuConfiguration.Behavior = newBehavior;
-                    }
-                }
-                if (!string.IsNullOrWhiteSpace(menuGroup))
-                {
-                    var newGroup = ParseMenuGroup(menuGroup);
-                    if (oneToMany.AssociatedMenuConfiguration.Group != newGroup)
-                    {
-                        changes["menuGroup"] = new UpdateAttributeChange { OldValue = oneToMany.AssociatedMenuConfiguration.Group?.ToString(), NewValue = newGroup.ToString() };
-                        oneToMany.AssociatedMenuConfiguration.Group = newGroup;
-                    }
-                }
-                if (menuOrder != 10000 && oneToMany.AssociatedMenuConfiguration.Order != menuOrder)
-                {
-                    changes["menuOrder"] = new UpdateAttributeChange { OldValue = oneToMany.AssociatedMenuConfiguration.Order?.ToString(), NewValue = menuOrder.ToString() };
-                    oneToMany.AssociatedMenuConfiguration.Order = menuOrder;
+                    changes["cascadeRollupView"] = new UpdateAttributeChange { OldValue = cascade.RollupView?.ToString(), NewValue = rollupView.Value.ToString() };
+                    cascade.RollupView = rollupView.Value;
                 }
 
-                if (isHierarchical)
+                // L240.1: AssociatedMenuConfiguration + UseLabel + LCID
+                var hasMenuInput = !string.IsNullOrWhiteSpace(menuBehavior) || !string.IsNullOrWhiteSpace(menuGroup) ||
+                                   menuOrder != 10000 || !string.IsNullOrWhiteSpace(menuLabel) || menuLabelLcid.HasValue;
+                if (hasMenuInput)
                 {
-                    if (oneToMany.ReferencedEntity != oneToMany.ReferencingEntity)
-                        return Error($"is_hierarchical=true is only valid for self-referential relationships. '{relationshipName}' links '{oneToMany.ReferencedEntity}' -> '{oneToMany.ReferencingEntity}' which are different entities.",
-                            "Update a self-referential relationship (referenced entity = referencing entity), or omit is_hierarchical.");
-                    if (oneToMany.IsHierarchical != true)
+                    oneToMany.AssociatedMenuConfiguration ??= new AssociatedMenuConfiguration();
+                    var menuInput = new RelationshipUndoOperation.MenuConfigInput
                     {
-                        changes["isHierarchical"] = new UpdateAttributeChange { OldValue = oneToMany.IsHierarchical?.ToString() ?? "false", NewValue = "true" };
-                        oneToMany.IsHierarchical = true;
+                        Behavior = string.IsNullOrWhiteSpace(menuBehavior) ? null : menuBehavior,
+                        Group = string.IsNullOrWhiteSpace(menuGroup) ? null : menuGroup,
+                        Order = menuOrder,
+                        Label = string.IsNullOrWhiteSpace(menuLabel) ? null : menuLabel,
+                        Lcid = menuLabelLcid
+                    };
+                    if (!RelationshipUndoOperation.TryApplyMenuUpdate(
+                            oneToMany.AssociatedMenuConfiguration, menuInput, "menu", "menu_", ignoreOrderWhen10000: true, changes, out var menuErr))
+                        return menuErr;
+                }
+
+                // L240.2: explicit bool? handling (true -> enable, false -> disable explicitly, null -> preserve)
+                if (isHierarchical.HasValue)
+                {
+                    if (isHierarchical.Value)
+                    {
+                        if (oneToMany.ReferencedEntity != oneToMany.ReferencingEntity)
+                            return Error($"is_hierarchical=true is only valid for self-referential relationships. '{relationshipName}' links '{oneToMany.ReferencedEntity}' -> '{oneToMany.ReferencingEntity}' which are different entities.",
+                                "Update a self-referential relationship (referenced entity = referencing entity), or omit is_hierarchical.");
+                        if (oneToMany.IsHierarchical != true)
+                        {
+                            changes["isHierarchical"] = new UpdateAttributeChange { OldValue = oneToMany.IsHierarchical?.ToString()?.ToLowerInvariant() ?? "false", NewValue = "true" };
+                            oneToMany.IsHierarchical = true;
+                        }
+                    }
+                    else
+                    {
+                        if (oneToMany.IsHierarchical == true)
+                        {
+                            changes["isHierarchical"] = new UpdateAttributeChange { OldValue = "true", NewValue = "false" };
+                            oneToMany.IsHierarchical = false;
+                        }
                     }
                 }
             }
             else if (metadata is ManyToManyRelationshipMetadata manyToMany)
             {
                 entityToPublish = manyToMany.Entity1LogicalName;
-                warnings.Add("N:N relationships do not support cascade configuration changes.");
+
+                if (hasStandardCascadeInput || rollupView.HasValue)
+                    warnings.Add("N:N relationships do not support cascade configuration changes.");
+
+                // L240.3: N:N AssociatedMenuConfiguration (entity1_menu / entity2_menu or menu_side + menu_*)
+                if (!RelationshipUndoOperation.TryParseMenuConfigJson(entity1Menu, "entity1_menu", out var e1MenuInput, out var e1ParseErr))
+                    return e1ParseErr;
+                if (!RelationshipUndoOperation.TryParseMenuConfigJson(entity2Menu, "entity2_menu", out var e2MenuInput, out var e2ParseErr))
+                    return e2ParseErr;
+
+                var hasTopLevelMenu = !string.IsNullOrWhiteSpace(menuBehavior) || !string.IsNullOrWhiteSpace(menuGroup) ||
+                                      menuOrder != 10000 || !string.IsNullOrWhiteSpace(menuLabel) || menuLabelLcid.HasValue;
+                if (hasTopLevelMenu)
+                {
+                    if (!TryResolveManyToManySide(manyToMany.Entity1LogicalName, manyToMany.Entity2LogicalName, relationshipName, menuSide, entityName, out var side, out var sideErr))
+                        return sideErr;
+
+                    var topInput = new RelationshipUndoOperation.MenuConfigInput
+                    {
+                        Behavior = string.IsNullOrWhiteSpace(menuBehavior) ? null : menuBehavior,
+                        Group = string.IsNullOrWhiteSpace(menuGroup) ? null : menuGroup,
+                        Order = menuOrder,
+                        Label = string.IsNullOrWhiteSpace(menuLabel) ? null : menuLabel,
+                        Lcid = menuLabelLcid
+                    };
+                    if (side == 1) e1MenuInput ??= topInput;
+                    else e2MenuInput ??= topInput;
+                }
+
+                if (e1MenuInput != null && e1MenuInput.HasAnyField)
+                {
+                    manyToMany.Entity1AssociatedMenuConfiguration ??= new AssociatedMenuConfiguration();
+                    if (!RelationshipUndoOperation.TryApplyMenuUpdate(
+                            manyToMany.Entity1AssociatedMenuConfiguration, e1MenuInput, "entity1Menu", "entity1_menu.", ignoreOrderWhen10000: false, changes, out var e1Err))
+                        return e1Err;
+                }
+
+                if (e2MenuInput != null && e2MenuInput.HasAnyField)
+                {
+                    manyToMany.Entity2AssociatedMenuConfiguration ??= new AssociatedMenuConfiguration();
+                    if (!RelationshipUndoOperation.TryApplyMenuUpdate(
+                            manyToMany.Entity2AssociatedMenuConfiguration, e2MenuInput, "entity2Menu", "entity2_menu.", ignoreOrderWhen10000: false, changes, out var e2Err))
+                        return e2Err;
+                }
+
+                // Preserve existing behavior when N:N update is called with no menu or cascade args:
+                // if neither menu nor cascade inputs were provided, emit the existing no-cascade warning only when cascade was attempted,
+                // otherwise fall through to "No changes detected".
             }
             else
             {
@@ -527,7 +672,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (changes.Count == 0 && warnings.Count == 0)
                 return Error($"No changes detected for relationship '{relationshipName}'.",
-                    "Provide cascade_preset, cascade_* overrides, or menu_* values to update.");
+                    "Provide cascade_preset, cascade_* overrides, menu_* values, entity1_menu/entity2_menu, or is_hierarchical to update.");
 
             SolutionComponentCreateResult association = null;
             if (changes.Count > 0)
@@ -555,10 +700,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         metadata.MetadataId.GetValueOrDefault(), RelationshipComponentType, solutionUniqueName);
             }
 
-            var published = changes.Count > 0 && entityToPublish != null
-                && PublishHelper.PublishEntity(_context, _orgService, entityToPublish);
+            var published = false;
             if (changes.Count > 0)
             {
+                if (metadata is ManyToManyRelationshipMetadata)
+                    published = PublishHelper.PublishEntities(_context, _orgService, CollectEntitiesToPublish(metadata));
+                else if (entityToPublish != null)
+                    published = PublishHelper.PublishEntity(_context, _orgService, entityToPublish);
+
                 foreach (var ent in CollectEntitiesToPublish(metadata))
                     EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
             }
@@ -577,6 +726,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 RelationshipName = relationshipName,
                 RelationshipType = metadata is OneToManyRelationshipMetadata ? "OneToMany" : "ManyToMany",
                 IsHierarchical = metadata is OneToManyRelationshipMetadata otm2 ? otm2.IsHierarchical : null,
+                CascadeRollupView = metadata is OneToManyRelationshipMetadata otm3 ? otm3.CascadeConfiguration?.RollupView?.ToString() : null,
                 MetadataId = metadata.MetadataId?.ToString(),
                 SolutionName = association?.SolutionUniqueName,
                 IsAddToSolution = association?.IsAddToSolution,
@@ -587,6 +737,62 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Warnings = warnings.Count > 0 ? warnings : null,
                 Status = changes.Count > 0 ? "Updated" : "NoChanges"
             });
+        }
+
+        private bool TryResolveManyToManySide(string entity1Logical, string entity2Logical, string relationshipName,
+            string menuSide, string fallbackEntityName, out int side, out CallToolResult error)
+        {
+            side = 0;
+            error = null;
+            var isSelfRef = string.Equals(entity1Logical, entity2Logical, StringComparison.OrdinalIgnoreCase);
+            var token = !string.IsNullOrWhiteSpace(menuSide)
+                ? menuSide.Trim()
+                : (!string.IsNullOrWhiteSpace(fallbackEntityName) ? fallbackEntityName.Trim() : "");
+
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                error = Error(
+                    $"Ambiguous N:N menu target for '{relationshipName}': specify 'entity1_menu'/'entity2_menu' or set menu_side='entity1'/'entity2'.",
+                    isSelfRef
+                        ? "Self-referencing N:N relationships require explicit 'entity1' or 'entity2' side selection."
+                        : $"Valid sides: 'entity1' ({entity1Logical}) or 'entity2' ({entity2Logical}).");
+                return false;
+            }
+
+            if (string.Equals(token, "entity1", StringComparison.OrdinalIgnoreCase))
+            {
+                side = 1;
+                return true;
+            }
+            if (string.Equals(token, "entity2", StringComparison.OrdinalIgnoreCase))
+            {
+                side = 2;
+                return true;
+            }
+
+            if (isSelfRef)
+            {
+                error = Error(
+                    $"Ambiguous side '{token}' for self-referencing N:N relationship '{relationshipName}' ({entity1Logical} <-> {entity2Logical}).",
+                    "Use 'entity1_menu'/'entity2_menu' or menu_side='entity1'/'entity2' — passing a table name is ambiguous when both sides are the same table.");
+                return false;
+            }
+
+            if (string.Equals(token, entity1Logical, StringComparison.OrdinalIgnoreCase))
+            {
+                side = 1;
+                return true;
+            }
+            if (string.Equals(token, entity2Logical, StringComparison.OrdinalIgnoreCase))
+            {
+                side = 2;
+                return true;
+            }
+
+            error = Error(
+                $"Invalid menu_side '{token}' for N:N relationship '{relationshipName}'.",
+                $"Valid values: 'entity1', 'entity2', '{entity1Logical}', or '{entity2Logical}'.");
+            return false;
         }
 
         private async Task<CallToolResult> HandleDeleteAsync(string relationshipName, CancellationToken cancellationToken)
@@ -614,6 +820,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var otmMeta = metadata as OneToManyRelationshipMetadata;
             var mtmMeta = metadata as ManyToManyRelationshipMetadata;
+            AttributeMetadata lookupAttrMetadata = null;
 
             // Fast-fail deletion dependencies for Relationship (ComponentType = 10) and, for 1:N, its backing Lookup Attribute (ComponentType = 2).
             if (metadata.MetadataId is Guid relMetadataId && relMetadataId != Guid.Empty)
@@ -630,7 +837,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             LogicalName = otmMeta.ReferencingAttribute,
                             RetrieveAsIfPublished = true
                         });
-                        lookupAttrId = attrResp?.AttributeMetadata?.MetadataId;
+                        lookupAttrMetadata = attrResp?.AttributeMetadata;
+                        lookupAttrId = lookupAttrMetadata?.MetadataId;
                     }
                     catch (OperationCanceledException)
                     {
@@ -738,13 +946,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (delBlocked != null) return delBlocked;
 
             cancellationToken.ThrowIfCancellationRequested();
-            var backupPath = McpDeletePipeline.SaveJsonBackup(
+            var resolvedHost = McpUndoPipeline.ResolveHost(_orgService, EnvironmentHost);
+            var linkCapture = RelationshipUndoOperation.CaptureRelationshipLinks(_orgService, metadata, cancellationToken);
+            var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 WorkspaceFolder,
                 envNameDel,
-                "relationship",
-                metadata.MetadataId ?? Guid.Empty,
-                "delete.relationship.json",
-                BuildRelationshipBackupSnapshot("delete", envNameDel, relationshipName, metadata));
+                resolvedHost,
+                tool: "manage_schema",
+                resource: "relationship",
+                action: "delete",
+                objectId: metadata.MetadataId ?? Guid.Empty,
+                objectName: relationshipName,
+                undoSupported: true,
+                suffixWithExt: "delete.relationship.json",
+                data: RelationshipUndoOperation.BuildDeleteSnapshot(
+                    envNameDel, resolvedHost, relationshipName, metadata, lookupAttrMetadata, linkCapture));
 
             var reporter = McpProgressContext.Current;
             await McpDeletePipeline.ReportStageAsync(reporter, 15, $"Deleting relationship '{relationshipName}'...", cancellationToken).ConfigureAwait(false);
@@ -778,6 +994,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 MetadataId = metadata.MetadataId?.ToString(),
                 Published = published,
                 BackupPath = backupPath,
+                LinksCaptured = linkCapture.LinksCaptured,
+                LinksTruncated = linkCapture.LinksTruncated,
+                LinksMissingReason = linkCapture.LinksMissingReason,
                 Status = published ? "Deleted" : "deleted_publish_failed"
             };
 
@@ -789,7 +1008,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleAddTarget(string entityName, string attributeName, string referencedEntity, string relationshipName,
             string cascadePreset, string cascadeAssign, string cascadeDelete, string cascadeMerge, string cascadeReparent, string cascadeShare, string cascadeUnshare,
-            string menuBehavior, string menuGroup, int menuOrder, string solutionName)
+            string menuBehavior, string menuGroup, int menuOrder, string solutionName,
+            string cascadeRollupView = "", string cascadeArchive = "", string menuLabel = "", int? menuLabelLcid = null)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return Error("entity_name is required for add_target (entity with the polymorphic lookup).");
@@ -797,6 +1017,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error("attribute_name is required for add_target (the polymorphic lookup logical name).");
             if (string.IsNullOrWhiteSpace(referencedEntity))
                 return Error("referenced_entity is required for add_target (the new target entity to add).");
+
+            var archiveError = RelationshipUndoOperation.ValidateArchiveNotProvided(cascadeArchive);
+            if (archiveError != null) return archiveError;
+
+            if (!RelationshipUndoOperation.TryParseRollupView(cascadeRollupView, out var rollupView, out var rollupError))
+                return rollupError;
+
+            var menuInput = new RelationshipUndoOperation.MenuConfigInput
+            {
+                Behavior = string.IsNullOrWhiteSpace(menuBehavior) ? null : menuBehavior,
+                Group = string.IsNullOrWhiteSpace(menuGroup) ? null : menuGroup,
+                Order = menuOrder,
+                Label = string.IsNullOrWhiteSpace(menuLabel) ? null : menuLabel,
+                Lcid = menuLabelLcid
+            };
+            if (!RelationshipUndoOperation.TryBuildCreateMenuConfiguration(menuInput, "menu_", out var menuConfig, out var menuError))
+                return menuError;
 
             if (!TryResolveEntityInput(entityName, "entity_name", out entityName, out var resolveError))
                 return resolveError;
@@ -857,6 +1094,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (relName.Length > 100) relName = relName[..100];
 
             var cascade = BuildCascadeConfiguration(cascadePreset, cascadeAssign, cascadeDelete, cascadeMerge, cascadeReparent, cascadeShare, cascadeUnshare);
+            if (rollupView.HasValue)
+                cascade.RollupView = rollupView.Value;
 
             var lookupSchemaName = string.IsNullOrWhiteSpace(lookupAttr.SchemaName) ? attributeName : lookupAttr.SchemaName;
             var lookupDisplayName = lookupAttr.DisplayName ?? new Label(lookupSchemaName, McpHelper.GetBaseLanguageCode(_orgService));
@@ -868,12 +1107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     SchemaName = relName,
                     ReferencedEntity = referencedEntity,
                     ReferencingEntity = entityName,
-                    AssociatedMenuConfiguration = new AssociatedMenuConfiguration
-                    {
-                        Behavior = ParseMenuBehavior(menuBehavior),
-                        Group = ParseMenuGroup(menuGroup),
-                        Order = menuOrder
-                    },
+                    AssociatedMenuConfiguration = menuConfig,
                     CascadeConfiguration = cascade
                 },
                 Lookup = new LookupAttributeMetadata
