@@ -2,6 +2,7 @@
 using DynamicsCrm.DevKit.Shared.Services;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -11,6 +12,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.ServiceModel;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,6 +70,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                     "update" => await HandleUpdateAsync(req, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(req, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(req, cancellationToken).ConfigureAwait(false),
+                    "activate" => await HandleSetStatusAsync(req, cancellationToken).ConfigureAwait(false),
+                    "deactivate" => await HandleSetStatusAsync(req, cancellationToken).ConfigureAwait(false),
+                    "share" => await HandleShareAsync(req, cancellationToken).ConfigureAwait(false),
+                    "unshare" => await HandleShareAsync(req, cancellationToken).ConfigureAwait(false),
                     _ => Error($"Unsupported action '{req.Action}'.", details: new { code = "invalid_action" })
                 };
             }
@@ -1054,6 +1060,377 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                         warnings
                     });
             }
+        }
+
+        private async Task<CallToolResult> HandleSetStatusAsync(DocumentTemplateRequest req, CancellationToken cancellationToken)
+        {
+            var beforeSnapshot = await _store.GetDownloadSnapshotAsync(req.Scope, req.Id!.Value, cancellationToken).ConfigureAwait(false);
+            var item = beforeSnapshot.Item;
+
+            bool? currentStatus = item.TemplateStatus switch
+            {
+                "draft" => true,
+                "activated" => false,
+                _ => null
+            };
+
+            // Dataverse documenttemplate / personaldocumenttemplate status Boolean:
+            // false = Activated, true = Draft.
+            var targetStatus = string.Equals(req.Action, "deactivate", StringComparison.OrdinalIgnoreCase);
+            var previousLabel = FormatTemplateStatusLabel(currentStatus);
+            var targetLabel = FormatTemplateStatusLabel(targetStatus);
+            var targetStatusText = targetStatus ? "draft" : "activated";
+            var docTypeLabel = FormatDocumentTypeLabel(item.RawDocumentType, item.DocumentType);
+            var contentSha256Before = ComputeContentSha256(beforeSnapshot.ContentBase64);
+
+            if (currentStatus.HasValue && currentStatus.Value == targetStatus)
+            {
+                var noOpData = new
+                {
+                    action = req.Action,
+                    scope = req.Scope.ScopeName,
+                    logicalName = req.Scope.LogicalName,
+                    id = item.Id.ToString("D"),
+                    name = item.Name,
+                    documentType = item.DocumentType,
+                    documentTypeCode = item.RawDocumentType,
+                    documentTypeLabel = docTypeLabel,
+                    previousStatusValue = currentStatus,
+                    previousTemplateStatusLabel = previousLabel,
+                    templateStatusValue = targetStatus,
+                    templateStatus = targetStatusText,
+                    templateStatusLabel = targetLabel,
+                    contentSha256Before,
+                    contentSha256After = contentSha256Before,
+                    contentUnchanged = true,
+                    status = "no_changes",
+                    verified = true
+                };
+                var noOpMessage = $"{req.Scope.ScopeName} {docTypeLabel} template '{item.Name}' ({item.Id:D}) is already {targetLabel} (status={targetStatus.ToString().ToLowerInvariant()}).";
+                return IsDryRun ? DryRun(noOpMessage, noOpData) : Success(noOpMessage, noOpData);
+            }
+
+            if (IsDryRun)
+            {
+                return DryRun(
+                    $"Would {req.Action} {req.Scope.ScopeName} {docTypeLabel} template '{item.Name}' ({item.Id:D}): {previousLabel} -> {targetLabel} (status={targetStatus.ToString().ToLowerInvariant()}).",
+                    new
+                    {
+                        action = req.Action,
+                        scope = req.Scope.ScopeName,
+                        logicalName = req.Scope.LogicalName,
+                        dryRun = true,
+                        id = item.Id.ToString("D"),
+                        name = item.Name,
+                        documentType = item.DocumentType,
+                        documentTypeCode = item.RawDocumentType,
+                        documentTypeLabel = docTypeLabel,
+                        previousStatusValue = currentStatus,
+                        previousTemplateStatusLabel = previousLabel,
+                        templateStatusValue = targetStatus,
+                        templateStatus = targetStatusText,
+                        templateStatusLabel = targetLabel,
+                        contentSha256Before,
+                        contentSha256After = contentSha256Before,
+                        contentUnchanged = true,
+                        status = "not_executed"
+                    });
+            }
+
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                _askUser,
+                _context.BypassElicitation,
+                $"{(targetStatus ? "Deactivate" : "Activate")} {req.Scope.ScopeName} {docTypeLabel} template '{item.Name}' ({item.Id:D}) on '{_environmentHost ?? _envFolderName}' ({previousLabel} -> {targetLabel})?",
+                $"confirm_{req.Action}",
+                $"Confirm template {req.Action}",
+                $"{(targetStatus ? "Deactivate" : "Activate")} {req.Scope.ScopeName} document template '{item.Name}'",
+                new { action = req.Action, scope = req.Scope.ScopeName, id = item.Id.ToString("D"), targetStatus },
+                new { action = req.Action, scope = req.Scope.ScopeName, id = item.Id.ToString("D"), targetStatus },
+                cancellationToken,
+                treatFalseAsDeclined: true).ConfigureAwait(false);
+            if (blocked != null)
+                return blocked;
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Patch ONLY the Boolean 'status' attribute via UpdateRequest (never statecode, SetState, or content).
+            var updateEntity = new Entity(req.Scope.LogicalName, item.Id)
+            {
+                ["status"] = targetStatus
+            };
+            await DataverseMutationExecutor.ExecuteAsync(
+                _context,
+                _orgServiceAsync,
+                new UpdateRequest { Target = updateEntity },
+                cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                var afterSnapshot = await _store.GetDownloadSnapshotAsync(req.Scope, item.Id, cancellationToken).ConfigureAwait(false);
+                bool? afterStatus = afterSnapshot.Item.TemplateStatus switch
+                {
+                    "draft" => true,
+                    "activated" => false,
+                    _ => null
+                };
+                var afterLabel = FormatTemplateStatusLabel(afterStatus);
+                var contentSha256After = ComputeContentSha256(afterSnapshot.ContentBase64);
+                var contentUnchanged = string.Equals(contentSha256Before, contentSha256After, StringComparison.OrdinalIgnoreCase);
+
+                return Success(
+                    $"{(targetStatus ? "Deactivated" : "Activated")} {req.Scope.ScopeName} {docTypeLabel} template '{afterSnapshot.Item.Name}' ({afterSnapshot.Item.Id:D}): {previousLabel} -> {afterLabel} (status={(afterStatus?.ToString().ToLowerInvariant() ?? "unknown")}).",
+                    new
+                    {
+                        action = req.Action,
+                        scope = req.Scope.ScopeName,
+                        logicalName = req.Scope.LogicalName,
+                        id = afterSnapshot.Item.Id.ToString("D"),
+                        name = afterSnapshot.Item.Name,
+                        documentType = afterSnapshot.Item.DocumentType,
+                        documentTypeCode = afterSnapshot.Item.RawDocumentType,
+                        documentTypeLabel = FormatDocumentTypeLabel(afterSnapshot.Item.RawDocumentType, afterSnapshot.Item.DocumentType),
+                        previousStatusValue = currentStatus,
+                        previousTemplateStatusLabel = previousLabel,
+                        templateStatusValue = afterStatus,
+                        templateStatus = afterSnapshot.Item.TemplateStatus,
+                        templateStatusLabel = afterLabel,
+                        contentSha256Before,
+                        contentSha256After,
+                        contentUnchanged,
+                        version = afterSnapshot.Item.Version,
+                        status = targetStatus ? "deactivated" : "activated",
+                        verified = true
+                    });
+            }
+            catch (Exception ex)
+            {
+                var summary = $"Updated status for {req.Scope.ScopeName} template ({item.Id:D}), but read-back verification failed: {ex.Message}";
+                return Partial(summary, new
+                {
+                    summary,
+                    action = req.Action,
+                    scope = req.Scope.ScopeName,
+                    logicalName = req.Scope.LogicalName,
+                    id = item.Id.ToString("D"),
+                    previousStatusValue = currentStatus,
+                    templateStatusValue = targetStatus,
+                    templateStatusLabel = targetLabel,
+                    contentSha256Before,
+                    verified = false,
+                    hint = $"Run action='detail' with id='{item.Id:D}' to verify the updated status."
+                });
+            }
+        }
+
+        private async Task<CallToolResult> HandleShareAsync(DocumentTemplateRequest req, CancellationToken cancellationToken)
+        {
+            const string effectiveAccessNote =
+                "Direct share changes only affect explicit principal sharing; effective access may still include rights inherited via security roles or team memberships.";
+
+            if (!req.Scope.IsPersonal)
+            {
+                return Error(
+                    $"document_template action '{req.Action}' is only supported for scope='personal' (personaldocumenttemplate). Organization templates (documenttemplate) do not support principal-level sharing.",
+                    "Pass payload.scope='personal' with a personaldocumenttemplate GUID.",
+                    new { code = "organization_template_share_not_supported", action = req.Action, scope = req.Scope.ScopeName });
+            }
+
+            var isShare = string.Equals(req.Action, "share", StringComparison.OrdinalIgnoreCase);
+            var item = await _store.GetDetailAsync(req.Scope, req.Id!.Value, cancellationToken).ConfigureAwait(false);
+            var target = new EntityReference(req.Scope.LogicalName, item.Id);
+
+            var isUser = req.UserId.HasValue;
+            var principalId = isUser ? req.UserId!.Value : req.TeamId!.Value;
+            var principalType = isUser ? "systemuser" : "team";
+            var principalLabelKind = isUser ? "User" : "Team";
+            var principal = new EntityReference(principalType, principalId);
+
+            var recipient = await _store.FindPrincipalAsync(principal, cancellationToken).ConfigureAwait(false);
+            if (recipient == null)
+            {
+                return Error(
+                    $"{principalLabelKind} '{principalId:D}' was not found.",
+                    $"Verify payload.{(isUser ? "user_id" : "team_id")} and retry.",
+                    new { code = "principal_not_found", principalId = principalId.ToString("D"), principalType });
+            }
+
+            if (Guid.TryParse(item.OwnerId, out var ownerGuid) &&
+                ownerGuid == principalId &&
+                string.Equals(item.OwnerType, principalType, StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"{principalLabelKind} '{principalId:D}' owns personal document template '{item.Name}' ({item.Id:D}). Specify a different recipient.",
+                    "Sharing operations apply to non-owner users or teams.",
+                    new { code = "recipient_is_owner", principalId = principalId.ToString("D"), principalType });
+            }
+
+            var principalName = recipient.GetAttributeValue<string>(isUser ? "fullname" : "name");
+            var recipientDisplay = $"{principalLabelKind} '{principalName ?? principalId.ToString("D")}' ({principalId:D})";
+            var mode = isShare ? (req.ReplaceAccessRights ? "replace" : "merge") : "revoke";
+
+            var previous = await _store.ReadDirectAccessAsync(target, principal, cancellationToken).ConfigureAwait(false);
+            var desired = isShare ? (req.RequestedAccessRights ?? AccessRights.ReadAccess) : AccessRights.None;
+            var requested = isShare
+                ? (req.ReplaceAccessRights ? desired : (previous | desired))
+                : AccessRights.None;
+
+            if (previous == requested)
+            {
+                var effectiveUnchanged = await _store.TryReadEffectiveAccessAsync(target, principal, cancellationToken).ConfigureAwait(false);
+                var noOpData = new
+                {
+                    action = req.Action,
+                    scope = req.Scope.ScopeName,
+                    logicalName = req.Scope.LogicalName,
+                    id = item.Id.ToString("D"),
+                    name = item.Name,
+                    operation = "none",
+                    mode,
+                    principalId = principalId.ToString("D"),
+                    principalType,
+                    principalName,
+                    previousAccessRights = previous.ToString(),
+                    requestedAccessRights = requested.ToString(),
+                    directAccessRights = previous.ToString(),
+                    effectiveAccessRights = effectiveUnchanged?.ToString(),
+                    effectiveAccessNote,
+                    status = "no_changes",
+                    verified = true
+                };
+                var noOpMessage = isShare
+                    ? $"{recipientDisplay} already has the requested direct access ({previous}) on personal template '{item.Name}' ({item.Id:D})."
+                    : $"Personal template '{item.Name}' ({item.Id:D}) has no direct share for {recipientDisplay}.";
+                return IsDryRun ? DryRun(noOpMessage, noOpData) : Success(noOpMessage, noOpData);
+            }
+
+            var operation = requested == AccessRights.None
+                ? "revoke"
+                : (previous == AccessRights.None ? "grant" : "modify");
+
+            if (IsDryRun)
+            {
+                var effectivePreview = await _store.TryReadEffectiveAccessAsync(target, principal, cancellationToken).ConfigureAwait(false);
+                var dryMessage = operation switch
+                {
+                    "revoke" => $"Would revoke direct shared access on personal template '{item.Name}' ({item.Id:D}) for {recipientDisplay} (RevokeAccessRequest).",
+                    "grant" => $"Would grant direct shared access ({requested}) on personal template '{item.Name}' ({item.Id:D}) to {recipientDisplay} (GrantAccessRequest).",
+                    _ => $"Would modify direct shared access on personal template '{item.Name}' ({item.Id:D}) for {recipientDisplay}: {previous} -> {requested} (ModifyAccessRequest)."
+                };
+                return DryRun(dryMessage, new
+                {
+                    action = req.Action,
+                    scope = req.Scope.ScopeName,
+                    logicalName = req.Scope.LogicalName,
+                    dryRun = true,
+                    id = item.Id.ToString("D"),
+                    name = item.Name,
+                    operation,
+                    mode,
+                    principalId = principalId.ToString("D"),
+                    principalType,
+                    principalName,
+                    previousAccessRights = previous.ToString(),
+                    requestedAccessRights = requested.ToString(),
+                    directAccessRights = previous.ToString(),
+                    effectiveAccessRights = effectivePreview?.ToString(),
+                    effectiveAccessNote,
+                    status = "not_executed"
+                });
+            }
+
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                _askUser,
+                _context.BypassElicitation,
+                $"{(isShare ? "Share" : "Unshare")} personal document template '{item.Name}' ({item.Id:D}) with {recipientDisplay} ({previous} -> {requested}) on '{_environmentHost ?? _envFolderName}'?",
+                $"confirm_{req.Action}",
+                $"Confirm template {req.Action}",
+                $"{(isShare ? "Share" : "Unshare")} personal document template '{item.Name}'",
+                new { action = req.Action, scope = req.Scope.ScopeName, id = item.Id.ToString("D"), principalId = principalId.ToString("D"), operation },
+                new { action = req.Action, scope = req.Scope.ScopeName, id = item.Id.ToString("D"), principalId = principalId.ToString("D"), operation },
+                cancellationToken,
+                treatFalseAsDeclined: true).ConfigureAwait(false);
+            if (blocked != null)
+                return blocked;
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            OrganizationRequest sdkRequest = operation switch
+            {
+                "revoke" => new RevokeAccessRequest { Target = target, Revokee = principal },
+                "grant" => new GrantAccessRequest
+                {
+                    Target = target,
+                    PrincipalAccess = new PrincipalAccess { Principal = principal, AccessMask = requested }
+                },
+                _ => new ModifyAccessRequest
+                {
+                    Target = target,
+                    PrincipalAccess = new PrincipalAccess { Principal = principal, AccessMask = requested }
+                }
+            };
+
+            await DataverseMutationExecutor.ExecuteAsync(_context, _orgServiceAsync, sdkRequest, cancellationToken).ConfigureAwait(false);
+
+            var directAfter = await _store.ReadDirectAccessAsync(target, principal, cancellationToken).ConfigureAwait(false);
+            var effectiveAfter = await _store.TryReadEffectiveAccessAsync(target, principal, cancellationToken).ConfigureAwait(false);
+            var resultStatus = operation switch
+            {
+                "revoke" => "unshared",
+                "grant" => "shared",
+                _ => "updated"
+            };
+
+            var doneMessage = operation switch
+            {
+                "revoke" => $"Revoked direct shared access on personal template '{item.Name}' ({item.Id:D}) for {recipientDisplay}. Direct: {directAfter}; Effective: {effectiveAfter?.ToString() ?? "unknown"}.",
+                "grant" => $"Granted direct shared access ({directAfter}) on personal template '{item.Name}' ({item.Id:D}) to {recipientDisplay}. Effective: {effectiveAfter?.ToString() ?? "unknown"}.",
+                _ => $"Modified direct shared access on personal template '{item.Name}' ({item.Id:D}) for {recipientDisplay}: {previous} -> {directAfter}. Effective: {effectiveAfter?.ToString() ?? "unknown"}."
+            };
+
+            return Success(doneMessage, new
+            {
+                action = req.Action,
+                scope = req.Scope.ScopeName,
+                logicalName = req.Scope.LogicalName,
+                id = item.Id.ToString("D"),
+                name = item.Name,
+                operation,
+                mode,
+                principalId = principalId.ToString("D"),
+                principalType,
+                principalName,
+                previousAccessRights = previous.ToString(),
+                requestedAccessRights = requested.ToString(),
+                directAccessRights = directAfter.ToString(),
+                effectiveAccessRights = effectiveAfter?.ToString(),
+                effectiveAccessNote,
+                status = resultStatus,
+                verified = true
+            });
+        }
+
+        private static string FormatTemplateStatusLabel(bool? status) => status switch
+        {
+            false => "Activated",
+            true => "Draft",
+            _ => "Unknown"
+        };
+
+        private static string FormatDocumentTypeLabel(int? rawDocumentType, string? documentType) => rawDocumentType switch
+        {
+            1 => "Excel",
+            2 => "Word",
+            _ => string.IsNullOrWhiteSpace(documentType) ? "Unknown" : documentType
+        };
+
+        private static string? ComputeContentSha256(string? contentBase64)
+        {
+            if (string.IsNullOrEmpty(contentBase64))
+                return null;
+            var (decoded, decodeErr, _) = OfficePackageValidator.DecodeBoundedBase64(contentBase64);
+            if (decodeErr == null && decoded != null)
+                return OfficePackageValidator.ComputeSha256Hex(decoded);
+            return OfficePackageValidator.ComputeSha256Hex(Encoding.UTF8.GetBytes(contentBase64));
         }
 
         private (byte[]? Bytes, PackageValidationResult? Validation, OriginCheckResult? Origin, CallToolResult? Error) PrepareUploadFile(

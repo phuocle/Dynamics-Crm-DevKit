@@ -102,6 +102,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PrimaryNameAttribute { get; set; }
 
+        [JsonPropertyName("metadataId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? MetadataId { get; set; }
+
         [JsonPropertyName("entitySetName")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string EntitySetName { get; set; }

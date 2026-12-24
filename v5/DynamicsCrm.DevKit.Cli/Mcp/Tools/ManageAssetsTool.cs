@@ -24,7 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "file_path", "description", "language", "name_filter", "max_records",
             "dataset_name", "fetchxml", "entity_name", "output_folder", "prefilter", "backup_path", "force",
-            "visibility", "related_entities", "parent_report"
+            "visibility", "related_entities", "parent_report", "categories", "category_codes"
         ];
 
         [McpServerTool(
@@ -39,7 +39,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Dataverse web resources, SSRS reports (including local RDL datasets), and Word/Excel document templates.\n" +
             "- 'webresource': list | detail | create | update | delete | undo\n" +
             "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | list_datasets | validate_dataset | add_dataset | update_dataset | delete_dataset (dataset actions are local .rdl only)\n" +
-            "- 'document_template': list | detail | download | inspect | generate | validate | create (live) | update | delete | undo (requires payload.scope='organization'|'personal')\n" +
+            "- 'document_template': list | detail | download | inspect | generate | validate | create (live) | update | delete | undo | activate | deactivate | share | unshare (requires payload.scope='organization'|'personal'; share/unshare are personal-only; solution_name is blocked)\n" +
             "Note: report create and dataset actions operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
@@ -164,7 +164,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         force: p.GetBool("force", false),
                         visibility: GetOptionalStringList(p, "visibility"),
                         related_entities: GetOptionalStringList(p, "related_entities"),
-                        parent_report: GetOptionalClearableString(p, "parent_report")).ConfigureAwait(false);
+                        parent_report: GetOptionalClearableString(p, "parent_report"),
+                        categories: GetOptionalCategoryList(p, "categories"),
+                        category_codes: GetOptionalCategoryList(p, "category_codes")).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {
@@ -195,6 +197,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (el is { ValueKind: System.Text.Json.JsonValueKind.String } && string.IsNullOrWhiteSpace(el.Value.GetString()))
                 return [];
             return payload.GetStringArray(key);
+        }
+
+        private static string[]? GetOptionalCategoryList(McpPayload payload, string key)
+        {
+            if (!payload.HasKey(key))
+                return null;
+            var el = payload.GetJsonElement(key);
+            if (el is not { } value || value.ValueKind == System.Text.Json.JsonValueKind.Null)
+                return null;
+            if (value.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                var list = new System.Collections.Generic.List<string>();
+                foreach (var item in value.EnumerateArray())
+                {
+                    if (item.ValueKind == System.Text.Json.JsonValueKind.Number)
+                        list.Add(item.GetRawText());
+                    else if (item.ValueKind == System.Text.Json.JsonValueKind.String)
+                        list.Add(item.GetString() ?? "");
+                    else
+                        throw new ArgumentException($"payload.{key} items must be integer category codes (1-4) or category names.");
+                }
+                return list.ToArray();
+            }
+            if (value.ValueKind == System.Text.Json.JsonValueKind.Number)
+                return [value.GetRawText()];
+            if (value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var s = value.GetString() ?? "";
+                return string.IsNullOrWhiteSpace(s) ? [] : [s];
+            }
+            throw new ArgumentException($"payload.{key} must be an array of category codes (1-4) or category names.");
         }
     }
 }

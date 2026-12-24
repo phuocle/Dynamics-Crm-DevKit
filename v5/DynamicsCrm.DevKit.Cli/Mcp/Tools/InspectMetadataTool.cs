@@ -22,7 +22,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
-        private static readonly string[] ComponentLayerOptionKeys = ["component_type", "object_id"];
+        private static readonly string[] ComponentLayerOptionKeys = SolutionLayerInspector.OptionKeys;
+        private static readonly string[] VirtualProviderOptionKeys = VirtualProviderInspector.OptionKeys;
         private static readonly string[] PageOptionKeys = ["kind", "solution_name"];
         private static readonly string[] ImpactOptionKeys = ["include_sdk_dependencies", "include_forms", "include_views", "include_formulas", "include_plugins", "include_workflows", "max_items_per_category"];
         private static readonly string[] EnvDiffOptionKeys = ["compare_env", "scope", "target", "include_active_layers"];
@@ -39,7 +40,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
             "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured. Pass options.action='get_auto_number_seed' with name and options.attribute_name to read an autonumber column's environment seed.\n" +
             "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
-            "- 'component_layers': layer order and unmanaged Active layer\n" +
+            "- 'component_layers': layer order and unmanaged Active layer (opt-in options.include_changes / include_component_json / max_json_chars)\n" +
+            "- 'virtual_providers': read-only entitydataprovider, entitydatasource, and virtual table catalog (list_providers | list_sources | detail; never exposes connection secrets)\n" +
             "- 'custom_controls': field/dataset PCF\n" +
             "- 'dependencies': component dependencies\n" +
             "- 'pages': Custom/Generative Pages and Canvas Apps\n" +
@@ -62,10 +64,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? "tables"
                 : resource.Trim().ToLowerInvariant();
 
-            if (normalizedResource is not ("tables" or "solution_components" or "component_layers" or "custom_controls" or "dependencies" or "pages" or "impact" or "env_diff"))
+            if (normalizedResource is not ("tables" or "solution_components" or "component_layers" or "custom_controls" or "dependencies" or "pages" or "impact" or "env_diff" or "virtual_providers"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource?.Trim()}'.",
-                    "Valid values: 'tables', 'solution_components', 'component_layers', 'custom_controls', 'dependencies', 'pages', 'impact', 'env_diff'."));
+                    "Valid values: 'tables', 'solution_components', 'component_layers', 'custom_controls', 'dependencies', 'pages', 'impact', 'env_diff', 'virtual_providers'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -77,6 +79,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "pages" => PageOptionKeys,
                 "impact" => ImpactOptionKeys,
                 "env_diff" => EnvDiffOptionKeys,
+                "virtual_providers" => VirtualProviderOptionKeys,
                 _ => CustomControlOptionKeys
             };
             var docUri = normalizedResource is "tables" or "dependencies" or "component_layers" ? "docs://schema_tools_guide" : null;
@@ -167,6 +170,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "impact" => ImpactAnalysisTool.Inspect(conn, name, filter, payload, cancellationToken),
 
+                        "virtual_providers" => await VirtualProviderInspector.InspectAsync(
+                            conn, name, filter, max_records, payload, cancellationToken).ConfigureAwait(false),
+
                         _ => new GetCustomControlsTool(conn.OrgService) { EnvironmentLabel = conn.EnvFolderName }.get_custom_controls(
                             name ?? "",
                             payload.GetString("name_match", "contains"),
@@ -193,9 +199,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use the component's object ID from inspect_metadata(resource='solution_components')."));
 
             if (resource == "component_layers")
+            {
+                bool includeChanges;
+                bool includeComponentJson;
+                int maxJsonChars;
+                try
+                {
+                    includeChanges = options.GetBool("include_changes", false);
+                    includeComponentJson = options.GetBool("include_component_json", false);
+                    maxJsonChars = options.GetInt("max_json_chars", SolutionLayerInspector.DefaultMaxJsonChars);
+                }
+                catch (ArgumentException ex)
+                {
+                    return Task.FromResult(Error(ex.Message, "Check component_layers option types and retry."));
+                }
+
                 return McpToolInvocation.InvokeAsync(connections, env, conn =>
-                    Task.FromResult(SolutionLayerInspector.Inspect(conn.OrgService, componentType, objectId, cancellationToken)),
+                    Task.FromResult(SolutionLayerInspector.Inspect(
+                        conn.OrgService, componentType, objectId, cancellationToken,
+                        includeChanges, includeComponentJson, maxJsonChars)),
                     cancellationToken);
+            }
 
             var mode = options.GetString("mode", "for_delete").Trim().ToLowerInvariant();
             if (mode is not ("for_delete" or "dependent" or "required"))

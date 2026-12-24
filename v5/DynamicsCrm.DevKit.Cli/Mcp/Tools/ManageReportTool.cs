@@ -23,6 +23,7 @@ using System.Globalization;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Report;
 using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Lib;
 using DynamicsCrm.DevKit.Shared;
@@ -113,7 +114,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool force = false,
             string[] visibility = null,
             string[] related_entities = null,
-            string parent_report = null)
+            string parent_report = null,
+            string[] categories = null,
+            string[] category_codes = null)
         {
             try
             {
@@ -130,7 +133,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(report_id),
                     "create" => await HandleCreate(file_path, name, workspaceFolder, output_folder),
                     "download" => await HandleDownload(report_id, workspaceFolder, output_folder),
-                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder, visibility, related_entities, parent_report),
+                    "update" => await HandleUpdate(report_id, file_path, description, language, workspaceFolder, visibility, related_entities, parent_report, solution_name, categories, category_codes),
                     "delete" => await HandleDeleteAsync(report_id, workspaceFolder, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name, workspaceFolder),
                     "list_datasets" => HandleListDatasetsLocal(file_path, workspaceFolder),
@@ -686,6 +689,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TryReadReportChildInts("reportvisibility", "visibilitycode", resolved.Id.Value));
             entry.RelatedEntities = ReportCategorizationHelper.FormatRelatedEntities(
                 TryReadReportChildStrings("reportentity", "objecttypecode", resolved.Id.Value));
+            var detailCategoryCodes = TryReadReportChildInts("reportcategory", "categorycode", resolved.Id.Value)
+                .OrderBy(c => c)
+                .ToList();
+            entry.CategoryCodes = detailCategoryCodes;
+            entry.Categories = ReportCategoryAndSolutionHelper.FormatCategoryCodes(detailCategoryCodes);
             if (!string.IsNullOrEmpty(entry.ParentReportId) && string.IsNullOrWhiteSpace(entry.ParentReportName) && Guid.TryParse(entry.ParentReportId, out var detailParentGuid))
             {
                 try { entry.ParentReportName = NullIfEmpty(RetrieveById(detailParentGuid, new ColumnSet("name"))?.GetAttributeValue<string>("name")); }
@@ -1790,11 +1798,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> HandleUpdate(string reportId, string filePath, string description, string language, string workspaceFolder,
-            string[] visibility = null, string[] relatedEntities = null, string parentReport = null)
+            string[] visibility = null, string[] relatedEntities = null, string parentReport = null,
+            string solutionName = null, string[] categories = null, string[] categoryCodes = null)
         {
             if (string.IsNullOrWhiteSpace(reportId))
                 return Error("report_id is required for 'update'.",
                              "Use action='list' to find report IDs.");
+            if (categories != null && categoryCodes != null)
+                return Error("Provide either 'categories' or 'category_codes', not both.",
+                             $"Valid values: {ReportCategoryAndSolutionHelper.ValidCategoriesHint}.");
+            var rawCategories = categories ?? categoryCodes;
             Guid id;
             if (Guid.TryParse(reportId.Trim(), out var guid))
             {
@@ -1840,18 +1853,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                  "Use action='list' to get the report GUID and pass it as report_id.");
                 id = matches[0].Id;
             }
-            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "description", "bodytext", "defaultfilter", "parentreportid"));
+            var existing = RetrieveById(id, new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "iscustomizable", "ispersonal", "description", "bodytext", "defaultfilter", "parentreportid"));
             if (existing == null)
                 return Error($"Report '{reportId}' not found.",
                              "Use action='list' to find valid report IDs.");
             var isManaged = existing.GetAttributeValue<bool?>("ismanaged");
             var isCustomizable = existing.GetAttributeValue<BooleanManagedProperty>("iscustomizable");
-            if (isManaged == true && (parentReport != null || isCustomizable?.Value == false))
-                return Error(
-                    parentReport != null
-                        ? $"Cannot update parent_report on report '{reportId}' — it is managed."
-                        : $"Cannot update report '{reportId}' — it is managed and not customizable.",
+            if (isManaged == true && (parentReport != null || rawCategories != null || isCustomizable?.Value == false))
+            {
+                var managedMsg = parentReport != null
+                    ? $"Cannot update parent_report on report '{reportId}' — it is managed."
+                    : rawCategories != null
+                        ? $"Cannot update categories on report '{reportId}' — it is managed."
+                        : $"Cannot update report '{reportId}' — it is managed and not customizable.";
+                return Error(managedMsg,
                     "Only unmanaged reports can be updated — use action='list' to find one (isManaged=false), or action='create' your own.");
+            }
             string newBodyText = null;
             if (!string.IsNullOrWhiteSpace(filePath))
             {
@@ -1878,6 +1895,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!ok) return Error(err, "Provide Dataverse table logical names (e.g. ['account', 'contact']).");
                 targetEntities = list;
             }
+            List<int> targetCategories = null;
+            if (rawCategories != null)
+            {
+                var (ok, codes, err) = ReportCategoryAndSolutionHelper.ParseCategories(rawCategories);
+                if (!ok) return Error(err, $"Valid values: {ReportCategoryAndSolutionHelper.ValidCategoriesHint}.");
+                targetCategories = codes;
+            }
+            var hasSolutionName = !string.IsNullOrWhiteSpace(solutionName);
+            string resolvedSolutionUniqueName = null;
+            var resolvedSolutionId = Guid.Empty;
+            if (hasSolutionName)
+            {
+                var isPersonal = existing.GetAttributeValue<bool?>("ispersonal") == true;
+                if (isPersonal)
+                    return Error(
+                        $"Cannot add personal report '{existing.GetAttributeValue<string>("name") ?? reportId}' ({id:D}) to solution '{solutionName.Trim()}' — personal reports cannot belong to a solution.",
+                        "Only organization-owned reports (ispersonal=false) can be added to a solution.");
+
+                var solResult = SolutionResolverHelper.Resolve(_orgServiceAsync, solutionName.Trim(), requireUnmanaged: true);
+                if (!solResult.IsSuccess)
+                    return Error(
+                        solResult.Error.Split("\r\n")[0],
+                        "Use inspect_metadata(resource='solution_components') to find valid unmanaged solution names.");
+                resolvedSolutionUniqueName = solResult.UniqueName;
+                resolvedSolutionId = solResult.SolutionId;
+            }
             var parentSpec = ResolveParentReportForUpdate(parentReport, id, existing.GetAttributeValue<int?>("languagecode"));
             if (!parentSpec.IsValid)
                 return Error(parentSpec.Error, parentSpec.Hint ?? DiscoverReportsHint);
@@ -1886,8 +1929,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var existingParentName = NullIfEmpty(existingParentRef?.Name);
             var parentChanged = parentSpec.Specified && (parentSpec.Clear ? existingParentId.HasValue : existingParentId != parentSpec.ParentId);
             var hasDescription = !string.IsNullOrWhiteSpace(description);
-            if (newBodyText == null && !hasDescription && targetVisibility == null && targetEntities == null && !parentSpec.Specified)
-                return Error("No fields to update.", "Provide at least one of: file_path, description, visibility, related_entities, parent_report.");
+            if (newBodyText == null && !hasDescription && targetVisibility == null && targetEntities == null && !parentSpec.Specified && targetCategories == null && !hasSolutionName)
+                return Error("No fields to update.", "Provide at least one of: file_path, description, visibility, related_entities, parent_report, categories, solution_name.");
             // Dataverse extracts ReportFilter into report.defaultfilter only when the report is
             // created — bodytext updates never re-sync it, so a stale filter survives deploys and
             // keeps breaking the Edit Filter dialog. Sync it here from the RDL being uploaded.
@@ -1895,7 +1938,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var defaultFilterChanged = newDefaultFilter != null
                 && !string.Equals(newDefaultFilter, existing.GetAttributeValue<string>("defaultfilter") ?? "", StringComparison.Ordinal);
             var bodyUnchanged = newBodyText != null && !defaultFilterChanged && DynamicsCrm.DevKit.Shared.Helper.IsTheSame(existing.GetAttributeValue<string>("bodytext"), newBodyText);
-            if (bodyUnchanged && !hasDescription && targetVisibility == null && targetEntities == null && !parentChanged)
+            if (bodyUnchanged && !hasDescription && targetVisibility == null && targetEntities == null && !parentChanged && targetCategories == null && !hasSolutionName)
                 return Success($"Report '{existing.GetAttributeValue<string>("name")}' ({id}) is up-to-date — bodytext identical, nothing to do.",
                     new ManageReportResult
                     {
@@ -1930,22 +1973,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
             var formattedVisibility = targetVisibility != null ? ReportCategorizationHelper.FormatVisibilityCodes(targetVisibility) : null;
+            var formattedCategories = targetCategories != null ? ReportCategoryAndSolutionHelper.FormatCategoryCodes(targetCategories) : null;
             var effectiveParentId = parentSpec.Specified
                 ? (parentSpec.Clear ? null : parentSpec.ParentId?.ToString())
                 : existingParentId?.ToString();
             var effectiveParentName = parentSpec.Specified
                 ? (parentSpec.Clear ? null : parentSpec.ParentName)
                 : existingParentName;
-            if (_options.DryRun)
+            if (_options.DryRun || _context.MutationsBlocked)
+            {
+                var plannedCategorySync = targetCategories != null
+                    ? ReportCategoryAndSolutionHelper.PlanCategorySync(_orgServiceAsync, id, targetCategories)
+                    : null;
+                bool? dryRunAlreadyInSolution = hasSolutionName
+                    ? SolutionComponentCreateHelper.IsComponentInSolution(_orgServiceAsync, resolvedSolutionId, id, ReportCategoryAndSolutionHelper.ReportComponentType)
+                    : null;
                 return DryRun($"Would UPDATE report '{existingName}' ({id}), {fieldsUpdated} field(s)" +
                     (formattedVisibility != null ? $", visibility=[{string.Join(", ", formattedVisibility)}]" : "") +
                     (targetEntities != null ? $", relatedEntities=[{string.Join(", ", targetEntities)}]" : "") +
+                    (formattedCategories != null ? $", categories=[{string.Join(", ", formattedCategories)}]" : "") +
                     (parentSpec.Specified ? (parentSpec.Clear ? ", parentReport=none" : $", parentReport='{effectiveParentName}' ({effectiveParentId})") : "") +
+                    (hasSolutionName ? (dryRunAlreadyInSolution == true ? $", solution='{resolvedSolutionUniqueName}' (already in solution)" : $", would add to solution='{resolvedSolutionUniqueName}'") : "") +
                     ". No publish needed for reports.", new ManageReportResult
                 {
                     Action = "update",
                     Status = "not_executed",
                     TotalCount = 1,
+                    SolutionName = resolvedSolutionUniqueName,
+                    SolutionAdded = hasSolutionName ? false : null,
+                    AlreadyInSolution = dryRunAlreadyInSolution,
+                    CategorySync = plannedCategorySync?.ToSummary(),
                     ParentReportId = effectiveParentId,
                     ParentReportName = effectiveParentName,
                     Reports =
@@ -1961,11 +2018,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             Description = hasDescription ? description.Trim() : null,
                             Visibility = formattedVisibility,
                             RelatedEntities = targetEntities,
+                            Categories = formattedCategories,
+                            CategoryCodes = targetCategories,
                             ParentReportId = effectiveParentId,
                             ParentReportName = effectiveParentName
                         }
                     ]
                 });
+            }
             var backupPath = ReportBackupHelper.SaveServerUpdateBackup(
                 id,
                 existingName,
@@ -1997,8 +2057,130 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     e => { DataverseMutationExecutor.Create(_context, _orgServiceAsync, e); return Task.CompletedTask; },
                     (name, rowId) => { DataverseMutationExecutor.Delete(_context, _orgServiceAsync, name, rowId); return Task.CompletedTask; });
             }
+            CategorySyncResult catSync = null;
+            if (targetCategories != null)
+            {
+                catSync = await ReportCategoryAndSolutionHelper.SyncCategoriesAsync(
+                    _orgServiceAsync, id, targetCategories,
+                    e => { DataverseMutationExecutor.Create(_context, _orgServiceAsync, e); return Task.CompletedTask; },
+                    (name, rowId) => { DataverseMutationExecutor.Delete(_context, _orgServiceAsync, name, rowId); return Task.CompletedTask; });
+
+                if (catSync.HasError)
+                {
+                    var reportUpdatedBeforeCatFailure = fieldsUpdated > 0 || visSync?.Changed == true || entSync?.Changed == true;
+                    return Partial(
+                        $"Partial category sync on report '{existingName}' ({id}): removed=[{string.Join(", ", catSync.RemovedCodes)}], added=[{string.Join(", ", catSync.AddedCodes)}], kept=[{string.Join(", ", catSync.KeptCodes)}]; failed during {catSync.FailedOperation} of category {catSync.FailedCode}: {catSync.Error}",
+                        new ManageReportResult
+                        {
+                            Action = "update",
+                            Status = "partial",
+                            TotalCount = 1,
+                            BackupPath = backupPath,
+                            ReportUpdated = reportUpdatedBeforeCatFailure,
+                            SolutionName = resolvedSolutionUniqueName,
+                            CategorySync = catSync.ToSummary(),
+                            ParentReportId = effectiveParentId,
+                            ParentReportName = effectiveParentName,
+                            Reports =
+                            [
+                                new ReportEntry
+                                {
+                                    ReportId = id.ToString(),
+                                    Name = existingName,
+                                    FileName = NullIfEmpty(existing.GetAttributeValue<string>("filename")),
+                                    LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
+                                    IsManaged = isManaged ?? false,
+                                    BodyTextSize = newBodyText?.Length,
+                                    Description = hasDescription ? description.Trim() : null,
+                                    Visibility = formattedVisibility,
+                                    RelatedEntities = targetEntities,
+                                    Categories = formattedCategories,
+                                    CategoryCodes = targetCategories,
+                                    ParentReportId = effectiveParentId,
+                                    ParentReportName = effectiveParentName
+                                }
+                            ]
+                        });
+                }
+            }
             var reportLinks = parentSpec.Specified ? TryReadReportLinks(id) : null;
-            if (fieldsUpdated == 0 && visSync?.Changed != true && entSync?.Changed != true)
+            var reportMutated = fieldsUpdated > 0 || visSync?.Changed == true || entSync?.Changed == true || catSync?.Changed == true;
+
+            bool? alreadyInSolution = null;
+            bool? solutionAdded = null;
+            bool? isAddToSolution = null;
+            string addMethod = null;
+            if (hasSolutionName)
+            {
+                alreadyInSolution = SolutionComponentCreateHelper.IsComponentInSolution(
+                    _orgServiceAsync, resolvedSolutionId, id, ReportCategoryAndSolutionHelper.ReportComponentType);
+                if (alreadyInSolution == true)
+                {
+                    solutionAdded = false;
+                    isAddToSolution = false;
+                    addMethod = "already_in_solution";
+                }
+                else
+                {
+                    var assoc = SolutionComponentCreateHelper.AddExistingComponent(
+                        _context,
+                        _orgServiceAsync,
+                        id,
+                        ReportCategoryAndSolutionHelper.ReportComponentType,
+                        resolvedSolutionUniqueName,
+                        addRequiredComponents: false);
+                    isAddToSolution = assoc.IsAddToSolution;
+                    addMethod = assoc.AddToSolutionMethod;
+                    if (!assoc.IsAddToSolution)
+                    {
+                        var partialMsg = reportMutated
+                            ? $"Report '{existingName}' ({id}) was updated, but adding it to solution '{resolvedSolutionUniqueName}' failed: {assoc.AddToSolutionWarning}"
+                            : $"Adding report '{existingName}' ({id}) to solution '{resolvedSolutionUniqueName}' failed: {assoc.AddToSolutionWarning}";
+                        return Partial(partialMsg, new ManageReportResult
+                        {
+                            Action = "update",
+                            Status = "partial",
+                            TotalCount = 1,
+                            BackupPath = backupPath,
+                            ReportUpdated = reportMutated,
+                            SolutionName = resolvedSolutionUniqueName,
+                            SolutionAdded = false,
+                            AlreadyInSolution = false,
+                            IsAddToSolution = false,
+                            AddToSolutionMethod = assoc.AddToSolutionMethod,
+                            AddToSolutionWarning = assoc.AddToSolutionWarning,
+                            SolutionError = assoc.AddToSolutionWarning,
+                            CategorySync = catSync?.ToSummary(),
+                            ParentReportId = effectiveParentId,
+                            ParentReportName = effectiveParentName,
+                            ReportLinks = reportLinks,
+                            Reports =
+                            [
+                                new ReportEntry
+                                {
+                                    ReportId = id.ToString(),
+                                    Name = existingName,
+                                    FileName = NullIfEmpty(existing.GetAttributeValue<string>("filename")),
+                                    LanguageCode = existing.GetAttributeValue<int?>("languagecode"),
+                                    IsManaged = isManaged ?? false,
+                                    BodyTextSize = newBodyText?.Length,
+                                    Description = hasDescription ? description.Trim() : null,
+                                    Visibility = formattedVisibility,
+                                    RelatedEntities = targetEntities,
+                                    Categories = formattedCategories,
+                                    CategoryCodes = targetCategories,
+                                    ParentReportId = effectiveParentId,
+                                    ParentReportName = effectiveParentName,
+                                    ReportLinks = reportLinks
+                                }
+                            ]
+                        });
+                    }
+                    solutionAdded = true;
+                }
+            }
+
+            if (!reportMutated && solutionAdded != true)
                 return Success($"Report '{existingName}' ({id}) is up-to-date — nothing to do.",
                     new ManageReportResult
                     {
@@ -2006,6 +2188,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Status = "no_change",
                         TotalCount = 1,
                         BackupPath = backupPath,
+                        ReportUpdated = false,
+                        SolutionName = resolvedSolutionUniqueName,
+                        SolutionAdded = solutionAdded,
+                        AlreadyInSolution = alreadyInSolution,
+                        IsAddToSolution = isAddToSolution,
+                        AddToSolutionMethod = addMethod,
+                        CategorySync = catSync?.ToSummary(),
                         ParentReportId = effectiveParentId,
                         ParentReportName = effectiveParentName,
                         ReportLinks = reportLinks,
@@ -2020,6 +2209,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 IsManaged = isManaged ?? false,
                                 Visibility = formattedVisibility,
                                 RelatedEntities = targetEntities,
+                                Categories = formattedCategories,
+                                CategoryCodes = targetCategories,
                                 ParentReportId = effectiveParentId,
                                 ParentReportName = effectiveParentName,
                                 ReportLinks = reportLinks
@@ -2029,17 +2220,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var extraSummary = "";
             if (visSync?.Changed == true) extraSummary += $", visibility (+{visSync.Added}/-{visSync.Removed})";
             if (entSync?.Changed == true) extraSummary += $", relatedEntities (+{entSync.Added}/-{entSync.Removed})";
+            if (catSync?.Changed == true) extraSummary += $", categories (+{catSync.AddedCodes.Count}/-{catSync.RemovedCodes.Count})";
             if (parentChanged)
                 extraSummary += parentSpec.Clear
                     ? ", parentReport=cleared"
                     : $", parentReport='{effectiveParentName}' ({effectiveParentId})";
             if (reportLinks?.Count > 0)
                 extraSummary += $", reportLinks={reportLinks.Count}";
+            if (hasSolutionName)
+                extraSummary += solutionAdded == true
+                    ? $", solution='{resolvedSolutionUniqueName}' (added)"
+                    : $", solution='{resolvedSolutionUniqueName}' (already in solution)";
             return Success($"Updated report '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}{extraSummary}. Backup saved. No publish needed for reports.", new ManageReportResult
             {
                 Action = "updated",
                 TotalCount = 1,
                 BackupPath = backupPath,
+                ReportUpdated = reportMutated,
+                SolutionName = resolvedSolutionUniqueName,
+                SolutionAdded = solutionAdded,
+                AlreadyInSolution = alreadyInSolution,
+                IsAddToSolution = isAddToSolution,
+                AddToSolutionMethod = addMethod,
+                CategorySync = catSync?.ToSummary(),
                 ParentReportId = effectiveParentId,
                 ParentReportName = effectiveParentName,
                 ReportLinks = reportLinks,
@@ -2056,6 +2259,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Description = hasDescription ? description.Trim() : null,
                         Visibility = formattedVisibility,
                         RelatedEntities = targetEntities,
+                        Categories = formattedCategories,
+                        CategoryCodes = targetCategories,
                         ParentReportId = effectiveParentId,
                         ParentReportName = effectiveParentName,
                         ReportLinks = reportLinks

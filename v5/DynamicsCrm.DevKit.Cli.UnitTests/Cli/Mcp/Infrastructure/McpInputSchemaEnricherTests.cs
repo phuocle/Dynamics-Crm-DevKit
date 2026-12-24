@@ -615,7 +615,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "standard", "virtual", "elastic", "activity" }, GetStringArray(metaOpts["table_type"]!.AsObject(), "enum"));
-        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed", "list_providers", "list_sources", "detail" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
         Assert.AreEqual("string", metaOpts["attribute_name"]!["type"]!.GetValue<string>());
         CollectionAssert.AreEquivalent(new[] { "for_delete", "dependent", "required" }, GetStringArray(metaOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "contains", "prefix", "exact" }, GetStringArray(metaOpts["name_match"]!.AsObject(), "enum"));
@@ -918,5 +918,27 @@ public sealed class McpInputSchemaEnricherTests
         {
             Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_commanding.payload must declare '{expectedProp}'.");
         }
+    }
+
+    [TestMethod]
+    public void Step5A_InspectMetadataAndManageAssets_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var inspectMeta = ParseSchema(tools["inspect_metadata"])["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(inspectMeta["resource"]!.AsObject(), "enum"), "virtual_providers");
+        var metaOpts = inspectMeta["options"]!["properties"]!.AsObject();
+        foreach (var opt in new[] { "provider_id", "data_source_id", "include_sources", "include_virtual_tables", "include_changes", "include_component_json", "max_json_chars" })
+            Assert.IsTrue(metaOpts.ContainsKey(opt), $"inspect_metadata.options must declare '{opt}'.");
+        foreach (var act in new[] { "get_auto_number_seed", "list_providers", "list_sources", "detail" })
+            CollectionAssert.Contains(GetStringArray(metaOpts["action"]!.AsObject(), "enum"), act);
+
+        var manageAssets = ParseSchema(tools["manage_assets"])["properties"]!.AsObject();
+        var assetActions = GetStringArray(manageAssets["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "activate", "deactivate", "share", "unshare" })
+            CollectionAssert.Contains(assetActions, act, $"manage_assets.action must include '{act}'.");
+        var assetPayload = manageAssets["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "categories", "category_codes", "user_id", "team_id", "access_rights", "replace" })
+            Assert.IsTrue(assetPayload.ContainsKey(prop), $"manage_assets.payload must declare '{prop}'.");
     }
 }

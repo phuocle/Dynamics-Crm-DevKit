@@ -238,6 +238,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             return new ViewDefinitionInfo(viewId, viewName, returnedType, isPersonalView, fetchXml, layoutXml);
         }
 
+        internal async Task<Entity?> FindPrincipalAsync(EntityReference principal, CancellationToken cancellationToken)
+        {
+            var isUser = string.Equals(principal.LogicalName, "systemuser", StringComparison.OrdinalIgnoreCase);
+            var query = new QueryExpression(principal.LogicalName)
+            {
+                ColumnSet = new ColumnSet(isUser ? "fullname" : "name"),
+                TopCount = 1
+            };
+            query.Criteria.AddCondition(isUser ? "systemuserid" : "teamid", ConditionOperator.Equal, principal.Id);
+            var result = await _orgServiceAsync.RetrieveMultipleAsync(query, cancellationToken).ConfigureAwait(false);
+            return result?.Entities?.FirstOrDefault();
+        }
+
+        internal async Task<AccessRights> ReadDirectAccessAsync(
+            EntityReference target,
+            EntityReference principal,
+            CancellationToken cancellationToken)
+        {
+            var response = (RetrieveSharedPrincipalsAndAccessResponse)await _orgServiceAsync
+                .ExecuteAsync(new RetrieveSharedPrincipalsAndAccessRequest { Target = target }, cancellationToken)
+                .ConfigureAwait(false);
+            var accesses = response.PrincipalAccesses
+                ?? throw new InvalidOperationException("Dataverse did not return sharing permissions.");
+            return accesses.FirstOrDefault(a =>
+                a.Principal != null &&
+                a.Principal.Id == principal.Id &&
+                string.Equals(a.Principal.LogicalName, principal.LogicalName, StringComparison.OrdinalIgnoreCase))?.AccessMask
+                ?? AccessRights.None;
+        }
+
+        internal async Task<AccessRights?> TryReadEffectiveAccessAsync(
+            EntityReference target,
+            EntityReference principal,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var response = await _orgServiceAsync
+                    .ExecuteAsync(new RetrievePrincipalAccessRequest { Target = target, Principal = principal }, cancellationToken)
+                    .ConfigureAwait(false);
+                if (response is RetrievePrincipalAccessResponse accessResp)
+                    return accessResp.AccessRights;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Effective access lookup is advisory; direct share outcome still stands.
+            }
+            return null;
+        }
+
         internal static DocumentTemplateItem MapItem(Entity entity, DocumentTemplateScopeDescriptor scope, bool includeDetail)
         {
             var id = entity.Id != Guid.Empty
