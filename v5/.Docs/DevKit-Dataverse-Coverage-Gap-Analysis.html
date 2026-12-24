@@ -2282,12 +2282,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col" class="cli">Qua CLI</th><th scope="col" class="vsix">Qua VSIX</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="forms" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Form và FormXML<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>form</code> hỗ trợ tạo, sửa, sao chép, đổi tên, vai trò, thứ tự, trạng thái, xóa và undo tùy loại. <code>set_order</code> và delete nhận Main (2), Quick View (6), Quick Create (7), Card (11).</td>
+        <tr id="forms" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Form và FormXML<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>form</code> hỗ trợ đọc đủ 7 loại form (2, 4, 5, 6, 7, 11, 12); tạo, sửa, sao chép, đổi tên, <code>set_order</code>, <code>delete</code> và <code>undo</code> cho 4 loại (Main=2, Quick View=6, Quick Create=7, Card=11); <code>get_roles</code>/<code>set_roles</code>/<code>set_state</code> cho Main (2); và <code>manage_event</code> thêm/sửa trực tiếp in-place/gỡ handler.</td>
           <td data-label="CLI"><code>devkit tool doc</code> liệt kê form đang hoạt động. Lọc theo ID form khi chỉ chọn thành phần. <code>WebResources.md</code> còn trích được event, library, function và enabled.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Hướng dẫn nội bộ chỉ mô tả Main cho thứ tự và xóa. Mã xử lý nhận cả bốn. <code>manage_event</code> có thêm và gỡ handler. Vai trò và trạng thái vẫn giới hạn ở Main. Footer của form model-driven đã ngừng hỗ trợ từ 10/2021. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-platform/important-changes-coming#form-footers-in-model-driven-apps-arent-supported-as-of-the-october-2021-release">Thay đổi của Power Platform</a>. <code>create</code> và <code>copy</code> cũng giới hạn bốn loại trên. Preview (4), Mobile (5) và MainInteractive (12) được liệt kê hoặc đọc. Chưa thấy <code>manage_event</code> sửa trực tiếp handler.
+          <td data-label="Phạm vi">Đã đồng bộ đầy đủ 4 mã L: giữ nguyên <code>&lt;footer&gt;</code> cũ và chặn tạo/sửa footer model-driven đã ngừng hỗ trợ (<code>L268.1</code>); ma trận 7 loại form chặn ghi loại chỉ đọc 4/5/12 và sửa <code>set_order</code> cho 6/7/11 không dùng private messages (<code>L269.1</code>); giữ <code>set_state</code>/<code>get_roles</code>/<code>set_roles</code> riêng Main (<code>L269.2</code>); bổ sung <code>manage_event</code> sửa handler in-place giữ thứ tự, cờ và handler lân cận (<code>L269.3</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2306,11 +2306,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-268">268</a> · <a href="#old-269">269</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="forms" data-mode="V" data-test-filter="FullyQualifiedName~FormSetOrderTests|FullyQualifiedName~FormDeleteTests|FullyQualifiedName~FormSetRolesTests|FullyQualifiedName~FormSetStateTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="forms" data-mode="V" data-test-filter="FullyQualifiedName~FormSetOrderTests|FullyQualifiedName~FormDeleteTests|FullyQualifiedName~FormSetRolesTests|FullyQualifiedName~FormSetStateTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-FORMS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FORMS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FORMS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / form</dd>
@@ -2349,15 +2349,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="dialogs" data-status="part" data-via="mcp cli vsix" data-vsix="code">
-          <th scope="row">Dialog toàn cục loại 8<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>dialog</code> có list, detail, validate, create, publish, update, undo. Có spec cho control, event, wizard và PCF.</td>
+        <tr id="dialogs" class="task-done" data-status="ok" data-via="mcp cli vsix" data-vsix="code">
+          <th scope="row">Dialog toàn cục loại 8<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>dialog</code> có list, detail, validate, create, publish, update, <code>copy</code> (<code>CopySystemFormRequest</code>), <code>delete</code> (kiểm tra <code>CanBeDeleted</code> + dependency loại 60 + backup Envelope v2) và <code>undo</code>. Có spec cho control, footer nút, event, wizard và PCF.</td>
           <td data-label="CLI"><code>devkit new-item</code> tạo mã phía client bằng JsDialog hoặc TsDialog.</td>
           <td data-label="VSIX"><span class="kind">Sinh mã và script</span>JsDialog và TsDialog cho chọn dialog có sẵn và tạo mã client tương ứng. Wizard không ghi định nghĩa DialogXML.</td>
-          <td data-label="Phạm vi">Chưa thấy delete, copy, set_state hoặc tạo dialog gắn bảng. Footer nút của dialog là trường hợp riêng.
+          <td data-label="Phạm vi">Đã bổ sung <code>DialogCopy.cs</code> và <code>DialogDelete.cs</code> (hỗ trợ <code>undo</code> xóa), không fallback tạo thủ công khi <code>CopySystemFormRequest</code> bị từ chối. Giữ chặn ghi <code>set_state</code> (theo giới hạn Main-only) và chặn tạo/sửa dialog gắn bảng entity-bound (<code>L275.2</code> — chỉ global <code>objecttypecode='none'</code>) với 0 writes.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog/DialogCopy.cs" target="_blank" rel="noopener">DialogCopy.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog/DialogDelete.cs" target="_blank" rel="noopener">DialogDelete.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Dialog/DialogOperations.cs" target="_blank" rel="noopener">DialogOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_dialogxml.md" target="_blank" rel="noopener">instructions_for_dialogxml.md</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskNewItem.cs" target="_blank" rel="noopener">TaskNewItem.cs</a>
@@ -2369,11 +2372,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-275">275</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="dialogs" data-mode="V" data-test-filter="FullyQualifiedName~ManageFormFakeXrmEasyFullCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="dialogs" data-mode="V" data-test-filter="FullyQualifiedName~ManageFormFakeXrmEasyFullCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-DIALOGS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-DIALOGS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-DIALOGS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / dialog</dd>
@@ -2407,12 +2410,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="views" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">View hệ thống và cá nhân<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>view</code> đọc, sửa FetchXML và LayoutXML, copy, share/unshare view cá nhân, điều khiển lưới và undo theo loại. Tạo view hệ thống đặt <code>querytype=0</code>.</td>
+        <tr id="views" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">View hệ thống và cá nhân<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>view</code> tạo Public view (<code>querytype=0</code>, chặn tạo view đặc biệt 1/2/4/64), cập nhật FetchXML/LayoutXML theo <code>id</code> hoặc <code>query_type</code> (chặn mơ hồ khi nhiều Associated view), copy, <code>set_state</code> cho cả Public và Personal View (<code>userquery</code>), <code>share</code>/<code>unshare</code>/<code>share_batch</code>/<code>list_shares</code> (khử trùng lặp principal, phân trang), điều khiển lưới (chặn personal) và undo.</td>
           <td data-label="CLI"><code>devkit tool doc</code> liệt kê view hệ thống đang hoạt động từ <code>savedquery</code> theo bảng. Với bảng chỉ chọn thành phần, lọc theo ID view của solution.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Learn chỉ cho cập nhật Quick Find, Lookup, Associated và Advanced Find. Chỉ tạo mới Public view. <code>set_state</code> áp dụng cho Public view. Từ chối tạo Advanced Find thứ hai. Nhánh control thao tác trên <code>savedquery</code>. Với <code>userquery</code>, chưa thấy <code>set_state</code>, custom control, <code>list_shares</code> hoặc chia sẻ theo lô.
+          <td data-label="Phạm vi">Đã hoàn tất đủ 4 mã L: kiểm soát <code>query_type</code> tạo/cập nhật &amp; từ chối mơ hồ khi nhiều Associated view (<code>L281.1</code>); mở <code>set_state</code> cho <code>userquery</code> và chặn <code>bind_control</code>/<code>update_control</code>/<code>unbind_control</code> trên personal view (<code>L282.1</code>); bổ sung <code>list_shares</code> &amp; <code>share_batch</code> trong <code>ViewPersonalSharingOperations.cs</code> (<code>L282.2</code>); giữ cập nhật Quick Find <code>LayoutXML</code>/<code>FetchXML</code> (<code>L509.1</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2420,17 +2423,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageViewTool.cs" target="_blank" rel="noopener">ManageViewTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/View/ViewCustomControlOperations.cs" target="_blank" rel="noopener">ViewCustomControlOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/View/ViewPersonalSharingOperations.cs" target="_blank" rel="noopener">ViewPersonalSharingOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-281">281</a> · <a href="#old-282">282</a> · <a href="#old-509">509</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="views" data-mode="V" data-test-filter="FullyQualifiedName~ManageViewToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="views" data-mode="V" data-test-filter="FullyQualifiedName~ManageViewToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-VIEWS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-VIEWS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-VIEWS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / view</dd>
@@ -2470,27 +2474,28 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="charts" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Biểu đồ<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>chart</code> quản lý biểu đồ hệ thống, nhiều measure tùy loại, mặc định, xóa và undo.</td>
+        <tr id="charts" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Biểu đồ<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>chart</code> quản lý cả biểu đồ hệ thống (<code>savedqueryvisualization</code>) và biểu đồ cá nhân (<code>payload.scope='personal'</code>, <code>userqueryvisualization</code> + <code>owner_id</code>), hỗ trợ nhận nguyên <code>datadescription</code> XML (chặn DTD/XXE và xung đột spec), nhiều measure, mặc định, xóa và undo.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có thao tác riêng cho biểu đồ cá nhân <code>userqueryvisualization</code> hoặc nhận nguyên XML <code>datadescription</code> khi tạo.
+          <td data-label="Phạm vi">Đã bổ sung CRUD biểu đồ cá nhân <code>userqueryvisualization</code> tách biệt hoàn toàn <code>savedqueryvisualization</code> (không fallback, kiểm tra owner, chặn <code>set_default</code>/<code>solution_name</code>, <code>L288.1/L564.1</code>) và validator <code>ChartDataDescriptionValidator.cs</code> cho <code>datadescription</code> XML trực tiếp kèm đọc lại đối chiếu (<code>L288.2</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageChartTool.cs" target="_blank" rel="noopener">ManageChartTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Chart/ChartDataDescriptionValidator.cs" target="_blank" rel="noopener">ChartDataDescriptionValidator.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-288">288</a> · <a href="#old-564">564</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="charts" data-mode="W" data-test-filter="FullyQualifiedName~ManageChartToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="charts" data-mode="W" data-test-filter="FullyQualifiedName~ManageChartToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-CHARTS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CHARTS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CHARTS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / chart</dd>
