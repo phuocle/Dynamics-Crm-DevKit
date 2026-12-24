@@ -23,8 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] RoleKeys =
         [
             "user_id", "team_id", "user_ids", "team_ids", "continue_on_error", "max_parallelism",
-            "role_name", "business_unit_id",
-            "privileges", "backup_path", "max_records", "compare_role", "only_differences"
+            "role_id", "role_name", "business_unit_id", "scope", "include_disabled", "page", "page_size",
+            "privileges", "privilege_names", "misc_privileges", "backup_path", "max_records", "compare_role", "only_differences"
         ];
 
         private static readonly string[] EnvVarKeys =
@@ -88,6 +88,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "team_type", "aad_object_id", "membership_type", "name_filter", "max_records"
         ];
         private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish"];
+        private static readonly string[] UserKeys = UserManagementOperations.AllowedPayloadKeys;
+        private static readonly string[] BusinessUnitKeys = BusinessUnitOperations.AllowedPayloadKeys;
+        private static readonly string[] RetentionPolicyKeys = RetentionPolicyOperations.AllowedKeys;
 
         [McpServerTool(
             Name = "manage_admin",
@@ -99,7 +102,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse security, env vars/settings, user settings, solutions, audit, search index and publishing.\n" +
-            "- role: list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
+            "- role: list | detail | user | effective_privileges | compare | list_members | list_bu_roles | get_misc_privileges | set_misc_privileges | assign | unassign | create | update | delete | copy | undo\n" +
+            "- user: list (default) | detail | provision_app_user | enable | disable | move | reassign\n" +
+            "- business_unit: list (default) | detail | create | update | set_parent | enable | disable | delete\n" +
+            "- retention_policy: list (default) | detail | validate | create | update | suspend | resume | delete | status\n" +
             "- field_security: list (default) | detail | create | update | copy | set_permissions | remove_permissions | assign | unassign | effective_permissions | delete | undo\n" +
             "- masking_rule: list (default) | detail | create | update | delete | test | bind | unbind | list_bindings | undo\n" +
             "- env_var: list | detail | create | update | delete | clear | undo | export_batch | validate_batch | apply_batch\n" +
@@ -114,7 +120,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy, field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
             "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -128,11 +134,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+            if (normalizedResource is not ("role" or "user" or "business_unit" or "retention_policy" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -155,6 +161,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var allowedKeys = normalizedResource switch
             {
                 "role" => RoleKeys,
+                "user" => UserKeys,
+                "business_unit" => BusinessUnitKeys,
+                "retention_policy" => RetentionPolicyKeys,
                 "field_security" => normalizedAction switch
                 {
                     "create" or "update" => FieldSecurityProfileKeys,
@@ -407,6 +416,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
+            if (normalizedResource == "user")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("User operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => UserManagementOperations.RunAsync(
+                    conn, normalizedAction, target, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "business_unit")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Business unit operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => BusinessUnitOperations.RunAsync(
+                    conn, normalizedAction, target, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "retention_policy")
+            {
+                if (!string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Retention policy operations do not accept solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => RetentionPolicyOperations.RunAsync(
+                    conn, normalizedAction, target, entity_name, p,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
             if (normalizedResource == "team")
             {
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
@@ -438,6 +474,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         {
                             if (normalizedAction is "effective_privileges" or "compare")
                                 return RoleDiagnosticsOperations.Run(conn.OrgService, normalizedAction, target, entity_name, p);
+                            if (normalizedAction is "list_members" or "list_bu_roles" or "get_misc_privileges" or "set_misc_privileges")
+                                return await RoleGovernanceOperations.RunAsync(
+                                    conn, normalizedAction, target, p,
+                                    InteractiveConfirmation.FormHandler(server), cancellationToken).ConfigureAwait(false);
 
                             var roleId = normalizedAction == "user" ? "" : (target ?? "");
                             var userId = !string.IsNullOrWhiteSpace(p.GetString("user_id"))

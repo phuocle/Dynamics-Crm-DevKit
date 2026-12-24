@@ -192,6 +192,12 @@ Delete
 
 Role mutations require System Administrator. Live role deletion fast-fails on managed roles, inherited child business unit roles (`parentroleid != null`), and `RetrieveDependenciesForDelete` blockers (component type `20`), follows the MCP Elicitation confirmation policy (requiring two-factor typing of `confirmRoleName` when the role is currently assigned to users or teams), saves a backup before deletion, and emits MCP progress notifications. For `assign` or `unassign`, pass the role GUID (or exact root role name) in `target` and select the user or team in `payload.user_id` or `payload.team_id` (singular). For batch `assign` or `unassign`, pass `payload.user_ids` (array of GUIDs or emails) and/or `payload.team_ids` (array of GUIDs or exact team names) instead of the singular key (combining `user_id`+`user_ids` or `team_id`+`team_ids` is rejected); inputs are deduplicated, existing assignments (or missing assignments on `unassign`) are reported as `status: "skipped"`, optional `payload.continue_on_error` defaults to `true`, optional `payload.max_parallelism` (`1–8`, default `1`), and the response returns `{ roleId, roleName, total, succeeded, skipped, failed, items[] }`. For `copy`, use the source role GUID as `target` and the new name in `payload.role_name`. For `undo`, pass the update or delete result's `backupPath` in `payload.backup_path` (cross-environment backups are hard-blocked; user/team assignments are never auto-reassigned). `field_security`, `env_var`, `solution`, `connection_ref`, and `publisher` also support `action='undo'` with `payload.backup_path`.
 
+### Governance, BU hierarchy & miscellaneous privileges
+
+- `list_members`: lists both `users` and `teams` holding a role (`target` or `payload.role_id`/`role_name`, optional `payload.business_unit_id`, `payload.scope` = `'exact'` [default] or `'role_family'`, `payload.include_disabled` default `false`, `payload.page` & `payload.page_size`). Preserves `assignmentSource` (`direct` | `team` | `both`), `directRoles`, `teamRoles`, and `isInherited` (`0` = Team privileges only, `1` = Direct User (Basic) + Team) without merging away sources; reports ambiguity when the same role name exists across multiple BUs.
+- `list_bu_roles`: lists inherited child BU roles grouped by `parentrootroleid` (`payload.scope` = `'role_family'` [default] or `'exact'`), returning both flat `roles` and a `tree` hierarchy while isolating same-name roles in different families.
+- `get_misc_privileges` / `set_misc_privileges`: allowlist-scoped non-entity privileges (`prvExportToExcel`, `prvBulkDelete`, `prvPublishCustomization`). `prvPublishCustomization` is deprecated — readable and revocable, but granting it is blocked by default. Validates caller privileges via `RetrieveUserPrivilegesRequest` (never escalates above caller depth), uses targeted `AddPrivilegesRoleRequest` / `RemovePrivilegeRoleRequest` (never replaces the whole role), and honors dry-run and MCP Elicitation confirmation.
+
 ## `env_var` — Environment variable
 
 For `list`, use optional `solution_name` and integer `payload.max_records`. For `detail`, `update`, `delete`, or `clear`, select the variable in `target`. `clear` removes the current value so the default can take effect (returning `no_changes` if no override value exists). Live `delete` fast-fails on managed definitions and `RetrieveDependenciesForDelete` blockers (component type `380`) before touching any value record; both `delete` and `clear` follow the MCP Elicitation confirmation policy, save a fail-closed JSON backup (`backupPath`, masking Secret values), and emit MCP progress notifications. Optional definition fields on `create` or `update`: `payload.description` (string), `payload.is_required` (boolean), `payload.hint` (string, `string` type only, max 2000 chars), `payload.learn_more_url` (http/https URL, max 2000 chars), and `payload.input_control_config` (OOB Dataverse `inputcontrolconfig` JSON object or string, max 10000 chars — supports `inputcontroltype` (`dropdown`/`toggle` for `boolean`, `textbox`/`slider` for `number`), `control` (`minvalue`, `maxvalue`, `step`, `customerrormessage`), and `validation` (`minlength`, `maxlength`, `regex`, `minvalue`, `maxvalue`, `maxdecimalplaces`)). On `update`, omitting these optional fields keeps their existing values; passing `""` or `null` for `hint`, `learn_more_url`, or `input_control_config` clears them.
@@ -555,3 +561,30 @@ Actions: `status` (default), `set_org`, `set_table`, `set_find_columns`.
 - `set_org`: enables or disables Dataverse Search at the organization level via `payload.enabled` (disabling requires MCP Elicitation confirmation).
 - `set_table`: enables (requires published Change Tracking) or disables search indexing (`SyncToExternalSearchIndex`) on a table via `target` or `entity_name` and `payload.enabled` (optional `payload.publish=true`).
 - `set_find_columns`: updates Quick Find View (`querytype=4`) Find Columns for `target` or `entity_name` using `payload.columns` (replace all), `payload.add_columns`, or `payload.remove_columns` (optional `payload.publish=true`).
+
+## `user` — System Users & Application Users (`resource='user'`)
+
+Actions: `list` (default), `detail`, `provision_app_user`, `enable`, `disable`, `move`, `reassign`. Omit `entity_name` and `solution_name`.
+- `list` / `detail`: read-only inspection of `systemuser` records (optional `payload.business_unit_id`, `payload.include_disabled`, `payload.application_users_only`, `payload.name_filter`, `payload.max_records`).
+- `provision_app_user`: checks for duplicate `payload.application_id` and enabled `payload.business_unit_id` before creating an Application User (`Entity("systemuser")`). Does not auto-assign roles or manage Entra/Power Platform tenant state (use `pac admin assign-user --application-user` when appropriate).
+- `enable` / `disable`: single-user `isdisabled` update separated from Entra/license management. Blocks self-disable (`WhoAmIRequest`) and disabling the last active System Administrator. Supports `payload.preview`, server dry-run, and MCP Elicitation confirmation.
+- `move`: previews BU change and direct role impact, then runs `SetBusinessSystemUserRequest` (`UserId`, `BusinessId`, `ReassignPrincipal`, `DoNotMoveAllRecords`). Never automatically invokes `ReassignObjectsSystemUserRequest`.
+- `reassign`: separate operation calling `ReassignObjectsSystemUserRequest` for all applicable records (unfiltered) to `payload.target_owner_id` (`payload.target_owner_type`: `systemuser` | `team`). Surfaces mid-flight faults explicitly.
+
+## `business_unit` — Business Units (`resource='business_unit'`)
+
+Actions: `list` (default), `detail`, `create`, `update`, `set_parent`, `enable`, `disable`, `delete`. Omit `entity_name` and `solution_name`.
+- Root BU (`parentbusinessunitid == null`) is hard-protected: `set_parent`, `disable`, and `delete` are always blocked.
+- `create` / `update`: validates parent BU and redirects parent changes to `set_parent` so cycle checks cannot be bypassed.
+- `set_parent`: loads the full BU hierarchy, rejects self-cycles, descendant cycles (e.g., `B1 -> B2 -> B1`), and disabled parents before calling `SetParentBusinessUnitRequest`.
+- `disable`: separate from `delete`; blocks when active child BUs or active users still depend on the BU.
+- `delete`: requires the BU to be disabled first (`isdisabled == true`) and free of child BUs, users, and non-default teams.
+
+## `retention_policy` — Long-Term Data Retention Policies (`resource='retention_policy'`)
+
+Actions: `list` (default), `detail`, `validate`, `create`, `update`, `suspend`, `resume`, `delete`, `status`. Omit `solution_name`; pass the table logical name in `entity_name` and policy GUID/name in `target`.
+- Strictly scoped to `retentionconfig` (`Type=0` Archival) and `retentionoperation` + `asyncoperation` monitoring; separated from Recycle Bin and Bulk Delete (`DEVKIT-DELETE-001`).
+- Requires `IsRetentionEnabled=true` on target table metadata, non-empty FetchXML `payload.criteria` with at least one `<condition>`, UTC-normalized `payload.start_time` (with optional `payload.timezone`), and `payload.recurrence`. Blocks duplicate names and conflicting active schedules.
+- `validate`: runs local checks plus `ValidateRetentionConfig` with zero writes.
+- `suspend` / `resume`: idempotent (`alreadySuspended` / `alreadyActive` with zero writes); `resume` updates the existing policy with a valid future schedule and never creates a duplicate policy. `suspend` notes that in-flight runs are not guaranteed to stop.
+- `delete`: removes only the `retentionconfig` record (`recordsDeleted=false`); never submits record deletions or promises restoration of previously archived/deleted data.

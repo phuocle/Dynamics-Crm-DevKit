@@ -215,7 +215,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 request is not Microsoft.Crm.Sdk.Messages.RetrieveTotalRecordCountRequest &&
                 request is not Microsoft.Crm.Sdk.Messages.WhoAmIRequest &&
                 request is not Microsoft.Crm.Sdk.Messages.InitializeFileBlocksDownloadRequest &&
-                request is not Microsoft.Crm.Sdk.Messages.DownloadBlockRequest)
+                request is not Microsoft.Crm.Sdk.Messages.DownloadBlockRequest &&
+                !(request.GetType() == typeof(OrganizationRequest) &&
+                  string.Equals(request.RequestName, "ValidateRetentionConfig", StringComparison.Ordinal)))
             {
                 throw new InvalidOperationException(
                     $"Request type '{request.GetType().Name}' is not allow-listed as read-only.");
