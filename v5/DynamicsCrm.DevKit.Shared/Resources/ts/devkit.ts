@@ -861,7 +861,7 @@ function loadUtility(defaultWebResourceName?: string): DevKit.IUtility {
         getter(obj, 'UserId', () => userSettings?.userId);
         getter(obj, 'UserName', () => userSettings?.userName);
         obj.GetSecurityRolePrivilegesInfo = function (successCallback?: (rolePrivileges: any) => void, errorCallback?: (error: any) => void) {
-            let promise = userSettings?.getSecurityRolePrivilegesInfo?.();
+            let promise = (userSettings as any)?.getSecurityRolePrivilegesInfo?.();
             if (!promise) {
                 if (successCallback && !errorCallback) return;
                 promise = Promise.reject(new Error('getSecurityRolePrivilegesInfo is not available in this client'));
