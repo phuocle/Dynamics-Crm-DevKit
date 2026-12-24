@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
         private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
-        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name"];
+        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name", "option_value", "lcids"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
@@ -38,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
-            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured. Pass options.action='get_auto_number_seed' with name and options.attribute_name to read an autonumber column's environment seed.\n" +
+            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured. Pass options.action='get_auto_number_seed' with name and options.attribute_name to read an autonumber column's environment seed, or options.action='get_labels' (with optional attribute_name, option_value, lcids) to read localized labels per LCID.\n" +
             "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
             "- 'component_layers': layer order and unmanaged Active layer (opt-in options.include_changes / include_component_json / max_json_chars)\n" +
             "- 'virtual_providers': read-only entitydataprovider, entitydatasource, and virtual table catalog (list_providers | list_sources | detail; never exposes connection secrets)\n" +
@@ -103,15 +103,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             string? tablesAction = null;
+            int? labelOptionValue = null;
+            int[]? labelLcids = null;
             if (normalizedResource == "tables")
             {
                 var rawAction = payload.GetString("action", "").Trim().ToLowerInvariant();
                 if (!string.IsNullOrEmpty(rawAction))
                 {
-                    if (rawAction != "get_auto_number_seed")
+                    if (rawAction is not ("get_auto_number_seed" or "get_labels"))
                         return Task.FromResult(Error(
                             $"Invalid tables action '{rawAction}'.",
-                            "Omit options.action for list/detail, or pass 'get_auto_number_seed'."));
+                            "Omit options.action for list/detail, or pass 'get_auto_number_seed' or 'get_labels'."));
 
                     var disallowed = new List<string>();
                     if (!string.IsNullOrWhiteSpace(filter)) disallowed.Add("filter");
@@ -121,10 +123,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     {
                         if (payload.HasKey(optKey)) disallowed.Add($"options.{optKey}");
                     }
+                    if (rawAction == "get_auto_number_seed")
+                    {
+                        if (payload.HasKey("option_value")) disallowed.Add("options.option_value");
+                        if (payload.HasKey("lcids")) disallowed.Add("options.lcids");
+                    }
                     if (disallowed.Count > 0)
                         return Task.FromResult(Error(
-                            $"options.action='get_auto_number_seed' cannot be combined with list/detail parameter(s): {string.Join(", ", disallowed)}.",
-                            "Pass only top-level name and options.attribute_name (plus optional env) for get_auto_number_seed."));
+                            $"options.action='{rawAction}' cannot be combined with list/detail parameter(s): {string.Join(", ", disallowed)}.",
+                            rawAction == "get_auto_number_seed"
+                                ? "Pass only top-level name and options.attribute_name (plus optional env) for get_auto_number_seed."
+                                : "Pass only top-level name and optional options.attribute_name, options.option_value, options.lcids (plus optional env) for get_labels."));
+
+                    if (rawAction == "get_labels")
+                    {
+                        if (payload.TryGetNode("option_value", out var optValNode) && optValNode != null)
+                        {
+                            if (optValNode is not JsonValue optJsonVal || !optJsonVal.TryGetValue<int>(out var parsedOptVal))
+                                return Task.FromResult(Error("options.option_value must be an integer."));
+                            labelOptionValue = parsedOptVal;
+                        }
+                        if (payload.TryGetNode("lcids", out var lcidsNode) && lcidsNode != null)
+                        {
+                            if (lcidsNode is not JsonArray arr)
+                                return Task.FromResult(Error("options.lcids must be an array of positive integer LCIDs."));
+                            var list = new List<int>(arr.Count);
+                            foreach (var item in arr)
+                            {
+                                if (item is not JsonValue iv || !iv.TryGetValue<int>(out var lcid) || lcid <= 0)
+                                    return Task.FromResult(Error("options.lcids must contain only positive integers."));
+                                list.Add(lcid);
+                            }
+                            labelLcids = [.. list];
+                        }
+                    }
 
                     tablesAction = rawAction;
                 }
@@ -141,6 +173,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetString("attribute_name", ""),
                             conn.EnvFolderName,
                             conn.EnvironmentHost).ConfigureAwait(false),
+
+                        "tables" when tablesAction == "get_labels" => await GetTablesTool.ForConnection(conn).get_labels(
+                            name ?? "",
+                            payload.GetString("attribute_name", ""),
+                            labelOptionValue,
+                            labelLcids).ConfigureAwait(false),
 
                         "tables" => await GetTablesTool.ForConnection(conn).get_tables(
                             name ?? "",

@@ -46,12 +46,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("0 = 60 min default. Max 43200 (30d).")] int minutes_ago = 0,
             [Description("Default 50. Max 200.")] int max_records = 50,
             [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
-            System.Threading.CancellationToken cancellationToken = default)
+            System.Threading.CancellationToken cancellationToken = default,
+            [Description("True to return only traces with non-empty exceptiondetails.")] bool errorsOnly = false,
+            [Description("Minimum execution duration in milliseconds (>= 0).")] int? minDurationMs = null,
+            [Description("Plugin step GUID (pluginstepid).")] string pluginStepId = "")
         {
             return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
                 var worker = new GetPluginTraceLogsTool(conn.OrgService);
-                return System.Threading.Tasks.Task.FromResult(worker.get_plugin_trace_logs(record_id, type_name, entity_name, message_name, mode, correlation_id, minutes_ago, max_records));
+                return System.Threading.Tasks.Task.FromResult(worker.get_plugin_trace_logs(record_id, type_name, entity_name, message_name, mode, correlation_id, minutes_ago, max_records, errorsOnly, minDurationMs, pluginStepId));
             }, cancellationToken);
         }
 
@@ -63,7 +66,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'sync' / 'async'. Empty = both.")] string mode = "",
             [Description("GUID. Trace one request across logs.")] string correlation_id = "",
             [Description("0 = 60 min default. Max 43200 (30d).")] int minutes_ago = 0,
-            [Description("Default 50. Max 200.")] int max_records = 50)
+            [Description("Default 50. Max 200.")] int max_records = 50,
+            [Description("True to return only traces with non-empty exceptiondetails.")] bool errorsOnly = false,
+            [Description("Minimum execution duration in milliseconds (>= 0).")] int? minDurationMs = null,
+            [Description("Plugin step GUID (pluginstepid).")] string pluginStepId = "")
         {
             try
             {
@@ -111,6 +117,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"'{correlation_id.Trim()}' is not a valid GUID for correlation_id.",
                         "GUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.");
 
+                if (minDurationMs.HasValue && minDurationMs.Value < 0)
+                    return Error($"min_duration_ms '{minDurationMs.Value}' must be >= 0.",
+                        "Pass a non-negative integer duration in milliseconds (e.g. 0 or 200).");
+
+                Guid? parsedPluginStepId = null;
+                if (!string.IsNullOrWhiteSpace(pluginStepId))
+                {
+                    if (!Guid.TryParse(pluginStepId.Trim(), out var stepGuid) || stepGuid == Guid.Empty)
+                        return Error($"'{pluginStepId.Trim()}' is not a valid non-empty GUID for pluginstepid.",
+                            "GUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.");
+                    parsedPluginStepId = stepGuid;
+                }
+
                 if (minutes_ago < 0) minutes_ago = 60;
                 if (minutes_ago == 0) minutes_ago = 60;
                 if (minutes_ago > 43200) minutes_ago = 43200;
@@ -129,8 +148,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 // ── Fetch ───────────────────────────────────────────────────
-                var fetchXml = BuildListFetchXml(type_name, primaryEntityLogical, minutes_ago, correlation_id, message_name, mode, max_records);
-                var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+                var listQuery = BuildListQueryExpression(type_name, primaryEntityLogical, minutes_ago, correlation_id, message_name, mode, max_records, errorsOnly, minDurationMs, parsedPluginStepId);
+                var result = _orgService.RetrieveMultiple(listQuery);
 
                 var timeScope = FormatTimeScope(minutes_ago);
 
@@ -212,6 +231,68 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalized == null || normalized.Length <= maxChars)
                 return normalized;
             return normalized.Substring(0, maxChars) + $"... [truncated {label} ({normalized.Length:N0} chars)]";
+        }
+
+        // ── QueryExpression builder (pushes all filters before TopCount) ──────
+
+        private static QueryExpression BuildListQueryExpression(
+            string typeName,
+            string primaryEntity,
+            int minutesAgo,
+            string correlationId,
+            string messageName,
+            string mode,
+            int maxRecords,
+            bool errorsOnly,
+            int? minDurationMs,
+            Guid? pluginStepId)
+        {
+            var query = new QueryExpression("plugintracelog")
+            {
+                TopCount = maxRecords,
+                ColumnSet = new ColumnSet(
+                    "plugintracelogid", "typename", "messagename", "primaryentity", "mode",
+                    "operationtype", "depth", "performanceexecutionduration", "correlationid",
+                    "pluginstepid", "requestid", "issystemcreated", "createdon")
+            };
+
+            var criteria = query.Criteria;
+            criteria.FilterOperator = LogicalOperator.And;
+            criteria.AddCondition("createdon", ConditionOperator.GreaterEqual, DateTime.UtcNow.AddMinutes(-minutesAgo));
+
+            if (!string.IsNullOrWhiteSpace(typeName))
+                criteria.AddCondition("typename", ConditionOperator.Like, $"%{typeName.Trim()}%");
+
+            if (!string.IsNullOrWhiteSpace(primaryEntity))
+                criteria.AddCondition("primaryentity", ConditionOperator.Equal, primaryEntity.Trim());
+
+            if (!string.IsNullOrWhiteSpace(correlationId) && Guid.TryParse(correlationId.Trim(), out var parsedCorrelationId))
+                criteria.AddCondition("correlationid", ConditionOperator.Equal, parsedCorrelationId);
+
+            if (!string.IsNullOrWhiteSpace(messageName))
+                criteria.AddCondition("messagename", ConditionOperator.Equal, messageName.Trim());
+
+            if (!string.IsNullOrWhiteSpace(mode))
+            {
+                var modeLower = mode.Trim().ToLowerInvariant();
+                var modeValue = modeLower == "sync" || modeLower == "synchronous" ? 0 : 1;
+                criteria.AddCondition("mode", ConditionOperator.Equal, modeValue);
+            }
+
+            if (errorsOnly)
+            {
+                criteria.AddCondition("exceptiondetails", ConditionOperator.NotNull);
+                criteria.AddCondition("exceptiondetails", ConditionOperator.NotEqual, string.Empty);
+            }
+
+            if (minDurationMs.HasValue)
+                criteria.AddCondition("performanceexecutionduration", ConditionOperator.GreaterEqual, minDurationMs.Value);
+
+            if (pluginStepId.HasValue)
+                criteria.AddCondition("pluginstepid", ConditionOperator.Equal, pluginStepId.Value);
+
+            query.AddOrder("createdon", OrderType.Descending);
+            return query;
         }
 
         // ── FetchXML builder ──────────────────────────────────────────────────

@@ -14,9 +14,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     [McpServerToolType]
     public sealed class InspectDiagnosticsTool(IMcpConnectionResolver connections) : McpToolBase
     {
-        private static readonly string[] AuditOptionKeys = ["user_filter", "operation", "attribute_name", "from_date", "to_date"];
-        private static readonly string[] PluginTraceOptionKeys = ["type_name", "message_name", "mode"];
+        private static readonly string[] AuditOptionKeys = GetAuditHistoryTool.AllowedOptionKeys;
+        private static readonly string[] PluginTraceOptionKeys = ["type_name", "message_name", "mode", "errors_only", "min_duration_ms", "pluginstepid"];
         private static readonly string[] SystemJobOptionKeys = ["status", "operation_type", "name_filter"];
+        private static readonly string[] SolutionHistoryOptionKeys = SolutionHistoryInspector.OptionKeys;
         private static readonly string[] RecordAccessOptionKeys = ["user_id", "team_id"];
         private static readonly string[] PoaReportOptionKeys = ["scope", "top_n", "cursor"];
         private static readonly string[] WorkflowLogOptionKeys = ["action", "workflow_id", "instance_id", "asyncoperation_id", "status", "from_date", "to_date", "cursor"];
@@ -32,8 +33,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Inspect Dataverse diagnostics, audit history and pre-release health.\n" +
-            "- 'audit': events or field changes (record_id + entity_name)\n" +
+            "- 'audit': events, field changes (record_id + entity_name), or detail by audit_id (RetrieveAuditDetails)\n" +
             "- 'plugin_traces' and 'system_jobs': list or detail by record_id. Jobs default to failed.\n" +
+            "- 'solution_history': msdyn_solutionhistory (history) or importjob XML errors (import_log)\n" +
             "- 'record_access': direct shares and effective user/team rights\n" +
             "- 'poa_report': POA counts for Activity, regular table (scope='table'), or org-wide top_n (scope='organization')\n" +
             "- 'workflow_log': Classic workflow execution step logs (list, steps, detail) with redacted errors and cursor paging\n" +
@@ -55,19 +57,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "record_access" or "poa_report" or "workflow_log" or "health_check"))
+            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "solution_history" or "record_access" or "poa_report" or "workflow_log" or "health_check"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
             {
                 "audit" => AuditOptionKeys,
                 "plugin_traces" => PluginTraceOptionKeys,
+                "solution_history" => SolutionHistoryOptionKeys,
                 "record_access" => RecordAccessOptionKeys,
                 "poa_report" => PoaReportOptionKeys,
                 "workflow_log" => WorkflowLogOptionKeys,
@@ -86,16 +89,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var result = normalizedResource switch
                     {
-                        "audit" => new GetAuditHistoryTool(conn.OrgService).get_audit_history(
-                            entity_name ?? "",
-                            record_id ?? "",
-                            minutes_ago ?? 1440,
-                            payload.GetString("user_filter", ""),
-                            payload.GetString("operation", ""),
-                            payload.GetString("attribute_name", ""),
-                            max_records ?? 50,
-                            payload.GetString("from_date", ""),
-                            payload.GetString("to_date", "")),
+                        "audit" => !string.IsNullOrWhiteSpace(payload.GetString("audit_id", "")) ||
+                                   payload.GetString("action", "").Equals("detail", StringComparison.OrdinalIgnoreCase)
+                            ? new GetAuditHistoryTool(conn.OrgService).get_audit_detail(
+                                !string.IsNullOrWhiteSpace(payload.GetString("audit_id", ""))
+                                    ? payload.GetString("audit_id", "")
+                                    : (record_id ?? ""))
+                            : new GetAuditHistoryTool(conn.OrgService).get_audit_history(
+                                entity_name ?? "",
+                                record_id ?? "",
+                                minutes_ago ?? 1440,
+                                payload.GetString("user_filter", ""),
+                                !string.IsNullOrWhiteSpace(payload.GetString("operation", ""))
+                                    ? payload.GetString("operation", "")
+                                    : payload.GetString("action_code", ""),
+                                payload.GetString("attribute_name", ""),
+                                max_records ?? 50,
+                                payload.GetString("from_date", ""),
+                                payload.GetString("to_date", "")),
 
                         "plugin_traces" => new GetPluginTraceLogsTool(conn.OrgService).get_plugin_trace_logs(
                             record_id ?? "",
@@ -105,7 +116,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetString("mode", ""),
                             correlation_id ?? "",
                             minutes_ago ?? 0,
-                            max_records ?? 50),
+                            max_records ?? 50,
+                            payload.GetBool("errors_only", false),
+                            payload.HasKey("min_duration_ms") ? payload.GetInt("min_duration_ms", 0) : null,
+                            payload.GetString("pluginstepid", "")),
+
+                        "solution_history" => SolutionHistoryInspector.Inspect(conn.OrgService, record_id, max_records, payload, cancellationToken),
 
                         "record_access" => RecordAccessInspector.Inspect(conn.OrgService, entity_name, record_id,
                             payload.GetNullableString("user_id"), payload.GetNullableString("team_id"), max_records ?? 50),

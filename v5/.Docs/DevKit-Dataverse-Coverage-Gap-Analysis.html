@@ -1178,29 +1178,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="history" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Theo dõi nhập solution<span class="tag part">Một phần</span></th>
-          <td data-label="MCP">Trả <code>importJobId</code>. Chế độ async có <code>asyncOperationId</code> và có thể tự sinh GUID dự phòng nếu phản hồi thiếu ImportJobKey. Có <code>inspect_diagnostics</code> để xem system jobs.</td>
+        <tr id="history" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Theo dõi nhập solution<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>inspect_diagnostics / solution_history</code> và <code>manage_admin / solution</code> hỗ trợ <code>history</code> (đọc <code>msdyn_solutionhistory</code> có lọc &amp; phân trang, tách khỏi <code>asyncoperation</code>), <code>import_log</code> (đọc XML <code>importjob</code> theo component, tách <code>asyncOperationId</code> và đánh dấu ID dự phòng), <code>validate_settings</code> / <code>import</code> (deployment settings JSON ánh xạ <code>ComponentParameters</code>, che bí mật, chặn JSON sai trước import) và <code>export</code> với 11 cờ <code>Export*</code> 3 trạng thái (bỏ qua/true/false).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy lệnh riêng đọc toàn bộ lịch sử solution, log chi tiết <code>importjob</code>, áp dụng deployment settings file hoặc lựa chọn từng nhóm <code>Export*Settings</code>. Tách lịch sử <code>msdyn_solutionhistory</code> khỏi job và kết quả Solution Checker.
+          <td data-label="Phạm vi">Đã hoàn thiện L488.1, L488.2 và L488.3/L583.3. Tách lịch sử <code>msdyn_solutionhistory</code> khỏi job và kết quả Solution Checker.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Diagnostics/SolutionHistoryInspector.cs" target="_blank" rel="noopener">SolutionHistoryInspector.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionImportOperations.cs" target="_blank" rel="noopener">SolutionImportOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionManagement.cs" target="_blank" rel="noopener">SolutionManagement.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectDiagnosticsTool.cs" target="_blank" rel="noopener">InspectDiagnosticsTool.cs</a>
-                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionManagement.cs" target="_blank" rel="noopener">SolutionManagement.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/SolutionHistoryAndSettingsTests.cs" target="_blank" rel="noopener">SolutionHistoryAndSettingsTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-488">488</a> · <a href="#old-583">583</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="history" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="history" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~SolutionHistoryAndSettingsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-HISTORY-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-HISTORY-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-HISTORY-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_diagnostics / solution_history + manage_admin / solution</dd>
@@ -4146,28 +4148,29 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="audit" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Audit và lịch sử bản ghi<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>audit</code> bên admin xem trạng thái, bật tắt theo org, bảng và cột, quản lý user access audit, xóa lịch sử và purge. <code>inspect_diagnostics</code> đọc sự kiện và thay đổi trường.</td>
+        <tr id="audit" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Audit và lịch sử bản ghi<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>manage_admin / audit</code> hỗ trợ <code>status</code>, <code>set_org</code> (đọc/đặt <code>isreadauditenabled</code> độc lập với <code>isuseraccessauditenabled</code> và <code>isauditenabled</code>), <code>set_table</code>, <code>set_column</code>, <code>set_retention</code> (<code>auditretentionperiodv2</code> 1–365000 hoặc -1, không tự purge), <code>list_partitions</code> (<code>RetrieveAuditPartitionListRequest</code>), <code>delete_record_history</code> và <code>purge_logs</code>. <code>inspect_diagnostics / audit</code> lọc thêm <code>UserAccess</code>/<code>Login</code>/<code>Share</code>/<code>Unshare</code>/<code>action_code</code> và đọc chi tiết theo <code>audit_id</code> qua <code>RetrieveAuditDetailsRequest</code> có che dữ liệu nhạy cảm.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Đọc <code>auditretentionperiodv2</code> nhưng chưa có lệnh đặt hoặc liệt kê partition. Bộ lọc tên thiếu login, share và unshare. Mã khác có thể hiển thị dạng <code>Action(n)</code>. Chưa có truy vấn chi tiết theo auditid riêng. <code>isuseraccessauditenabled</code> khác <code>isreadauditenabled</code> của <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/organization?view=dataverse-latest">Organization</a>. Chưa có tùy chọn đặt cờ thứ hai. Thiếu lọc theo tên chưa chứng minh sự kiện không được trả về.
+          <td data-label="Phạm vi">Đã hoàn thiện L508.1, L508.2, L515.1 và L515.2: giữ <code>Action(n)</code> cho mã lạ, phân biệt partition rỗng / thiếu quyền / không hỗ trợ, không báo danh sách rỗng khi thiếu quyền, và PATCH diff chỉ chứa cờ cần đổi.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/AuditConfigurationOperations.cs" target="_blank" rel="noopener">AuditConfigurationOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetAuditHistoryTool.cs" target="_blank" rel="noopener">GetAuditHistoryTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OrganizationSettings.cs" target="_blank" rel="noopener">OrganizationSettings.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/AuditExpansionOperationsTests.cs" target="_blank" rel="noopener">AuditExpansionOperationsTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-508">508</a> · <a href="#old-515">515</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="audit" data-mode="V" data-test-filter="FullyQualifiedName~GetAuditHistoryToolTests|FullyQualifiedName~AuditConfigurationOperationsBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="audit" data-mode="V" data-test-filter="FullyQualifiedName~GetAuditHistoryToolTests|FullyQualifiedName~AuditConfigurationOperationsBoostTests|FullyQualifiedName~AuditExpansionOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-AUDIT-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-AUDIT-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-AUDIT-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_diagnostics / audit + manage_admin / audit</dd>
@@ -4256,29 +4259,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="traces" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Trace, system job và dọn log<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>plugin_traces</code> lọc theo type_name, message_name, mode. <code>system_jobs</code> xem danh sách và chi tiết, lọc theo trạng thái, operation_type hoặc tên. Có correlation_id và <code>diagnostics → cleanup</code>.</td>
+        <tr id="traces" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Trace, system job và dọn log<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>plugin_traces</code> bổ sung <code>errors_only</code>, <code>min_duration_ms</code> và <code>pluginstepid</code> đẩy trực tiếp vào truy vấn trước phân trang. <code>system_jobs</code> bổ sung <code>duplicate_detection</code> (8) và <code>rollup_calculate</code> (57/58, tách biệt <code>goal_rollup</code>=40, giữ mã gốc). <code>manage_admin / diagnostics</code> bổ sung <code>cancel_job</code>, <code>pause_job</code>, <code>resume_job</code>, <code>retry_job</code> (chặn an toàn <code>unsupported_retry</code>) và <code>list_schedules</code>/<code>create_schedule</code>/<code>cancel_schedule</code> cho lịch dọn <code>plugintracelog</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có errors_only, min_duration_ms, điều khiển cancel/pause/resume/retry hoặc dọn định kỳ. <code>goal_rollup</code> là bộ lọc riêng, không đại diện mọi job tính cột rollup. Có trả <code>pluginstepid</code> trong dữ liệu trace. Chưa lọc theo trường này. Danh sách <code>operation_type</code> thiếu <code>duplicate_detection</code> và <code>rollup_calculate</code>.
+          <td data-label="Phạm vi">Đã hoàn thiện L516.1, L517.1, L517.2/L582.1 (tách điều khiển job sang kênh ghi, chặn retry không an toàn) và L518.2 (chặn lịch trùng và bảo vệ job dọn log nền hệ thống).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectDiagnosticsTool.cs" target="_blank" rel="noopener">InspectDiagnosticsTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetSystemJobsTool.cs" target="_blank" rel="noopener">GetSystemJobsTool.cs</a>
-                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OperationalLogsCleanup.cs" target="_blank" rel="noopener">OperationalLogsCleanup.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPluginTraceLogsTool.cs" target="_blank" rel="noopener">GetPluginTraceLogsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OperationalLogsCleanup.cs" target="_blank" rel="noopener">OperationalLogsCleanup.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SystemJobControlOperations.cs" target="_blank" rel="noopener">SystemJobControlOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/TracesAndDiagnosticsOperationsTests.cs" target="_blank" rel="noopener">TracesAndDiagnosticsOperationsTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-516">516</a> · <a href="#old-517">517</a> · <a href="#old-518">518</a> · <a href="#old-582">582</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="traces" data-mode="V" data-test-filter="FullyQualifiedName~GetPluginTraceLogsToolTests|FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="traces" data-mode="V" data-test-filter="FullyQualifiedName~GetPluginTraceLogsToolTests|FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~TracesAndDiagnosticsOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-TRACES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TRACES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TRACES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_diagnostics / plugin_traces, system_jobs + manage_admin / diagnostics</dd>
@@ -4960,17 +4965,27 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="translations" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Dịch nhãn solution<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa có thao tác riêng <code>ExportTranslation</code>, <code>ImportTranslation</code> và cập nhật nhãn nhiều LCID. RESX và ResourceString xử lý bản địa hóa tài nguyên ứng dụng.
+        <tr id="translations" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Dịch nhãn solution<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>inspect_metadata / tables</code> hỗ trợ <code>options.action='get_labels'</code> đọc nhãn đa LCID (bảng, cột, option). <code>manage_admin / solution</code> hỗ trợ <code>export_translation</code>, <code>validate_translation</code>, <code>import_translation</code> (<code>ExportTranslationRequest</code> / <code>ImportTranslationRequest</code>, kiểm tra ZIP/XML/LCID/solution/path traversal, hỗ trợ Unicode, không tự publish) và <code>update_labels</code> (chỉ patch LCID chỉ định, giữ nguyên ngôn ngữ gốc &amp; LCID khác); giữ nguyên hồi quy CLI RESX/dependencyxml (L411.1).
+            <details>
+              <summary>Nguồn trong repo</summary>
+              <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionTranslationOperations.cs" target="_blank" rel="noopener">SolutionTranslationOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetTablesTool.cs" target="_blank" rel="noopener">GetTablesTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectMetadataTool.cs" target="_blank" rel="noopener">InspectMetadataTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/SolutionTranslationOperationsTests.cs" target="_blank" rel="noopener">SolutionTranslationOperationsTests.cs</a>
+              </div>
+            </details>
             <span class="origin-links">Dòng gốc <a href="#old-226">226</a> · <a href="#old-256">256</a> · <a href="#old-580">580</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="translations" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="translations" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~SolutionTranslationOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-TRANSLATIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TRANSLATIONS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TRANSLATIONS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / solution + inspect_metadata / tables</dd>

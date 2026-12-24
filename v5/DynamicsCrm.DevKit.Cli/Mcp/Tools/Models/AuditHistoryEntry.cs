@@ -26,6 +26,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string Event { get; set; }
 
         // Browse-mode fields (audit list view, one row per audit record)
+        [JsonPropertyName("auditId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AuditId { get; set; }
+
         [JsonPropertyName("entity")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Entity { get; set; }

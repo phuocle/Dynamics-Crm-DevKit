@@ -1,5 +1,6 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Diagnostics;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Crm.Sdk.Messages;
@@ -20,6 +21,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class SolutionManagement
     {
+        internal static readonly string[] AdditionalSolutionKeys =
+        [
+            "settings_file", "settings_json", "export_settings",
+            "import_job_id", "async_operation_id",
+            "from_date", "to_date", "status", "operation", "page", "cursor"
+        ];
+
+        private static readonly Dictionary<string, string> ExportSettingCanonicalNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [McpPayload.NormalizeKey("ExportAutoNumberingSettings")] = "ExportAutoNumberingSettings",
+            [McpPayload.NormalizeKey("ExportCalendarSettings")] = "ExportCalendarSettings",
+            [McpPayload.NormalizeKey("ExportCustomizationSettings")] = "ExportCustomizationSettings",
+            [McpPayload.NormalizeKey("ExportEmailTrackingSettings")] = "ExportEmailTrackingSettings",
+            [McpPayload.NormalizeKey("ExportGeneralSettings")] = "ExportGeneralSettings",
+            [McpPayload.NormalizeKey("ExportMarketingSettings")] = "ExportMarketingSettings",
+            [McpPayload.NormalizeKey("ExportOutlookSynchronizationSettings")] = "ExportOutlookSynchronizationSettings",
+            [McpPayload.NormalizeKey("ExportRelationshipRoles")] = "ExportRelationshipRoles",
+            [McpPayload.NormalizeKey("ExportIsvConfig")] = "ExportIsvConfig",
+            [McpPayload.NormalizeKey("ExportSales")] = "ExportSales",
+            [McpPayload.NormalizeKey("ExportExternalApplications")] = "ExportExternalApplications"
+        };
+
         private static readonly Regex VersionPattern = new(@"^\d+\.\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
         private static readonly Regex UniqueNamePattern = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
         private static readonly HashSet<string> ProtectedSystemSolutions = new(StringComparer.OrdinalIgnoreCase)
@@ -37,9 +60,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component" or "remove_component" or "preflight_upgrade" or "apply_upgrade" or "stage_and_upgrade" or "uninstall"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component" or "remove_component" or "preflight_upgrade" or "apply_upgrade" or "stage_and_upgrade" or "uninstall" or "history" or "import_log" or "validate_settings"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'remove_component', 'export', 'import', 'clone_patch', 'clone_solution', 'preflight_upgrade', 'apply_upgrade', 'stage_and_upgrade', 'uninstall', 'delete', 'undo', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'remove_component', 'export', 'import', 'validate_settings', 'history', 'import_log', 'clone_patch', 'clone_solution', 'preflight_upgrade', 'apply_upgrade', 'stage_and_upgrade', 'uninstall', 'delete', 'undo', 'remove_active_layer'.");
 
             try
             {
@@ -54,6 +77,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "remove_component" => HandleRemoveComponent(connection, target, payload),
                     "export" => await HandleExportAsync(connection, target, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
+                    "validate_settings" => await SolutionImportOperations.HandleValidateSettingsAsync(payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
+                    "history" => SolutionHistoryInspector.InspectHistory(connection.OrgService, target, payload, cancellationToken),
+                    "import_log" => SolutionHistoryInspector.InspectImportLog(connection.OrgService, target, payload, cancellationToken),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_solution" => await HandleCloneAsync(connection, target, payload, isPatch: false, askUser, cancellationToken).ConfigureAwait(false),
                     "preflight_upgrade" => SolutionUpgradeOperations.HandlePreflightUpgrade(connection, target, payload),
@@ -549,6 +575,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error("target is required for solution export.",
                     "Pass the solution GUID, unique name, or display name in target.");
 
+            var (exportSettings, exportSettingsError) = ParseExportSettings(payload);
+            if (exportSettingsError != null)
+                return exportSettingsError;
+
             var (solution, error) = ResolveSolution(connection.OrgService, selector);
             if (error != null)
                 return error;
@@ -573,7 +603,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         solutionId = solution.Id,
                         uniqueName,
                         version,
-                        managed
+                        managed,
+                        exportSettings = exportSettings is { Count: > 0 } ? exportSettings : null
                     });
             }
 
@@ -612,14 +643,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 force: true,
                 cancellationToken).ConfigureAwait(false);
 
+            var exportReq = new ExportSolutionRequest
+            {
+                SolutionName = uniqueName,
+                Managed = managed
+            };
+            ApplyExportSettings(exportReq, exportSettings);
+
             ExportSolutionResponse response;
             using (reporter.StartHeartbeat($"Exporting solution '{uniqueName}' v{version}", 1, 3))
             {
-                response = (ExportSolutionResponse)connection.OrgService.Execute(new ExportSolutionRequest
-                {
-                    SolutionName = uniqueName,
-                    Managed = managed
-                });
+                response = (ExportSolutionResponse)connection.OrgService.Execute(exportReq);
             }
             var bytes = response.ExportSolutionFile ?? Array.Empty<byte>();
             if (bytes.Length == 0)
@@ -653,6 +687,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     uniqueName,
                     version,
                     managed,
+                    exportSettings = exportSettings is { Count: > 0 } ? exportSettings : null,
                     savedPath = filePath,
                     fileName = Path.GetFileName(filePath),
                     sizeBytes = bytes.Length,
@@ -1041,6 +1076,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     warnings = warnings.Count > 0 ? warnings : null,
                     restoredFromBackup = loaded.ResolvedPath
                 });
+        }
+
+        private static (Dictionary<string, bool>? Settings, CallToolResult? Error) ParseExportSettings(McpPayload payload)
+        {
+            if (!payload.TryGetNode("export_settings", out var node) || node == null)
+                return (null, null);
+
+            JsonDocument doc;
+            try
+            {
+                string rawJson;
+                if (node is System.Text.Json.Nodes.JsonValue jv && jv.TryGetValue<string>(out var jsonStr))
+                    rawJson = jsonStr;
+                else
+                    rawJson = node.ToJsonString();
+
+                if (string.IsNullOrWhiteSpace(rawJson))
+                    return (null, McpToolResults.Error("payload.export_settings cannot be empty."));
+
+                doc = JsonDocument.Parse(rawJson);
+            }
+            catch (JsonException ex)
+            {
+                return (null, McpToolResults.Error($"Invalid payload.export_settings JSON: {ex.Message}"));
+            }
+
+            using (doc)
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                    return (null, McpToolResults.Error(
+                        "payload.export_settings must be a JSON object of boolean Export* flags.",
+                        $"Allowed keys: {string.Join(", ", ExportSettingCanonicalNames.Values)}."));
+
+                var parsed = new Dictionary<string, bool>(StringComparer.Ordinal);
+                var unknown = new List<string>();
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    var norm = McpPayload.NormalizeKey(prop.Name);
+                    if (!ExportSettingCanonicalNames.TryGetValue(norm, out var canonical))
+                    {
+                        unknown.Add(prop.Name);
+                        continue;
+                    }
+                    if (parsed.ContainsKey(canonical))
+                        return (null, McpToolResults.Error($"Duplicate export_settings flag '{prop.Name}' (maps to '{canonical}')."));
+                    if (prop.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        return (null, McpToolResults.Error($"payload.export_settings.{prop.Name} must be a boolean (true or false)."));
+                    parsed[canonical] = prop.Value.GetBoolean();
+                }
+
+                if (unknown.Count > 0)
+                    return (null, McpToolResults.Error(
+                        $"Unknown export_settings flag(s): {string.Join(", ", unknown)}.",
+                        $"Keep the 'Export' prefix. Allowed keys: {string.Join(", ", ExportSettingCanonicalNames.Values)}."));
+
+                return (parsed, null);
+            }
+        }
+
+        private static void ApplyExportSettings(ExportSolutionRequest request, IReadOnlyDictionary<string, bool>? exportSettings)
+        {
+            if (exportSettings == null || exportSettings.Count == 0)
+                return;
+
+            foreach (var (key, value) in exportSettings)
+            {
+                switch (key)
+                {
+                    case "ExportAutoNumberingSettings": request.ExportAutoNumberingSettings = value; break;
+                    case "ExportCalendarSettings": request.ExportCalendarSettings = value; break;
+                    case "ExportCustomizationSettings": request.ExportCustomizationSettings = value; break;
+                    case "ExportEmailTrackingSettings": request.ExportEmailTrackingSettings = value; break;
+                    case "ExportGeneralSettings": request.ExportGeneralSettings = value; break;
+                    case "ExportMarketingSettings": request.ExportMarketingSettings = value; break;
+                    case "ExportOutlookSynchronizationSettings": request.ExportOutlookSynchronizationSettings = value; break;
+                    case "ExportRelationshipRoles": request.ExportRelationshipRoles = value; break;
+                    case "ExportIsvConfig": request.ExportIsvConfig = value; break;
+                    case "ExportSales": request.ExportSales = value; break;
+                    case "ExportExternalApplications": request.ExportExternalApplications = value; break;
+                }
+            }
         }
 
         private static CallToolResult? EnsureMutableUnmanagedCustomSolution(Entity solution, string action)

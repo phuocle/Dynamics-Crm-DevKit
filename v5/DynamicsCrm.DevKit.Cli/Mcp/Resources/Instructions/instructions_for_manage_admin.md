@@ -510,6 +510,10 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
   - `apply_upgrade`: executes `DeleteAndPromoteRequest` on an already-staged `_Upgrade` holding solution after version/dependency checks and 2FA confirmation.
   - `stage_and_upgrade`: executes `StageAndUpgradeAsyncRequest` (`payload.async=true`, default) or `StageAndUpgradeRequest` from `payload.file_path` (never chains `DeleteAndPromote`).
   - `uninstall`: executes `UninstallSolutionAsyncRequest` for managed solutions only (never falls back to unmanaged `delete`), after dependency check and 2FA confirmation.
+- Solution history, import logs, deployment settings, export flags, and translations:
+  - `history` / `import_log`: reads `msdyn_solutionhistory` (paged/filtered) and `importjob` XML errors (with separate `asyncoperation` status and fallback ID marking); also available via `inspect_diagnostics(resource='solution_history')`.
+  - `validate_settings`: validates `settings_file` / `settings_json` (`EnvironmentVariables`, `ConnectionReferences`) with secret redaction and zero writes. `import` validates optional settings before `ImportSolutionRequest` (`ComponentParameters`). `export` accepts optional `export_settings` for all 11 `Export*` flags without setting `false` for omitted keys.
+  - `export_translation` / `validate_translation` / `import_translation` / `update_labels`: exports/validates/imports solution translation ZIPs (`ExportTranslationRequest` / `ImportTranslationRequest`) and patches localized labels per LCID (`UpdateEntityRequest` / `UpdateAttributeRequest` / `UpdateOptionValueRequest`) while preserving untouched LCIDs, validating provisioned languages, never touching RESX, and never auto-publishing (`published=false`). Read localized labels via `inspect_metadata(resource='tables', options={action:'get_labels'})`.
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
@@ -533,18 +537,20 @@ Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-
 
 ## `audit` — Audit Configuration & Cleanup (`resource='audit'`)
 
-Actions: `status` (default), `set_org`, `set_table`, `set_column`, `delete_record_history`, `purge_logs`.
-- `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
-- `set_org` / `set_table` / `set_column`: server-level dry-run previews without writing. Disabling audit (`is_audit_enabled=false` or `is_user_access_audit_enabled=false`) requires System Administrator and **MCP Elicitation** confirmation.
+Actions: `status` (default), `set_org`, `set_table`, `set_column`, `set_retention`, `list_partitions`, `delete_record_history`, `purge_logs`.
+- `status`: inspect org-level `isAuditEnabled`/`isUserAccessAuditEnabled`/`isReadAuditEnabled`/`retentionDays` and audited tables (optional `payload.custom_only`), or pass `entity_name`/`target` to list audited columns on a specific table.
+- `set_org` / `set_table` / `set_column`: server-level dry-run previews without writing. `set_org` updates `is_audit_enabled`, `is_user_access_audit_enabled`, and `is_read_audit_enabled` independently (PATCH diff contains only requested flags and re-reads all three). Disabling audit requires System Administrator and **MCP Elicitation** confirmation.
+- `set_retention`: updates `organization.auditretentionperiodv2` in days (`1..365000` or `-1` forever); warns when shortening and never invokes `DeleteAuditData`.
+- `list_partitions`: executes `RetrieveAuditPartitionListRequest` and distinguishes populated, empty, permission-denied, and unsupported environments.
 - `delete_record_history`: GDPR purge of all audit change history for a single record via `DeleteRecordChangeHistoryRequest` (`entity_name` + `target` or `payload.record_id`). Requires System Administrator and **2FA confirmation** (typing exact table logical name). Returns `deletedEntriesCount`.
 - `purge_logs`: purges historical audit logs older than a mandatory cutoff (`payload.older_than_days >= 1` OR `payload.before_date` ISO UTC date strictly in the past). Supports `payload.mode='bulk_delete'` (default — submits an asynchronous `BulkDeleteRequest` on `audit`, works on all orgs) or `payload.mode='partitions'` (executes `DeleteAuditDataRequest(EndDate)` for partition-based/CMK audit cleanup, requires `prvDeleteAuditPartitions`, returns `partitionsDeleted`; the active partition is never deleted). Defaults to `payload.preview=true`; live execution (`preview=false`) requires System Administrator and **2FA confirmation** (typing `PURGE_AUDIT_LOGS`).
 
-## `diagnostics` — Operational Logs Cleanup (`resource='diagnostics'`)
+## `diagnostics` — Operational Logs Cleanup, Job Control & Schedules (`resource='diagnostics'`)
 
-Action: `cleanup` (default).
-- Submits an asynchronous Dataverse `BulkDeleteRequest` to reclaim DB/Log storage for `target` (or `payload.target_type`): `'plugin_traces'` (`plugintracelog`), `'system_jobs'` (`asyncoperation`), `'bulk_delete_jobs'` (`bulkdeleteoperation`), or `'import_files'` (`importfile`).
-- Always filters `createdon < cutoffUtc` using `payload.older_than_days` (default `30`, minimum `1`). For `system_jobs` and `bulk_delete_jobs`, strictly restricts to **Completed (`statecode=3`)** jobs (`payload.status_filter`: `'completed_all'` [default], `'succeeded'`, `'failed'`, or `'canceled'`) so active/in-progress jobs are never deleted.
-- Defaults to `payload.preview=true`; live submission requires System Administrator and MCP Elicitation confirmation.
+Actions: `cleanup` (default), `cancel_job`, `pause_job`, `resume_job`, `retry_job`, `list_schedules`, `create_schedule`, `cancel_schedule`.
+- `cleanup`: submits an asynchronous Dataverse `BulkDeleteRequest` to reclaim DB/Log storage for `target` (or `payload.target_type`): `'plugin_traces'` (`plugintracelog`), `'system_jobs'` (`asyncoperation`), `'bulk_delete_jobs'` (`bulkdeleteoperation`), or `'import_files'` (`importfile`). Always filters `createdon < cutoffUtc` using `payload.older_than_days` (default `30`, minimum `1`). Defaults to `payload.preview=true`; live submission requires System Administrator and MCP Elicitation confirmation.
+- `cancel_job` / `pause_job` / `resume_job`: controlled `asyncoperation` state/status transitions via write channel with post-update re-read (dry-run, SysAdmin, confirmation). `retry_job` is blocked (`unsupported_retry`, 0 writes) when no safe dedicated retry message exists.
+- `list_schedules` / `create_schedule` / `cancel_schedule`: manages recurring `plugintracelog` BulkDelete schedules (UTC `start_time` + optional `timezone`, `recurrence`, duplicate-schedule guard, preview/dry-run); `cancel_schedule` blocks canceling default system background cleanup jobs.
 
 ## `team` — Team Lifecycle & Membership (`resource='team'`)
 

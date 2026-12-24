@@ -9,6 +9,8 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -36,7 +38,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly HashSet<string> ValidOperationTypes = new(StringComparer.OrdinalIgnoreCase)
         {
-            "plugin", "workflow", "bulk_delete", "import", "goal_rollup", "solution", "all"
+            "plugin", "workflow", "bulk_delete", "import", "goal_rollup", "duplicate_detection", "rollup_calculate", "rollup_calculate_single", "rollup_mass_calculate", "solution", "all"
         };
 
         
@@ -55,7 +57,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("GUID → detail. Empty = list.")] string record_id = "",
             [Description("Filter by entity Display Name or logical name (e.g. 'Account' or 'account').")] string entity_name = "",
             [Description("failed/succeeded/waiting/in_progress/canceled/all.")] string status = "failed",
-            [Description("plugin/workflow/bulk_delete/import/goal_rollup/solution/all.")] string operation_type = "",
+            [Description("plugin/workflow/bulk_delete/import/goal_rollup/duplicate_detection/rollup_calculate/rollup_calculate_single/rollup_mass_calculate/solution/all.")] string operation_type = "",
             [Description("Name contains.")] string name_filter = "",
             [Description("GUID. Trace one request across jobs.")] string correlation_id = "",
             [Description("0 = 1440 (24h) default. Max 43200.")] int minutes_ago = 0,
@@ -74,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("GUID → detail. Empty = list.")] string record_id = "",
             [Description("Filter by entity Display Name or logical name (e.g. 'Account' or 'account').")] string entity_name = "",
             [Description("failed/succeeded/waiting/in_progress/canceled/all.")] string status = "failed",
-            [Description("plugin/workflow/bulk_delete/import/goal_rollup/solution/all.")] string operation_type = "",
+            [Description("plugin/workflow/bulk_delete/import/goal_rollup/duplicate_detection/rollup_calculate/rollup_calculate_single/rollup_mass_calculate/solution/all.")] string operation_type = "",
             [Description("Name contains.")] string name_filter = "",
             [Description("GUID. Trace one request across jobs.")] string correlation_id = "",
             [Description("0 = 1440 (24h) default. Max 43200.")] int minutes_ago = 0,
@@ -108,7 +110,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var normalizedOpType = (operationType ?? "").Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(normalizedOpType) && !ValidOperationTypes.Contains(normalizedOpType))
-                return Error($"'{operationType?.Trim()}' is not a valid operation_type.", "Valid values: plugin, workflow, bulk_delete, import, goal_rollup, solution, all.");
+                return Error($"'{operationType?.Trim()}' is not a valid operation_type.", "Valid values: plugin, workflow, bulk_delete, import, goal_rollup, duplicate_detection, rollup_calculate, rollup_calculate_single, rollup_mass_calculate, solution, all.");
 
             if (!string.IsNullOrWhiteSpace(correlationId) && !Guid.TryParse(correlationId.Trim(), out _))
                 return Error($"'{correlationId.Trim()}' is not a valid GUID for correlation_id.", "Pass the correlationId GUID copied from a system job entry in list mode.");
@@ -185,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Summary = summary
             };
 
-            return Success(BuildListText(structured.TotalCount, timeScope, normalizedStatus, primaryEntityLogical), structured);
+            return Success(BuildListText(structured.TotalCount, timeScope, normalizedStatus, primaryEntityLogical), AttachRawOperationTypeCodes(structured, result.Entities));
         }
 
         private CallToolResult HandleDetail(string recordId)
@@ -235,7 +237,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Jobs = [entry]
             };
 
-            return Success(BuildDetailText(entry), structured);
+            return Success(BuildDetailText(entry), AttachRawOperationTypeCodes(structured, [result.Entities[0]]));
         }
 
         // ── Entry builder (shared by list + detail) ───────────────────────────
@@ -402,6 +404,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             "<condition attribute='operationtype' operator='eq' value='17'/>" +
                             "</filter>",
                 "goal_rollup" => "<condition attribute='operationtype' operator='eq' value='40'/>",
+                "duplicate_detection" => "<condition attribute='operationtype' operator='eq' value='8'/>",
+                "rollup_calculate" => "<filter type='or'>" +
+                                      "<condition attribute='operationtype' operator='eq' value='57'/>" +
+                                      "<condition attribute='operationtype' operator='eq' value='58'/>" +
+                                      "</filter>",
+                "rollup_calculate_single" => "<condition attribute='operationtype' operator='eq' value='57'/>",
+                "rollup_mass_calculate" => "<condition attribute='operationtype' operator='eq' value='58'/>",
                 "solution" => "<filter type='or'>" +
                               "<condition attribute='operationtype' operator='eq' value='202'/>" +
                               "<condition attribute='operationtype' operator='eq' value='203'/>" +
@@ -475,6 +484,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             var response = (RetrieveEntityResponse)_orgService.Execute(request);
             return response.EntityMetadata.ObjectTypeCode;
+        }
+
+        private static JsonObject AttachRawOperationTypeCodes(GetSystemJobsResult structured, IList<Entity> entities)
+        {
+            var root = JsonSerializer.SerializeToNode(structured) as JsonObject ?? new JsonObject();
+            if (root["jobs"] is JsonArray jobsArray)
+            {
+                var count = Math.Min(jobsArray.Count, entities.Count);
+                for (var i = 0; i < count; i++)
+                {
+                    if (jobsArray[i] is not JsonObject jobObj) continue;
+                    var rawCode = entities[i].GetAttributeValue<OptionSetValue>("operationtype")?.Value;
+                    if (!rawCode.HasValue) continue;
+                    jobObj["operationTypeCode"] = rawCode.Value;
+                    if (rawCode.Value == 57)
+                        jobObj["operationSubtype"] = "calculate";
+                    else if (rawCode.Value == 58)
+                        jobObj["operationSubtype"] = "mass_calculate";
+                }
+            }
+            return root;
         }
 
         private static string NullIfEmpty(string value) =>

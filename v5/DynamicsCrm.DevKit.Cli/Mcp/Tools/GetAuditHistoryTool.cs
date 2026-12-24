@@ -11,7 +11,9 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.ServiceModel;
 using System.Text;
+using System.Text.RegularExpressions;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -33,6 +35,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _orgService = orgService;
         }
 
+        internal static readonly string[] AllowedOptionKeys =
+        [
+            "action", "audit_id", "user_filter", "operation", "action_code", "attribute_name", "from_date", "to_date"
+        ];
+
         // Action name → int for the audit 'action' field
         private static readonly Dictionary<string, int> ActionNameMap = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -44,8 +51,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["cascade"] = 11,
             ["merge"] = 12,
             ["assign"] = 13,
-            ["setstate"] = 41
+            ["share"] = 14,
+            ["setstate"] = 41,
+            ["modifyshare"] = 48,
+            ["unshare"] = 49,
+            ["user_access"] = 64,
+            ["useraccess"] = 64,
+            ["user_access_web"] = 64,
+            ["user_access_web_services"] = 65,
+            ["login"] = 64
         };
+
+        // Multi-code action filters (e.g. login/user_access match both Web=64 and Web Services=65; share matches Share=14 and ModifyShare=48)
+        private static readonly Dictionary<string, int[]> MultiActionFilterMap = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["user_access"] = [64, 65],
+            ["useraccess"] = [64, 65],
+            ["login"] = [64, 65],
+            ["share"] = [14, 48]
+        };
+
+        private static readonly string[] SensitiveFieldMarkers =
+        [
+            "password", "passwd", "pwd", "secret", "token", "apikey", "api_key",
+            "accesskey", "access_key", "privatekey", "private_key", "clientsecret",
+            "client_secret", "credential", "connectionstring", "connection_string",
+            "ssn", "socialsecurity", "taxid", "creditcard", "cardnumber", "cvv", "cvc",
+            "passphrase", "authkey", "encryptionkey", "signingkey", "iban", "bankaccount",
+            "routingnumber", "certificate"
+        ];
+
+        private static readonly Regex InlineSecretPattern = new(
+            @"(?i)\b(password|passwd|pwd|clientsecret|client_secret|sharedaccesskey|accountkey|apikey|api_key|secret|token)\s*=\s*[^;\s]+",
+            RegexOptions.Compiled);
+
+        private static readonly Regex BearerTokenPattern = new(
+            @"(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*",
+            RegexOptions.Compiled);
 
         // Compatibility helper for the audit query/test contract. Keep the
         // canonical action map in one place so validation and FetchXML filters
@@ -53,7 +95,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static int? ParseActionName(string operation)
         {
             if (string.IsNullOrWhiteSpace(operation)) return null;
-            return ActionNameMap.TryGetValue(operation.Trim(), out var value) ? value : null;
+            var trimmed = operation.Trim();
+            if (ActionNameMap.TryGetValue(trimmed, out var value)) return value;
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericCode) && numericCode > 0)
+                return numericCode;
+            return null;
+        }
+
+        private static int[] ResolveActionFilterCodes(string operation)
+        {
+            if (string.IsNullOrWhiteSpace(operation)) return Array.Empty<int>();
+            var trimmed = operation.Trim();
+            if (MultiActionFilterMap.TryGetValue(trimmed, out var multi)) return multi;
+            if (ActionNameMap.TryGetValue(trimmed, out var single)) return [single];
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericCode) && numericCode > 0)
+                return [numericCode];
+            return null;
         }
 
         
@@ -101,6 +158,188 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return Execute(entity_name, record_id, minutes_ago, user_filter,
                     operation, attribute_name, max_records, from_date, to_date);
+            }
+            catch (FaultException<OrganizationServiceFault> fault)
+            {
+                if (IsPermissionDeniedFault(fault.Detail?.ErrorCode, fault.Detail?.Message ?? fault.Message))
+                    return Error(
+                        $"Permission denied reading audit history: {fault.Detail?.Message ?? fault.Message}",
+                        "Verify the caller has prvReadAuditSummary / prvReadAuditHistory privileges. Do not assume audit events are absent when privileges are missing.");
+                return ThrowExceptionFriendly(fault);
+            }
+            catch (FaultException fault)
+            {
+                if (IsPermissionDeniedFault(null, fault.Message))
+                    return Error(
+                        $"Permission denied reading audit history: {fault.Message}",
+                        "Verify the caller has prvReadAuditSummary / prvReadAuditHistory privileges. Do not assume audit events are absent when privileges are missing.");
+                return ThrowExceptionFriendly(fault);
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
+        }
+
+        public CallToolResult get_audit_detail(string audit_id)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(audit_id) || !Guid.TryParse(audit_id.Trim(), out var parsedId) || parsedId == Guid.Empty)
+                    return Error(
+                        $"'{audit_id}' is not a valid audit GUID.",
+                        "Pass a non-empty auditid GUID obtained from audit browse mode.");
+
+                var response = _orgService.Execute(new RetrieveAuditDetailsRequest
+                {
+                    AuditId = parsedId
+                });
+
+                var auditDetail = (response as RetrieveAuditDetailsResponse)?.AuditDetail
+                    ?? (response?.Results != null && response.Results.TryGetValue("AuditDetail", out var raw)
+                        ? raw as AuditDetail
+                        : null);
+
+                if (auditDetail == null)
+                    return Error(
+                        $"Audit record '{parsedId:D}' was not found or returned no details.",
+                        "Verify the auditid exists and has not been purged.");
+
+                var audit = auditDetail.AuditRecord;
+                var createdOn = audit?.GetAttributeValue<DateTime?>("createdon");
+                var userRef = audit?.GetAttributeValue<EntityReference>("userid");
+                var objectRef = audit?.GetAttributeValue<EntityReference>("objectid");
+                var entityLogicalName = NullIfEmpty(audit?.GetAttributeValue<string>("objecttypecode"))
+                    ?? NullIfEmpty(objectRef?.LogicalName);
+                var actionValue = audit?.GetAttributeValue<OptionSetValue>("action")?.Value ?? 0;
+                var operationValue = audit?.GetAttributeValue<OptionSetValue>("operation")?.Value ?? 0;
+                var actionStr = FormatAction(actionValue);
+                var operationStr = FormatOperation(operationValue);
+                var timestamp = createdOn?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+                var before = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var after = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var changes = new List<object>();
+                var redactedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                object shareDetail = null;
+                object userAccessDetail = null;
+
+                if (auditDetail is AttributeAuditDetail attrAudit)
+                {
+                    var oldValues = attrAudit.OldValue?.Attributes;
+                    var newValues = attrAudit.NewValue?.Attributes;
+                    var touched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (oldValues != null) foreach (var a in oldValues) touched.Add(a.Key);
+                    if (newValues != null) foreach (var a in newValues) touched.Add(a.Key);
+
+                    var emptyMetadata = new AttributeMetadataCache();
+                    foreach (var field in touched.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                    {
+                        object oldRaw = null, newRaw = null;
+                        var hasOld = oldValues != null && oldValues.TryGetValue(field, out oldRaw);
+                        var hasNew = newValues != null && newValues.TryGetValue(field, out newRaw);
+
+                        var oldFormatted = hasOld ? CapAuditValue(FormatAttributeValue(oldRaw, attrAudit.OldValue, field, emptyMetadata)) : null;
+                        var newFormatted = hasNew ? CapAuditValue(FormatAttributeValue(newRaw, attrAudit.NewValue, field, emptyMetadata)) : null;
+
+                        var wasRedacted = false;
+                        if (hasOld)
+                        {
+                            oldFormatted = RedactAuditValue(field, oldFormatted, out var oldRedacted);
+                            if (oldRedacted) wasRedacted = true;
+                            before[field] = oldFormatted;
+                        }
+                        if (hasNew)
+                        {
+                            newFormatted = RedactAuditValue(field, newFormatted, out var newRedacted);
+                            if (newRedacted) wasRedacted = true;
+                            after[field] = newFormatted;
+                        }
+                        if (wasRedacted) redactedFields.Add(field);
+
+                        changes.Add(new
+                        {
+                            logicalName = field,
+                            oldValue = oldFormatted,
+                            newValue = newFormatted,
+                            redacted = wasRedacted
+                        });
+                    }
+                }
+                else if (auditDetail is ShareAuditDetail shareAudit)
+                {
+                    shareDetail = new
+                    {
+                        principalId = shareAudit.Principal?.Id.ToString("D"),
+                        principalType = shareAudit.Principal?.LogicalName,
+                        principalName = NullIfEmpty(shareAudit.Principal?.Name),
+                        oldPrivileges = shareAudit.OldPrivileges.ToString(),
+                        newPrivileges = shareAudit.NewPrivileges.ToString()
+                    };
+                }
+                else if (auditDetail is UserAccessAuditDetail uaAudit)
+                {
+                    userAccessDetail = new
+                    {
+                        accessTime = uaAudit.AccessTime == DateTime.MinValue
+                            ? null
+                            : uaAudit.AccessTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                        interval = uaAudit.Interval
+                    };
+                }
+
+                var summary = $"Audit {parsedId:D}: {actionStr} ({operationStr})"
+                    + (entityLogicalName != null ? $" on {entityLogicalName}" : "")
+                    + (changes.Count > 0 ? $", {changes.Count} field change(s)" : "")
+                    + (redactedFields.Count > 0 ? $", {redactedFields.Count} redacted" : "")
+                    + ".";
+
+                return Success(summary, new
+                {
+                    mode = "audit_detail",
+                    auditId = parsedId.ToString("D"),
+                    detailType = auditDetail.GetType().Name,
+                    timestamp,
+                    user = NullIfEmpty(userRef?.Name ?? userRef?.Id.ToString("D")),
+                    action = actionStr,
+                    actionCode = actionValue,
+                    operation = operationStr,
+                    entity = entityLogicalName,
+                    recordId = objectRef?.Id.ToString("D"),
+                    recordName = NullIfEmpty(objectRef?.Name),
+                    before,
+                    after,
+                    changes,
+                    redactedFields = redactedFields.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToArray(),
+                    share = shareDetail,
+                    userAccess = userAccessDetail
+                });
+            }
+            catch (FaultException<OrganizationServiceFault> fault)
+            {
+                var errorCode = fault.Detail?.ErrorCode;
+                var detailMessage = fault.Detail?.Message ?? fault.Message;
+                if (IsPermissionDeniedFault(errorCode, detailMessage))
+                    return Error(
+                        $"Permission denied reading audit detail '{audit_id}': {detailMessage}",
+                        "Verify the caller has prvReadAuditHistory / prvReadAuditSummary privileges.");
+                if (IsNotFoundFault(errorCode, detailMessage))
+                    return Error(
+                        $"Audit record '{audit_id}' was not found: {detailMessage}",
+                        "Verify the auditid exists and has not been purged.");
+                return ThrowExceptionFriendly(fault);
+            }
+            catch (FaultException fault)
+            {
+                if (IsPermissionDeniedFault(null, fault.Message))
+                    return Error(
+                        $"Permission denied reading audit detail '{audit_id}': {fault.Message}",
+                        "Verify the caller has prvReadAuditHistory / prvReadAuditSummary privileges.");
+                if (IsNotFoundFault(null, fault.Message))
+                    return Error(
+                        $"Audit record '{audit_id}' was not found: {fault.Message}",
+                        "Verify the auditid exists and has not been purged.");
+                return ThrowExceptionFriendly(fault);
             }
             catch (Exception ex)
             {
@@ -156,9 +395,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             // ── Validate operation ──────────────────────────────────────────────
-            if (!string.IsNullOrWhiteSpace(operation) && !ActionNameMap.ContainsKey(operation))
+            if (!string.IsNullOrWhiteSpace(operation) && ResolveActionFilterCodes(operation) == null)
                 return Error($"'{operation}' is not a valid operation.",
-                    "Valid values: Create, Update, Delete, Activate, Deactivate, Assign, Merge, Cascade, SetState.");
+                    "Valid values: Create, Update, Delete, Activate, Deactivate, Assign, Merge, Cascade, Share, ModifyShare, Unshare, SetState, User_Access, Login, or a positive numeric audit action code.");
 
             // ── Parse dates ─────────────────────────────────────────────────────
             if (!TryParseDate(fromDate, "from_date", out var fromUtc, out var fromError))
@@ -357,8 +596,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var actionValue = audit.GetAttributeValue<OptionSetValue>("action")?.Value ?? 0;
                 var actionStr = FormatAction(actionValue);
 
-                if (!string.IsNullOrWhiteSpace(operationFilter) &&
-                    !actionStr.Equals(operationFilter, StringComparison.OrdinalIgnoreCase))
+                if (!MatchesOperationFilter(actionValue, actionStr, operationFilter))
                     continue;
 
                 var userRef = audit.GetAttributeValue<EntityReference>("userid");
@@ -546,8 +784,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var actionValue = e.GetAttributeValue<OptionSetValue>("action")?.Value ?? 0;
             var operationValue = e.GetAttributeValue<OptionSetValue>("operation")?.Value ?? 0;
 
+            var auditId = e.Id != Guid.Empty
+                ? e.Id.ToString("D")
+                : e.GetAttributeValue<Guid?>("auditid")?.ToString("D");
+
             return new AuditHistoryEntry
             {
+                AuditId = NullIfEmpty(auditId),
                 Timestamp = created?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 User = NullIfEmpty(userRef?.Name ?? userRef?.Id.ToString()),
                 Entity = NullIfEmpty(objectTypeCode),
@@ -639,8 +882,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (objectTypeCode.HasValue)
                 sb.Append($"<condition attribute='objecttypecode' operator='eq' value='{objectTypeCode.Value}'/>");
 
-            if (!string.IsNullOrWhiteSpace(operation) && ActionNameMap.TryGetValue(operation, out var actionValue))
-                sb.Append($"<condition attribute='action' operator='eq' value='{actionValue}'/>");
+            if (!string.IsNullOrWhiteSpace(operation))
+            {
+                var actionCodes = ResolveActionFilterCodes(operation);
+                if (actionCodes != null && actionCodes.Length == 1)
+                {
+                    sb.Append($"<condition attribute='action' operator='eq' value='{actionCodes[0]}'/>");
+                }
+                else if (actionCodes != null && actionCodes.Length > 1)
+                {
+                    sb.Append("<condition attribute='action' operator='in'>");
+                    foreach (var code in actionCodes)
+                        sb.Append($"<value>{code}</value>");
+                    sb.Append("</condition>");
+                }
+            }
 
             if (userId.HasValue)
                 sb.Append($"<condition attribute='userid' operator='eq' value='{userId.Value}'/>");
@@ -708,6 +964,68 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
         }
 
+        private static bool MatchesOperationFilter(int actionValue, string actionStr, string operationFilter)
+        {
+            if (string.IsNullOrWhiteSpace(operationFilter)) return true;
+            var codes = ResolveActionFilterCodes(operationFilter);
+            if (codes != null && codes.Length > 0)
+                return Array.IndexOf(codes, actionValue) >= 0;
+            return actionStr.Equals(operationFilter.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string RedactAuditValue(string attributeName, string value, out bool redacted)
+        {
+            redacted = false;
+            if (string.IsNullOrEmpty(value) || value == "-") return value;
+
+            if (IsSensitiveAttribute(attributeName))
+            {
+                redacted = true;
+                return "[REDACTED]";
+            }
+
+            var updated = InlineSecretPattern.Replace(value, "$1=[REDACTED]");
+            updated = BearerTokenPattern.Replace(updated, "Bearer [REDACTED]");
+            if (!string.Equals(updated, value, StringComparison.Ordinal))
+                redacted = true;
+            return updated;
+        }
+
+        private static bool IsSensitiveAttribute(string attributeName)
+        {
+            if (string.IsNullOrWhiteSpace(attributeName)) return false;
+            foreach (var marker in SensitiveFieldMarkers)
+            {
+                if (attributeName.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsPermissionDeniedFault(int? errorCode, string message)
+        {
+            if (errorCode is -2147220960 or -2147220943 or -2147187962)
+                return true;
+            if (string.IsNullOrWhiteSpace(message)) return false;
+            return message.IndexOf("privilege", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("prvReadAudit", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("permission", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("Access is denied", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("AccessCheckEx", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("unauthorized", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("forbidden", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsNotFoundFault(int? errorCode, string message)
+        {
+            if (errorCode is -2147220969 or -2147220970)
+                return true;
+            if (string.IsNullOrWhiteSpace(message)) return false;
+            return message.IndexOf("does not exist", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0
+                || message.IndexOf("could not be found", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         private static string FormatAction(int actionValue) => actionValue switch
         {
             1 => "Create",
@@ -718,7 +1036,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             11 => "Cascade",
             12 => "Merge",
             13 => "Assign",
+            14 => "Share",
             41 => "SetState",
+            48 => "ModifyShare",
+            49 => "Unshare",
+            64 => "User Access via Web",
+            65 => "User Access via Web Services",
             _ => $"Action({actionValue})"
         };
 

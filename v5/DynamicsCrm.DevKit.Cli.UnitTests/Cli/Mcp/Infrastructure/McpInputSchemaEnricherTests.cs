@@ -615,7 +615,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "standard", "virtual", "elastic", "activity" }, GetStringArray(metaOpts["table_type"]!.AsObject(), "enum"));
-        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed", "list_providers", "list_sources", "detail" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed", "get_labels", "list_providers", "list_sources", "detail" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
         Assert.AreEqual("string", metaOpts["attribute_name"]!["type"]!.GetValue<string>());
         CollectionAssert.AreEquivalent(new[] { "for_delete", "dependent", "required" }, GetStringArray(metaOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "contains", "prefix", "exact" }, GetStringArray(metaOpts["name_match"]!.AsObject(), "enum"));
@@ -635,7 +635,7 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.AreEquivalent(new[] { "sync", "async" }, GetStringArray(diagOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(diagOpts["checks"]!["items"]!.AsObject(), "enum"), "active_layers");
         CollectionAssert.AreEquivalent(new[] { "activity", "table", "organization" }, GetStringArray(diagOpts["scope"]!.AsObject(), "enum"));
-        CollectionAssert.AreEquivalent(new[] { "list", "steps", "detail" }, GetStringArray(diagOpts["action"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "list", "steps", "detail", "history", "import_log" }, GetStringArray(diagOpts["action"]!.AsObject(), "enum"));
         Assert.IsTrue(diagOpts.ContainsKey("top_n"));
         Assert.IsTrue(diagOpts.ContainsKey("cursor"));
         Assert.IsTrue(diagOpts.ContainsKey("workflow_id"));
