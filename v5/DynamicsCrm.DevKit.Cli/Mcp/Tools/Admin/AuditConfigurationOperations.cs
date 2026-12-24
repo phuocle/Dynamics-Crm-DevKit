@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.ServiceModel;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +22,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class AuditConfigurationOperations
     {
+        private const int MinRetentionDays = 1;
+        private const int MaxRetentionDays = 365000;
+        private const int RetainForeverValue = -1;
+
+        private const string ConfigVsRuntimeNote =
+            "Organization audit flags reflect stored configuration only; runtime read/access logging also depends on org-level auditing (isauditenabled), entity/column audit settings, and environment licensing.";
+
+        internal static readonly string[] AllowedPayloadKeys =
+        [
+            "is_audit_enabled", "is_user_access_audit_enabled", "is_read_audit_enabled",
+            "retention_days",
+            "columns", "custom_only", "publish", "record_id",
+            "older_than_days", "before_date", "mode", "preview", "job_name"
+        ];
+
         internal static async Task<CallToolResult> RunAsync(
             ConnectionBundle conn,
             string action,
@@ -33,10 +49,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             try
             {
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "status" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("status" or "set_org" or "set_table" or "set_column" or "delete_record_history" or "purge_logs"))
+                if (effectiveAction is not ("status" or "set_org" or "set_table" or "set_column" or "delete_record_history" or "purge_logs" or "set_retention" or "list_partitions"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='audit').",
-                        "Valid actions: 'status' (default), 'set_org', 'set_table', 'set_column', 'delete_record_history', 'purge_logs'.");
+                        "Valid actions: 'status' (default), 'set_org', 'set_table', 'set_column', 'set_retention', 'list_partitions', 'delete_record_history', 'purge_logs'.");
 
                 var tableSelector = !string.IsNullOrWhiteSpace(entityName) ? entityName.Trim() : (target ?? "").Trim();
 
@@ -46,6 +62,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "set_org" => await HandleSetOrgAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "set_table" => await HandleSetTableAsync(conn, tableSelector, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "set_column" => await HandleSetColumnAsync(conn, tableSelector, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "set_retention" => await HandleSetRetentionAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "list_partitions" => HandleListPartitions(conn.OrgService),
                     "delete_record_history" => await HandleDeleteRecordHistoryAsync(conn, target, entityName, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "purge_logs" => await HandlePurgeLogsAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported audit action '{effectiveAction}'.")
@@ -66,6 +84,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var org = ReadOrganization(orgService);
             var orgAuditEnabled = org?.GetAttributeValue<bool?>("isauditenabled") ?? false;
             var userAccessAudit = org?.GetAttributeValue<bool?>("isuseraccessauditenabled") ?? false;
+            var readAuditEnabled = org?.GetAttributeValue<bool?>("isreadauditenabled") ?? false;
             var retentionDays = org?.GetAttributeValue<int?>("auditretentionperiodv2");
 
             if (!string.IsNullOrWhiteSpace(tableSelector))
@@ -92,11 +111,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     })
                     .ToArray();
 
-                var summary = $"Audit status for '{meta.LogicalName}': orgAudit={orgAuditEnabled}, tableAudit={meta.IsAuditEnabled?.Value ?? false}, auditedColumns={auditedColumns.Length}.";
+                var summary = $"Audit status for '{meta.LogicalName}': orgAudit={orgAuditEnabled}, readAudit={readAuditEnabled}, tableAudit={meta.IsAuditEnabled?.Value ?? false}, auditedColumns={auditedColumns.Length}.";
                 return McpToolResults.Success(summary, new
                 {
                     action = "status",
-                    organization = new { isAuditEnabled = orgAuditEnabled, isUserAccessAuditEnabled = userAccessAudit, retentionDays },
+                    organization = new
+                    {
+                        isAuditEnabled = orgAuditEnabled,
+                        isUserAccessAuditEnabled = userAccessAudit,
+                        isReadAuditEnabled = readAuditEnabled,
+                        retentionDays,
+                        note = ConfigVsRuntimeNote
+                    },
                     table = new
                     {
                         logicalName = meta.LogicalName,
@@ -126,11 +152,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 })
                 .ToArray();
 
-            var orgSummary = $"Org audit status: isAuditEnabled={orgAuditEnabled}, isUserAccessAuditEnabled={userAccessAudit}, auditedTables={auditedTables.Length}.";
+            var orgSummary = $"Org audit status: isAuditEnabled={orgAuditEnabled}, isUserAccessAuditEnabled={userAccessAudit}, isReadAuditEnabled={readAuditEnabled}, auditedTables={auditedTables.Length}.";
             return McpToolResults.Success(orgSummary, new
             {
                 action = "status",
-                organization = new { isAuditEnabled = orgAuditEnabled, isUserAccessAuditEnabled = userAccessAudit, retentionDays },
+                organization = new
+                {
+                    isAuditEnabled = orgAuditEnabled,
+                    isUserAccessAuditEnabled = userAccessAudit,
+                    isReadAuditEnabled = readAuditEnabled,
+                    retentionDays,
+                    note = ConfigVsRuntimeNote
+                },
                 customOnly,
                 auditedTableCount = auditedTables.Length,
                 auditedTables
@@ -145,8 +178,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         {
             var reqAudit = GetNullableBool(payload, "is_audit_enabled");
             var reqUserAccess = GetNullableBool(payload, "is_user_access_audit_enabled");
-            if (reqAudit == null && reqUserAccess == null)
-                return McpToolResults.Error("Provide at least one of payload.is_audit_enabled or payload.is_user_access_audit_enabled (boolean).");
+            var reqReadAudit = GetNullableBool(payload, "is_read_audit_enabled");
+            if (reqAudit == null && reqUserAccess == null && reqReadAudit == null)
+                return McpToolResults.Error("Provide at least one of payload.is_audit_enabled, payload.is_user_access_audit_enabled, or payload.is_read_audit_enabled (boolean).");
 
             var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
             var org = ReadOrganization(conn.OrgService);
@@ -155,31 +189,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var curAudit = org.GetAttributeValue<bool?>("isauditenabled") ?? false;
             var curUserAccess = org.GetAttributeValue<bool?>("isuseraccessauditenabled") ?? false;
+            var curReadAudit = org.GetAttributeValue<bool?>("isreadauditenabled") ?? false;
 
             var auditChanges = reqAudit.HasValue && reqAudit.Value != curAudit;
             var userAccessChanges = reqUserAccess.HasValue && reqUserAccess.Value != curUserAccess;
-            if (!auditChanges && !userAccessChanges)
+            var readAuditChanges = reqReadAudit.HasValue && reqReadAudit.Value != curReadAudit;
+            if (!auditChanges && !userAccessChanges && !readAuditChanges)
             {
                 return McpToolResults.Success("No changes required: organization audit settings already match requested values.", new
                 {
                     status = "no_changes",
                     isAuditEnabled = curAudit,
-                    isUserAccessAuditEnabled = curUserAccess
+                    isUserAccessAuditEnabled = curUserAccess,
+                    isReadAuditEnabled = curReadAudit,
+                    note = ConfigVsRuntimeNote
                 });
             }
 
-            var isDisabling = (auditChanges && reqAudit == false) || (userAccessChanges && reqUserAccess == false);
+            var changedFields = new List<string>(3);
+            if (auditChanges) changedFields.Add("isauditenabled");
+            if (userAccessChanges) changedFields.Add("isuseraccessauditenabled");
+            if (readAuditChanges) changedFields.Add("isreadauditenabled");
+
+            var isDisabling = (auditChanges && reqAudit == false)
+                || (userAccessChanges && reqUserAccess == false)
+                || (readAuditChanges && reqReadAudit == false);
             if (dryRun)
             {
                 return McpToolResults.DryRun(
-                    $"Would update organization audit settings{(isDisabling ? " (DISABLING AUDIT — requires MCP Elicitation)" : "")}.",
+                    $"Would update organization audit settings ({string.Join(", ", changedFields)}){(isDisabling ? " (DISABLING AUDIT — requires MCP Elicitation)" : "")}.",
                     new
                     {
                         status = "not_executed",
                         dryRun = true,
                         requiresConfirmation = isDisabling,
-                        current = new { isAuditEnabled = curAudit, isUserAccessAuditEnabled = curUserAccess },
-                        requested = new { isAuditEnabled = reqAudit ?? curAudit, isUserAccessAuditEnabled = reqUserAccess ?? curUserAccess }
+                        changedFields = changedFields.ToArray(),
+                        current = new
+                        {
+                            isAuditEnabled = curAudit,
+                            isUserAccessAuditEnabled = curUserAccess,
+                            isReadAuditEnabled = curReadAudit
+                        },
+                        requested = new
+                        {
+                            isAuditEnabled = reqAudit ?? curAudit,
+                            isUserAccessAuditEnabled = reqUserAccess ?? curUserAccess,
+                            isReadAuditEnabled = reqReadAudit ?? curReadAudit
+                        },
+                        note = ConfigVsRuntimeNote
                     });
             }
 
@@ -190,7 +247,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 var confirmError = await RequireDisableConfirmationAsync(
                     askUser,
-                    $"Disable organization auditing in {conn.EnvFolderName}?\nNew audit history will stop being recorded.",
+                    $"Disable organization auditing ({string.Join(", ", changedFields)}) in {conn.EnvFolderName}?\nNew audit history will stop being recorded for the disabled scope.",
                     "confirm_disable_org_audit",
                     "Yes, disable auditing",
                     cancellationToken,
@@ -201,15 +258,295 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var update = new Entity("organization", org.Id);
             if (auditChanges) update["isauditenabled"] = reqAudit!.Value;
             if (userAccessChanges) update["isuseraccessauditenabled"] = reqUserAccess!.Value;
+            if (readAuditChanges) update["isreadauditenabled"] = reqReadAudit!.Value;
             DataverseMutationExecutor.Update(conn.Context, conn.OrgService, update);
+
+            var updatedOrg = ReadOrganization(conn.OrgService);
+            var finalAudit = updatedOrg?.GetAttributeValue<bool?>("isauditenabled") ?? (reqAudit ?? curAudit);
+            var finalUserAccess = updatedOrg?.GetAttributeValue<bool?>("isuseraccessauditenabled") ?? (reqUserAccess ?? curUserAccess);
+            var finalReadAudit = updatedOrg?.GetAttributeValue<bool?>("isreadauditenabled") ?? (reqReadAudit ?? curReadAudit);
 
             return McpToolResults.Success("Updated organization audit settings.", new
             {
                 status = "updated",
                 organizationId = org.Id,
-                isAuditEnabled = reqAudit ?? curAudit,
-                isUserAccessAuditEnabled = reqUserAccess ?? curUserAccess
+                updatedAttributes = changedFields.ToArray(),
+                isAuditEnabled = finalAudit,
+                isUserAccessAuditEnabled = finalUserAccess,
+                isReadAuditEnabled = finalReadAudit,
+                note = ConfigVsRuntimeNote
             });
+        }
+
+        private static async Task<CallToolResult> HandleSetRetentionAsync(
+            ConnectionBundle conn,
+            McpPayload payload,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            if (!payload.HasKey("retention_days"))
+                return McpToolResults.Error(
+                    "payload.retention_days (integer, in days) is required for set_retention.",
+                    $"Valid values: {MinRetentionDays}..{MaxRetentionDays} days, or {RetainForeverValue} to retain forever.");
+
+            var el = payload.GetJsonElement("retention_days");
+            if (el is not { ValueKind: JsonValueKind.Number } || !el.Value.TryGetInt32(out var retentionDays))
+                return McpToolResults.Error(
+                    "payload.retention_days must be a 32-bit integer (in days).",
+                    $"Valid values: {MinRetentionDays}..{MaxRetentionDays} days, or {RetainForeverValue} to retain forever.");
+
+            if (retentionDays != RetainForeverValue && (retentionDays < MinRetentionDays || retentionDays > MaxRetentionDays))
+                return McpToolResults.Error(
+                    $"payload.retention_days '{retentionDays}' is out of range.",
+                    $"auditretentionperiodv2 is measured in days: use {MinRetentionDays}..{MaxRetentionDays} or {RetainForeverValue} (retain forever).");
+
+            var org = ReadOrganization(conn.OrgService);
+            if (org == null)
+                return McpToolResults.Error("Could not read organization record.");
+
+            var currentDays = org.GetAttributeValue<int?>("auditretentionperiodv2");
+            if (currentDays.HasValue && currentDays.Value == retentionDays)
+            {
+                return McpToolResults.Success(
+                    $"No changes required: audit retention period is already {FormatRetentionLabel(currentDays.Value)}.",
+                    new
+                    {
+                        action = "set_retention",
+                        status = "no_changes",
+                        organizationId = org.Id,
+                        retentionDays = currentDays.Value,
+                        unit = "days",
+                        purgeTriggered = false
+                    });
+            }
+
+            var isShortening = currentDays.HasValue && retentionDays != RetainForeverValue &&
+                (currentDays.Value == RetainForeverValue || retentionDays < currentDays.Value);
+            var shorteningWarning = isShortening
+                ? $"Shortening auditretentionperiodv2 from {FormatRetentionLabel(currentDays!.Value)} to {FormatRetentionLabel(retentionDays)} reduces how long Dataverse retains audit logs. Changing retention does NOT trigger immediate purge (no DeleteAuditDataRequest is sent); Dataverse background retention jobs enforce the policy asynchronously."
+                : null;
+
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
+            if (dryRun)
+            {
+                var drySummary = $"Would update organization auditretentionperiodv2 to {FormatRetentionLabel(retentionDays)} (no immediate purge)."
+                    + (isShortening ? " WARNING: shortening retention period." : "");
+                return McpToolResults.DryRun(drySummary, new
+                {
+                    action = "set_retention",
+                    status = "not_executed",
+                    dryRun = true,
+                    requiresConfirmation = true,
+                    currentRetentionDays = currentDays,
+                    requestedRetentionDays = retentionDays,
+                    unit = "days",
+                    isShortening,
+                    warning = shorteningWarning,
+                    purgeTriggered = false
+                });
+            }
+
+            var gateError = CheckLiveMutationGate(conn, "manage_admin(audit, set_retention)");
+            if (gateError != null) return gateError;
+
+            var confirmMessage = $"Update organization audit retention period in {conn.EnvFolderName} to {FormatRetentionLabel(retentionDays)}?"
+                + (isShortening ? $"\nWARNING: {shorteningWarning}" : "\nChanging retention updates auditretentionperiodv2 only and does not purge existing logs immediately.");
+            var confirm = await InteractiveConfirmation.RequestAsync(
+                askUser,
+                confirmMessage,
+                "confirm_set_audit_retention",
+                "Yes, update audit retention",
+                cancellationToken,
+                conn.Context.BypassElicitation).ConfigureAwait(false);
+            if (confirm.Decision != ConfirmationDecision.Accepted)
+            {
+                return InteractiveConfirmation.BuildBlockedResult(
+                    confirm,
+                    $"Updating audit retention to {FormatRetentionLabel(retentionDays)}",
+                    new
+                    {
+                        action = "set_retention",
+                        currentRetentionDays = currentDays,
+                        requestedRetentionDays = retentionDays,
+                        unit = "days",
+                        isShortening,
+                        purgeTriggered = false
+                    });
+            }
+
+            var update = new Entity("organization", org.Id)
+            {
+                ["auditretentionperiodv2"] = retentionDays
+            };
+            DataverseMutationExecutor.Update(conn.Context, conn.OrgService, update);
+
+            var updatedOrg = ReadOrganization(conn.OrgService);
+            var confirmedDays = updatedOrg?.GetAttributeValue<int?>("auditretentionperiodv2") ?? retentionDays;
+
+            var summary = $"Updated organization audit retention period to {FormatRetentionLabel(confirmedDays)} (no purge triggered)."
+                + (isShortening ? " Warning: retention period was shortened." : "");
+            return McpToolResults.Success(summary, new
+            {
+                action = "set_retention",
+                status = "updated",
+                organizationId = org.Id,
+                previousRetentionDays = currentDays,
+                retentionDays = confirmedDays,
+                unit = "days",
+                isShortening,
+                warning = shorteningWarning,
+                purgeTriggered = false
+            });
+        }
+
+        private static CallToolResult HandleListPartitions(IOrganizationService orgService)
+        {
+            try
+            {
+                var response = orgService.Execute(new RetrieveAuditPartitionListRequest());
+                var collection = (response as RetrieveAuditPartitionListResponse)?.AuditPartitionDetailCollection
+                    ?? (response?.Results != null && response.Results.TryGetValue("AuditPartitionDetailCollection", out var raw)
+                        ? raw as AuditPartitionDetailCollection
+                        : null);
+
+                if (collection == null)
+                {
+                    return McpToolResults.Failed(
+                        "Audit partition listing (RetrieveAuditPartitionList) is not supported or returned no partition collection.",
+                        new
+                        {
+                            action = "list_partitions",
+                            status = "unsupported",
+                            supported = false,
+                            partitionCount = 0,
+                            partitions = Array.Empty<object>()
+                        });
+                }
+
+                var partitions = collection
+                    .OrderBy(p => p.PartitionNumber)
+                    .Select(p => new
+                    {
+                        partitionNumber = p.PartitionNumber,
+                        startDate = !p.StartDate.HasValue || p.StartDate.Value == DateTime.MinValue ? null : p.StartDate.Value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                        endDate = !p.EndDate.HasValue || p.EndDate.Value == DateTime.MinValue ? null : p.EndDate.Value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                        sizeBytes = p.Size
+                    })
+                    .ToArray();
+
+                if (partitions.Length == 0)
+                {
+                    return McpToolResults.Success(
+                        "Audit partition listing is supported, but 0 audit partitions were returned.",
+                        new
+                        {
+                            action = "list_partitions",
+                            status = "empty",
+                            supported = true,
+                            isLogicalCollection = collection.IsLogicalCollection,
+                            partitionCount = 0,
+                            partitions = Array.Empty<object>()
+                        });
+                }
+
+                return McpToolResults.Success(
+                    $"Retrieved {partitions.Length} audit partition(s).",
+                    new
+                    {
+                        action = "list_partitions",
+                        status = "ok",
+                        supported = true,
+                        isLogicalCollection = collection.IsLogicalCollection,
+                        partitionCount = partitions.Length,
+                        partitions
+                    });
+            }
+            catch (FaultException<OrganizationServiceFault> fault)
+            {
+                var errorCode = fault.Detail?.ErrorCode;
+                var detailMessage = fault.Detail?.Message ?? fault.Message;
+                if (IsPermissionDeniedFault(errorCode, detailMessage))
+                {
+                    return McpToolResults.Failed(
+                        $"Permission denied listing audit partitions: {detailMessage}",
+                        new
+                        {
+                            action = "list_partitions",
+                            status = "permission_denied",
+                            supported = (bool?)null,
+                            errorCode,
+                            detail = detailMessage
+                        });
+                }
+                if (IsUnsupportedPartitionFault(errorCode, detailMessage))
+                {
+                    return McpToolResults.Failed(
+                        $"Audit partition listing is not supported in this environment: {detailMessage}",
+                        new
+                        {
+                            action = "list_partitions",
+                            status = "unsupported",
+                            supported = false,
+                            errorCode,
+                            detail = detailMessage
+                        });
+                }
+                throw;
+            }
+            catch (NotSupportedException ex)
+            {
+                return McpToolResults.Failed(
+                    $"Audit partition listing is not supported: {ex.Message}",
+                    new
+                    {
+                        action = "list_partitions",
+                        status = "unsupported",
+                        supported = false,
+                        detail = ex.Message
+                    });
+            }
+            catch (NotImplementedException ex)
+            {
+                return McpToolResults.Failed(
+                    $"Audit partition listing is not supported: {ex.Message}",
+                    new
+                    {
+                        action = "list_partitions",
+                        status = "unsupported",
+                        supported = false,
+                        detail = ex.Message
+                    });
+            }
+        }
+
+        private static string FormatRetentionLabel(int days) =>
+            days == RetainForeverValue ? "-1 (retain forever)" : $"{days} day(s)";
+
+        private static bool IsPermissionDeniedFault(int? errorCode, string? message)
+        {
+            if (errorCode is -2147220960 or -2147220943 or -2147187962)
+                return true;
+            if (string.IsNullOrWhiteSpace(message)) return false;
+            return message.Contains("privilege", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("prvReadAudit", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("permission", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("AccessCheckEx", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("unauthorized", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("forbidden", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsUnsupportedPartitionFault(int? errorCode, string? message)
+        {
+            if (errorCode is -2147220715 or -2147204784 or -2147220989)
+                return true;
+            if (string.IsNullOrWhiteSpace(message)) return false;
+            return message.Contains("not supported", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("unsupported", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("not implemented", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("not available", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("partitioning", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("Enterprise", StringComparison.OrdinalIgnoreCase);
         }
 
         private static async Task<CallToolResult> HandleSetTableAsync(
@@ -733,7 +1070,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         {
             var query = new QueryExpression("organization")
             {
-                ColumnSet = new ColumnSet("organizationid", "name", "isauditenabled", "isuseraccessauditenabled", "auditretentionperiodv2"),
+                ColumnSet = new ColumnSet("organizationid", "name", "isauditenabled", "isuseraccessauditenabled", "isreadauditenabled", "auditretentionperiodv2"),
                 TopCount = 1
             };
             return orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();

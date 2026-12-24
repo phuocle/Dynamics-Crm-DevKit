@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -1213,6 +1214,214 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         || msg.Contains("does not exist", StringComparison.OrdinalIgnoreCase))))
                 return true;
             return code == -2147220933;
+        }
+
+        /// <summary>
+        /// Reads localized labels (DisplayName, Description, and DisplayCollectionName for tables)
+        /// by LCID for a table, column, or option set value. Strictly read-only (0 writes).
+        /// </summary>
+        public async Task<CallToolResult> get_labels(
+            string tableName,
+            string attributeName = "",
+            int? optionValue = null,
+            int[] lcids = null)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(tableName))
+                    return Error(
+                        "name (table logical name) is required for action='get_labels'.",
+                        "Pass top-level name='<table_logical_name>' (and optional options.attribute_name, options.option_value, options.lcids).");
+
+                var trimmedTable = tableName.Trim();
+                var trimmedAttr = string.IsNullOrWhiteSpace(attributeName) ? "" : attributeName.Trim();
+                var hasAttr = !string.IsNullOrEmpty(trimmedAttr);
+
+                if (optionValue.HasValue && !hasAttr)
+                    return Error(
+                        "options.attribute_name is required when options.option_value is specified.",
+                        "Pass options.attribute_name='<column_logical_name>' along with options.option_value.");
+
+                HashSet<int> lcidFilter = null;
+                if (lcids != null && lcids.Length > 0)
+                {
+                    if (lcids.Any(x => x <= 0))
+                        return Error("All LCIDs in options.lcids must be positive integers (e.g. 1033, 1066).");
+                    lcidFilter = lcids.ToHashSet();
+                }
+
+                EntityMetadata metadata = null;
+                if (_orgService != null)
+                {
+                    var req = new RetrieveEntityRequest
+                    {
+                        LogicalName = trimmedTable,
+                        EntityFilters = hasAttr ? EntityFilters.Attributes : EntityFilters.Entity,
+                        RetrieveAsIfPublished = true
+                    };
+                    var resp = (RetrieveEntityResponse)_orgService.Execute(req);
+                    metadata = resp?.EntityMetadata;
+                }
+                else if (_metadataService != null)
+                {
+                    metadata = await _metadataService.FetchEntityMetadataAsync(trimmedTable);
+                }
+
+                if (metadata == null)
+                    return Error(
+                        $"Table '{trimmedTable}' was not found.",
+                        "Use inspect_metadata(resource='tables') with no name to list available tables.");
+
+                var logicalEntity = string.IsNullOrWhiteSpace(metadata.LogicalName) ? trimmedTable : metadata.LogicalName;
+                var filterLcids = lcidFilter != null ? lcidFilter.OrderBy(x => x).ToArray() : null;
+
+                if (!hasAttr)
+                {
+                    var displayName = BuildLocalizedLabelSnapshot(metadata.DisplayName, lcidFilter);
+                    var displayCollectionName = BuildLocalizedLabelSnapshot(metadata.DisplayCollectionName, lcidFilter);
+                    var description = BuildLocalizedLabelSnapshot(metadata.Description, lcidFilter);
+                    var summary = $"Read localized labels for table '{logicalEntity}' ({displayName.LocalizedLabels.Count} display label(s)).";
+                    return Success(summary, new
+                    {
+                        action = "get_labels",
+                        scope = "table",
+                        readOnly = true,
+                        entityName = logicalEntity,
+                        schemaName = metadata.SchemaName,
+                        metadataId = NormalizeGuid(metadata.MetadataId),
+                        filterLcids,
+                        displayName,
+                        displayCollectionName,
+                        description
+                    });
+                }
+
+                var attr = metadata.Attributes?.FirstOrDefault(a =>
+                    string.Equals(a.LogicalName, trimmedAttr, StringComparison.OrdinalIgnoreCase));
+                if (attr == null)
+                    return Error(
+                        $"Column '{trimmedAttr}' was not found on table '{logicalEntity}'.",
+                        $"Use inspect_metadata(resource='tables', name='{logicalEntity}', detail_level='standard') to inspect columns.");
+
+                if (!optionValue.HasValue)
+                {
+                    var displayName = BuildLocalizedLabelSnapshot(attr.DisplayName, lcidFilter);
+                    var description = BuildLocalizedLabelSnapshot(attr.Description, lcidFilter);
+                    var summary = $"Read localized labels for column '{logicalEntity}.{attr.LogicalName}' ({displayName.LocalizedLabels.Count} display label(s)).";
+                    return Success(summary, new
+                    {
+                        action = "get_labels",
+                        scope = "attribute",
+                        readOnly = true,
+                        entityName = logicalEntity,
+                        attributeName = attr.LogicalName,
+                        schemaName = attr.SchemaName,
+                        attributeType = FormatAttributeType(attr),
+                        metadataId = NormalizeGuid(attr.MetadataId),
+                        filterLcids,
+                        displayName,
+                        description
+                    });
+                }
+
+                OptionMetadata option = null;
+                bool isGlobalOptionSet = false;
+                string globalOptionSetName = null;
+
+                if (attr is EnumAttributeMetadata enumAttr && enumAttr.OptionSet?.Options != null)
+                {
+                    isGlobalOptionSet = enumAttr.OptionSet.IsGlobal == true;
+                    globalOptionSetName = isGlobalOptionSet ? Norm(enumAttr.OptionSet.Name) : null;
+                    option = enumAttr.OptionSet.Options.FirstOrDefault(o => o.Value == optionValue.Value);
+                }
+                else if (attr is BooleanAttributeMetadata boolAttr && boolAttr.OptionSet != null)
+                {
+                    option = optionValue.Value switch
+                    {
+                        1 => boolAttr.OptionSet.TrueOption,
+                        0 => boolAttr.OptionSet.FalseOption,
+                        _ => null
+                    };
+                }
+                else
+                {
+                    return Error(
+                        $"Column '{logicalEntity}.{attr.LogicalName}' ({FormatAttributeType(attr)}) does not have an option set.",
+                        "Omit options.option_value to read the column's own labels.");
+                }
+
+                if (option == null)
+                    return Error(
+                        $"Option value {optionValue.Value} was not found on '{logicalEntity}.{attr.LogicalName}'.",
+                        $"Use inspect_metadata(resource='tables', name='{logicalEntity}', filter='{attr.LogicalName}', detail_level='standard') to inspect valid option values.");
+
+                var optLabel = BuildLocalizedLabelSnapshot(option.Label, lcidFilter);
+                var optDescription = BuildLocalizedLabelSnapshot(option.Description, lcidFilter);
+                var optSummary = $"Read localized labels for option {optionValue.Value} on '{logicalEntity}.{attr.LogicalName}' ({optLabel.LocalizedLabels.Count} label(s)).";
+                return Success(optSummary, new
+                {
+                    action = "get_labels",
+                    scope = "option",
+                    readOnly = true,
+                    entityName = logicalEntity,
+                    attributeName = attr.LogicalName,
+                    optionValue = optionValue.Value,
+                    isGlobalOptionSet,
+                    globalOptionSetName,
+                    filterLcids,
+                    displayName = optLabel,
+                    description = optDescription
+                });
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private sealed class LocalizedLabelSnapshot
+        {
+            [System.Text.Json.Serialization.JsonPropertyName("localizedLabels")]
+            public Dictionary<string, string> LocalizedLabels { get; init; } = new();
+            [System.Text.Json.Serialization.JsonPropertyName("availableLcids")]
+            public int[] AvailableLcids { get; init; } = [];
+            [System.Text.Json.Serialization.JsonPropertyName("userLocalizedLabel")]
+            public object UserLocalizedLabel { get; init; }
+        }
+
+        private static LocalizedLabelSnapshot BuildLocalizedLabelSnapshot(Label label, HashSet<int> lcidFilter)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var available = new SortedSet<int>();
+
+            if (label?.LocalizedLabels != null)
+            {
+                foreach (var loc in label.LocalizedLabels)
+                {
+                    if (loc == null) continue;
+                    available.Add(loc.LanguageCode);
+                    if (lcidFilter != null && !lcidFilter.Contains(loc.LanguageCode))
+                        continue;
+                    map[loc.LanguageCode.ToString(CultureInfo.InvariantCulture)] = loc.Label ?? "";
+                }
+            }
+
+            object userLabel = null;
+            if (label?.UserLocalizedLabel != null)
+            {
+                userLabel = new
+                {
+                    languageCode = label.UserLocalizedLabel.LanguageCode,
+                    label = label.UserLocalizedLabel.Label ?? ""
+                };
+            }
+
+            return new LocalizedLabelSnapshot
+            {
+                LocalizedLabels = map,
+                AvailableLcids = available.ToArray(),
+                UserLocalizedLabel = userLabel
+            };
         }
 
         /// <summary>

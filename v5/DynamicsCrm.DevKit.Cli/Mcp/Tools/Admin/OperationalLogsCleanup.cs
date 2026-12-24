@@ -15,6 +15,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class OperationalLogsCleanup
     {
+        internal static readonly string[] AllowedPayloadKeys =
+        [
+            "target_type",
+            "older_than_days",
+            "status_filter",
+            "preview",
+            "job_name",
+            "start_time",
+            "timezone",
+            "recurrence",
+            "max_records",
+            "postpone_until"
+        ];
+
         private const int CompletedStateCode = 3;
         private const int StatusSucceeded = 30;
         private const int StatusFailed = 31;
@@ -31,10 +45,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             try
             {
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "cleanup" : action.Trim().ToLowerInvariant();
+                if (effectiveAction is "cancel_job" or "pause_job" or "resume_job" or "retry_job")
+                    return await SystemJobControlOperations.RunJobControlAsync(conn, effectiveAction, target, payload, askUser, cancellationToken).ConfigureAwait(false);
+                if (effectiveAction == "list_schedules")
+                    return SystemJobControlOperations.ListCleanupSchedules(conn, payload, cancellationToken);
+                if (effectiveAction == "create_schedule")
+                    return await SystemJobControlOperations.CreateCleanupScheduleAsync(conn, target, payload, askUser, cancellationToken).ConfigureAwait(false);
+                if (effectiveAction == "cancel_schedule")
+                    return await SystemJobControlOperations.CancelCleanupScheduleAsync(conn, target, askUser, cancellationToken).ConfigureAwait(false);
+
                 if (effectiveAction != "cleanup")
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='diagnostics').",
-                        "Valid action: 'cleanup'.");
+                        "Valid actions: 'cleanup', 'cancel_job', 'pause_job', 'resume_job', 'retry_job', 'list_schedules', 'create_schedule', 'cancel_schedule'.");
 
                 var rawTarget = !string.IsNullOrWhiteSpace(target)
                     ? target.Trim().ToLowerInvariant()

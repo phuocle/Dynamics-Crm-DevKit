@@ -57,8 +57,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "unique_name", "display_name", "description", "version", "publisher", "managed",
             "include_managed", "max_records", "output_path", "target_version",
-            "file_path", "overwrite_unmanaged_customizations", "publish_workflows", "holding_solution", "async", "backup_path"
+            "file_path", "overwrite_unmanaged_customizations", "publish_workflows", "holding_solution", "async", "backup_path",
+            .. SolutionManagement.AdditionalSolutionKeys
         ];
+        private static readonly string[] SolutionTranslationKeys = SolutionTranslationOperations.AllowedPayloadKeys;
         private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "connector_id", "logical_name", "display_name", "description", "max_records", "backup_path"];
         private static readonly string[] UserSettingReadKeys = ["user_id"];
         private static readonly string[] UserSettingCopyKeys = ["source_user", "groups", "setting_names"];
@@ -80,8 +82,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "rule", "entity_name", "attribute_name", "sample_input", "sample_inputs",
             "filter", "max_records", "publish", "backup_path"
         ];
-        private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "mode", "preview", "job_name"];
-        private static readonly string[] DiagnosticsKeys = ["target_type", "older_than_days", "status_filter", "preview", "job_name"];
+        private static readonly string[] AuditKeys = AuditConfigurationOperations.AllowedPayloadKeys;
+        private static readonly string[] DiagnosticsKeys = OperationalLogsCleanup.AllowedPayloadKeys;
         private static readonly string[] TeamKeys =
         [
             "team_id", "user_id", "user_ids", "name", "description", "business_unit_id", "administrator_id",
@@ -118,10 +120,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- sharepoint_site, document_location: list (default) | detail | validate | create | update | delete\n" +
             "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
             "- publisher: list (default) | detail | create | update | delete | undo\n" +
-            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
+            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
             "- connection_ref: list (default) | detail | create | update | bind | unbind | delete | undo\n" +
-            "- audit: status (default) | set_org | set_table | set_column | delete_record_history | purge_logs\n" +
-            "- diagnostics: cleanup (preview by default)\n" +
+            "- audit: status (default) | set_org | set_table | set_column | set_retention | list_partitions | delete_record_history | purge_logs\n" +
+            "- diagnostics: cleanup (preview by default) | cancel_job | pause_job | resume_job | retry_job | list_schedules | create_schedule | cancel_schedule\n" +
             "- team: list | detail | list_members | create | update | delete | add_members | remove_members\n" +
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
@@ -208,6 +210,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "remove_active_layer" => RemoveActiveLayerKeys,
                     "add_component" => AddComponentKeys,
                     "remove_component" => RemoveComponentKeys,
+                    "export_translation" or "validate_translation" or "import_translation" or "update_labels" => SolutionTranslationKeys,
                     _ => SolutionLifecycleKeys
                 },
                 "connection_ref" => ConnectionRefKeys,
@@ -419,6 +422,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return McpToolInvocation.InvokeAsync(connections, env, conn => ActiveLayerRemoval.RunAsync(conn, componentType, objectId,
                         false, InteractiveConfirmation.FormHandler(server), cancellationToken,
                         async () => await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false)), cancellationToken);
+                }
+
+                if (normalizedAction is "export_translation" or "validate_translation" or "import_translation" or "update_labels")
+                {
+                    var translationTarget = !string.IsNullOrWhiteSpace(target) ? target : solution_name;
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => SolutionTranslationOperations.RunAsync(
+                        conn, normalizedAction, translationTarget, entity_name, p,
+                        () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server),
+                        cancellationToken), cancellationToken);
                 }
 
                 if (!string.IsNullOrWhiteSpace(entity_name))
