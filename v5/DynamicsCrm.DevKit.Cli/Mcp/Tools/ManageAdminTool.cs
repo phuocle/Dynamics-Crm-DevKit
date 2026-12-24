@@ -49,10 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "do_not_include_subcomponents", "included_component_settings_values"
         ];
         private static readonly string[] RemoveComponentKeys = ["component_id", "component_type"];
-        private static readonly string[] PublisherKeys =
-        [
-            "unique_name", "display_name", "description", "prefix", "option_value_prefix", "max_records", "include_microsoft", "backup_path"
-        ];
+        private static readonly string[] PublisherKeys = PublisherManagement.AllowedPayloadKeys;
         private static readonly string[] SolutionLifecycleKeys =
         [
             "unique_name", "display_name", "description", "version", "publisher", "managed",
@@ -96,6 +93,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] CurrencyKeys = CurrencyOperations.AllowedPayloadKeys;
         private static readonly string[] ServiceEndpointKeys = ServiceEndpointOperations.AllowedPayloadKeys;
         private static readonly string[] SharePointKeys = SharePointOperations.AllowedPayloadKeys;
+        private static readonly string[] QueueKeys = QueueOperations.AllowedPayloadKeys;
+        private static readonly string[] ConnectionRoleKeys = ConnectionRoleOperations.AllowedPayloadKeys;
+        private static readonly string[] HierarchyKeys = HierarchyOperations.AllowedPayloadKeys;
 
         [McpServerTool(
             Name = "manage_admin",
@@ -125,6 +125,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- audit: status (default) | set_org | set_table | set_column | set_retention | list_partitions | delete_record_history | purge_logs\n" +
             "- diagnostics: cleanup (preview by default) | cancel_job | pause_job | resume_job | retry_job | list_schedules | create_schedule | cancel_schedule\n" +
             "- team: list | detail | list_members | create | update | delete | add_members | remove_members\n" +
+            "- queue: list (default) | detail | create | update | delete | list_members | add_member | remove_member\n" +
+            "- connection_role: list (default) | detail | create | update | delete | associate_roles | disassociate_roles\n" +
+            "- hierarchy: list_positions (default) | detail_position | create_position | update_position | delete_position | assign_position | inspect_model | configure_model\n" +
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -142,11 +145,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'connection_role', 'audit', 'diagnostics', 'team', 'queue', 'hierarchy', 'search_index', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "user" or "business_unit" or "retention_policy" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "currency" or "service_endpoint" or "sharepoint_site" or "document_location" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+            if (normalizedResource is not ("role" or "user" or "business_unit" or "retention_policy" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "currency" or "service_endpoint" or "sharepoint_site" or "document_location" or "user_setting" or "publisher" or "solution" or "connection_ref" or "connection_role" or "audit" or "diagnostics" or "team" or "queue" or "hierarchy" or "search_index" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'connection_role', 'audit', 'diagnostics', 'team', 'queue', 'hierarchy', 'search_index', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -214,9 +217,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     _ => SolutionLifecycleKeys
                 },
                 "connection_ref" => ConnectionRefKeys,
+                "connection_role" => ConnectionRoleKeys,
                 "audit" => AuditKeys,
                 "diagnostics" => DiagnosticsKeys,
                 "team" => TeamKeys,
+                "queue" => QueueKeys,
+                "hierarchy" => HierarchyKeys,
                 "search_index" => SearchIndexKeys,
                 _ => PublishKeys
             };
@@ -242,6 +248,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return McpToolInvocation.InvokeAsync(connections, env, conn => UserSettingsOperations.RunAsync(
                     conn, input, () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
                     cancellationToken, InteractiveConfirmation.FormHandler(server)), cancellationToken);
+            }
+
+            if (normalizedResource == "queue")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    QueueOperations.RunAsync(conn, normalizedAction, target, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "connection_role")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    ConnectionRoleOperations.RunAsync(conn, normalizedAction, target, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "hierarchy")
+            {
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    HierarchyOperations.RunAsync(conn, normalizedAction, target, p, InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "field_security")

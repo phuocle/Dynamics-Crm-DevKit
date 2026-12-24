@@ -88,7 +88,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ThemeKeys =
         [
             "webresource_name", "font", "colors", "app_unique_name",
-            "new_name", "logo_webresource", "logo_tooltip", "backup_path"
+            "new_name", "logo_id", "logo_webresource", "logo_tooltip", "setting_name", "backup_path",
+            "navbarbackgroundcolor", "navbarshelfcolor", "headercolor", "globallinkcolor",
+            "selectedlinkeffect", "hoverlinkeffect", "processcontrolcolor", "defaultentitycolor",
+            "defaultcustomentitycolor", "controlshade", "controlborder", "backgroundcolor",
+            "accentcolor", "maincolor", "pageheaderbackgroundcolor", "panelheaderbackgroundcolor"
         ];
 
         private static readonly string[] AppRoleKeys = ["role_ids", "publish"];
@@ -121,7 +125,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name; id/name |\n" +
             "| dialog | list, detail, validate, create, publish, update, copy, delete, undo | type 8 global only (set_state & entity-bound blocked); omit entity_name; name+solution_name+spec |\n" +
             "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo, get_roles, set_roles | id/name; omit entity_name for global; payload.scope='system'|'personal' |\n" +
-            "| theme | list (default), detail, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
+            "| theme | list (default), detail, create_classic, get_modern, reset_modern, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
             "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, list_shares, share_batch, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
             "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
             "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name; payload.scope='system'|'personal', datadescription |\n" +

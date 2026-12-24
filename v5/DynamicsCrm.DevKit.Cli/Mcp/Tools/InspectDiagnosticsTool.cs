@@ -22,6 +22,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] PoaReportOptionKeys = ["scope", "top_n", "cursor"];
         private static readonly string[] WorkflowLogOptionKeys = ["action", "workflow_id", "instance_id", "asyncoperation_id", "status", "from_date", "to_date", "cursor"];
         private static readonly string[] HealthCheckOptionKeys = ["solution_name", "checks", "severity_filter", "include_findings"];
+        private static readonly string[] ImportLogOptionKeys = ImportLogInspector.OptionKeys;
 
         [McpServerTool(
             Name = "inspect_diagnostics",
@@ -39,6 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'record_access': direct shares and effective user/team rights\n" +
             "- 'poa_report': POA counts for Activity, regular table (scope='table'), or org-wide top_n (scope='organization')\n" +
             "- 'workflow_log': Classic workflow execution step logs (list, steps, detail) with redacted errors and cursor paging\n" +
+            "- 'import_log': Read-only paged importlog line errors (PII redacted; never re-submits)\n" +
             "- 'health_check': active layers, dependencies, unfiltered Update plugins, empty env vars, audit/trace\n" +
             "Cloud runs: inspect_automation flows. Audit config: manage_admin audit.\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -57,13 +59,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(resource))
                 return Task.FromResult(Error(
                     "resource is required.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'import_log', 'health_check'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "solution_history" or "record_access" or "poa_report" or "workflow_log" or "health_check"))
+            if (normalizedResource is not ("audit" or "plugin_traces" or "system_jobs" or "solution_history" or "record_access" or "poa_report" or "workflow_log" or "import_log" or "health_check"))
                 return Task.FromResult(Error(
                     $"Invalid resource '{resource.Trim()}'.",
-                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'health_check'."));
+                    "Valid values: 'audit', 'plugin_traces', 'system_jobs', 'solution_history', 'record_access', 'poa_report', 'workflow_log', 'import_log', 'health_check'."));
 
             var payload = McpPayload.From(options);
             var allowedKeys = normalizedResource switch
@@ -74,6 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "record_access" => RecordAccessOptionKeys,
                 "poa_report" => PoaReportOptionKeys,
                 "workflow_log" => WorkflowLogOptionKeys,
+                "import_log" => ImportLogOptionKeys,
                 "health_check" => HealthCheckOptionKeys,
                 _ => SystemJobOptionKeys
             };
@@ -129,6 +132,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "poa_report" => ActivityPoaReport.Inspect(conn.OrgService, entity_name, record_id, payload, max_records, cancellationToken),
 
                         "workflow_log" => WorkflowLogInspector.Inspect(conn.OrgService, record_id, entity_name, minutes_ago, max_records, correlation_id, payload, cancellationToken),
+
+                        "import_log" => ImportLogInspector.Inspect(conn.OrgService, record_id, max_records, payload, cancellationToken),
 
                         "health_check" => HealthCheckInspector.Inspect(conn.OrgService, payload, cancellationToken),
 

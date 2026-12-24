@@ -147,6 +147,13 @@ namespace DynamicsCrm.DevKit.Cli
                           .WithDescription("Extract or pack solutions using PAC CLI")
                           .WithExample(new[] { "solution", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "Extract-Both" });
 
+                    config.AddCommand<PcfCommand>("pcf")
+                          .WithDescription("Build, package, deploy, or safely remove PCF custom controls (build | package | deploy | remove; supports --dry-run)")
+                          .WithExample(new[] { "pcf", "build", "--project", "./MyControl", "--configuration", "Release" })
+                          .WithExample(new[] { "pcf", "package", "--project", "./MyControl", "--solution", "./MySolution", "--configuration", "Release" })
+                          .WithExample(new[] { "pcf", "deploy", "--project", "./MyControl", "--solution", "./MySolution", "--dry-run" })
+                          .WithExample(new[] { "pcf", "remove", "--control", "Contoso.MyControl", "--dry-run" });
+
                     config.AddCommand<ReportCommand>("report")
                           .WithDescription("Report operations (--type dataset | upload | download; use --type upload --create to create a new unmanaged SSRS report)")
                           .WithExample(new[] { "report", "--type", "dataset", "--file", "Account.rdl", "--action", "list" })
@@ -316,7 +323,7 @@ namespace DynamicsCrm.DevKit.Cli
         {
             "generator", "server", "plugin", "workflow", "dataprovider", "datasource",
             "webresource", "downloadwebresource", "modelbuilder", "proxytype",
-            "solution", "legacy-solution", "report", "downloadreport", "uploadreport"
+            "solution", "legacy-solution", "pcf", "report", "downloadreport", "uploadreport"
         };
 
         internal static bool ShouldShowBareCommandHelp(string[] args, string currentDirectory = null)

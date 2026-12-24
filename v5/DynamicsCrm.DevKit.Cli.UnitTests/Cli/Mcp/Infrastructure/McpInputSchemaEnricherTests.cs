@@ -1064,4 +1064,56 @@ public sealed class McpInputSchemaEnricherTests
         var dataPayload = data["payload"]!["properties"]!.AsObject();
         Assert.IsTrue(dataPayload.ContainsKey("field_name"), "manage_data.payload must declare 'field_name'.");
     }
+
+    [TestMethod]
+    public void Step10_P2FinalBatch_QueueConnectionsImportAndDiagnostics_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var adminTool = tools["manage_admin"];
+        Assert.IsTrue(adminTool.InputSchema.GetRawText().Length <= 19500,
+            $"manage_admin InputSchema length ({adminTool.InputSchema.GetRawText().Length}) must stay <= 19,500 chars.");
+        var admin = ParseSchema(adminTool)["properties"]!.AsObject();
+        var adminResources = GetStringArray(admin["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(adminResources, "queue");
+        CollectionAssert.Contains(adminResources, "connection_role");
+
+        var schema = ParseSchema(tools["manage_schema"])["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(schema["resource"]!.AsObject(), "enum"), "team_template");
+
+        var data = ParseSchema(tools["manage_data"])["properties"]!.AsObject();
+        var dataResources = GetStringArray(data["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(dataResources, "connection");
+        CollectionAssert.Contains(dataResources, "import");
+        var dataActions = GetStringArray(data["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "add_to_queue", "pick_from_queue", "release_to_queue", "route_to_queue", "add_to_access_team", "list_maps", "replace_mappings", "validate", "submit", "list_dataflows" })
+            CollectionAssert.Contains(dataActions, act, $"manage_data.action must include '{act}'.");
+
+        var diag = ParseSchema(tools["inspect_diagnostics"])["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(diag["resource"]!.AsObject(), "enum"), "import_log");
+    }
+
+    [TestMethod]
+    public void Step11_P3CoreBatch_PublisherThemeHierarchy_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var adminTool = tools["manage_admin"];
+        var adminLen = adminTool.InputSchema.GetRawText().Length;
+        Assert.IsTrue(adminLen <= 19500, $"manage_admin InputSchema length ({adminLen}) must stay <= 19,500 chars.");
+        var admin = ParseSchema(adminTool)["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(admin["resource"]!.AsObject(), "enum"), "hierarchy");
+        var adminActions = GetStringArray(admin["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "list_positions", "assign_position", "inspect_model", "configure_model" })
+            CollectionAssert.Contains(adminActions, act, $"manage_admin.action must include '{act}'.");
+        var adminPayload = admin["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "phone", "address_line1", "city", "postal_code", "country", "position_id", "parent_position_id", "max_depth" })
+            Assert.IsTrue(adminPayload.ContainsKey(prop), $"manage_admin.payload must declare '{prop}'.");
+
+        var ui = ParseSchema(tools["manage_ui"])["properties"]!.AsObject();
+        var uiActions = GetStringArray(ui["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "create_classic", "get_modern", "reset_modern" })
+            CollectionAssert.Contains(uiActions, act, $"manage_ui.action must include '{act}'.");
+        Assert.IsTrue(ui["payload"]!["properties"]!.AsObject().ContainsKey("logo_id"));
+    }
 }

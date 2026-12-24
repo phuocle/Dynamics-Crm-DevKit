@@ -8,6 +8,8 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Mail;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,8 +18,53 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 {
     internal static class PublisherManagement
     {
+        internal static readonly string[] AllowedPayloadKeys =
+        [
+            "unique_name",
+            "display_name",
+            "description",
+            "prefix",
+            "option_value_prefix",
+            "website_url",
+            "email",
+            "phone",
+            "address_line1",
+            "address_line2",
+            "city",
+            "state_or_province",
+            "postal_code",
+            "country",
+            "max_records",
+            "include_microsoft",
+            "backup_path"
+        ];
+
+        private enum ContactFieldKind { Text, Url, Email }
+
+        private sealed record ContactFieldSpec(
+            string PayloadKey,
+            string LogicalName,
+            string OutputProperty,
+            int MaxLength,
+            ContactFieldKind Kind,
+            string? AliasKey = null);
+
+        private static readonly ContactFieldSpec[] ContactFields =
+        [
+            new("website_url", "supportingwebsiteurl", "websiteUrl", 200, ContactFieldKind.Url, AliasKey: "supporting_website_url"),
+            new("email", "emailaddress", "email", 100, ContactFieldKind.Email),
+            new("phone", "address1_telephone1", "phone", 50, ContactFieldKind.Text),
+            new("address_line1", "address1_line1", "addressLine1", 250, ContactFieldKind.Text),
+            new("address_line2", "address1_line2", "addressLine2", 250, ContactFieldKind.Text),
+            new("city", "address1_city", "city", 80, ContactFieldKind.Text),
+            new("state_or_province", "address1_stateorprovince", "stateOrProvince", 50, ContactFieldKind.Text),
+            new("postal_code", "address1_postalcode", "postalCode", 20, ContactFieldKind.Text),
+            new("country", "address1_country", "country", 80, ContactFieldKind.Text)
+        ];
+
         private static readonly Regex PrefixPattern = new(@"^[a-z][a-z0-9]{1,7}$", RegexOptions.CultureInvariant);
         private static readonly Regex UniqueNamePattern = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
+        private static readonly Regex EmailPattern = new(@"^[^@\s]+@[^@\s.]+(?:\.[^@\s.]+)+$", RegexOptions.CultureInvariant);
         private static readonly HashSet<string> ReservedPrefixes = new(StringComparer.OrdinalIgnoreCase)
         {
             "mscrm", "crm", "msdyn", "adx", "mspp", "msfp", "msft"
@@ -71,8 +118,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var query = new QueryExpression("publisher")
             {
-                ColumnSet = new ColumnSet("publisherid", "uniquename", "friendlyname", "description",
-                    "customizationprefix", "customizationoptionvalueprefix", "isreadonly"),
+                ColumnSet = PublisherColumns(),
                 Orders = { new OrderExpression("friendlyname", OrderType.Ascending) }
             };
 
@@ -164,6 +210,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "unique_name must start with an ASCII letter or underscore and contain only letters, digits, and underscores.");
 
             var description = payload.GetString("description");
+            var (contactValues, contactError) = ParseContactFields(payload);
+            if (contactError != null)
+                return contactError;
+
             var existingPublishers = connection.OrgService.RetrieveMultiple(new QueryExpression("publisher")
             {
                 ColumnSet = new ColumnSet("publisherid", "uniquename", "customizationprefix", "customizationoptionvalueprefix")
@@ -186,6 +236,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 optionValuePrefix = PickUnusedOptionValuePrefix(existingPublishers);
             }
 
+            var entity = new Entity("publisher")
+            {
+                ["uniquename"] = uniqueName,
+                ["friendlyname"] = displayName,
+                ["customizationprefix"] = prefix,
+                ["customizationoptionvalueprefix"] = optionValuePrefix
+            };
+            if (!string.IsNullOrWhiteSpace(description))
+                entity["description"] = description;
+            foreach (var (spec, value) in contactValues)
+            {
+                if (value != null)
+                    entity[spec.LogicalName] = value;
+            }
+
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
             {
@@ -199,21 +264,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         displayName,
                         description = string.IsNullOrWhiteSpace(description) ? null : description,
                         prefix,
-                        optionValuePrefix
+                        optionValuePrefix,
+                        websiteUrl = entity.GetAttributeValue<string>("supportingwebsiteurl"),
+                        email = entity.GetAttributeValue<string>("emailaddress"),
+                        phone = entity.GetAttributeValue<string>("address1_telephone1"),
+                        addressLine1 = entity.GetAttributeValue<string>("address1_line1"),
+                        addressLine2 = entity.GetAttributeValue<string>("address1_line2"),
+                        city = entity.GetAttributeValue<string>("address1_city"),
+                        stateOrProvince = entity.GetAttributeValue<string>("address1_stateorprovince"),
+                        postalCode = entity.GetAttributeValue<string>("address1_postalcode"),
+                        country = entity.GetAttributeValue<string>("address1_country")
                     });
             }
 
-            var entity = new Entity("publisher")
-            {
-                ["uniquename"] = uniqueName,
-                ["friendlyname"] = displayName,
-                ["customizationprefix"] = prefix,
-                ["customizationoptionvalueprefix"] = optionValuePrefix
-            };
-            if (!string.IsNullOrWhiteSpace(description))
-                entity["description"] = description;
-
             var id = DataverseMutationExecutor.Create(connection.Context, connection.OrgService, entity);
+            entity.Id = id;
+            var saved = TryReadBackPublisher(connection.OrgService, id) ?? entity;
+
             return McpToolResults.Success(
                 $"Created publisher '{displayName}' (prefix='{prefix}', id={id:D}).",
                 new
@@ -221,11 +288,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     action = "create",
                     status = "created",
                     publisherId = id,
-                    uniqueName,
-                    displayName,
-                    description = string.IsNullOrWhiteSpace(description) ? null : description,
-                    prefix,
-                    optionValuePrefix
+                    uniqueName = saved.GetAttributeValue<string>("uniquename") ?? uniqueName,
+                    displayName = saved.GetAttributeValue<string>("friendlyname") ?? displayName,
+                    description = saved.GetAttributeValue<string>("description"),
+                    prefix = saved.GetAttributeValue<string>("customizationprefix") ?? prefix,
+                    optionValuePrefix = saved.Contains("customizationoptionvalueprefix")
+                        ? saved.GetAttributeValue<int>("customizationoptionvalueprefix")
+                        : optionValuePrefix,
+                    websiteUrl = saved.GetAttributeValue<string>("supportingwebsiteurl"),
+                    email = saved.GetAttributeValue<string>("emailaddress"),
+                    phone = saved.GetAttributeValue<string>("address1_telephone1"),
+                    addressLine1 = saved.GetAttributeValue<string>("address1_line1"),
+                    addressLine2 = saved.GetAttributeValue<string>("address1_line2"),
+                    city = saved.GetAttributeValue<string>("address1_city"),
+                    stateOrProvince = saved.GetAttributeValue<string>("address1_stateorprovince"),
+                    postalCode = saved.GetAttributeValue<string>("address1_postalcode"),
+                    country = saved.GetAttributeValue<string>("address1_country"),
+                    publisher = FormatPublisher(saved)
                 });
         }
 
@@ -238,10 +317,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             if (payload.HasKey("prefix"))
                 return McpToolResults.Error("Publisher customization prefix cannot be changed via update.",
-                    "Omit payload.prefix. Only display_name, description, and option_value_prefix are mutable.");
+                    "Omit payload.prefix. Mutable fields: display_name, description, option_value_prefix, website_url, email, phone, address_line1, address_line2, city, state_or_province, postal_code, country.");
             if (payload.HasKey("unique_name") && !string.IsNullOrWhiteSpace(target))
                 return McpToolResults.Error("Publisher unique_name is immutable after creation.",
                     "Omit payload.unique_name when updating a publisher.");
+
+            var (contactValues, contactError) = ParseContactFields(payload);
+            if (contactError != null)
+                return contactError;
 
             var (publisher, error) = ResolvePublisher(connection.OrgService, selector);
             if (error != null)
@@ -287,13 +370,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 }
             }
 
+            foreach (var (spec, newValue) in contactValues)
+            {
+                var currentValue = publisher.GetAttributeValue<string>(spec.LogicalName);
+                var normalizedCurrent = string.IsNullOrEmpty(currentValue) ? null : currentValue;
+                if (!string.Equals(newValue, normalizedCurrent, StringComparison.Ordinal))
+                {
+                    update[spec.LogicalName] = newValue;
+                    changes[spec.OutputProperty] = newValue;
+                }
+            }
+
             if (changes.Count == 0)
                 return McpToolResults.Success("Publisher already matches the requested values.", new
                 {
                     action = "update",
                     status = "no_changes",
                     publisherId = publisher.Id,
-                    uniqueName = publisher.GetAttributeValue<string>("uniquename")
+                    uniqueName = publisher.GetAttributeValue<string>("uniquename"),
+                    publisher = FormatPublisher(publisher)
                 });
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
@@ -312,6 +407,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
 
             DataverseMutationExecutor.Update(connection.Context, connection.OrgService, update);
+            var saved = TryReadBackPublisher(connection.OrgService, publisher.Id) ?? MergeUpdatedPublisher(publisher, update);
+
             return McpToolResults.Success(
                 $"Updated publisher '{publisher.GetAttributeValue<string>("uniquename")}'.",
                 new
@@ -320,7 +417,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     status = "updated",
                     publisherId = publisher.Id,
                     uniqueName = publisher.GetAttributeValue<string>("uniquename"),
-                    changes
+                    changes,
+                    publisher = FormatPublisher(saved)
                 });
         }
 
@@ -530,6 +628,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             };
             if (!string.IsNullOrEmpty(description))
                 pubEntity["description"] = description;
+            foreach (var spec in ContactFields)
+            {
+                var val = McpUndoPipeline.GetString(pubEl, spec.OutputProperty);
+                if (!string.IsNullOrEmpty(val))
+                    pubEntity[spec.LogicalName] = val;
+            }
 
             var createdId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
                 connection.Context, connection.OrgService, pubEntity, backupId,
@@ -567,8 +671,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         internal static (Entity? Publisher, CallToolResult? Error) ResolvePublisher(IOrganizationService orgService, string selector)
         {
             var trimmed = selector.Trim();
-            var cols = new ColumnSet("publisherid", "uniquename", "friendlyname", "description",
-                "customizationprefix", "customizationoptionvalueprefix", "isreadonly");
+            var cols = PublisherColumns();
 
             if (Guid.TryParse(trimmed, out var guid) && guid != Guid.Empty)
             {
@@ -638,6 +741,137 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return 10000;
         }
 
+        private static ColumnSet PublisherColumns() => new(
+            "publisherid",
+            "uniquename",
+            "friendlyname",
+            "description",
+            "customizationprefix",
+            "customizationoptionvalueprefix",
+            "isreadonly",
+            "supportingwebsiteurl",
+            "emailaddress",
+            "address1_telephone1",
+            "address1_line1",
+            "address1_line2",
+            "address1_city",
+            "address1_stateorprovince",
+            "address1_postalcode",
+            "address1_country");
+
+        private static (List<(ContactFieldSpec Spec, string? Value)> Values, CallToolResult? Error) ParseContactFields(McpPayload payload)
+        {
+            var parsed = new List<(ContactFieldSpec Spec, string? Value)>();
+
+            foreach (var spec in ContactFields)
+            {
+                var hasPrimary = payload.HasKey(spec.PayloadKey);
+                var hasAlias = spec.AliasKey != null && payload.HasKey(spec.AliasKey);
+                if (!hasPrimary && !hasAlias)
+                    continue;
+
+                if (hasPrimary && hasAlias)
+                {
+                    return (parsed, McpToolResults.Error(
+                        $"Do not supply both payload.{spec.PayloadKey} and payload.{spec.AliasKey}.",
+                        $"Use payload.{spec.PayloadKey}."));
+                }
+
+                var keyUsed = hasPrimary ? spec.PayloadKey : spec.AliasKey!;
+                payload.TryGetNode(keyUsed, out var node);
+
+                if (node == null)
+                {
+                    parsed.Add((spec, null));
+                    continue;
+                }
+
+                if (node is not JsonValue jv || !jv.TryGetValue<string>(out var rawValue))
+                {
+                    return (parsed, McpToolResults.Error(
+                        $"payload.{keyUsed} must be a string or null.",
+                        $"Provide a string value (max {spec.MaxLength} characters) or null/empty string to clear."));
+                }
+
+                var trimmed = rawValue.Trim();
+                if (trimmed.Length == 0)
+                {
+                    parsed.Add((spec, null));
+                    continue;
+                }
+
+                if (trimmed.Length > spec.MaxLength)
+                {
+                    return (parsed, McpToolResults.Error(
+                        $"payload.{keyUsed} exceeds maximum length of {spec.MaxLength} characters (got {trimmed.Length}).",
+                        $"Shorten payload.{keyUsed} to at most {spec.MaxLength} characters."));
+                }
+
+                if (spec.Kind == ContactFieldKind.Url)
+                {
+                    if (!IsValidHttpUrl(trimmed))
+                    {
+                        return (parsed, McpToolResults.Error(
+                            $"Invalid payload.{keyUsed} '{trimmed}'.",
+                            $"Provide an absolute http:// or https:// URL (max {spec.MaxLength} characters), or pass null/empty string to clear."));
+                    }
+                }
+                else if (spec.Kind == ContactFieldKind.Email)
+                {
+                    if (!IsValidEmail(trimmed))
+                    {
+                        return (parsed, McpToolResults.Error(
+                            $"Invalid payload.{keyUsed} '{trimmed}'.",
+                            $"Provide a valid email address (max {spec.MaxLength} characters), or pass null/empty string to clear."));
+                    }
+                }
+
+                parsed.Add((spec, trimmed));
+            }
+
+            return (parsed, null);
+        }
+
+        private static bool IsValidHttpUrl(string value)
+        {
+            if (value.Any(char.IsWhiteSpace))
+                return false;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+                return false;
+            return (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+                   !string.IsNullOrWhiteSpace(uri.Host);
+        }
+
+        private static bool IsValidEmail(string value)
+        {
+            if (value.Any(char.IsWhiteSpace) || !EmailPattern.IsMatch(value))
+                return false;
+            return MailAddress.TryCreate(value, out var addr) &&
+                   string.Equals(addr.Address, value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static Entity? TryReadBackPublisher(IOrganizationService orgService, Guid id)
+        {
+            try
+            {
+                return orgService.Retrieve("publisher", id, PublisherColumns());
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Entity MergeUpdatedPublisher(Entity original, Entity update)
+        {
+            var merged = new Entity("publisher", original.Id);
+            foreach (var kvp in original.Attributes)
+                merged[kvp.Key] = kvp.Value;
+            foreach (var kvp in update.Attributes)
+                merged[kvp.Key] = kvp.Value;
+            return merged;
+        }
+
         private static object FormatPublisher(Entity row) => new
         {
             publisherId = row.Id,
@@ -646,7 +880,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             description = row.GetAttributeValue<string>("description"),
             prefix = row.GetAttributeValue<string>("customizationprefix"),
             optionValuePrefix = row.GetAttributeValue<int>("customizationoptionvalueprefix"),
-            isReadOnly = row.GetAttributeValue<bool>("isreadonly")
+            isReadOnly = row.GetAttributeValue<bool>("isreadonly"),
+            websiteUrl = row.GetAttributeValue<string>("supportingwebsiteurl"),
+            email = row.GetAttributeValue<string>("emailaddress"),
+            phone = row.GetAttributeValue<string>("address1_telephone1"),
+            addressLine1 = row.GetAttributeValue<string>("address1_line1"),
+            addressLine2 = row.GetAttributeValue<string>("address1_line2"),
+            city = row.GetAttributeValue<string>("address1_city"),
+            stateOrProvince = row.GetAttributeValue<string>("address1_stateorprovince"),
+            postalCode = row.GetAttributeValue<string>("address1_postalcode"),
+            country = row.GetAttributeValue<string>("address1_country")
         };
     }
 }

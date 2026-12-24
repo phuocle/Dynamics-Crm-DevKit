@@ -333,7 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["audit", "plugin_traces", "system_jobs", "solution_history", "record_access", "poa_report", "workflow_log", "health_check"]
+                    ["resource"] = ["audit", "plugin_traces", "system_jobs", "solution_history", "record_access", "poa_report", "workflow_log", "import_log", "health_check"]
                 },
                 ObjectParamName: "options",
                 ObjectProperties: new()
@@ -355,6 +355,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["operation_type"] = StrEnum("system_jobs", ["plugin", "workflow", "bulk_delete", "import", "duplicate_detection", "rollup_calculate", "rollup_calculate_single", "rollup_mass_calculate", "goal_rollup", "solution", "all"]),
                     ["name_filter"] = Str("system_jobs"),
                     ["import_job_id"] = Str("solution_history (import_log): importjob GUID"),
+                    ["import_file_id"] = Str("import_log: importfile GUID"),
+                    ["import_id"] = Str("import_log: import GUID"),
+                    ["line_number"] = Int("import_log: line number filter", minimum: 1),
+                    ["error_number"] = Int("import_log: error code filter"),
                     ["async_operation_id"] = Str("solution_history (import_log): asyncoperation GUID"),
                     ["page"] = Int("solution_history: page number", minimum: 1),
                     ["user_id"] = Str("record_access GUID"),
@@ -376,7 +380,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["table", "column", "relationship", "attribute_map", "key", "choice"],
+                    ["resource"] = ["table", "column", "relationship", "attribute_map", "key", "choice", "team_template"],
                     ["action"] =
                     [
                         "upsert", "create", "update", "enable_capabilities", "virtual_events", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate",
@@ -516,6 +520,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["entity1"] = Str("create_nn"),
                     ["entity2"] = Str("create_nn"),
                     ["intersect_entity_name"] = Str("create_nn"),
+                    ["team_template_id"] = Str("team_template GUID"),
+                    ["access_rights"] = StrArray("team_template rights"),
+                    ["default_access_rights_mask"] = Int("team_template access rights bitmask"),
                     ["attribute_name"] = Str("lookup logical name"),
                     ["cascade_preset"] = StrEnum("rel/lookup", ["Parental", "Referential", "ReferentialRestrictDelete"]),
                     ["cascade_assign"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
@@ -612,7 +619,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["action"] =
                     [
                         "list", "detail", "navigation_list", "get_roles", "set_roles", "set_order", "set_state",
-                        "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
+                        "copy", "delete", "create", "update", "rename", "undo", "set_default", "create_classic", "get_modern", "reset_modern", "apply_modern",
                         "clone", "publish", "share", "unshare", "list_shares", "share_batch", "bind_control", "update_control",
                         "unbind_control", "update_navigation", "add_components", "remove_components",
                         "get_settings", "set_setting", "set_settings", "reset_setting", "validate", "add_entity", "remove_entity",
@@ -795,6 +802,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["navbar_background_color"] = Str("Classic")
                     }),
                     ["app_unique_name"] = Str("theme"),
+                    ["logo_id"] = Str("theme: logo webresource GUID"),
                     ["logo_webresource"] = Str("theme"),
                     ["logo_tooltip"] = Str("theme"),
                     ["criteria"] = StrEnum("offline_profile", ["related_only", "all_records", "other", "custom_filter"], "all_records"),
@@ -1047,13 +1055,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["record", "bulk", "file", "deleted", "duplicates", "demo"],
+                    ["resource"] = ["record", "connection", "import", "bulk", "file", "deleted", "duplicates", "demo"],
                     ["action"] =
                     [
                         "create", "read", "read_by_key", "update", "delete", "associate", "disassociate", "add_to_solution",
                         "remove_from_solution", "list_solutions", "add_solution_component", "share", "set_share", "unshare",
                         "set_state", "assign", "merge", "qualify_lead", "win_opportunity", "close_incident", "send_email",
-                        "calculate_rollup", "remove_from_access_team", "remove_from_queue", "upsert", "update_only", "delete_job",
+                        "calculate_rollup", "add_to_queue", "pick_from_queue", "pick", "release_to_queue", "release",
+                        "route_to_queue", "route", "add_to_access_team", "remove_from_access_team", "remove_from_queue",
+                        "list_maps", "detail_map", "create_map", "update_map", "delete_map", "replace_mappings",
+                        "validate", "submit", "list_dataflows", "detail_dataflow",
+                        "upsert", "update_only", "delete_job",
                         "async_delete", "delete_job_status", "count", "schedule_delete", "list_schedules", "cancel_schedule",
                         "transaction", "info", "upload", "download", "list", "detail",
                         "undo", "status", "turn", "set_retention", "empty", "retrieve", "bulk_detect", "results", "generate"
@@ -1168,6 +1180,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["count"] = Int("demo: 1-500", 10),
                     ["fields"] = Str("demo: CSV logical names"),
                     ["seed"] = Int("demo"),
+                    ["destination_queue_id"] = Str("add_to_queue/route_to_queue: queue GUID"),
+                    ["source_queue_id"] = Str("add_to_queue: optional source queue GUID"),
+                    ["queue_item_id"] = Str("pick/release/route: queueitem GUID"),
+                    ["worker_id"] = Str("pick_from_queue: systemuser/team GUID"),
+                    ["remove_queue_item"] = Bool("pick_from_queue: remove item after pick", false),
+                    ["endpoint_id"] = Str("route_to_queue: destination queue/user/team GUID"),
+                    ["connection_id"] = Str("connection GUID"),
+                    ["record1_entity"] = Str("connection record1 table"),
+                    ["record1_id"] = Str("connection record1 GUID"),
+                    ["record1_role_id"] = Str("connection record1 role GUID"),
+                    ["record2_entity"] = Str("connection record2 table"),
+                    ["record2_id"] = Str("connection record2 GUID"),
+                    ["record2_role_id"] = Str("connection record2 role GUID"),
+                    ["effective_start"] = Str("connection start ISO 8601"),
+                    ["effective_end"] = Str("connection end ISO 8601"),
+                    ["import_map_id"] = Str("import: importmap GUID"),
+                    ["import_id"] = Str("import: import GUID"),
+                    ["import_file_id"] = Str("import: importfile GUID"),
+                    ["dataflow_id"] = Str("import: msdyn_dataflow GUID"),
+                    ["mappings"] = ArrayOf("import: columnmapping specs", ObjectWith(null, new JsonObject { ["source_attribute_name"] = Str(), ["target_attribute_name"] = Str() }), acceptString: true),
+                    ["csv_content"] = Str("import: inline CSV text"),
+                    ["target_entity_name"] = Str("import: target table logical name"),
                     ["field_overrides"] = ArrayOf("demo by column",
                         ObjectWith("Demo field override.", new JsonObject
                         {
@@ -1181,7 +1215,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: ["resource"],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["role", "user", "business_unit", "retention_policy", "field_security", "masking_rule", "env_var", "env_setting", "currency", "service_endpoint", "sharepoint_site", "document_location", "user_setting", "publisher", "solution", "connection_ref", "audit", "diagnostics", "team", "search_index", "publish"],
+                    ["resource"] = ["role", "user", "business_unit", "retention_policy", "field_security", "masking_rule", "env_var", "env_setting", "currency", "service_endpoint", "sharepoint_site", "document_location", "user_setting", "publisher", "solution", "connection_ref", "connection_role", "audit", "diagnostics", "team", "queue", "hierarchy", "search_index", "publish"],
                     ["action"] =
                     [
                         "list", "detail", "create", "update", "set_permissions", "assign", "unassign", "user",
@@ -1198,7 +1232,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "remove_permissions", "effective_permissions", "export_batch", "validate_batch",
                         "set_org", "set_table", "set_column", "set_retention", "list_partitions", "delete_record_history", "purge_logs",
                         "cleanup", "cancel_job", "pause_job", "resume_job", "retry_job", "list_schedules", "create_schedule", "cancel_schedule",
-                        "list_members", "add_members", "remove_members", "set_find_columns", "publish"
+                        "list_members", "add_members", "remove_members", "add_member", "remove_member", "associate_roles", "disassociate_roles",
+                        "list_positions", "detail_position", "create_position", "update_position", "delete_position", "assign_position", "inspect_model", "configure_model",
+                        "set_find_columns", "publish"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -1427,6 +1463,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["option_value"] = Int(),
                     ["labels"] = TypedValue("LCID label map"),
                     ["lcids"] = ArrayOf(null, Int()),
+                    ["queue_id"] = Str(),
+                    ["queue_view_type"] = Int(),
+                    ["email_address"] = Str(),
+                    ["principal_id"] = Str(),
+                    ["principal_type"] = Str(),
+                    ["category"] = Int(),
+                    ["object_types"] = StrArray(),
+                    ["associated_role_id"] = Str(),
+                    ["associated_role_ids"] = StrArray(),
+                    ["phone"] = Str(),
+                    ["address_line1"] = Str(),
+                    ["address_line2"] = Str(),
+                    ["city"] = Str(),
+                    ["state_or_province"] = Str(),
+                    ["postal_code"] = Str(),
+                    ["country"] = Str(),
+                    ["position_id"] = Str(),
+                    ["parent_position_id"] = Str(),
+                    ["model"] = Str(),
+                    ["use_position_hierarchy"] = Bool(),
+                    ["max_depth"] = Int(),
                 })
         };
 

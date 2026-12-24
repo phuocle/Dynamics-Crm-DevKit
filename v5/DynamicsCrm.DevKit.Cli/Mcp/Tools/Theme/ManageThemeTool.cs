@@ -23,7 +23,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
         private const int WebResourceComponentType = 61;
         private static readonly Regex HexColorRegex = new(@"^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
 
-        private static readonly (string PayloadKey, string AttributeName)[] ClassicColorFields =
+        internal static readonly (string PayloadKey, string AttributeName)[] ClassicColorFields =
         [
             ("navbar_background_color", "navbarbackgroundcolor"),
             ("navbar_shelf_color", "navbarshelfcolor"),
@@ -75,6 +75,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 {
                     "list" => HandleList(orgService, name),
                     "detail" => HandleDetail(orgService, id, name),
+                    "create_classic" => ThemeExtendedOperations.HandleCreateClassic(connection, id, name, payload),
+                    "get_modern" => ThemeExtendedOperations.HandleGetModern(connection, id, name, payload),
+                    "reset_modern" => await ThemeExtendedOperations.HandleResetModernAsync(connection, id, name, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "apply_modern" => HandleApplyModern(connection, solutionName, payload),
                     "clone" => HandleClone(connection, id, name, payload),
                     "update" => HandleUpdate(connection, id, name, payload),
@@ -82,7 +85,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                     "delete" => await HandleDeleteAsync(connection, id, name, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(connection, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Invalid theme action '{action}'.",
-                        "Valid actions: list, detail, apply_modern, clone, update, publish, delete, undo.")
+                        "Valid actions: list, detail, create_classic, get_modern, reset_modern, apply_modern, clone, update, publish, delete, undo.")
                 };
             }
             catch (InvalidOperationException ex)
@@ -690,7 +693,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 });
         }
 
-        private static Entity? ResolveTheme(IOrganizationService orgService, string? id, string? name, bool fullColumns)
+        internal static Entity? ResolveTheme(IOrganizationService orgService, string? id, string? name, bool fullColumns)
         {
             if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(name))
                 return null;
@@ -714,14 +717,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
         }
 
-        private static Entity? ResolveDefaultTheme(IOrganizationService orgService)
+        internal static Entity? ResolveDefaultTheme(IOrganizationService orgService)
         {
             var q = new QueryExpression("theme") { ColumnSet = new ColumnSet(true), TopCount = 1 };
             q.Criteria.AddCondition("isdefaulttheme", ConditionOperator.Equal, true);
             return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
         }
 
-        private static Dictionary<string, string> ReadColorMap(McpPayload payload, out string? error)
+        internal static Dictionary<string, string> ReadColorMap(McpPayload payload, out string? error)
         {
             error = null;
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -754,7 +757,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             return map;
         }
 
-        private static void ValidateHex(string value, string field)
+        internal static void ValidateHex(string value, string field)
         {
             if (!HexColorRegex.IsMatch(value))
                 throw new InvalidOperationException($"payload.{field} '{value}' must be a 6-digit HEX color like '#12783F'.");
@@ -796,7 +799,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             return (def, null);
         }
 
-        private static (Entity? AppModule, CallToolResult? Error) ResolveAppModule(
+        internal static (Entity? AppModule, CallToolResult? Error) ResolveAppModule(
             IOrganizationService orgService,
             string appUniqueName)
         {

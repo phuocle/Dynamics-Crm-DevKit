@@ -459,7 +459,8 @@ Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-
 
 ## `publisher` — Publisher
 
-Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, or `'delete'`.
+Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'delete'`, or `'undo'`. Supports optional website (`website_url`) and contact fields (`email`, `phone`, `address_line1`, `address_line2`, `city`, `state_or_province`, `postal_code`, `country`); omitted keys remain untouched, while `null`/`""` clears explicitly without altering `prefix`.
+For hierarchy security (distinct from table metadata hierarchy), use `resource='hierarchy'` with `list_positions`, `detail_position`, `create_position`, `update_position` (blocks cycles), `delete_position` (blocks when users/child positions exist), `assign_position` (never alters manager), `inspect_model`, and `configure_model` (preserves `max_depth` when omitted, previews org-wide impact).
 
 ```json
 {"resource":"publisher","action":"create",
