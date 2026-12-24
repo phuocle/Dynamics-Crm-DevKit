@@ -615,9 +615,16 @@ public sealed class McpInputSchemaEnricherTests
 
         var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "standard", "virtual", "elastic", "activity" }, GetStringArray(metaOpts["table_type"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
+        Assert.AreEqual("string", metaOpts["attribute_name"]!["type"]!.GetValue<string>());
         CollectionAssert.AreEquivalent(new[] { "for_delete", "dependent", "required" }, GetStringArray(metaOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "contains", "prefix", "exact" }, GetStringArray(metaOpts["name_match"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "solution", "table", "env_vars", "roles" }, GetStringArray(metaOpts["scope"]!.AsObject(), "enum"));
+
+        var queryProps = ParseSchema(tools["query_data"])["properties"]!.AsObject();
+        var ctType = queryProps["continuation_token"]!["type"]!;
+        Assert.IsTrue(ctType is JsonValue v && v.GetValue<string>() == "string" ||
+                      ctType is JsonArray arr && arr.Any(x => x!.GetValue<string>() == "string"));
 
         var autoOpts = ParseSchema(tools["inspect_automation"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "sync", "async", "background", "realtime" }, GetStringArray(autoOpts["mode"]!.AsObject(), "enum"));

@@ -31,6 +31,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "display_name", "type", "default_value", "value", "description",
             "is_required", "hint", "learn_more_url", "input_control_config",
+            "secret_store", "connection_reference", "parameter_key",
+            "variables", "file_path", "output_path",
             "max_records", "backup_path"
         ];
 
@@ -57,7 +59,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "include_managed", "max_records", "output_path", "target_version",
             "file_path", "overwrite_unmanaged_customizations", "publish_workflows", "holding_solution", "async", "backup_path"
         ];
-        private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "max_records", "backup_path"];
+        private static readonly string[] ConnectionRefKeys = ["unbound_only", "connection_id", "connector_id", "logical_name", "display_name", "description", "max_records", "backup_path"];
         private static readonly string[] UserSettingReadKeys = ["user_id"];
         private static readonly string[] UserSettingCopyKeys = ["source_user", "groups", "setting_names"];
         private static readonly string[] UserSettingCompareKeys = [.. UserSettingCopyKeys, "only_differences"];
@@ -67,8 +69,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] EnvSettingListDefinitionsKeys = ["filter", "max_records"];
         private static readonly string[] EnvSettingUndoKeys = ["backup_path"];
         private static readonly string[] FieldSecurityProfileKeys = ["name", "description"];
+        private static readonly string[] FieldSecurityCopyKeys = ["name", "description", "include_members"];
         private static readonly string[] FieldSecurityPermissionKeys = ["permissions"];
-        private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id"];
+        private static readonly string[] FieldSecurityMembershipKeys = ["user_id", "team_id", "user_ids", "team_ids"];
+        private static readonly string[] FieldSecurityEffectiveKeys = ["user_id"];
         private static readonly string[] FieldSecurityUndoKeys = ["backup_path"];
         private static readonly string[] MaskingRuleKeys =
         [
@@ -78,7 +82,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         ];
         private static readonly string[] AuditKeys = ["is_audit_enabled", "is_user_access_audit_enabled", "columns", "custom_only", "publish", "record_id", "older_than_days", "before_date", "mode", "preview", "job_name"];
         private static readonly string[] DiagnosticsKeys = ["target_type", "older_than_days", "status_filter", "preview", "job_name"];
-        private static readonly string[] TeamKeys = ["team_id", "user_id", "user_ids"];
+        private static readonly string[] TeamKeys =
+        [
+            "team_id", "user_id", "user_ids", "name", "description", "business_unit_id", "administrator_id",
+            "team_type", "aad_object_id", "membership_type", "name_filter", "max_records"
+        ];
         private static readonly string[] SearchIndexKeys = ["enabled", "columns", "add_columns", "remove_columns", "custom_only", "publish"];
 
         [McpServerTool(
@@ -92,17 +100,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Dataverse security, env vars/settings, user settings, solutions, audit, search index and publishing.\n" +
             "- role: list | detail | user | effective_privileges | compare | assign | unassign | create | update | delete | copy | undo\n" +
-            "- field_security: list (default) | detail | create | update | set_permissions | assign | unassign | delete | undo\n" +
+            "- field_security: list (default) | detail | create | update | copy | set_permissions | remove_permissions | assign | unassign | effective_permissions | delete | undo\n" +
             "- masking_rule: list (default) | detail | create | update | delete | test | bind | unbind | list_bindings | undo\n" +
-            "- env_var: list | detail | create | update | delete | clear | undo\n" +
+            "- env_var: list | detail | create | update | delete | clear | undo | export_batch | validate_batch | apply_batch\n" +
             "- env_setting: list (default) | detail | set | list_definitions | undo\n" +
             "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
             "- publisher: list (default) | detail | create | update | delete | undo\n" +
-            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | delete | undo | remove_active_layer\n" +
-            "- connection_ref: list (default) | detail | bind | delete | undo\n" +
+            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
+            "- connection_ref: list (default) | detail | create | update | bind | unbind | delete | undo\n" +
             "- audit: status (default) | set_org | set_table | set_column | delete_record_history | purge_logs\n" +
             "- diagnostics: cleanup (preview by default)\n" +
-            "- team: remove_members\n" +
+            "- team: list | detail | list_members | create | update | delete | add_members | remove_members\n" +
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -150,8 +158,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "field_security" => normalizedAction switch
                 {
                     "create" or "update" => FieldSecurityProfileKeys,
-                    "set_permissions" => FieldSecurityPermissionKeys,
+                    "copy" => FieldSecurityCopyKeys,
+                    "set_permissions" or "remove_permissions" => FieldSecurityPermissionKeys,
                     "assign" or "unassign" => FieldSecurityMembershipKeys,
+                    "effective_permissions" => FieldSecurityEffectiveKeys,
                     "undo" => FieldSecurityUndoKeys,
                     _ => Array.Empty<string>()
                 },
@@ -216,12 +226,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "field_security")
             {
                 var readAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
-                if (readAction is not ("list" or "detail" or "create" or "update" or "set_permissions" or "assign" or "unassign" or "delete" or "undo"))
-                    return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'set_permissions', 'assign', 'unassign', 'delete', and 'undo'."));
+                if (readAction is not ("list" or "detail" or "create" or "update" or "copy" or "set_permissions" or "remove_permissions" or "assign" or "unassign" or "effective_permissions" or "delete" or "undo"))
+                    return Task.FromResult(Error("field_security supports 'list', 'detail', 'create', 'update', 'copy', 'set_permissions', 'remove_permissions', 'assign', 'unassign', 'effective_permissions', 'delete', and 'undo'."));
                 if (!string.IsNullOrWhiteSpace(entity_name))
                     return Task.FromResult(Error("Field security operations do not accept entity_name."));
-                if (!string.IsNullOrWhiteSpace(solution_name) && readAction != "create")
-                    return Task.FromResult(Error("solution_name is only supported for field_security create."));
+                if (!string.IsNullOrWhiteSpace(solution_name) && readAction is not ("create" or "copy"))
+                    return Task.FromResult(Error("solution_name is only supported for field_security create or copy."));
                 if (readAction == "undo")
                 {
                     return McpToolInvocation.InvokeAsync(connections, env, conn =>
@@ -229,9 +239,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                             cancellationToken), cancellationToken);
                 }
+                if (readAction == "effective_permissions")
+                {
+                    var rawUserId = p.GetNullableString("user_id") ?? target;
+                    if (!Guid.TryParse(rawUserId?.Trim(), out var effectiveUserId) || effectiveUserId == Guid.Empty)
+                        return Task.FromResult(Error("target or payload.user_id must be a non-empty systemuser GUID for effective_permissions."));
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                        FieldSecurityInspection.ReadEffectivePermissions(conn, effectiveUserId, cancellationToken)), cancellationToken);
+                }
                 var profileId = Guid.Empty;
-                if (readAction is "detail" or "update" or "set_permissions" or "assign" or "unassign" or "delete" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
-                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail, update, set_permissions, assign, unassign, or delete."));
+                if (readAction is "detail" or "update" or "copy" or "set_permissions" or "remove_permissions" or "assign" or "unassign" or "delete" && (!Guid.TryParse(target?.Trim(), out profileId) || profileId == Guid.Empty))
+                    return Task.FromResult(Error("target must be a non-empty Field Security Profile GUID for detail, update, copy, set_permissions, remove_permissions, assign, unassign, or delete."));
                 if (readAction is "list" or "create" && !string.IsNullOrWhiteSpace(target))
                     return Task.FromResult(Error("Omit target for field_security list or create."));
                 if (readAction == "delete")
@@ -242,8 +260,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             async () => WorkspaceResolver != null ? await WorkspaceResolver(cancellationToken).ConfigureAwait(false) : await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false),
                             cancellationToken), cancellationToken);
                 }
+                if (readAction == "copy")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                        FieldSecurityMutation.Copy(conn, profileId, p.GetNullableString("name"), p.GetNullableString("description"),
+                            p.GetBool("include_members", false), solution_name, cancellationToken)), cancellationToken);
+                }
+                if (readAction == "remove_permissions")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                        FieldSecurityMutation.RemovePermissions(conn, profileId, payload, cancellationToken)), cancellationToken);
+                }
                 if (readAction is "assign" or "unassign")
                 {
+                    if (p.HasKey("user_ids") || p.HasKey("team_ids"))
+                    {
+                        if (p.HasKey("user_id") || p.HasKey("team_id"))
+                            return Task.FromResult(Error("Do not combine single user_id/team_id with batch user_ids/team_ids."));
+                        return McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                            FieldSecurityMembership.SetBatch(conn, profileId, p.GetStringArray("user_ids"), p.GetStringArray("team_ids"),
+                                readAction == "assign", false, cancellationToken)), cancellationToken);
+                    }
                     if (p.HasKey("user_id") == p.HasKey("team_id"))
                         return Task.FromResult(Error("Provide exactly one of payload.user_id or payload.team_id."));
                     var key = p.HasKey("user_id") ? "user_id" : "team_id";
@@ -433,6 +470,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         case "env_var":
                         {
+                            if (normalizedAction == "export_batch")
+                                return await EnvironmentVariableBatchOperations.ExportBatchAsync(conn, solution_name, p, cancellationToken).ConfigureAwait(false);
+                            if (normalizedAction is "validate_batch" or "apply_batch")
+                                return await EnvironmentVariableBatchOperations.ValidateOrApplyBatchAsync(conn, normalizedAction, solution_name, p, cancellationToken).ConfigureAwait(false);
+
                             var varName = target ?? "";
                             var envVarWorker = new ManageEnvironmentVariableTool(conn.OrgService, conn.Options, conn.Context)
                             {
@@ -490,7 +532,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var hasHint = p.HasKey("hint");
             var hasLearnMoreUrl = p.HasKey("learn_more_url");
             var hasInputControlConfig = p.HasKey("input_control_config");
-            if (!hasIsRequired && !hasHint && !hasLearnMoreUrl && !hasInputControlConfig)
+            var hasSecretStore = p.HasKey("secret_store");
+            var hasConnectionReference = p.HasKey("connection_reference");
+            var hasParameterKey = p.HasKey("parameter_key");
+            if (!hasIsRequired && !hasHint && !hasLearnMoreUrl && !hasInputControlConfig &&
+                !hasSecretStore && !hasConnectionReference && !hasParameterKey)
                 return null;
 
             bool? isRequired = null;
@@ -500,6 +546,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (!isRequired.HasValue)
                 {
                     error = Error("payload.is_required must be a boolean (true or false).");
+                    return null;
+                }
+            }
+
+            int? secretStore = null;
+            if (hasSecretStore)
+            {
+                var rawStore = p.GetNullableString("secret_store")?.Trim()?.ToLowerInvariant();
+                if (rawStore is "0" or "azure_key_vault")
+                    secretStore = 0;
+                else
+                {
+                    error = Error($"Invalid payload.secret_store '{rawStore}'.", "Valid value: 'azure_key_vault' (0).");
                     return null;
                 }
             }
@@ -527,7 +586,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 HasLearnMoreUrl = hasLearnMoreUrl,
                 LearnMoreUrl = p.GetNullableString("learn_more_url"),
                 HasInputControlConfig = hasInputControlConfig,
-                InputControlConfig = inputControlConfig
+                InputControlConfig = inputControlConfig,
+                HasSecretStore = hasSecretStore,
+                SecretStore = secretStore,
+                HasConnectionReference = hasConnectionReference,
+                ConnectionReference = p.GetNullableString("connection_reference"),
+                HasParameterKey = hasParameterKey,
+                ParameterKey = p.GetNullableString("parameter_key")
             };
         }
     }

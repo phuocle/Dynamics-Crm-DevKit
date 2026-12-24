@@ -141,6 +141,106 @@ public sealed class RecordSharingTests
         Assert.HasCount(0, probe.Changes);
     }
 
+    // ──────────────────────────────────────────────
+    // DEVKIT-SHARING-001 — set_share / replace mode
+    // ──────────────────────────────────────────────
+
+    [TestMethod]
+    public void SetShare_NarrowsDirectRightsViaModifyAccess_PreservingTeamEffectiveAccess()
+    {
+        using var probe = new SharingProbe("systemuser")
+        {
+            ExistingShares = [Share("systemuser", AccessRights.ReadAccess | AccessRights.WriteAccess)],
+            // Simulates team membership still granting WriteAccess after direct share is narrowed to Read
+            EffectiveRights = AccessRights.ReadAccess | AccessRights.WriteAccess
+        };
+
+        var result = probe.Apply("set_share", ["Read"]);
+
+        AssertStatus(result, "updated");
+        var json = result.StructuredContent!.Value;
+        Assert.AreEqual("replace", json.GetProperty("mode").GetString());
+        Assert.AreEqual("ReadAccess, WriteAccess", json.GetProperty("previousAccessRights").GetString());
+        Assert.AreEqual("ReadAccess", json.GetProperty("directAccessRights").GetString());
+        Assert.AreEqual("ReadAccess, WriteAccess", json.GetProperty("effectiveAccessRights").GetString());
+        StringAssert.Contains(json.GetProperty("effectiveAccessNote").GetString(), "team");
+
+        var modify = (ModifyAccessRequest)probe.Changes.Single();
+        Assert.AreEqual(AccessRights.ReadAccess, modify.PrincipalAccess.AccessMask);
+        Assert.AreEqual(PrincipalId, modify.PrincipalAccess.Principal.Id);
+    }
+
+    [TestMethod]
+    public void Share_WithReplaceTrue_NarrowsExistingDirectGrant()
+    {
+        using var probe = new SharingProbe("systemuser")
+        {
+            ExistingShares = [Share("systemuser", AccessRights.ReadAccess | AccessRights.WriteAccess)],
+            EffectiveRights = AccessRights.ReadAccess
+        };
+
+        var result = probe.Apply("share", ["Read"], replace: true);
+
+        AssertStatus(result, "updated");
+        var modify = (ModifyAccessRequest)probe.Changes.Single();
+        Assert.AreEqual(AccessRights.ReadAccess, modify.PrincipalAccess.AccessMask);
+    }
+
+    [TestMethod]
+    public void SetShare_GrantNew_UsesGrantAccessRequest()
+    {
+        using var probe = new SharingProbe("team") { ExistingShares = [], EffectiveRights = AccessRights.ReadAccess };
+        var result = probe.Apply("set_share", ["Read"]);
+
+        AssertStatus(result, "updated");
+        var grant = (GrantAccessRequest)probe.Changes.Single();
+        Assert.AreEqual(AccessRights.ReadAccess, grant.PrincipalAccess.AccessMask);
+    }
+
+    [TestMethod]
+    [DataRow(new string[0])]
+    [DataRow(new[] { "None" })]
+    public void SetShare_EmptyOrNone_RevokesDirectAccess(string[] rights)
+    {
+        using var probe = new SharingProbe("systemuser")
+        {
+            ExistingShares = [Share("systemuser", AccessRights.ReadAccess)],
+            EffectiveRights = AccessRights.None
+        };
+
+        var result = probe.Apply("set_share", rights);
+
+        AssertStatus(result, "unshared");
+        Assert.IsInstanceOfType<RevokeAccessRequest>(probe.Changes.Single());
+    }
+
+    [TestMethod]
+    public void SetShare_RepeatAndDryRunAndValidation()
+    {
+        using var probe = new SharingProbe("systemuser")
+        {
+            ExistingShares = [Share("systemuser", AccessRights.ReadAccess)],
+            EffectiveRights = AccessRights.ReadAccess
+        };
+
+        // Repeat with identical rights -> no_changes, 0 writes
+        AssertStatus(probe.Apply("set_share", ["Read"]), "no_changes");
+        Assert.HasCount(0, probe.Changes);
+
+        // Dry-run narrowing -> not_executed, 0 writes
+        probe.ExistingShares = [Share("systemuser", AccessRights.ReadAccess | AccessRights.WriteAccess)];
+        AssertStatus(probe.Apply("set_share", ["Read"], dryRun: true), "not_executed");
+        Assert.HasCount(0, probe.Changes);
+
+        // Blocked writes -> error, 0 writes
+        Assert.IsTrue(probe.Apply("set_share", ["Read"], blockWrites: true).IsError == true);
+        Assert.HasCount(0, probe.Changes);
+
+        // Missing access_rights or mixing None + Read rejected
+        AssertError(probe.Apply("set_share", null), "access_rights is required");
+        AssertError(probe.Apply("set_share", ["None", "Read"]), "Cannot combine 'None'");
+    }
+
     private static PrincipalAccess Share(string principalType, AccessRights rights) =>
         new() { Principal = new EntityReference(principalType, PrincipalId), AccessMask = rights };
 
@@ -170,6 +270,7 @@ public sealed class RecordSharingTests
         internal bool RecipientExists { get; set; } = true;
         internal OwnershipTypes Ownership { get; set; } = OwnershipTypes.UserOwned;
         internal EntityReference Owner { get; set; } = new("systemuser", Guid.NewGuid());
+        internal AccessRights? EffectiveRights { get; set; }
 
         internal SharingProbe(string principalType)
         {
@@ -211,6 +312,11 @@ public sealed class RecordSharingTests
                         if (FailShareRead)
                             throw new InvalidOperationException("sharing read failed");
                         return new RetrieveSharedPrincipalsAndAccessResponse { Results = { ["PrincipalAccesses"] = ExistingShares } };
+                    case RetrievePrincipalAccessRequest:
+                        return new RetrievePrincipalAccessResponse
+                        {
+                            Results = { ["AccessRights"] = EffectiveRights ?? AccessRights.None }
+                        };
                     default:
                         Changes.Add(request);
                         return new OrganizationResponse();
@@ -218,10 +324,10 @@ public sealed class RecordSharingTests
             };
         }
 
-        internal CallToolResult Apply(string action, string[]? rights = null, bool dryRun = false, bool blockWrites = false) =>
+        internal CallToolResult Apply(string action, string[]? rights = null, bool dryRun = false, bool blockWrites = false, bool replace = false) =>
             RecordSharing.Apply(_fake.Client, new McpDryRunOptions { DryRun = dryRun }, new McpExecutionContext(dryRun || blockWrites),
                 action, "account", RecordId.ToString(), _principalType == "systemuser" ? PrincipalId.ToString() : null,
-                _principalType == "team" ? PrincipalId.ToString() : null, rights);
+                _principalType == "team" ? PrincipalId.ToString() : null, rights, replace);
 
         public void Dispose() => _fake.Dispose();
     }

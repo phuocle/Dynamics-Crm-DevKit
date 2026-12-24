@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
+using FakeItEasy;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using System;
@@ -185,5 +186,132 @@ public sealed class ConnectionReferenceOperationsBoostTests
         Assert.IsFalse(withSol.IsError == true, Text(withSol));
         Assert.AreEqual("undone", Status(withSol));
         Assert.AreEqual("dks_new", s.Created.Single()["connectionreferencedisplayname"]);
+    }
+
+    // ──────────────────────────────────────────────
+    // DEVKIT-CONNECTIONS-001 — create, update, unbind, connector mismatch
+    // ──────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task Create_Update_BindMismatch_And_Unbind_Flow()
+    {
+        using var s = Seed();
+
+        // Validation errors on create
+        Assert.IsTrue((await Run(s, "create", null)).IsError == true);
+        Assert.IsTrue((await Run(s, "create", "dks_fresh")).IsError == true); // missing connector_id
+        StringAssert.Contains(Text(await Run(s, "create", "dks_bound", new JsonObject { ["connector_id"] = "/apis/shared_dv" })), "already exists");
+
+        // Dry-run create -> 0 creates
+        var dryCreate = await Run(s, "create", "dks_fresh", new JsonObject { ["connector_id"] = "/apis/shared_dv", ["display_name"] = "Fresh Ref" }, dryRun: true);
+        Assert.AreEqual("not_executed", Status(dryCreate));
+        Assert.AreEqual(0, s.Created.Count);
+
+        // Actual create with solution
+        var created = await Run(s, "create", "dks_fresh", new JsonObject { ["connector_id"] = "/apis/shared_dv", ["display_name"] = "Fresh Ref", ["description"] = "New ref" }, solution: "CrSol");
+        Assert.IsFalse(created.IsError == true, Text(created));
+        Assert.AreEqual("created", Status(created));
+        Assert.AreEqual(1, s.Created.Count);
+
+        // Connector mismatch on bind rejected before writing
+        var mismatch = await Run(s, "bind", "dks_bound", new JsonObject { ["connection_id"] = "conn-2", ["connector_id"] = "/apis/shared_other" });
+        Assert.IsTrue(mismatch.IsError == true);
+        StringAssert.Contains(Text(mismatch), "Connector mismatch");
+        Assert.AreEqual(0, s.Updated.Count);
+
+        // Update immutable logical_name rejected
+        var immut = await Run(s, "update", "dks_bound", new JsonObject { ["logical_name"] = "dks_renamed" });
+        Assert.IsTrue(immut.IsError == true);
+        StringAssert.Contains(Text(immut), "immutable");
+
+        // Update display_name & description
+        var upd = await Run(s, "update", "dks_bound", new JsonObject { ["display_name"] = "Bound Updated", ["description"] = "Updated desc" });
+        Assert.IsFalse(upd.IsError == true, Text(upd));
+        Assert.AreEqual("updated", Status(upd));
+        Assert.AreEqual("Bound Updated", s.Updated.Last()["connectionreferencedisplayname"]);
+
+        // Unbind dry-run -> 0 updates
+        var prevUpdates = s.Updated.Count;
+        var unbindDry = await Run(s, "unbind", "dks_bound", dryRun: true);
+        Assert.AreEqual("not_executed", Status(unbindDry));
+        Assert.AreEqual(prevUpdates, s.Updated.Count);
+
+        // Unbind declined -> 0 updates
+        var unbindDeclined = await Run(s, "unbind", "dks_bound", ask: Accept(("confirmUnbindConnectionReference", false)), bypass: false);
+        Assert.AreEqual("confirmation_declined", Status(unbindDeclined));
+        Assert.AreEqual(prevUpdates, s.Updated.Count);
+
+        // Unbind actual -> clears connectionid, keeps reference (0 deletes)
+        var unbound = await Run(s, "unbind", "dks_bound");
+        Assert.IsFalse(unbound.IsError == true, Text(unbound));
+        Assert.AreEqual("updated", Status(unbound));
+        Assert.IsNull(s.Updated.Last()["connectionid"]);
+        Assert.AreEqual(0, s.Deleted.Count);
+
+        // Unbind twice -> already unbound (no_changes)
+        var alreadyUnbound = await Run(s, "unbind", "dks_unbound");
+        Assert.AreEqual("no_changes", Status(alreadyUnbound));
+
+        // Managed reference blocks metadata update (display_name / connector_id) with 0 updates
+        var beforeManaged = s.Updated.Count;
+        var managedUpd = await Run(s, "update", "dks_managed", new JsonObject { ["display_name"] = "Hacked" });
+        Assert.IsTrue(managedUpd.IsError == true);
+        StringAssert.Contains(Text(managedUpd), "managed");
+        Assert.AreEqual(beforeManaged, s.Updated.Count);
+    }
+
+    [TestMethod]
+    public async Task Unbind_BlockedWhenConnectionIdMetadataIsNotUpdatableOrRequired()
+    {
+        using var fake = new DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.FakeSdkClient();
+        var connInfo = FakeItEasy.A.Fake<DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionInfo>();
+        FakeItEasy.A.CallTo(() => connInfo.ConnectedOrgUri).Returns(new Uri("https://test.crm.dynamics.com"));
+        var bundle = new DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle("mcp-dev", fake.Client, false, null, fake.Client, fake.Client, connInfo, null, null, bypassElicitation: true);
+        var updates = 0;
+        fake.OnUpdate = _ => updates++;
+        fake.OnRetrieveMultiple = _ => new EntityCollection([new Entity("connectionreference", _boundId)
+        {
+            ["connectionreferencelogicalname"] = "dks_bound",
+            ["connectionreferencedisplayname"] = "Bound",
+            ["connectorid"] = "/apis/shared_dv",
+            ["connectionid"] = "conn-1",
+            ["ismanaged"] = false
+        }]);
+
+        fake.OnExecute = req =>
+        {
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveAttributeRequest)
+            {
+                var meta = new Microsoft.Xrm.Sdk.Metadata.StringAttributeMetadata { LogicalName = "connectionid" };
+                typeof(Microsoft.Xrm.Sdk.Metadata.AttributeMetadata).GetProperty("IsValidForUpdate")!.SetValue(meta, false);
+                return new Microsoft.Xrm.Sdk.Messages.RetrieveAttributeResponse { Results = { ["AttributeMetadata"] = meta } };
+            }
+            return new OrganizationResponse();
+        };
+
+        var blockedNotUpdatable = await ConnectionReferenceOperations.RunAsync(bundle, "unbind", "dks_bound", null, P(null), null, null, CancellationToken.None);
+        Assert.IsTrue(blockedNotUpdatable.IsError == true);
+        StringAssert.Contains(Text(blockedNotUpdatable), "IsValidForUpdate=false");
+        Assert.AreEqual(0, updates);
+
+        fake.OnExecute = req =>
+        {
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveAttributeRequest)
+            {
+                var meta = new Microsoft.Xrm.Sdk.Metadata.StringAttributeMetadata
+                {
+                    LogicalName = "connectionid",
+                    RequiredLevel = new Microsoft.Xrm.Sdk.Metadata.AttributeRequiredLevelManagedProperty(Microsoft.Xrm.Sdk.Metadata.AttributeRequiredLevel.ApplicationRequired)
+                };
+                typeof(Microsoft.Xrm.Sdk.Metadata.AttributeMetadata).GetProperty("IsValidForUpdate")!.SetValue(meta, true);
+                return new Microsoft.Xrm.Sdk.Messages.RetrieveAttributeResponse { Results = { ["AttributeMetadata"] = meta } };
+            }
+            return new OrganizationResponse();
+        };
+
+        var blockedRequired = await ConnectionReferenceOperations.RunAsync(bundle, "unbind", "dks_bound", null, P(null), null, null, CancellationToken.None);
+        Assert.IsTrue(blockedRequired.IsError == true);
+        StringAssert.Contains(Text(blockedRequired), "non-nullable");
+        Assert.AreEqual(0, updates);
     }
 }

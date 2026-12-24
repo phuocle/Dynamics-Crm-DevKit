@@ -67,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (depCheck.HasBlockers)
                     return McpDeletePipeline.BuildDependencyBlockedError($"Field Security Profile '{name}' ({profileId:D})", depCheck);
 
-                var permissions = RetrievePermissions(orgService, profileId);
+                var (permissions, canReadUnmaskedCaptured) = RetrievePermissions(orgService, profileId);
                 var users = RetrieveMembers(orgService, "systemuser", "systemuserprofiles", "systemuserid", "fullname", profileId);
                 var teams = RetrieveMembers(orgService, "team", "teamprofiles", "teamid", "name", profileId);
                 var totalAssigned = users.Length + teams.Length;
@@ -148,11 +148,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     suffixWithExt: "delete.fieldsecurity.json",
                     data: new
                     {
+                        schemaVersion = 2,
                         backedUpAtUtc = DateTime.UtcNow,
                         profileId,
                         name,
                         description,
                         isManaged,
+                        canReadUnmaskedCaptured,
                         permissions,
                         users,
                         teams
@@ -224,6 +226,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         permItems.Add(p);
                 }
 
+                var legacyMissingUnmaskedCount = 0;
+                var invalidUnmaskedCount = 0;
+                foreach (var perm in permItems)
+                {
+                    if (!McpUndoPipeline.TryGetPropertyIgnoreCase(perm, "canReadUnmasked", out var unmaskedProp))
+                    {
+                        legacyMissingUnmaskedCount++;
+                    }
+                    else if (unmaskedProp.ValueKind != System.Text.Json.JsonValueKind.Null)
+                    {
+                        if (!unmaskedProp.TryGetInt32(out var code) || code is not (0 or 1 or 3))
+                            invalidUnmaskedCount++;
+                    }
+                }
+
+                if (invalidUnmaskedCount > 0)
+                    return McpToolResults.Error(
+                        $"Backup file '{loaded.ResolvedPath}' contains {invalidUnmaskedCount} permission(s) with an invalid canReadUnmasked code (valid: 0, 1, 3, or null). Refusing unsafe restore.");
+
                 var userCount = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "users", out var usersEl) &&
                                 usersEl.ValueKind == System.Text.Json.JsonValueKind.Array ? usersEl.GetArrayLength() : 0;
                 var teamCount = McpUndoPipeline.TryGetPropertyIgnoreCase(data, "teams", out var teamsEl) &&
@@ -231,9 +252,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
                 if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 {
+                    var legacyDryNote = legacyMissingUnmaskedCount > 0
+                        ? $" WARNING: {legacyMissingUnmaskedCount} permission(s) in this legacy backup omit canReadUnmasked; undo will NOT infer broader unmasked read rights (defaults to NotAllowed/0) and will require review."
+                        : "";
                     return McpToolResults.DryRun(
                         $"Would UNDO delete (re-create) Field Security Profile '{name}' ({backupProfileId:D}) with {permItems.Count} column permission(s) from '{loaded.ResolvedPath}'. " +
-                        $"Users ({userCount}) and teams ({teamCount}) will NOT be auto-reassigned.",
+                        $"Users ({userCount}) and teams ({teamCount}) will NOT be auto-reassigned.{legacyDryNote}",
                         new
                         {
                             resource = "field_security",
@@ -242,6 +266,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             profileId = backupProfileId,
                             name,
                             permissionCount = permItems.Count,
+                            legacyMissingUnmaskedCount,
                             backedUpUserCount = userCount,
                             backedUpTeamCount = teamCount,
                             restoredFromBackup = loaded.ResolvedPath
@@ -262,8 +287,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 var warnings = new List<string>();
                 if (!string.IsNullOrWhiteSpace(fallbackWarning))
                     warnings.Add(fallbackWarning);
+                if (legacyMissingUnmaskedCount > 0)
+                    warnings.Add($"Legacy backup omitted canReadUnmasked for {legacyMissingUnmaskedCount} permission(s); restored without escalating unmasked read rights (NotAllowed/0). Review and set can_read_unmasked explicitly via set_permissions.");
 
                 var restoredPermissions = 0;
+                var unmaskedUnsupportedCount = 0;
                 foreach (var perm in permItems)
                 {
                     var entityName = McpUndoPipeline.GetString(perm, "entityName");
@@ -275,6 +303,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     var canRead = McpUndoPipeline.GetInt(perm, "canRead") ?? 0;
                     var canCreate = McpUndoPipeline.GetInt(perm, "canCreate") ?? 0;
                     var canUpdate = McpUndoPipeline.GetInt(perm, "canUpdate") ?? 0;
+                    int? canReadUnmasked = null;
+                    if (McpUndoPipeline.TryGetPropertyIgnoreCase(perm, "canReadUnmasked", out var unmaskedEl) &&
+                        unmaskedEl.ValueKind == System.Text.Json.JsonValueKind.Number &&
+                        unmaskedEl.TryGetInt32(out var unmaskedCode))
+                    {
+                        canReadUnmasked = unmaskedCode;
+                    }
 
                     try
                     {
@@ -287,8 +322,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                             ["cancreate"] = new OptionSetValue(canCreate),
                             ["canupdate"] = new OptionSetValue(canUpdate)
                         };
-                        DevKitWorkspaceHelper.TryCreateWithOriginalGuid(connection.Context, orgService, permEntity, permId, out _, out _);
-                        restoredPermissions++;
+                        if (canReadUnmasked.HasValue)
+                            permEntity["canreadunmasked"] = new OptionSetValue(canReadUnmasked.Value);
+
+                        try
+                        {
+                            DevKitWorkspaceHelper.TryCreateWithOriginalGuid(connection.Context, orgService, permEntity, permId, out _, out _);
+                            restoredPermissions++;
+                        }
+                        catch (Exception ex) when (canReadUnmasked.HasValue && IsUnsupportedUnmaskedError(ex))
+                        {
+                            unmaskedUnsupportedCount++;
+                            if (canReadUnmasked.Value == 0)
+                            {
+                                permEntity.Attributes.Remove("canreadunmasked");
+                                DevKitWorkspaceHelper.TryCreateWithOriginalGuid(connection.Context, orgService, permEntity, permId, out _, out _);
+                                restoredPermissions++;
+                                warnings.Add($"Environment does not support canreadunmasked; restored {entityName}.{attrName} without canreadunmasked (value was 0/NotAllowed).");
+                            }
+                            else
+                            {
+                                warnings.Add($"Environment does not support canreadunmasked; skipped setting canreadunmasked={canReadUnmasked.Value} on {entityName}.{attrName}. Restored base permissions only.");
+                                permEntity.Attributes.Remove("canreadunmasked");
+                                DevKitWorkspaceHelper.TryCreateWithOriginalGuid(connection.Context, orgService, permEntity, permId, out _, out _);
+                                restoredPermissions++;
+                            }
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -303,23 +362,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ? $" Backup listed {userCount} user(s) and {teamCount} team(s) — NOT auto-reassigned for security; re-assign manually via action='assign'."
                     : "";
 
-                return McpToolResults.Success(
-                    $"Undid delete — re-created Field Security Profile '{name}' ({guidSummary}) with {restoredPermissions}/{permItems.Count} permission(s) from '{loaded.ResolvedPath}'.{membershipNote}",
-                    new
-                    {
-                        resource = "field_security",
-                        action = "undo",
-                        status = "undone",
-                        profileId = createdProfileId,
-                        originalProfileId = backupProfileId,
-                        reusedOriginalGuid,
-                        name,
-                        permissionsRestored = restoredPermissions,
-                        backedUpUserCount = userCount,
-                        backedUpTeamCount = teamCount,
-                        warnings = warnings.Count > 0 ? warnings : null,
-                        restoredFromBackup = loaded.ResolvedPath
-                    });
+                var needsReview = legacyMissingUnmaskedCount > 0 || unmaskedUnsupportedCount > 0 || restoredPermissions < permItems.Count;
+                var resultPayload = new
+                {
+                    resource = "field_security",
+                    action = "undo",
+                    status = needsReview ? "undone_partial" : "undone",
+                    profileId = createdProfileId,
+                    originalProfileId = backupProfileId,
+                    reusedOriginalGuid,
+                    name,
+                    permissionsRestored = restoredPermissions,
+                    permissionsTotal = permItems.Count,
+                    legacyMissingUnmaskedCount,
+                    unmaskedUnsupportedCount,
+                    backedUpUserCount = userCount,
+                    backedUpTeamCount = teamCount,
+                    warnings = warnings.Count > 0 ? warnings : null,
+                    restoredFromBackup = loaded.ResolvedPath
+                };
+
+                var msg = $"Undid delete — re-created Field Security Profile '{name}' ({guidSummary}) with {restoredPermissions}/{permItems.Count} permission(s) from '{loaded.ResolvedPath}'.{membershipNote}";
+                return needsReview
+                    ? McpToolResults.Partial(msg + " Review warnings before treating restore as fully equivalent.", resultPayload)
+                    : McpToolResults.Success(msg, resultPayload);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -327,23 +393,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
         }
 
-        private static object[] RetrievePermissions(IOrganizationService orgService, Guid profileId)
+        private static (object[] Permissions, bool CanReadUnmaskedCaptured) RetrievePermissions(IOrganizationService orgService, Guid profileId)
         {
             var query = new QueryExpression("fieldpermission")
             {
-                ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate")
+                ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate", "canreadunmasked")
             };
             query.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
-            var rows = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
-            return rows.Select(row => (object)new
+
+            List<Entity> rows;
+            var capturedUnmasked = true;
+            try
+            {
+                rows = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            }
+            catch (Exception ex) when (IsUnsupportedUnmaskedError(ex))
+            {
+                capturedUnmasked = false;
+                query.ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate");
+                rows = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            }
+
+            var items = rows.Select(row => (object)new
             {
                 id = row.Id,
                 entityName = row.GetAttributeValue<string>("entityname"),
                 attributeLogicalName = row.GetAttributeValue<string>("attributelogicalname"),
                 canRead = row.GetAttributeValue<OptionSetValue>("canread")?.Value,
                 canCreate = row.GetAttributeValue<OptionSetValue>("cancreate")?.Value,
-                canUpdate = row.GetAttributeValue<OptionSetValue>("canupdate")?.Value
+                canUpdate = row.GetAttributeValue<OptionSetValue>("canupdate")?.Value,
+                canReadUnmasked = capturedUnmasked ? row.GetAttributeValue<OptionSetValue>("canreadunmasked")?.Value : null
             }).ToArray();
+            return (items, capturedUnmasked);
+        }
+
+        private static bool IsUnsupportedUnmaskedError(Exception ex)
+        {
+            var msg = ex.Message ?? "";
+            return msg.Contains("canreadunmasked", StringComparison.OrdinalIgnoreCase) &&
+                   (msg.Contains("doesn't contain attribute", StringComparison.OrdinalIgnoreCase) ||
+                    msg.Contains("does not contain attribute", StringComparison.OrdinalIgnoreCase) ||
+                    msg.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+                    msg.Contains("invalid", StringComparison.OrdinalIgnoreCase));
         }
 
         private static object[] RetrieveMembers(IOrganizationService orgService, string table, string intersect,

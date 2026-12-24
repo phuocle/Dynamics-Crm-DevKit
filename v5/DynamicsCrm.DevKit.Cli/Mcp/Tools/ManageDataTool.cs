@@ -21,7 +21,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "fields_json", "columns", "related_entity_name", "related_record_id", "relationship_name", "component_type", "bypass_custom_logic", "partition_id"
         ];
 
-        private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights"];
+        private static readonly string[] RecordShareKeys = ["user_id", "team_id", "access_rights", "replace"];
+        private static readonly string[] RecordSetShareKeys = ["user_id", "team_id", "access_rights"];
         private static readonly string[] RecordUnshareKeys = ["user_id", "team_id"];
         private static readonly string[] RecordSetStateKeys = ["state", "status", "bypass_custom_logic"];
         private static readonly string[] RecordRemoveFromAccessTeamKeys = ["user_id", "team_template_id"];
@@ -60,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse records, associations, sharing, bulk operations, files/images, Recycle Bin and demo data. Queries: query_data.\n" +
-            "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | unshare | remove_from_access_team | remove_from_queue\n" +
+            "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
             "- 'bulk': upsert (default, GUID/alternate key, max 5000). delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple). delete_job/async_delete: preview/confirm filtered BulkDelete without GUID arrays. delete_job_status: progress.\n" +
             "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
             "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
@@ -90,6 +91,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var allowedKeys = normalizedResource switch
             {
                 "record" when normalizedAction == "share" => RecordShareKeys,
+                "record" when normalizedAction == "set_share" => RecordSetShareKeys,
                 "record" when normalizedAction == "unshare" => RecordUnshareKeys,
                 "record" when normalizedAction == "set_state" => RecordSetStateKeys,
                 "record" when normalizedAction == "remove_from_access_team" => RecordRemoveFromAccessTeamKeys,
@@ -109,8 +111,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            if (normalizedResource == "record" && normalizedAction is ("share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue") && !string.IsNullOrWhiteSpace(solution_name))
-                return Task.FromResult(Error("solution_name is not supported for record share, unshare, set_state, remove_from_access_team, or remove_from_queue."));
+            if (normalizedResource == "record" && normalizedAction is ("share" or "set_share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue") && !string.IsNullOrWhiteSpace(solution_name))
+                return Task.FromResult(Error("solution_name is not supported for record share, set_share, unshare, set_state, remove_from_access_team, or remove_from_queue."));
             if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status"))
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'delete', 'delete_job' (alias 'async_delete'), or 'delete_job_status'."));
             if (normalizedResource == "deleted" && normalizedAction == "set_retention" && !p.HasKey("retention_days"))
@@ -178,9 +180,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     return normalizedResource switch
                     {
-                        "record" when normalizedAction is "share" or "unshare" => RecordSharing.Apply(
+                        "record" when normalizedAction is "share" or "set_share" or "unshare" => RecordSharing.Apply(
                             conn.OrgService, conn.Options, conn.Context, normalizedAction, entity_name, record_id,
-                            p.GetNullableString("user_id"), p.GetNullableString("team_id"), p.GetStringArray("access_rights")),
+                            p.GetNullableString("user_id"), p.GetNullableString("team_id"), p.GetStringArray("access_rights"),
+                            p.GetBool("replace", false)),
 
                         "record" when normalizedAction == "set_state" => RecordStateTransition.Apply(
                             conn, entity_name, record_id, p),

@@ -22,7 +22,7 @@ Pass the table display or logical name and the record GUID. Supply one Dataverse
 {"resource":"record","action":"unshare","entity_name":"account","record_id":"11111111-1111-1111-1111-111111111111","payload":{"team_id":"33333333-3333-3333-3333-333333333333"}}
 ```
 
-For either action, pass a user- or team-owned table and exactly one recipient GUID in `payload.user_id` or `payload.team_id`. `share` adds rights to the recipient's existing direct share. `access_rights` defaults to `["Read"]`; allowed values are `Read`, `Write`, `Append`, `AppendTo`, `Delete`, `Assign`, and `Share`. `unshare` revokes the selected recipient's direct share in full. Dataverse can cascade the change to related records according to relationship settings. Use `inspect_diagnostics(resource='record_access')` to check direct shares and effective rights.
+For either action, pass a user- or team-owned table and exactly one recipient GUID in `payload.user_id` or `payload.team_id`. `share` adds rights to the recipient's existing direct share by default (`payload.replace=true` replaces exact direct rights instead). `set_share` explicitly replaces the recipient's direct share (`ModifyAccessRequest` / `GrantAccessRequest`; pass `[]` or `["None"]` to revoke direct access via `RevokeAccessRequest`) and returns `directAccessRights` separately from `effectiveAccessRights` (role/team rights are never removed). `access_rights` defaults to `["Read"]` for `share`; allowed values are `Read`, `Write`, `Append`, `AppendTo`, `Delete`, `Assign`, `Share` (and `None` for `set_share`). `unshare` revokes the selected recipient's direct share in full. Dataverse can cascade the change to related records according to relationship settings. Use `inspect_diagnostics(resource='record_access')` to check direct shares and effective rights.
 
 For Access Team or Queue membership cleanup on a record:
 - `action='remove_from_access_team'`: removes a user from a record-scoped Access Team via `RemoveUserFromRecordTeamRequest` (`entity_name`, `record_id`, `payload.user_id`, `payload.team_template_id`; requires MCP Elicitation).
@@ -219,7 +219,8 @@ Functions: count, sum, avg, min, max. Use groupby='true' for grouping.
 ### Rules
 - Use lowercase logical names for everything
 - Use inspect_metadata(resource='tables') to discover entity/attribute names if unsure
-- DO NOT use top/count/page/paging-cookie in <fetch> -- use the max_records parameter instead (the tool rejects these fetch attributes)
+- DO NOT use top/count/page/paging-cookie in <fetch> -- use max_records, get_all, or continuation_token instead (the tool rejects these fetch attributes)
+- Cursor paging: when `get_all=false` (default) and `hasMore=true`, the response includes `page` and an opaque HMAC-signed `continuationToken` (`fx1.`) bound to the normalized query, environment, and TTL. Pass it back in `continuation_token` with the same FetchXML to read the next page (cannot combine with `get_all=true`; raw `<cookie>` values and tampered/expired/cross-env tokens are rejected). Check `pagingWarning` if the query has no `<order>` element or the source returned no paging cookie.
 - For advanced syntax, read schema://fetchxml
 
 ### Output Shape and Lookup Fields

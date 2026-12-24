@@ -232,6 +232,242 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         }
 
         private static int? Code(Entity? row, string name) => row?.GetAttributeValue<OptionSetValue>(name)?.Value;
+
+        internal static CallToolResult Copy(ConnectionBundle connection, Guid sourceProfileId, string? newName,
+            string? newDescription, bool includeMembers, string? solutionName, CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            if (string.IsNullOrWhiteSpace(newName) || newName.Trim().Length > 100)
+                return McpToolResults.Error("payload.name must be a non-empty profile name of at most 100 characters.");
+            var trimmedName = newName.Trim();
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var source = orgService.Retrieve("fieldsecurityprofile", sourceProfileId, new ColumnSet("name", "description"));
+                var sourceName = source.GetAttributeValue<string>("name") ?? sourceProfileId.ToString("D");
+                var description = newDescription ?? source.GetAttributeValue<string>("description");
+
+                string? resolvedSolution = null;
+                if (!string.IsNullOrWhiteSpace(solutionName))
+                {
+                    var sol = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                    if (!sol.IsSuccess)
+                        return McpToolResults.Error(sol.Error, "Use inspect_metadata(resource='solution_components') to find an unmanaged solution.");
+                    resolvedSolution = sol.UniqueName;
+                }
+
+                var permQuery = new QueryExpression("fieldpermission")
+                {
+                    ColumnSet = new ColumnSet("entityname", "attributelogicalname", "canread", "cancreate", "canupdate", "canreadunmasked")
+                };
+                permQuery.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, sourceProfileId);
+                var sourcePerms = orgService.RetrieveMultiple(permQuery)?.Entities?.ToList() ?? [];
+
+                var userIds = includeMembers ? RetrieveMemberIds(orgService, "systemuser", "systemuserprofiles", "systemuserid", sourceProfileId) : [];
+                var teamIds = includeMembers ? RetrieveMemberIds(orgService, "team", "teamprofiles", "teamid", sourceProfileId) : [];
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                {
+                    return McpToolResults.DryRun(
+                        $"Would COPY Field Security Profile '{sourceName}' to '{trimmedName}' with {sourcePerms.Count} column permission(s)" +
+                        (includeMembers ? $" and {userIds.Count} user(s), {teamIds.Count} team(s)." : " (memberships NOT copied)."),
+                        new
+                        {
+                            resource = "field_security",
+                            action = "copy",
+                            status = "not_executed",
+                            sourceProfileId,
+                            sourceName,
+                            name = trimmedName,
+                            description,
+                            permissionCount = sourcePerms.Count,
+                            includeMembers,
+                            userCount = userIds.Count,
+                            teamCount = teamIds.Count,
+                            solution = resolvedSolution
+                        });
+                }
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate) return gate;
+
+                var newProfile = new Entity("fieldsecurityprofile") { ["name"] = trimmedName };
+                if (!string.IsNullOrEmpty(description)) newProfile["description"] = description;
+                var newProfileId = DataverseMutationExecutor.Create(connection.Context, orgService, newProfile);
+
+                var copiedPerms = 0;
+                var warnings = new List<string>();
+                foreach (var srcPerm in sourcePerms)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var copyPerm = new Entity("fieldpermission")
+                    {
+                        ["fieldsecurityprofileid"] = new EntityReference("fieldsecurityprofile", newProfileId),
+                        ["entityname"] = srcPerm.GetAttributeValue<string>("entityname"),
+                        ["attributelogicalname"] = srcPerm.GetAttributeValue<string>("attributelogicalname"),
+                        ["canread"] = srcPerm.GetAttributeValue<OptionSetValue>("canread") ?? new OptionSetValue(0),
+                        ["cancreate"] = srcPerm.GetAttributeValue<OptionSetValue>("cancreate") ?? new OptionSetValue(0),
+                        ["canupdate"] = srcPerm.GetAttributeValue<OptionSetValue>("canupdate") ?? new OptionSetValue(0)
+                    };
+                    if (srcPerm.GetAttributeValue<OptionSetValue>("canreadunmasked") is { } unmasked)
+                        copyPerm["canreadunmasked"] = new OptionSetValue(unmasked.Value);
+                    try
+                    {
+                        DataverseMutationExecutor.Create(connection.Context, orgService, copyPerm);
+                        copiedPerms++;
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Failed to copy permission {copyPerm["entityname"]}.{copyPerm["attributelogicalname"]}: {ex.Message}");
+                    }
+                }
+
+                var membersCopied = 0;
+                if (includeMembers)
+                {
+                    if (userIds.Count > 0)
+                    {
+                        var rel = new EntityReferenceCollection(userIds.Select(id => new EntityReference("systemuser", id)).ToList());
+                        DataverseMutationExecutor.Associate(connection.Context, orgService, "fieldsecurityprofile", newProfileId, new Relationship("systemuserprofiles_association"), rel);
+                        membersCopied += userIds.Count;
+                    }
+                    if (teamIds.Count > 0)
+                    {
+                        var rel = new EntityReferenceCollection(teamIds.Select(id => new EntityReference("team", id)).ToList());
+                        DataverseMutationExecutor.Associate(connection.Context, orgService, "fieldsecurityprofile", newProfileId, new Relationship("teamprofiles_association"), rel);
+                        membersCopied += teamIds.Count;
+                    }
+                }
+
+                bool? addedToSolution = null;
+                if (!string.IsNullOrWhiteSpace(resolvedSolution))
+                {
+                    var addResult = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, newProfileId, FieldSecurityProfileComponentType, resolvedSolution, false, true);
+                    addedToSolution = addResult.IsAddToSolution;
+                    if (!addResult.IsAddToSolution) warnings.Add($"Solution attach warning: {addResult.AddToSolutionWarning}");
+                }
+
+                var payload = new
+                {
+                    resource = "field_security",
+                    action = "copy",
+                    status = warnings.Count > 0 ? "created_partial" : "created",
+                    sourceProfileId,
+                    sourceName,
+                    profileId = newProfileId,
+                    name = trimmedName,
+                    permissionsCopied = copiedPerms,
+                    permissionsTotal = sourcePerms.Count,
+                    includeMembers,
+                    membersCopied,
+                    addedToSolution,
+                    warnings = warnings.Count > 0 ? warnings : null
+                };
+                var summary = $"Copied Field Security Profile '{sourceName}' to '{trimmedName}' ({newProfileId:D}) with {copiedPerms}/{sourcePerms.Count} permission(s) and {membersCopied} member(s).";
+                return warnings.Count > 0 ? McpToolResults.Partial(summary, payload) : McpToolResults.Success(summary, payload);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Could not copy Field Security Profile: {ex.Message}");
+            }
+        }
+
+        internal static CallToolResult RemovePermissions(ConnectionBundle connection, Guid profileId,
+            JsonObject? payloadObj, CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            if (payloadObj?["permissions"] is not JsonArray items || items.Count is < 1 or > 100)
+                return McpToolResults.Error("payload.permissions must contain 1 to 100 objects with entity_name and attribute_name.");
+
+            var targets = new List<(string Entity, string Attribute)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var node in items)
+            {
+                if (node is not JsonObject obj ||
+                    obj["entity_name"] is not JsonValue ev || !ev.TryGetValue<string>(out var entity) || string.IsNullOrWhiteSpace(entity) ||
+                    obj["attribute_name"] is not JsonValue av || !av.TryGetValue<string>(out var attr) || string.IsNullOrWhiteSpace(attr))
+                    return McpToolResults.Error("Each item in payload.permissions must specify non-empty entity_name and attribute_name.");
+                var e = entity.Trim().ToLowerInvariant();
+                var a = attr.Trim().ToLowerInvariant();
+                if (seen.Add($"{e}.{a}")) targets.Add((e, a));
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var profile = orgService.Retrieve("fieldsecurityprofile", profileId, new ColumnSet("name", "ismanaged"));
+                var profileName = profile.GetAttributeValue<string>("name") ?? profileId.ToString("D");
+                if (IsProtected(profile))
+                    return McpToolResults.Error("The Field Security Profile is managed or protected.",
+                        details: new { resource = "field_security", action = "remove_permissions", status = "blocked_protected", profileId, profileName });
+
+                var toDelete = new List<(string Entity, string Attribute, Guid PermId)>();
+                var notFound = new List<string>();
+                foreach (var (entity, attr) in targets)
+                {
+                    var query = new QueryExpression("fieldpermission") { ColumnSet = new ColumnSet("fieldpermissionid"), TopCount = 1 };
+                    query.Criteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
+                    query.Criteria.AddCondition("entityname", ConditionOperator.Equal, entity);
+                    query.Criteria.AddCondition("attributelogicalname", ConditionOperator.Equal, attr);
+                    var existing = orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
+                    if (existing == null) notFound.Add($"{entity}.{attr}");
+                    else toDelete.Add((entity, attr, existing.Id));
+                }
+
+                if (toDelete.Count == 0)
+                    return McpToolResults.Success($"None of the requested column permissions exist on profile '{profileName}' (no changes).",
+                        new { resource = "field_security", action = "remove_permissions", status = "no_changes", profileId, profileName, removedCount = 0, notFound });
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                    return McpToolResults.DryRun(
+                        $"Would REMOVE {toDelete.Count} column permission(s) from profile '{profileName}' (profile itself is preserved).",
+                        new { resource = "field_security", action = "remove_permissions", status = "not_executed", profileId, profileName, plannedRemovals = toDelete.Select(x => $"{x.Entity}.{x.Attribute}").ToArray(), notFound });
+
+                if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate) return gate;
+
+                var removed = new List<string>();
+                var errors = new List<string>();
+                foreach (var (entity, attr, permId) in toDelete)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        DataverseMutationExecutor.Delete(connection.Context, orgService, "fieldpermission", permId);
+                        removed.Add($"{entity}.{attr}");
+                    }
+                    catch (Exception ex)
+                    {
+                        errors.Add($"{entity}.{attr}: {ex.Message}");
+                    }
+                }
+
+                var resultPayload = new
+                {
+                    resource = "field_security",
+                    action = "remove_permissions",
+                    status = errors.Count > 0 ? "partial" : "updated",
+                    profileId,
+                    profileName,
+                    removedCount = removed.Count,
+                    removed,
+                    notFound = notFound.Count > 0 ? notFound : null,
+                    errors = errors.Count > 0 ? errors : null
+                };
+                var summary = $"Removed {removed.Count} column permission(s) from profile '{profileName}' (profile preserved).";
+                return errors.Count > 0 ? McpToolResults.Partial(summary, resultPayload) : McpToolResults.Success(summary, resultPayload);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Could not remove permissions from Field Security Profile: {ex.Message}");
+            }
+        }
+
+        private static List<Guid> RetrieveMemberIds(IOrganizationService orgService, string table, string intersect, string primaryId, Guid profileId)
+        {
+            var query = new QueryExpression(table) { ColumnSet = new ColumnSet(false) };
+            var link = query.AddLink(intersect, primaryId, primaryId);
+            link.LinkCriteria.AddCondition("fieldsecurityprofileid", ConditionOperator.Equal, profileId);
+            return orgService.RetrieveMultiple(query)?.Entities?.Select(e => e.Id).ToList() ?? [];
+        }
         internal static bool IsProtected(Entity profile) => profile.GetAttributeValue<bool>("ismanaged") ||
             string.Equals(profile.GetAttributeValue<string>("name"), "System Administrator", StringComparison.OrdinalIgnoreCase);
         private static bool Matches(string name, object expected, object? actual) =>

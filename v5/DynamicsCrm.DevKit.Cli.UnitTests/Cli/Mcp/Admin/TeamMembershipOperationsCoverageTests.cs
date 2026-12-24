@@ -45,9 +45,9 @@ public sealed class TeamMembershipOperationsCoverageTests
         using var fake = new FakeSdkClient();
         var conn = Bundle(fake);
 
-        var badAction = await TeamMembershipOperations.RunAsync(conn, "delete", null, McpPayload.From(null), null, CancellationToken.None);
+        var badAction = await TeamMembershipOperations.RunAsync(conn, "purge", null, McpPayload.From(null), null, CancellationToken.None);
         Assert.IsTrue(badAction.IsError == true);
-        StringAssert.Contains(Text(badAction), "Invalid action 'delete'");
+        StringAssert.Contains(Text(badAction), "Invalid action 'purge'");
 
         var missingTeam = await TeamMembershipOperations.RunAsync(conn, "remove_members", null,
             McpPayload.From(new JsonObject { ["user_id"] = Guid.NewGuid().ToString("D") }), null, CancellationToken.None);

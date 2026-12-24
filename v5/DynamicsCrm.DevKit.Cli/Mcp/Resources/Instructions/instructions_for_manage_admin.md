@@ -204,6 +204,9 @@ Create
 ```
 
 `type` accepts `string`, `number`, `boolean`, `json`, `datasource`, and `secret`. Use strings for `default_value` and `value`.
+- `secret`: optional create-only `payload.secret_store="azure_key_vault"` (0). Classified by `type` first; secret values are masked as `(secret)` in outputs/backups/exports and only Key Vault locators are preserved.
+- `datasource`: optional `payload.connection_reference` and `payload.parameter_key` (cannot be mixed with `secret`).
+- Batch actions: `export_batch` (optional `solution_name`, `payload.output_path`), `validate_batch`, and `apply_batch` (`payload.variables` array or `payload.file_path`). Rejects duplicate `schema_name` keys and schema mixing before writing; re-applying an unchanged batch returns `no_changes`.
 
 On `create`, top-level `target` overrides the schema name derived from `display_name`. The tool adds the solution publisher prefix followed by `_` when missing, checks for an existing prefix case-insensitively, and preserves the exact casing of the name after the prefix. Schema names may contain only ASCII letters, digits, and underscores. When `target` is omitted or blank, the tool derives the schema name from the publisher prefix and `display_name` with spaces removed. `display_name` remains required.
 
@@ -251,7 +254,13 @@ Set permission tuples for 1–100 distinct secured columns by profile GUID. `can
 
 Server-level dry-run previews previous/requested values without writing. Live calls require System Administrator. Managed profiles and the System Administrator profile are protected. The tool validates secured-column capabilities before submitting a transaction, uses row versions for updates, and reads back the affected rows. Existing User/Team assignments are preserved.
 
-Assign or unassign one User or Team by GUID. Pass the profile GUID in `target` and exactly one of `user_id` or `team_id` in payload. Server-level dry-run previews the current and requested direct membership. Repeating an already matching assignment returns `no_changes`. Live changes require System Administrator and are verified by reading the direct relationship again.
+Assign or unassign one User or Team by GUID (`user_id` or `team_id`), or batch assign/unassign multiple principals via `payload.user_ids` and/or `payload.team_ids` (returns per-principal status: `updated`, `no_changes`, `duplicate`, `error`; partial failure returns `[Partial]`). Server-level dry-run previews without writing. Live changes require System Administrator.
+
+Additional actions:
+- `copy`: duplicates a profile (`target` = source profile GUID, `payload.name`, optional `payload.description`, optional `solution_name`) and all column permissions including `canreadunmasked`. Memberships are NOT copied unless `payload.include_members=true`.
+- `remove_permissions`: removes only the specified `payload.permissions` (`[{entity_name, attribute_name}]`) from `target` without deleting the profile.
+- `effective_permissions`: read-only lookup for a user (`target` or `payload.user_id`) using `RetrievePrincipalAttributePrivilegesRequest`, separating `effectivePrivileges`, `directProfiles`, and `teamProfiles`.
+- `undo`: restores a `.fieldsecurity.json` backup including `canreadunmasked` (`0`, `1`, `3`, `null`). Legacy backups missing `canReadUnmasked` never escalate unmasked access and return `[Partial]` (`undone_partial`) for review.
 
 ```json
 {"resource":"field_security","action":"assign","target":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222"}}
@@ -456,12 +465,16 @@ Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'
 
 ## `connection_ref` — Connection References
 
-Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'bind'`, or `'delete'`.
+Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'bind'`, `'unbind'`, `'delete'`, or `'undo'`.
+- `create`: requires `target` (or `payload.logical_name`) and `payload.connector_id`, optional `display_name`, `description`, `connection_id`, and unmanaged `solution_name`. Blocks duplicate logical names.
+- `update`: updates `display_name`, `description`, `connector_id`, or `connection_id` on unmanaged references (`connectionreferencelogicalname` is immutable; metadata fields are blocked on managed references).
+- `bind`: sets `connection_id` and rejects connector mismatches when `payload.connector_id` is supplied.
+- `unbind`: verifies `connectionreference.connectionid` metadata (`IsValidForUpdate` and nullable) and warns about dependent components before clearing `connectionid` via MCP Elicitation confirmation. Preserves both the reference and underlying connection.
 - `delete` selects by GUID or logical name in `target`, fast-fails on managed references and dynamic `RetrieveDependenciesForDelete` blockers (such as Cloud Flows referencing the connection reference), follows MCP Elicitation confirmation, saves a fail-closed `.connectionref.json` backup (`backupPath`), and emits MCP progress notifications.
 
 ## `solution_lifecycle` — Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'remove_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'delete'`, or `'remove_active_layer'`.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'remove_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'preflight_upgrade'`, `'apply_upgrade'`, `'stage_and_upgrade'`, `'uninstall'`, `'delete'`, `'undo'`, or `'remove_active_layer'`.
 
 ```json
 {"resource":"solution","action":"create",
@@ -485,6 +498,11 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
 ```
 
 - Solution import (sync or async) always requires an MCP Elicitation form, even with bypass. Review the environment, package hash and all changes. The detected table flags may be incomplete. Import can permanently enable settings.
+- Managed solution upgrades & uninstall (no undo):
+  - `preflight_upgrade`: read-only check of managed status, installed vs `_Upgrade` holding version, and `RetrieveDependenciesForUninstallRequest`.
+  - `apply_upgrade`: executes `DeleteAndPromoteRequest` on an already-staged `_Upgrade` holding solution after version/dependency checks and 2FA confirmation.
+  - `stage_and_upgrade`: executes `StageAndUpgradeAsyncRequest` (`payload.async=true`, default) or `StageAndUpgradeRequest` from `payload.file_path` (never chains `DeleteAndPromote`).
+  - `uninstall`: executes `UninstallSolutionAsyncRequest` for managed solutions only (never falls back to unmanaged `delete`), after dependency check and 2FA confirmation.
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
@@ -521,11 +539,14 @@ Action: `cleanup` (default).
 - Always filters `createdon < cutoffUtc` using `payload.older_than_days` (default `30`, minimum `1`). For `system_jobs` and `bulk_delete_jobs`, strictly restricts to **Completed (`statecode=3`)** jobs (`payload.status_filter`: `'completed_all'` [default], `'succeeded'`, `'failed'`, or `'canceled'`) so active/in-progress jobs are never deleted.
 - Defaults to `payload.preview=true`; live submission requires System Administrator and MCP Elicitation confirmation.
 
-## `team` — Team Membership Cleanup (`resource='team'`)
+## `team` — Team Lifecycle & Membership (`resource='team'`)
 
-Action: `remove_members` (default).
-- Removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`).
-- Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.
+Actions: `list`, `detail`, `list_members`, `create`, `update`, `delete`, `add_members`, `remove_members` (default when action omitted).
+- `list` / `detail` / `list_members`: read-only paginated inspection of teams and direct `teammembership` users (including disabled users).
+- `create`: creates Owner (0), Access (1), AAD Security Group (2), or AAD Office Group (3) teams (`payload.name`, `payload.business_unit_id`; Entra types 2/3 require `payload.aad_object_id` and accept `payload.membership_type`).
+- `update` / `delete`: protects default Business Unit teams (`isdefault=true`) and system-managed record Access Teams; blocks mutating create-only `team_type`, `aad_object_id`, and `membership_type`.
+- `add_members`: adds users via `AddMembersTeamRequest` (deduplicates input, skips existing members, blocks default/Access/Entra-managed group teams).
+- `remove_members`: removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`). Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.
 
 ## `search_index` — Dataverse Search & Quick Find Columns (`resource='search_index'`)
 

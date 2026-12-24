@@ -856,7 +856,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["action"] =
                     [
                         "create", "read", "update", "delete", "associate", "disassociate", "add_to_solution",
-                        "remove_from_solution", "list_solutions", "add_solution_component", "share", "unshare",
+                        "remove_from_solution", "list_solutions", "add_solution_component", "share", "set_share", "unshare",
                         "set_state", "remove_from_access_team", "remove_from_queue", "upsert", "delete_job",
                         "async_delete", "delete_job_status", "info", "upload", "download", "list", "detail",
                         "undo", "status", "turn", "set_retention", "empty", "generate"
@@ -879,7 +879,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["user_id"] = Str("share/unshare/remove_from_access_team GUID"),
                     ["team_id"] = Str("share/unshare GUID"),
                     ["team_template_id"] = Str("remove_from_access_team GUID"),
-                    ["access_rights"] = StrEnumArray("share: default Read", ["Read", "Write", "Append", "AppendTo", "Delete", "Assign", "Share"]),
+                    ["access_rights"] = StrEnumArray("share/set_share: default Read for share; [] or ['None'] revokes in set_share", ["Read", "Write", "Append", "AppendTo", "Delete", "Assign", "Share", "None"]),
+                    ["replace"] = Bool("share: true replaces exact direct rights instead of merging", false),
                     ["state"] = StringOrInt("set_state: label/code"),
                     ["status"] = StringOrInt("set_state: reason label/code"),
                     ["key_fields"] = StrArray("bulk upsert: alternate key logical names"),
@@ -929,9 +930,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "list_currencies", "list_languages", "list_locales", "export",
                         "bulk_set", "bulk_copy", "list_presets", "apply_preset", "save_preset", "delete_preset", "reset_regional", "preview",
                         .. Tools.Admin.UserSettingsRequest.Actions,
-                        "import", "clone_patch", "clone_solution", "add_component", "remove_component", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
+                        "import", "clone_patch", "clone_solution", "preflight_upgrade", "apply_upgrade", "stage_and_upgrade", "uninstall",
+                        "add_component", "remove_component", "remove_active_layer", "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
+                        "remove_permissions", "effective_permissions", "export_batch", "validate_batch",
                         "set_org", "set_table", "set_column", "delete_record_history", "purge_logs", "cleanup",
-                        "remove_members", "set_find_columns", "publish"
+                        "list_members", "add_members", "remove_members", "set_find_columns", "publish"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -1045,6 +1048,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["async"] = Bool(null, false),
                     ["unbound_only"] = Bool(null, false),
                     ["connection_id"] = Str(),
+                    ["connector_id"] = Str(),
+                    ["logical_name"] = Str(),
+                    ["team_ids"] = StrArray(),
+                    ["include_members"] = Bool(null, false),
+                    ["administrator_id"] = Str(),
+                    ["team_type"] = StrEnum(null, ["owner", "access", "aad_security_group", "aad_office_group"]),
+                    ["aad_object_id"] = Str(),
+                    ["membership_type"] = StrEnum(null, ["members_and_guests", "members", "owners", "guests"]),
+                    ["name_filter"] = Str(),
+                    ["secret_store"] = StrEnum(null, ["azure_key_vault"]),
+                    ["connection_reference"] = Str(),
+                    ["parameter_key"] = Str(),
+                    ["variables"] = ArrayOf(null, ObjectWith(null, new JsonObject { ["schema_name"] = Str() })),
                     ["name"] = Str(),
                     ["permissions"] = ArrayOf("field_security",
                         ObjectWith(null, new JsonObject

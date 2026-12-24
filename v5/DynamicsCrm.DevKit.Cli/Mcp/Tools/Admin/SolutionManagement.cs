@@ -37,9 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             CancellationToken cancellationToken)
         {
             var normalizedAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component" or "remove_component"))
+            if (normalizedAction is not ("list" or "detail" or "create" or "update" or "export" or "import" or "clone_patch" or "clone_solution" or "delete" or "undo" or "add_component" or "remove_component" or "preflight_upgrade" or "apply_upgrade" or "stage_and_upgrade" or "uninstall"))
                 return McpToolResults.Error($"Invalid action '{action?.Trim()}' for resource 'solution'.",
-                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'remove_component', 'export', 'import', 'clone_patch', 'clone_solution', 'delete', 'undo', 'remove_active_layer'.");
+                    "Valid actions: 'list' (default), 'detail', 'create', 'update', 'add_component', 'remove_component', 'export', 'import', 'clone_patch', 'clone_solution', 'preflight_upgrade', 'apply_upgrade', 'stage_and_upgrade', 'uninstall', 'delete', 'undo', 'remove_active_layer'.");
 
             try
             {
@@ -56,6 +56,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "import" => await SolutionImportOperations.HandleImportAsync(connection, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_patch" => await HandleCloneAsync(connection, target, payload, isPatch: true, askUser, cancellationToken).ConfigureAwait(false),
                     "clone_solution" => await HandleCloneAsync(connection, target, payload, isPatch: false, askUser, cancellationToken).ConfigureAwait(false),
+                    "preflight_upgrade" => SolutionUpgradeOperations.HandlePreflightUpgrade(connection, target, payload),
+                    "apply_upgrade" => await SolutionUpgradeOperations.HandleApplyUpgradeAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "stage_and_upgrade" => await SolutionUpgradeOperations.HandleStageAndUpgradeAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false),
+                    "uninstall" => await SolutionUpgradeOperations.HandleUninstallAsync(connection, target, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(connection, payload, getWorkspaceFolder, cancellationToken).ConfigureAwait(false),
                     _ => await HandleDeleteAsync(connection, target, payload, getWorkspaceFolder, askUser, cancellationToken).ConfigureAwait(false)
                 };

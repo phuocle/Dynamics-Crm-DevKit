@@ -95,6 +95,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             public string LearnMoreUrl { get; init; }
             public bool HasInputControlConfig { get; init; }
             public string InputControlConfig { get; init; }
+            public bool HasSecretStore { get; init; }
+            public int? SecretStore { get; init; }
+            public bool HasConnectionReference { get; init; }
+            public string ConnectionReference { get; init; }
+            public bool HasParameterKey { get; init; }
+            public string ParameterKey { get; init; }
         }
 
         internal async Task<CallToolResult> manage_environment_variable_async(
@@ -356,6 +362,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (advValidationError != null)
                 return advValidationError;
 
+            if (advanced?.HasSecretStore == true && typeValue != 100000005)
+                return Error("secret_store is only valid for type='secret' environment variables.");
+            if ((advanced?.HasConnectionReference == true || advanced?.HasParameterKey == true) && typeValue != 100000004)
+                return Error("connection_reference and parameter_key are only valid for type='datasource' environment variables.");
+
             var newDef = new Entity("environmentvariabledefinition")
             {
                 ["schemaname"] = variableName,
@@ -366,6 +377,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 newDef["defaultvalue"] = defaultValue;
             if (!string.IsNullOrWhiteSpace(description))
                 newDef["description"] = description.Trim();
+            if (advanced?.HasSecretStore == true && advanced.SecretStore.HasValue)
+                newDef["secretstore"] = new OptionSetValue(advanced.SecretStore.Value);
+            if (advanced?.HasConnectionReference == true && !string.IsNullOrWhiteSpace(advanced.ConnectionReference))
+                newDef["connectionreferenceid"] = advanced.ConnectionReference.Trim();
+            if (advanced?.HasParameterKey == true && !string.IsNullOrWhiteSpace(advanced.ParameterKey))
+                newDef["parameterkey"] = advanced.ParameterKey.Trim();
             if (advanced?.HasIsRequired == true && advanced.IsRequired.HasValue)
                 newDef["isrequired"] = advanced.IsRequired.Value;
             var trimmedHint = string.IsNullOrWhiteSpace(advanced?.Hint) ? null : advanced.Hint.Trim();
@@ -467,7 +484,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (advValidationError != null)
                 return advValidationError;
 
+            if (advanced?.HasSecretStore == true)
+                return Error("secret_store is create-only and cannot be changed via update.");
+            if ((advanced?.HasConnectionReference == true || advanced?.HasParameterKey == true) && existingTypeCode != 100000004)
+                return Error("connection_reference and parameter_key are only valid for type='datasource' environment variables.");
+
             var update = new Entity("environmentvariabledefinition", defId);
+            if (advanced?.HasConnectionReference == true)
+                update["connectionreferenceid"] = string.IsNullOrWhiteSpace(advanced.ConnectionReference) ? null : advanced.ConnectionReference.Trim();
+            if (advanced?.HasParameterKey == true)
+                update["parameterkey"] = string.IsNullOrWhiteSpace(advanced.ParameterKey) ? null : advanced.ParameterKey.Trim();
             if (!string.IsNullOrWhiteSpace(displayName))
             {
                 update["displayname"] = displayName.Trim();

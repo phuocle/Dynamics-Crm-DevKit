@@ -1,5 +1,6 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
@@ -93,6 +94,84 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return McpToolResults.Error($"Could not inspect Field Security Profiles: {ex.Message}");
+            }
+        }
+
+        internal static CallToolResult ReadEffectivePermissions(ConnectionBundle connection, Guid userId, CancellationToken cancellationToken)
+        {
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var user = orgService.Retrieve("systemuser", userId, new ColumnSet("fullname", "domainname"));
+                var userName = user.GetAttributeValue<string>("fullname") ?? userId.ToString("D");
+
+                var privResponse = (RetrievePrincipalAttributePrivilegesResponse)orgService.Execute(
+                    new RetrievePrincipalAttributePrivilegesRequest
+                    {
+                        Principal = new EntityReference("systemuser", userId)
+                    });
+
+                var effectivePrivileges = (privResponse.AttributePrivileges ?? [])
+                    .Select(p => new
+                    {
+                        attributeId = p.AttributeId,
+                        canRead = p.CanRead,
+                        canCreate = p.CanCreate,
+                        canUpdate = p.CanUpdate,
+                        canReadUnmasked = p.CanReadUnMasked
+                    })
+                    .ToArray();
+
+                // Explain direct vs team profile sources without inventing combined effective rights.
+                var directProfileQuery = new QueryExpression("fieldsecurityprofile") { ColumnSet = new ColumnSet("name", "ismanaged") };
+                var userLink = directProfileQuery.AddLink("systemuserprofiles", "fieldsecurityprofileid", "fieldsecurityprofileid");
+                userLink.LinkCriteria.AddCondition("systemuserid", ConditionOperator.Equal, userId);
+                var directProfiles = ReadPages(orgService, directProfileQuery, cancellationToken);
+
+                var teamQuery = new QueryExpression("team") { ColumnSet = new ColumnSet("name", "teamtype") };
+                var tmLink = teamQuery.AddLink("teammembership", "teamid", "teamid");
+                tmLink.LinkCriteria.AddCondition("systemuserid", ConditionOperator.Equal, userId);
+                var userTeams = ReadPages(orgService, teamQuery, cancellationToken);
+
+                var teamProfileSources = new List<object>();
+                foreach (var team in userTeams)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var tpQuery = new QueryExpression("fieldsecurityprofile") { ColumnSet = new ColumnSet("name", "ismanaged") };
+                    var tpLink = tpQuery.AddLink("teamprofiles", "fieldsecurityprofileid", "fieldsecurityprofileid");
+                    tpLink.LinkCriteria.AddCondition("teamid", ConditionOperator.Equal, team.Id);
+                    var teamProfiles = ReadPages(orgService, tpQuery, cancellationToken);
+                    if (teamProfiles.Count > 0)
+                    {
+                        teamProfileSources.Add(new
+                        {
+                            teamId = team.Id,
+                            teamName = team.GetAttributeValue<string>("name"),
+                            profiles = teamProfiles.Select(p => new { id = p.Id, name = p.GetAttributeValue<string>("name") }).ToArray()
+                        });
+                    }
+                }
+
+                return McpToolResults.Success(
+                    $"Effective field security for '{userName}': {effectivePrivileges.Length} attribute privilege(s) across {directProfiles.Count} direct profile(s) and {teamProfileSources.Count} team(s) with profiles.",
+                    new
+                    {
+                        resource = "field_security",
+                        action = "effective_permissions",
+                        env = connection.EnvFolderName,
+                        userId,
+                        userName,
+                        domainName = user.GetAttributeValue<string>("domainname"),
+                        effectivePrivilegeCount = effectivePrivileges.Length,
+                        effectivePrivileges,
+                        directProfiles = directProfiles.Select(p => new { id = p.Id, name = p.GetAttributeValue<string>("name") }).ToArray(),
+                        teamProfiles = teamProfileSources.ToArray()
+                    });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Could not read effective field security permissions for user '{userId:D}': {ex.Message}");
             }
         }
 

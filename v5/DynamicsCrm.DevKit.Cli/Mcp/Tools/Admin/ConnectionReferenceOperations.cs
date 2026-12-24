@@ -3,6 +3,8 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -38,16 +40,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "bind" or "delete" or "undo"))
+                if (effectiveAction is not ("list" or "detail" or "create" or "update" or "bind" or "unbind" or "delete" or "undo"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='connection_ref').",
-                        "Valid actions: 'list' (default), 'detail', 'bind', 'delete', 'undo'.");
+                        "Valid actions: 'list' (default), 'detail', 'create', 'update', 'bind', 'unbind', 'delete', 'undo'.");
 
                 return effectiveAction switch
                 {
                     "list" => HandleList(conn.OrgService, solutionName, payload),
                     "detail" => HandleDetail(conn.OrgService, target),
+                    "create" => HandleCreate(conn, target, solutionName, payload),
+                    "update" => HandleUpdate(conn, target, payload),
                     "bind" => HandleBind(conn, target, payload),
+                    "unbind" => await HandleUnbindAsync(conn, target, askUser, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(conn, target, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(conn, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported connection_ref action '{effectiveAction}'.")
@@ -123,6 +128,198 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 new { action = "detail", connectionReference = formatted });
         }
 
+        private static CallToolResult HandleCreate(ConnectionBundle conn, string? target, string? solutionName, McpPayload payload)
+        {
+            var logicalName = (payload.GetNullableString("logical_name") ?? target)?.Trim();
+            if (string.IsNullOrWhiteSpace(logicalName))
+                return McpToolResults.Error("target or payload.logical_name is required for connection_ref create.");
+
+            var connectorId = payload.GetNullableString("connector_id")?.Trim();
+            if (string.IsNullOrWhiteSpace(connectorId))
+                return McpToolResults.Error("payload.connector_id is required for connection_ref create.",
+                    "Pass the Power Platform connector path, e.g. '/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps'.");
+
+            var displayName = payload.GetNullableString("display_name")?.Trim();
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = logicalName;
+            var connectionId = payload.GetNullableString("connection_id")?.Trim();
+            var description = payload.GetNullableString("description");
+
+            var existing = ResolveConnectionRef(conn.OrgService, logicalName);
+            if (existing != null)
+                return McpToolResults.Error(
+                    $"Connection reference '{logicalName}' already exists ({existing.Id:D}).",
+                    "Use action='update' or action='bind' to modify the existing reference.");
+
+            string? resolvedSolution = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var sol = SolutionResolverHelper.Resolve(conn.OrgService, solutionName.Trim(), requireUnmanaged: true);
+                if (!sol.IsSuccess)
+                    return McpToolResults.Error(sol.Error.Split("\r\n")[0]);
+                resolvedSolution = sol.UniqueName;
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would CREATE connection reference '{logicalName}' (connector='{connectorId}', bound={!string.IsNullOrWhiteSpace(connectionId)}).",
+                    new
+                    {
+                        action = "create",
+                        status = "not_executed",
+                        logicalName,
+                        displayName,
+                        connectorId,
+                        connectionId,
+                        isBound = !string.IsNullOrWhiteSpace(connectionId),
+                        description,
+                        solution = resolvedSolution
+                    });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            var entity = new Entity("connectionreference")
+            {
+                ["connectionreferencelogicalname"] = logicalName,
+                ["connectionreferencedisplayname"] = displayName,
+                ["connectorid"] = connectorId
+            };
+            if (!string.IsNullOrWhiteSpace(connectionId)) entity["connectionid"] = connectionId;
+            if (!string.IsNullOrEmpty(description)) entity["description"] = description;
+
+            var createdId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
+
+            bool? addedToSolution = null;
+            if (!string.IsNullOrWhiteSpace(resolvedSolution))
+            {
+                var compType = McpDeletePipeline.TryResolveDynamicComponentType(conn.OrgService, "connectionreference");
+                if (compType.HasValue)
+                    addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(conn.Context, conn.OrgService, createdId, compType.Value, resolvedSolution).IsAddToSolution;
+            }
+
+            return McpToolResults.Success(
+                $"Created connection reference '{logicalName}' ({createdId:D}).",
+                new
+                {
+                    action = "create",
+                    status = "created",
+                    id = createdId,
+                    logicalName,
+                    displayName,
+                    connectorId,
+                    connectionId,
+                    isBound = !string.IsNullOrWhiteSpace(connectionId),
+                    description,
+                    isAddToSolution = addedToSolution
+                });
+        }
+
+        private static CallToolResult HandleUpdate(ConnectionBundle conn, string? target, McpPayload payload)
+        {
+            if (string.IsNullOrWhiteSpace(target))
+                return McpToolResults.Error("target (connection reference GUID or logical name) is required for update.");
+
+            var entity = ResolveConnectionRef(conn.OrgService, target.Trim());
+            if (entity == null)
+                return McpToolResults.Error($"Connection reference '{target.Trim()}' not found.");
+
+            var logicalName = entity.GetAttributeValue<string>("connectionreferencelogicalname") ?? entity.Id.ToString("D");
+            var isManaged = entity.GetAttributeValue<bool?>("ismanaged") == true;
+            var owner = entity.GetAttributeValue<EntityReference>("ownerid");
+
+            if (payload.HasKey("logical_name"))
+            {
+                var requestedLogical = payload.GetNullableString("logical_name")?.Trim();
+                if (!string.Equals(requestedLogical, logicalName, StringComparison.OrdinalIgnoreCase))
+                    return McpToolResults.Error(
+                        $"connectionreferencelogicalname is immutable after creation and cannot be changed from '{logicalName}' to '{requestedLogical}'.");
+            }
+
+            var hasDisplayName = payload.HasKey("display_name");
+            var hasDescription = payload.HasKey("description");
+            var hasConnectorId = payload.HasKey("connector_id");
+            var hasConnectionId = payload.HasKey("connection_id");
+
+            if (!hasDisplayName && !hasDescription && !hasConnectorId && !hasConnectionId)
+                return McpToolResults.Error("Provide at least one field to update: payload.display_name, payload.description, payload.connector_id, or payload.connection_id.");
+
+            if (isManaged && (hasDisplayName || hasDescription || hasConnectorId))
+                return McpToolResults.Error(
+                    $"Connection reference '{logicalName}' ({entity.Id:D}) is managed; display_name, description, and connector_id cannot be updated on managed references.",
+                    "Use action='bind' to change connection_id on a managed connection reference.");
+
+            var newDisplayName = hasDisplayName ? payload.GetNullableString("display_name")?.Trim() : null;
+            var newDescription = hasDescription ? payload.GetNullableString("description") : null;
+            var newConnectorId = hasConnectorId ? payload.GetNullableString("connector_id")?.Trim() : null;
+            var newConnectionId = hasConnectionId ? payload.GetNullableString("connection_id")?.Trim() : null;
+
+            if (hasConnectorId && string.IsNullOrWhiteSpace(newConnectorId))
+                return McpToolResults.Error("payload.connector_id cannot be empty.");
+            if (hasConnectionId && string.IsNullOrWhiteSpace(newConnectionId))
+                return McpToolResults.Error("Use action='unbind' to clear connection_id instead of passing an empty value to update.");
+
+            var update = new Entity("connectionreference", entity.Id);
+            var changedFields = new List<string>();
+            if (hasDisplayName && !string.Equals(newDisplayName, entity.GetAttributeValue<string>("connectionreferencedisplayname"), StringComparison.Ordinal))
+            {
+                update["connectionreferencedisplayname"] = newDisplayName;
+                changedFields.Add("display_name");
+            }
+            if (hasDescription && !string.Equals(newDescription, entity.GetAttributeValue<string>("description"), StringComparison.Ordinal))
+            {
+                update["description"] = newDescription;
+                changedFields.Add("description");
+            }
+            if (hasConnectorId && !string.Equals(newConnectorId, entity.GetAttributeValue<string>("connectorid"), StringComparison.OrdinalIgnoreCase))
+            {
+                update["connectorid"] = newConnectorId;
+                changedFields.Add("connector_id");
+            }
+            if (hasConnectionId && !string.Equals(newConnectionId, entity.GetAttributeValue<string>("connectionid"), StringComparison.OrdinalIgnoreCase))
+            {
+                update["connectionid"] = newConnectionId;
+                changedFields.Add("connection_id");
+            }
+
+            if (changedFields.Count == 0)
+            {
+                return McpToolResults.Success(
+                    $"Connection reference '{logicalName}' already matches the requested values (no changes).",
+                    new { action = "update", status = "no_changes", id = entity.Id, logicalName });
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would UPDATE connection reference '{logicalName}' ({entity.Id:D}): {string.Join(", ", changedFields)}.",
+                    new { action = "update", status = "not_executed", id = entity.Id, logicalName, changedFields });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            DataverseMutationExecutor.Update(conn.Context, conn.OrgService, update);
+
+            return McpToolResults.Success(
+                $"Updated connection reference '{logicalName}' ({entity.Id:D}): {string.Join(", ", changedFields)}.",
+                new
+                {
+                    action = "update",
+                    status = "updated",
+                    id = entity.Id,
+                    logicalName,
+                    changedFields,
+                    displayName = hasDisplayName ? newDisplayName : entity.GetAttributeValue<string>("connectionreferencedisplayname"),
+                    connectorId = hasConnectorId ? newConnectorId : entity.GetAttributeValue<string>("connectorid"),
+                    connectionId = hasConnectionId ? newConnectionId : entity.GetAttributeValue<string>("connectionid"),
+                    isBound = !string.IsNullOrWhiteSpace(hasConnectionId ? newConnectionId : entity.GetAttributeValue<string>("connectionid")),
+                    ownerId = owner?.Id,
+                    ownerName = owner?.Name
+                });
+        }
+
         private static CallToolResult HandleBind(ConnectionBundle conn, string? target, McpPayload payload)
         {
             if (string.IsNullOrWhiteSpace(target))
@@ -138,6 +335,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 return McpToolResults.Error($"Connection reference '{target.Trim()}' not found.");
 
             var logicalName = entity.GetAttributeValue<string>("connectionreferencelogicalname") ?? entity.Id.ToString("D");
+            var existingConnector = entity.GetAttributeValue<string>("connectorid");
+            var requestedConnector = payload.GetNullableString("connector_id")?.Trim();
+            if (!string.IsNullOrWhiteSpace(requestedConnector) &&
+                !string.IsNullOrWhiteSpace(existingConnector) &&
+                !string.Equals(existingConnector, requestedConnector, StringComparison.OrdinalIgnoreCase))
+            {
+                return McpToolResults.Error(
+                    $"Connector mismatch: connection reference '{logicalName}' uses connector '{existingConnector}', not '{requestedConnector}'.",
+                    "Pass a connection belonging to the same connector, or update connector_id explicitly before binding.");
+            }
+
             var previous = entity.GetAttributeValue<string>("connectionid");
 
             if (string.Equals(previous, connectionId, StringComparison.OrdinalIgnoreCase))
@@ -166,6 +374,109 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             return McpToolResults.Success(
                 $"Bound connection reference '{logicalName}' to connection_id='{connectionId}'.",
                 new { action = "bind", status = "updated", id = entity.Id, logicalName, previousConnectionId = previous, connectionId });
+        }
+
+        private static async Task<CallToolResult> HandleUnbindAsync(
+            ConnectionBundle conn,
+            string? target,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(target))
+                return McpToolResults.Error("target (connection reference GUID or logical name) is required for unbind.");
+
+            var entity = ResolveConnectionRef(conn.OrgService, target.Trim());
+            if (entity == null)
+                return McpToolResults.Error($"Connection reference '{target.Trim()}' not found.");
+
+            var logicalName = entity.GetAttributeValue<string>("connectionreferencelogicalname") ?? entity.Id.ToString("D");
+            var displayName = entity.GetAttributeValue<string>("connectionreferencedisplayname");
+            var previous = entity.GetAttributeValue<string>("connectionid");
+
+            if (string.IsNullOrWhiteSpace(previous))
+            {
+                return McpToolResults.Success(
+                    $"Connection reference '{logicalName}' is already unbound (no changes).",
+                    new { action = "unbind", status = "no_changes", id = entity.Id, logicalName, isBound = false });
+            }
+
+            var metadataBlock = CheckConnectionIdClearableMetadata(conn.OrgService, logicalName);
+            if (metadataBlock != null)
+                return metadataBlock;
+
+            var dependentCount = 0;
+            var componentType = McpDeletePipeline.TryResolveDynamicComponentType(conn.OrgService, "connectionreference");
+            if (componentType.HasValue)
+            {
+                var depCheck = McpDeletePipeline.CheckDependenciesForDelete(conn.OrgService, componentType.Value, entity.Id);
+                dependentCount = depCheck.Dependencies.Count;
+            }
+
+            var depWarning = dependentCount > 0
+                ? $"Warning: {dependentCount} dependent component(s) (such as Cloud Flows) reference '{logicalName}' and may fail until rebound. The reference and underlying connection are preserved."
+                : "The connection reference and underlying Power Platform connection are preserved.";
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would UNBIND connection reference '{logicalName}' (previous connection_id='{previous}'). {depWarning}",
+                    new
+                    {
+                        action = "unbind",
+                        status = "not_executed",
+                        id = entity.Id,
+                        logicalName,
+                        previousConnectionId = previous,
+                        isBound = false,
+                        dependentCount,
+                        warning = depWarning
+                    });
+            }
+
+            if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
+                return gate;
+
+            var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                conn.Context.BypassElicitation,
+                $"Unbind connection reference \"{displayName ?? logicalName}\" ({logicalName}) in {envName}?\n{depWarning}",
+                "confirmUnbindConnectionReference",
+                "Yes, unbind connection reference",
+                $"Unbinding connection reference '{logicalName}'",
+                cancelledResult: new
+                {
+                    action = "unbind",
+                    status = "not_confirmed",
+                    id = entity.Id,
+                    logicalName,
+                    previousConnectionId = previous,
+                    dependentCount
+                },
+                treatFalseAsDeclined: true,
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var update = new Entity("connectionreference", entity.Id)
+            {
+                ["connectionid"] = null
+            };
+            DataverseMutationExecutor.Update(conn.Context, conn.OrgService, update);
+
+            return McpToolResults.Success(
+                $"Unbound connection reference '{logicalName}' (previous connection_id='{previous}'). {depWarning}",
+                new
+                {
+                    action = "unbind",
+                    status = "updated",
+                    id = entity.Id,
+                    logicalName,
+                    previousConnectionId = previous,
+                    isBound = false,
+                    dependentCount,
+                    warning = depWarning
+                });
         }
 
         private static async Task<CallToolResult> HandleDeleteAsync(
@@ -392,11 +703,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 });
         }
 
+        private static CallToolResult? CheckConnectionIdClearableMetadata(IOrganizationService orgService, string logicalName)
+        {
+            try
+            {
+                var resp = orgService.Execute(new RetrieveAttributeRequest
+                {
+                    EntityLogicalName = "connectionreference",
+                    LogicalName = "connectionid",
+                    RetrieveAsIfPublished = false
+                }) as RetrieveAttributeResponse;
+                var attr = resp?.AttributeMetadata;
+                if (attr == null) return null;
+                if (attr.IsValidForUpdate == false)
+                    return McpToolResults.Error(
+                        $"Cannot unbind '{logicalName}': connectionreference.connectionid is not updatable on this environment (IsValidForUpdate=false).");
+                var reqLevel = attr.RequiredLevel?.Value;
+                if (reqLevel is AttributeRequiredLevel.SystemRequired or AttributeRequiredLevel.ApplicationRequired)
+                    return McpToolResults.Error(
+                        $"Cannot unbind '{logicalName}': connectionreference.connectionid is non-nullable ({reqLevel}) on this environment.");
+                return null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Allow unbind path to continue only if metadata lookup is unavailable in the client/stub;
+                // real Dataverse responses with IsValidForUpdate=false or RequiredLevel=Required are blocked above.
+                return null;
+            }
+        }
+
         private static Entity? ResolveConnectionRef(IOrganizationService orgService, string selector)
         {
             var cols = new ColumnSet(
                 "connectionreferenceid", "connectionreferencelogicalname", "connectionreferencedisplayname",
-                "connectorid", "connectionid", "description", "ismanaged", "statecode");
+                "connectorid", "connectionid", "description", "ismanaged", "statecode", "ownerid");
 
             if (Guid.TryParse(selector, out var guid) && guid != Guid.Empty)
             {
@@ -440,6 +780,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
         private static object FormatConnectionRef(Entity e)
         {
             var connId = e.GetAttributeValue<string>("connectionid");
+            var owner = e.GetAttributeValue<EntityReference>("ownerid");
             return new
             {
                 id = e.Id,
@@ -450,6 +791,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 isBound = !string.IsNullOrWhiteSpace(connId),
                 isManaged = e.GetAttributeValue<bool?>("ismanaged") ?? false,
                 state = e.GetAttributeValue<OptionSetValue>("statecode")?.Value == 0 ? "Active" : "Inactive",
+                ownerId = owner?.Id,
+                ownerName = owner?.Name,
                 description = e.GetAttributeValue<string>("description")
             };
         }
