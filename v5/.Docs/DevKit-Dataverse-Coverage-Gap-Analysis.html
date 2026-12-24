@@ -430,12 +430,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>43</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>41</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>46</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>38</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>4</span></button>
     <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>15</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>15</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>18</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -1519,22 +1519,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="flags" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Cờ tính năng của bảng<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>enable_capabilities</code> bật 9 cờ gồm <code>has_notes</code>, <code>has_activities</code>, <code>has_feedback</code>, <code>change_tracking</code>, <code>is_bpf_enabled</code>, <code>is_connections_enabled</code>, <code>is_queues_enabled</code>, <code>is_sending_email_enabled</code>, <code>is_sla_enabled</code>. Activity có bốn khả năng cố định. <code>is_queues_enabled</code> ghi <code>IsValidForQueue</code>. <code>is_sending_email_enabled</code> ghi <code>IsActivityParty</code>.</td>
-          <td data-label="CLI"><code>devkit tool doc</code> đọc <code>HasEmailAddresses</code> và in nhãn <code>OOB Email</code> trong Markdown. Không có tùy chọn đổi giá trị này.</td>
-          <td data-label="Phạm vi"><strong>6 cờ chưa có tùy chọn ghi riêng trong DevKit</strong>
-            <p><code>IsKnowledgeManagementEnabled</code> liên quan đến Parature.</p>
-            <p><code>AutoRouteToOwnerQueue</code> điều khiển tự chuyển bản ghi vào queue của chủ sở hữu.</p>
-            <p><code>IsMSTeamsIntegrationEnabled</code> và <code>IsEnabledForExternalChannels</code> là hai cờ riêng. CLI đặt cố định cờ thứ hai thành <code>false</code> khi tạo datasource.</p>
-            <p><code>HasEmailAddresses</code> được CLI đọc.</p>
-            <p>Với “archival flags”, <code>IsArchivalEnabled</code> khác <code>IsRetentionEnabled</code> đã có qua <code>table → update</code>.</p> Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/entitymetadata?view=dataverse-latest">EntityMetadata · Web API</a>.
+        <tr id="flags" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Cờ tính năng của bảng<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>enable_capabilities</code> bật 9 cờ một chiều. <code>table → update</code> bổ sung <code>auto_route_to_owner_queue</code> (yêu cầu <code>IsValidForQueue=true</code>, không tự đổi queue), <code>is_ms_teams_integration_enabled</code>, <code>is_enabled_for_external_channels</code> (tách biệt Teams) và <code>is_archival_enabled</code> (tách biệt <code>is_retention_enabled</code>, đọc lại cả cặp). <code>tables(detail_level='full')</code> đọc đủ cả 6 cờ gồm <code>isKnowledgeManagementEnabled</code> và <code>hasEmailAddresses</code>.</td>
+          <td data-label="CLI"><code>devkit tool doc</code> đọc <code>HasEmailAddresses</code> và in nhãn <code>OOB Email</code> trong Markdown. <code>TaskDataSource</code> giữ mặc định <code>IsEnabledForExternalChannels=false</code>.</td>
+          <td data-label="Phạm vi">Đã kiểm soát đủ cả 6 cờ theo kết luận API &amp; DEVKITV4: đọc đủ 6 cờ trong <code>detail_level=full</code>; mở ghi có điều kiện cho <code>AutoRouteToOwnerQueue</code>, <code>IsMSTeamsIntegrationEnabled</code>, <code>IsEnabledForExternalChannels</code>, <code>IsArchivalEnabled</code> kèm readback và dry-run; chặn ghi <code>IsKnowledgeManagementEnabled</code> (Parature cũ, <code>L215.1</code>) và <code>HasEmailAddresses</code> (chỉ đọc, tách khỏi <code>IsActivityParty</code>, <code>L215.5</code>) với 0 request ghi. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/entitymetadata?view=dataverse-latest">EntityMetadata · Web API</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/ToolDocCommandTests.cs" target="_blank" rel="noopener">ToolDocCommandTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TableCapabilitiesOperation.cs" target="_blank" rel="noopener">TableCapabilitiesOperation.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TableOptionsHelper.cs" target="_blank" rel="noopener">TableOptionsHelper.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageTable/TableCapabilitiesTests.cs" target="_blank" rel="noopener">TableCapabilitiesTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageTableTool.cs" target="_blank" rel="noopener">ManageTableTool.cs</a>
@@ -1546,11 +1542,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-215">215</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="flags" data-mode="V" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~ManageTableFakeSdkCoverageTests|FullyQualifiedName~Phase1TableCapabilitiesAndKeysTests|FullyQualifiedName~TaskDataSourceCoverageTests|FullyQualifiedName~TaskDocumentGeneratorDslTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="flags" data-mode="V" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~ManageTableFakeSdkCoverageTests|FullyQualifiedName~Phase1TableCapabilitiesAndKeysTests|FullyQualifiedName~TaskDataSourceCoverageTests|FullyQualifiedName~TaskDocumentGeneratorDslTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-FLAGS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FLAGS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FLAGS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / table + inspect_metadata / tables</dd>
@@ -1608,11 +1604,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="table-options" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Thuộc tính bảng và khả năng đọc lại<span class="tag part">Một phần</span></th>
-          <td data-label="MCP">Đặt <code>is_retention_enabled=true</code> qua <code>update</code> sau khi tạo để bật <code>IsRetentionEnabled</code>. Thao tác này không chạy policy lưu trữ. Cấu hình Quick Create, duplicate detection, access teams, SharePoint, OneNote, mail merge, trợ giúp, mobile, offline, retention, interaction-centric, chuyển trạng thái và icon SVG. <code>tables</code> phân biệt cấu hình đã publish và bản nháp cho cờ một chiều.</td>
+        <tr id="table-options" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Thuộc tính bảng và khả năng đọc lại<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP">Đặt <code>is_retention_enabled=true</code> qua <code>update</code> sau khi tạo, cấu hình Quick Create, duplicate detection, access teams, SharePoint, OneNote, mail merge, trợ giúp, mobile, offline, interaction-centric, chuyển trạng thái, icon SVG + <code>icon_small_name</code>/<code>icon_medium_name</code>/<code>icon_large_name</code> (web resource) và allowlist <code>managed_properties</code> (kiểm tra <code>CanBeChanged</code>). <code>tables(detail_level='full')</code> trả đối xứng <code>tableOptions</code>, <code>draftTableOptions</code>, <code>pendingOptionChanges</code> và <code>managedProperties</code> (giữ nguyên <code>compact</code>/<code>standard</code>).</td>
           <td data-label="CLI"><code>devkit tool doc</code> ghi lại các cờ Quick Create, duplicate detection, audit, Notes, document management và change tracking trong Markdown. Chọn icon theo thứ tự vector, medium, small rồi dùng ảnh mặc định cho bảng custom hoặc hệ thống.</td>
-          <td data-label="Phạm vi"><code>detail_level=full</code> chưa trả đủ Quick Create, mobile offline và icon. Chưa thấy cấu hình riêng ở cấp bảng cho <code>IconSmallName</code>, <code>IconMediumName</code>, <code>IconLargeName</code>, <code>IsValidForAdvancedFind</code> hoặc toàn bộ managed properties. <code>ColumnFlags</code> xử lý Advanced Find ở cấp cột. Microsoft đánh dấu <code>IsReadingPaneEnabled</code> dùng nội bộ. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.metadata.entitymetadata?view=dataverse-sdk-latest">EntityMetadata · SDK</a>.
+          <td data-label="Phạm vi">Đã hoàn tất đọc lại đối xứng ở <code>detail_level=full</code> (phân biệt <code>true</code>/<code>false</code>/<code>null</code>, draft vs published, và <code>""</code> vs <code>null</code> cho 4 tên icon), hỗ trợ ghi raster icon và allowlist managed properties khi <code>CanBeChanged=true</code>. Giữ chặn ghi thuộc tính nội bộ <code>IsReadingPaneEnabled</code> (<code>L216.3</code>) và <code>IsValidForAdvancedFind</code> cấp bảng (chỉ đọc ở cấp bảng, <code>L216.4</code>). Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.xrm.sdk.metadata.entitymetadata?view=dataverse-sdk-latest">EntityMetadata · SDK</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1621,6 +1617,8 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetTablesTool.cs" target="_blank" rel="noopener">GetTablesTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageTableTool.cs" target="_blank" rel="noopener">ManageTableTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TableOptionsHelper.cs" target="_blank" rel="noopener">TableOptionsHelper.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/TableOptionsEntry.cs" target="_blank" rel="noopener">TableOptionsEntry.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/ColumnFlags.cs" target="_blank" rel="noopener">ColumnFlags.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
@@ -1628,11 +1626,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-216">216</a> · <a href="#old-255">255</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="table-options" data-mode="V" data-test-filter="FullyQualifiedName~GetTablesToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="table-options" data-mode="V" data-test-filter="FullyQualifiedName~GetTablesToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-TABLE-OPTIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TABLE-OPTIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TABLE-OPTIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / tables + manage_schema / table</dd>
@@ -1991,16 +1989,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="relations" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Quan hệ và cascade<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>relationship</code> có create_1n, create_nn, update, delete, add_target, remove_target. Cho đặt cascade assign, delete, merge, reparent, share, unshare và cấu hình menu 1:N.</td>
+        <tr id="relations" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Quan hệ và cascade<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>relationship</code> có <code>create_1n</code>, <code>create_nn</code>, <code>update</code>, <code>delete</code>, <code>undo</code>, <code>add_target</code>, <code>remove_target</code>. Hỗ trợ <code>cascade_rollup_view</code> (<code>NoCascade</code>/<code>Cascade</code>, chặn ghi <code>Archive</code> nội bộ và bảo toàn khi round-trip), <code>menu_label</code> + <code>menu_label_lcid</code> (bắt buộc với <code>UseLabel</code>), <code>is_hierarchical</code> tường minh (<code>true → false</code>, bỏ khóa giữ nguyên), cấu hình menu N:N độc lập hai phía (<code>entity1_menu</code>/<code>entity2_menu</code>/<code>menu_side</code>) và <code>undo</code> từ snapshot Envelope v2.</td>
           <td data-label="CLI"><code>devkit tool doc</code> ghi quan hệ 1:N, N:1 và N:N, có lọc bỏ một số quan hệ hệ thống. ERD gộp lookup theo đích trong solution và ghi nhãn từng lookup.</td>
-          <td data-label="Phạm vi">Chưa có <code>menu_label</code>, RollupView hoặc undo sau xóa. Learn đánh dấu Archive dùng nội bộ. Nhánh update chỉ đặt <code>is_hierarchical</code> khi true. Chưa có cập nhật menu N:N tương ứng. <code>inspect_metadata</code> đọc <code>CascadeConfiguration.Archive</code> và <code>RollupView</code>. Chưa có khóa ghi. <code>UseLabel</code> cần nhãn và cấu hình hai phía N:N cần được đối chiếu riêng.
+          <td data-label="Phạm vi">Đã hoàn tất đủ 5 mã L trong <code>ManageRelationshipTool.cs</code> và <code>RelationshipUndoOperation.cs</code>: chặn ghi <code>CascadeConfiguration.Archive</code> nội bộ, allowlist <code>RollupView</code>, bắt buộc <code>menu_label</code> theo LCID cho <code>UseLabel</code>, tắt tường minh <code>is_hierarchical=false</code>, sửa menu N:N độc lập hai phía (yêu cầu chỉ rõ phía khi self-referencing) và <code>undo</code> báo rõ <code>partial</code>/<code>metadataIdChanged</code> khi thiếu dữ liệu hoặc thiếu bản ghi đầu cuối.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRelationshipTool.cs" target="_blank" rel="noopener">ManageRelationshipTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/RelationshipUndoOperation.cs" target="_blank" rel="noopener">RelationshipUndoOperation.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
@@ -2008,11 +2007,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-239">239</a> · <a href="#old-240">240</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="relations" data-mode="V" data-test-filter="FullyQualifiedName~ManageRelationshipToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="relations" data-mode="V" data-test-filter="FullyQualifiedName~ManageRelationshipToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-RELATIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RELATIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RELATIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / relationship</dd>
