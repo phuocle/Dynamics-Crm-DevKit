@@ -729,7 +729,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     [
                         "list", "buttons", "detail", "update", "undo", "rebuild_cache", "create", "delete", "revert", "hide", "show",
                         "add_flyout", "update_flyout", "add_flyout_item", "remove_flyout_item",
-                        "add_split_button", "update_split_button"
+                        "add_split_button", "update_split_button",
+                        "set_visibility", "create_rule", "update_rule", "delete_rule",
+                        "create_group", "update_group", "reorder_group", "delete_group"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -739,7 +741,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "ribbon update: see operation_contract",
                         ObjectWith("Operation parameters depend on the action.", new JsonObject
                         {
-                            ["action"] = StrEnum(null, ["add_button", "update_button", "hide_button", "show_button", "uncustomise_button", "add_split_button", "update_split_button", "add_flyout_static", "update_flyout_static", "add_flyout_dynamic", "update_flyout_dynamic", "hide_flyout_item", "show_flyout_item"])
+                            ["action"] = StrEnum(null, [
+                                "add_button", "update_button", "hide_button", "show_button", "uncustomise_button",
+                                "add_oob_enable_rule", "remove_oob_enable_rule",
+                                "add_split_button", "update_split_button", "add_flyout_static", "update_flyout_static",
+                                "add_flyout_dynamic", "update_flyout_dynamic", "hide_flyout_item", "show_flyout_item",
+                                "add_tab", "update_tab", "remove_tab",
+                                "add_group", "update_group", "remove_group",
+                                "set_scaling", "set_tab_display_rule", "add_tab_display_rule", "remove_tab_display_rule"
+                            ])
                         }),
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update: RibbonDiffXml/path"),
@@ -779,6 +789,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["flyout_command_id"] = Str("command parent GUID"),
                     ["scope"] = StrEnum("command", ["app", "table", "global"]),
                     ["uniquename"] = Str("command"),
+                    ["formula_component_library_id"] = Str("command onclick_type='formula': same-app Component Library canvasapp GUID"),
+                    ["formula_component_name"] = Str("command onclick_type='formula': Component Library component identifier (not raw Power Fx)"),
+                    ["formula_function_name"] = Str("command onclick_type='formula': Component Library function identifier (not raw Power Fx)"),
+                    ["powerfx_formula"] = Str("command: rejected if raw Power Fx text is passed (author formula body in Command Designer)"),
+                    ["visibility_type"] = StrEnum("command visibility", ["none", "formula", "classic"]),
+                    ["visibility_component_library_id"] = Str("command visibility_type='formula': same-app Component Library canvasapp GUID"),
+                    ["visibility_component_name"] = Str("command visibility_type='formula': Component Library component identifier"),
+                    ["visibility_function_name"] = Str("command visibility_type='formula': Component Library function identifier"),
+                    ["visibility_formula"] = Str("command: rejected if raw Power Fx text is passed"),
+                    ["rule_id"] = Str("command update_rule/delete_rule: appactionrule GUID"),
+                    ["rule_name"] = Str("command create_rule/update_rule: classic rule name"),
+                    ["rule_type"] = StrEnum("command create_rule/update_rule", ["enable", "display"]),
+                    ["rule_definition"] = Str("command create_rule/update_rule: classic XML/JSON rule definition (not raw Power Fx)"),
+                    ["parent_appaction_id"] = Str("command group/child: parent container appaction GUID"),
+                    ["button_sequence_priority"] = Int("command group/child: ButtonSequencePriority ordering"),
                 }),
 
             ["manage_logic"] = new(

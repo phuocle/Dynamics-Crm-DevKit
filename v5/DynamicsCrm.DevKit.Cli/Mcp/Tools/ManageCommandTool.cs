@@ -124,6 +124,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["javascript"] = 2
         };
 
+        private static readonly Dictionary<string, int> VisibilityTypeFilterMap = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["none"] = 0,
+            ["0"] = 0,
+            ["formula"] = 1,
+            ["1"] = 1,
+            ["classic"] = 2,
+            ["classicrules"] = 2,
+            ["classic_rules"] = 2,
+            ["2"] = 2
+        };
+
         // Ribbon-style list: surface → (RibbonLocationFilter, GroupSuffix, appaction location value)
         private static readonly Dictionary<string, (RibbonLocationFilters Filter, string GroupSuffix, int LocationValue)> CommandSurfaceMap = new()
         {
@@ -246,15 +258,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             System.Threading.CancellationToken cancellationToken = default,
             string backup_path = "",
             string expected_version = "",
-            string javascript_parameters = "")
+            string javascript_parameters = "",
+            string formula_component_library_id = "",
+            string formula_component_name = "",
+            string formula_function_name = "",
+            string powerfx_formula = "",
+            string visibility_type = "",
+            string visibility_component_library_id = "",
+            string visibility_component_name = "",
+            string visibility_function_name = "",
+            string visibility_formula = "",
+            string rule_id = "",
+            string rule_name = "",
+            string rule_type = "",
+            string rule_definition = "",
+            string parent_appaction_id = "",
+            int button_sequence_priority = 0)
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(actionName))
                 return Error(
                     "action is required.",
-                    "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'hide', 'show', " +
+                    "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'revert', 'undo', 'hide', 'show', " +
                     "'add_flyout', 'update_flyout', 'add_flyout_item', 'remove_flyout_item', " +
-                    "'add_split_button', 'update_split_button'.");
+                    "'add_split_button', 'update_split_button', 'set_visibility', " +
+                    "'create_rule', 'update_rule', 'delete_rule', 'create_group', 'update_group', 'reorder_group', 'delete_group'.");
 
             try
             {
@@ -281,14 +309,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             : GetDetailByLabelScoped((label ?? "").Trim(), (entity_name ?? "").Trim(), (location ?? "").Trim(), include_rules, include_children, scope);
 
                     case "create":
-                        return string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(solution_name) && string.IsNullOrWhiteSpace(javascript_parameters)
+                        return string.IsNullOrWhiteSpace(scope)
+                            && string.IsNullOrWhiteSpace(solution_name)
+                            && string.IsNullOrWhiteSpace(javascript_parameters)
+                            && string.IsNullOrWhiteSpace(formula_component_library_id)
+                            && string.IsNullOrWhiteSpace(formula_component_name)
+                            && string.IsNullOrWhiteSpace(formula_function_name)
+                            && string.IsNullOrWhiteSpace(powerfx_formula)
+                            && string.IsNullOrWhiteSpace(visibility_type)
+                            && string.IsNullOrWhiteSpace(visibility_component_library_id)
+                            && string.IsNullOrWhiteSpace(visibility_component_name)
+                            && string.IsNullOrWhiteSpace(visibility_function_name)
+                            && string.IsNullOrWhiteSpace(visibility_formula)
+                            && string.IsNullOrWhiteSpace(parent_appaction_id)
+                            && button_sequence_priority == 0
+                            && !string.Equals(onclick_type?.Trim(), "formula", StringComparison.OrdinalIgnoreCase)
                             ? HandleCreate(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden)
-                            : HandleCreateScoped(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, scope, solution_name, javascript_parameters);
+                            : HandleCreateScoped(entity_name, location, app_id, app_name, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, hidden, scope, solution_name, javascript_parameters,
+                                formula_component_library_id, formula_component_name, formula_function_name, powerfx_formula,
+                                visibility_type, visibility_component_library_id, visibility_component_name, visibility_function_name, visibility_formula,
+                                parent_appaction_id, button_sequence_priority);
 
                     case "update":
-                        return string.IsNullOrWhiteSpace(solution_name)
-                            ? HandleUpdate(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, expected_version, javascript_parameters)
-                            : HandleUpdateWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name, expected_version, javascript_parameters);
+                        return HandleUpdateWithSolution(command_id, label, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description, sequence, solution_name, expected_version, javascript_parameters,
+                            formula_component_library_id, formula_component_name, formula_function_name, powerfx_formula,
+                            visibility_type, visibility_component_library_id, visibility_component_name, visibility_function_name, visibility_formula,
+                            button_sequence_priority);
+
+                    case "set_visibility":
+                        return HandleSetVisibility(command_id, visibility_type, visibility_component_library_id, visibility_component_name, visibility_function_name, visibility_formula, solution_name, expected_version);
+
+                    case "create_rule":
+                        return HandleCreateRule(command_id, rule_name, rule_type, rule_definition, uniquename, visibility_component_library_id, solution_name);
+
+                    case "update_rule":
+                        return HandleUpdateRule(command_id, rule_id, rule_name, rule_type, rule_definition, visibility_component_library_id);
+
+                    case "delete_rule":
+                        return HandleDeleteRule(command_id, rule_id);
+
+                    case "create_group":
+                        return HandleCreateGroup(entity_name, location, app_id, app_name, label, sequence, button_sequence_priority, parent_appaction_id, hidden, scope, solution_name);
+
+                    case "update_group":
+                    case "reorder_group":
+                        return HandleUpdateGroup(actionName, command_id, label, location, sequence, button_sequence_priority, parent_appaction_id, solution_name, expected_version);
+
+                    case "delete_group":
+                        return await HandleDeleteGroupAsync(command_id, cancellationToken).ConfigureAwait(false);
 
                     case "revert":
                         return HandleRevert(command_id, solution_name);
@@ -342,7 +410,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Invalid action '{actionName}'.",
                         "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'revert', 'undo', 'hide', 'show', " +
                         "'add_flyout', 'update_flyout', 'add_flyout_item', 'remove_flyout_item', " +
-                        "'add_split_button', 'update_split_button'.");
+                        "'add_split_button', 'update_split_button', 'set_visibility', " +
+                        "'create_rule', 'update_rule', 'delete_rule', 'create_group', 'update_group', 'reorder_group', 'delete_group'.");
                 }
             }
             catch (Exception ex)

@@ -750,7 +750,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var cmdPayload = ParseSchema(tools["manage_commanding"])["properties"]!["payload"]!["properties"]!.AsObject();
         var ribbonOpActions = GetStringArray(cmdPayload["operations"]!["items"]!["properties"]!["action"]!.AsObject(), "enum");
-        Assert.AreEqual(13, ribbonOpActions.Length);
+        Assert.AreEqual(25, ribbonOpActions.Length);
         CollectionAssert.Contains(ribbonOpActions, "uncustomise_button");
         CollectionAssert.Contains(ribbonOpActions, "add_button");
         CollectionAssert.Contains(ribbonOpActions, "add_flyout_dynamic");
@@ -876,5 +876,47 @@ public sealed class McpInputSchemaEnricherTests
         Assert.IsFalse(payload.ContainsKey("cascade_archive"), "Internal Archive must not be advertised as writable.");
         Assert.IsFalse(payload.ContainsKey("is_reading_pane_enabled"), "Internal IsReadingPaneEnabled must not be advertised as writable.");
         Assert.IsFalse(payload.ContainsKey("has_email_addresses"), "Read-only HasEmailAddresses must not be advertised as writable.");
+    }
+
+    [TestMethod]
+    public void Step5B_ManageCommandingActionsAndPayloadProperties_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+        var commanding = tools["manage_commanding"];
+        var schema = ParseSchema(commanding);
+        var props = schema["properties"]!.AsObject();
+        var actions = GetStringArray(props["action"]!.AsObject(), "enum");
+
+        foreach (var expectedAction in new[]
+        {
+            "set_visibility", "create_rule", "update_rule", "delete_rule",
+            "create_group", "update_group", "reorder_group", "delete_group"
+        })
+        {
+            CollectionAssert.Contains(actions, expectedAction, $"manage_commanding.action must include '{expectedAction}'.");
+        }
+
+        var payload = props["payload"]!["properties"]!.AsObject();
+        var opActions = GetStringArray(payload["operations"]!["items"]!["properties"]!["action"]!.AsObject(), "enum");
+        foreach (var expectedOp in new[]
+        {
+            "add_tab", "update_tab", "remove_tab",
+            "add_group", "update_group", "remove_group",
+            "set_scaling", "set_tab_display_rule", "add_tab_display_rule", "remove_tab_display_rule"
+        })
+        {
+            CollectionAssert.Contains(opActions, expectedOp, $"manage_commanding.payload.operations[].action must include '{expectedOp}'.");
+        }
+
+        foreach (var expectedProp in new[]
+        {
+            "formula_component_library_id", "formula_component_name", "formula_function_name", "powerfx_formula",
+            "visibility_type", "visibility_component_library_id", "visibility_component_name", "visibility_function_name", "visibility_formula",
+            "rule_id", "rule_name", "rule_type", "rule_definition",
+            "parent_appaction_id", "button_sequence_priority"
+        })
+        {
+            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_commanding.payload must declare '{expectedProp}'.");
+        }
     }
 }

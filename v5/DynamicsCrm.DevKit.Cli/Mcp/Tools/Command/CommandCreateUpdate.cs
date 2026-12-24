@@ -26,13 +26,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleCreateScoped(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope) =>
             HandleCreateScoped(entityName, location, appId, appName, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, hidden, scope, "");
 
-        private CallToolResult HandleCreateScoped(string entityName, string location, string appId, string appName, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope, string solutionName, string jsParametersJson = "")
+        private CallToolResult HandleCreateScoped(
+            string entityName, string location, string appId, string appName, string label,
+            string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource,
+            string tooltipTitle, string tooltipDescription, int sequence, bool hidden, string scope,
+            string solutionName, string jsParametersJson = "",
+            string formulaComponentLibraryId = "", string formulaComponentName = "", string formulaFunctionName = "", string powerfxFormula = "",
+            string visibilityType = "", string visibilityComponentLibraryId = "", string visibilityComponentName = "", string visibilityFunctionName = "", string visibilityFormula = "",
+            string parentAppActionId = "", int buttonSequencePriority = 0)
         {
+            var rawOnClickErr = RejectRawPowerFxPayload(powerfxFormula, "powerfx_formula");
+            if (rawOnClickErr != null)
+                return rawOnClickErr;
+
+            var rawVisErr = RejectRawPowerFxPayload(visibilityFormula, "visibility_formula");
+            if (rawVisErr != null)
+                return rawVisErr;
+
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
                 return solErr;
 
-            if (_options.DryRun)
+            var hasFormulaOrVisibilityInput =
+                string.Equals(onclickType?.Trim(), "formula", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(formulaComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(formulaComponentName)
+                || !string.IsNullOrWhiteSpace(formulaFunctionName)
+                || !string.IsNullOrWhiteSpace(visibilityType)
+                || !string.IsNullOrWhiteSpace(visibilityComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(visibilityComponentName)
+                || !string.IsNullOrWhiteSpace(visibilityFunctionName);
+
+            if (_options.DryRun && !hasFormulaOrVisibilityInput)
             {
                 var dryMsg = "Would create an appaction command." +
                     (resolvedSolutionUniqueName != null ? $" (solution={resolvedSolutionUniqueName})" : "");
@@ -94,6 +119,74 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Valid values: 'none', 'javascript', 'formula'.");
             }
 
+            VerifiedFormulaBinding verifiedOnClickFormula = null;
+            if (onclickTypeValue == 1)
+            {
+                var (binding, bindErr) = ValidateAndResolveFormulaBinding(
+                    resolvedAppId,
+                    formulaComponentLibraryId,
+                    formulaComponentName,
+                    formulaFunctionName,
+                    powerfxFormula,
+                    "powerfx_formula",
+                    "onclick");
+                if (bindErr != null)
+                    return bindErr;
+                verifiedOnClickFormula = binding;
+            }
+
+            int? visibilityTypeValue = null;
+            VerifiedFormulaBinding verifiedVisibilityFormula = null;
+            if (!string.IsNullOrWhiteSpace(visibilityType))
+            {
+                if (!VisibilityTypeFilterMap.TryGetValue(visibilityType.Trim(), out var parsedVisType))
+                    return Error($"Invalid visibility_type '{visibilityType.Trim()}'.",
+                        "Valid values: 'none', 'formula', 'classic'.");
+                visibilityTypeValue = parsedVisType;
+            }
+            else if (!string.IsNullOrWhiteSpace(visibilityComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(visibilityComponentName)
+                || !string.IsNullOrWhiteSpace(visibilityFunctionName))
+            {
+                visibilityTypeValue = 1; // Formula
+            }
+
+            if (visibilityTypeValue == 1)
+            {
+                var (visBinding, visErr) = ValidateAndResolveFormulaBinding(
+                    resolvedAppId,
+                    visibilityComponentLibraryId,
+                    visibilityComponentName,
+                    visibilityFunctionName,
+                    visibilityFormula,
+                    "visibility_formula",
+                    "visibility");
+                if (visErr != null)
+                    return visErr;
+                verifiedVisibilityFormula = visBinding;
+            }
+
+            if (_options.DryRun)
+            {
+                var dryMsg = "Would create an appaction command" +
+                    (verifiedOnClickFormula != null ? $" with Power Fx onclick binding '{verifiedOnClickFormula.ComponentName}.{verifiedOnClickFormula.FunctionName}'" : "") +
+                    (verifiedVisibilityFormula != null ? $" and Power Fx visibility binding '{verifiedVisibilityFormula.ComponentName}.{verifiedVisibilityFormula.FunctionName}'" : "") +
+                    "." +
+                    (resolvedSolutionUniqueName != null ? $" (solution={resolvedSolutionUniqueName})" : "");
+                return DryRun(dryMsg, new ManageCommandResult
+                {
+                    Action = "create",
+                    Status = "not_executed",
+                    Message = "The appaction command was not created.",
+                    SolutionName = resolvedSolutionUniqueName,
+                    CreateMode = resolvedSolutionUniqueName != null
+                        ? SolutionComponentCreateMode.RecordCreateThenAddSolutionComponent.ToString()
+                        : SolutionComponentCreateMode.None.ToString(),
+                    IsAddToSolution = resolvedSolutionUniqueName != null,
+                    AddToSolutionMethod = resolvedSolutionUniqueName != null ? "AddSolutionComponentRequest" : "none"
+                });
+            }
+
             string createEntityLogical = null;
             Guid? createEntityId = null;
             if (normalizedScope != "global")
@@ -135,6 +228,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entity["appmoduleid"] = new EntityReference("appmodule", resolvedAppId.Value);
             entity["type"] = new OptionSetValue(0); // Standard
             entity["sequence"] = sequence > 0 ? (decimal)sequence : (decimal)100;
+            if (buttonSequencePriority > 0)
+                entity["buttonsequencepriority"] = buttonSequencePriority;
+            if (!string.IsNullOrWhiteSpace(parentAppActionId))
+            {
+                if (!Guid.TryParse(parentAppActionId.Trim(), out var parsedParentId) || parsedParentId == Guid.Empty)
+                    return Error($"'{parentAppActionId.Trim()}' is not a valid parent_appaction_id GUID.");
+                entity["parentappactionid"] = new EntityReference("appaction", parsedParentId);
+            }
             entity["hidden"] = hidden;
             entity["isdisabled"] = false;
             entity["origin"] = new OptionSetValue(0); // Default (custom)
@@ -157,7 +258,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(tooltipDescription))
                 entity["buttontooltipdescription"] = tooltipDescription.Trim();
 
-            if (onclickTypeValue == 2) // JavaScript
+            if (onclickTypeValue == 1 && verifiedOnClickFormula != null) // Formula
+            {
+                ApplyOnClickFormulaBinding(entity, verifiedOnClickFormula);
+            }
+            else if (onclickTypeValue == 2) // JavaScript
             {
                 if (!string.IsNullOrWhiteSpace(jsWebResource))
                 {
@@ -177,11 +282,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     entity["onclickeventjavascriptparameters"] = resolvedParams;
             }
 
+            if (visibilityTypeValue.HasValue)
+            {
+                if (visibilityTypeValue.Value == 1 && verifiedVisibilityFormula != null)
+                    ApplyVisibilityFormulaBinding(entity, verifiedVisibilityFormula);
+                else
+                    entity["visibilitytype"] = new OptionSetValue(visibilityTypeValue.Value);
+            }
+
             var newId = DataverseMutationExecutor.Create(_context, _orgService, entity);
 
             var addResult = AddCommandToSolution(newId, resolvedSolutionUniqueName);
 
             var createPublishNote = PublishCommandTarget(createEntityLogical, resolvedAppId);
+            var readBack = hasFormulaOrVisibilityInput ? ReadBackCommandEntry(newId, includeRules: false, includeChildren: false) : null;
 
             var successMsg = normalizedScope switch
             {
@@ -204,6 +318,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "success",
                 CommandId = newId.ToString(),
                 Message = successMsg,
+                TotalCount = readBack != null ? 1 : 0,
+                Commands = readBack != null ? [readBack] : null,
                 SolutionName = resolvedSolutionUniqueName,
                 CreateMode = resolvedSolutionUniqueName != null
                     ? SolutionComponentCreateMode.RecordCreateThenAddSolutionComponent.ToString()
@@ -221,13 +337,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult HandleUpdate(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string expectedVersion = "", string jsParametersJson = "") =>
             HandleUpdateWithSolution(commandId, label, onclickType, jsWebResource, jsFunction, fontIcon, iconWebResource, tooltipTitle, tooltipDescription, sequence, "", expectedVersion, jsParametersJson);
 
-        private CallToolResult HandleUpdateWithSolution(string commandId, string label, string onclickType, string jsWebResource, string jsFunction, string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence, string solutionName, string expectedVersion = "", string jsParametersJson = "")
+        private CallToolResult HandleUpdateWithSolution(
+            string commandId, string label, string onclickType, string jsWebResource, string jsFunction,
+            string fontIcon, string iconWebResource, string tooltipTitle, string tooltipDescription, int sequence,
+            string solutionName, string expectedVersion = "", string jsParametersJson = "",
+            string formulaComponentLibraryId = "", string formulaComponentName = "", string formulaFunctionName = "", string powerfxFormula = "",
+            string visibilityType = "", string visibilityComponentLibraryId = "", string visibilityComponentName = "", string visibilityFunctionName = "", string visibilityFormula = "",
+            int buttonSequencePriority = 0)
         {
+            var rawOnClickErr = RejectRawPowerFxPayload(powerfxFormula, "powerfx_formula");
+            if (rawOnClickErr != null)
+                return rawOnClickErr;
+
+            var rawVisErr = RejectRawPowerFxPayload(visibilityFormula, "visibility_formula");
+            if (rawVisErr != null)
+                return rawVisErr;
+
             var (resolvedSolutionUniqueName, solErr) = ResolveSolutionUniqueName(solutionName);
             if (solErr != null)
                 return solErr;
 
-            if (_options.DryRun)
+            var hasFormulaOrVisibilityInput =
+                string.Equals(onclickType?.Trim(), "formula", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(formulaComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(formulaComponentName)
+                || !string.IsNullOrWhiteSpace(formulaFunctionName)
+                || !string.IsNullOrWhiteSpace(visibilityType)
+                || !string.IsNullOrWhiteSpace(visibilityComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(visibilityComponentName)
+                || !string.IsNullOrWhiteSpace(visibilityFunctionName);
+
+            if (_options.DryRun && !hasFormulaOrVisibilityInput)
             {
                 var dryMsg = $"Would update appaction command '{commandId}'." +
                     (resolvedSolutionUniqueName != null ? $" (solution={resolvedSolutionUniqueName})" : "");
@@ -282,13 +422,72 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 changes.Add($"sequence={sequence}");
             }
 
-            if (!string.IsNullOrWhiteSpace(onclickType))
+            if (buttonSequencePriority > 0)
+            {
+                entity["buttonsequencepriority"] = buttonSequencePriority;
+                changes.Add($"buttonSequencePriority={buttonSequencePriority}");
+            }
+
+            var existingAppId = existing.GetAttributeValue<EntityReference>("appmoduleid")?.Id;
+            var wantsOnClickFormula = string.Equals(onclickType?.Trim(), "formula", StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(formulaComponentLibraryId)
+                || !string.IsNullOrWhiteSpace(formulaComponentName)
+                || !string.IsNullOrWhiteSpace(formulaFunctionName);
+
+            if (wantsOnClickFormula)
+            {
+                var (binding, bindErr) = ValidateAndResolveFormulaBinding(
+                    existingAppId,
+                    formulaComponentLibraryId,
+                    formulaComponentName,
+                    formulaFunctionName,
+                    powerfxFormula,
+                    "powerfx_formula",
+                    "onclick");
+                if (bindErr != null)
+                    return bindErr;
+
+                ApplyOnClickFormulaBinding(entity, binding);
+                changes.Add($"onclickType='formula'({binding.ComponentName}.{binding.FunctionName})");
+            }
+            else if (!string.IsNullOrWhiteSpace(onclickType))
             {
                 if (!ActionTypeFilterMap.TryGetValue(onclickType.Trim(), out var onclickValue))
                     return Error($"Invalid onclick_type '{onclickType.Trim()}'.",
                         "Valid values: 'none', 'javascript', 'formula'.");
                 entity["onclickeventtype"] = new OptionSetValue(onclickValue);
                 changes.Add($"onclickType='{onclickType.Trim()}'");
+            }
+
+            var wantsVisibilityFormula = string.Equals(visibilityType?.Trim(), "formula", StringComparison.OrdinalIgnoreCase)
+                || (string.IsNullOrWhiteSpace(visibilityType)
+                    && (!string.IsNullOrWhiteSpace(visibilityComponentLibraryId)
+                        || !string.IsNullOrWhiteSpace(visibilityComponentName)
+                        || !string.IsNullOrWhiteSpace(visibilityFunctionName)));
+
+            if (wantsVisibilityFormula)
+            {
+                var (visBinding, visErr) = ValidateAndResolveFormulaBinding(
+                    existingAppId,
+                    visibilityComponentLibraryId,
+                    visibilityComponentName,
+                    visibilityFunctionName,
+                    visibilityFormula,
+                    "visibility_formula",
+                    "visibility");
+                if (visErr != null)
+                    return visErr;
+
+                ApplyVisibilityFormulaBinding(entity, visBinding);
+                changes.Add($"visibilityType='formula'({visBinding.ComponentName}.{visBinding.FunctionName})");
+            }
+            else if (!string.IsNullOrWhiteSpace(visibilityType))
+            {
+                if (!VisibilityTypeFilterMap.TryGetValue(visibilityType.Trim(), out var visTypeVal))
+                    return Error($"Invalid visibility_type '{visibilityType.Trim()}'.",
+                        "Valid values: 'none', 'formula', 'classic'.");
+                entity["visibilitytype"] = new OptionSetValue(visTypeVal);
+                changes.Add($"visibilityType='{VisibilityTypeMap[visTypeVal]}'");
             }
 
             if (!string.IsNullOrWhiteSpace(jsWebResource))
@@ -362,7 +561,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (changes.Count == 0)
                 return Error("No fields to update.",
-                    "Provide at least one field to change (label, sequence, onclick_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description). Use action='hide'/'show' to change visibility.");
+                    "Provide at least one field to change (label, sequence, button_sequence_priority, onclick_type, formula_component_library_id, visibility_type, javascript_webresource, javascript_function, font_icon, icon_webresource, tooltip_title, tooltip_description). Use action='hide'/'show' to toggle hidden state.");
+
+            if (_options.DryRun)
+            {
+                var dryMsg = $"Would update appaction command '{commandId}': {string.Join(", ", changes)}." +
+                    (resolvedSolutionUniqueName != null ? $" (solution={resolvedSolutionUniqueName})" : "");
+                return DryRun(dryMsg, new ManageCommandResult
+                {
+                    Action = "update",
+                    Status = "not_executed",
+                    CommandId = commandId,
+                    Message = "The appaction command was not updated.",
+                    SolutionName = resolvedSolutionUniqueName,
+                    IsAddToSolution = resolvedSolutionUniqueName != null,
+                    AddToSolutionMethod = resolvedSolutionUniqueName != null ? "AddSolutionComponentRequest" : "none"
+                });
+            }
 
             var isManaged = existing.GetAttributeValue<bool?>("ismanaged") == true;
             SolutionComponentCreateResult addResult;
@@ -381,6 +596,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var updateEntityLogical = existing.GetAttributeValue<string>("contextvalue");
             var updateAppId = existing.GetAttributeValue<EntityReference>("appmoduleid")?.Id;
             var publishSuffix = PublishCommandTarget(updateEntityLogical, updateAppId);
+            var readBack = hasFormulaOrVisibilityInput ? ReadBackCommandEntry(cmdGuid, includeRules: true, includeChildren: false) : null;
 
             var commandName = existing.GetAttributeValue<string>("name") ?? commandId.Trim();
             var message = $"Command '{commandName}' updated: {string.Join(", ", changes)}. {publishSuffix}" +
@@ -392,6 +608,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Status = "success",
                 CommandId = commandId.Trim(),
                 Message = message,
+                TotalCount = readBack != null ? 1 : 0,
+                Commands = readBack != null ? [readBack] : null,
+                Rules = readBack?.Rules,
                 SolutionName = resolvedSolutionUniqueName,
                 IsAddToSolution = addResult?.IsAddToSolution ?? false,
                 AddToSolutionMethod = addResult?.AddToSolutionMethod ?? "none",

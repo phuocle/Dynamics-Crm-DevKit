@@ -524,30 +524,32 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="unregister" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Bật, tắt và gỡ đăng ký plug-in<span class="tag part">Một phần</span></th>
+        <tr id="unregister" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Bật, tắt và gỡ đăng ký plug-in<span class="tag ok">Hỗ trợ</span></th>
           <td data-label="MCP">Xem step và trạng thái qua <code>plugins</code>. Đường ghi chung bảo vệ bảng đăng ký.</td>
-          <td data-label="CLI"><code>devkit server</code> xử lý <code>Activate</code>, <code>Deactivate</code> trên step. <code>Unregister = true</code> trên type sẽ gỡ các step liên quan rồi xóa type. Khi chạy <code>devkit tool doc</code>, <code>PluginSteps.md</code> cho phép đối chiếu step và image trước khi gỡ.</td>
+          <td data-label="CLI"><code>devkit server</code> giữ nguyên <code>Activate</code>/<code>Deactivate</code> và <code>Unregister = true</code> theo type, đồng thời bổ sung <code>--type unregister --target-type image|step|assembly|package --id &lt;guid&gt; [--dry-run] [--yes]</code> để xem cây phụ thuộc, kiểm tra managed / <code>RetrieveDependenciesForDelete</code> / shared secure config (không xuất giá trị bí mật) và gỡ theo chiều ngược trong đúng phạm vi ID được duyệt.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">CLI có nhánh xóa image khi đồng bộ cấu hình với danh sách trường rỗng. Chưa thấy thao tác riêng để gỡ từng image, step, assembly hoặc package theo ID mà không triển khai lại mã.
+          <td data-label="Phạm vi">Chặn xóa managed, phụ thuộc ngoài kế hoạch và không mở rộng sang sibling hoặc secure config dùng chung. Hỗ trợ <code>--dry-run</code> và hủy xác nhận với 0 <code>DeleteRequest</code>. Không bỏ chặn CRUD chung trên MCP.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentSolutionDocs.Extended.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocs.Extended.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs" target="_blank" rel="noopener">TaskServer.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServerUnregister.cs" target="_blank" rel="noopener">TaskServerUnregister.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/ProtectedSystemTables.cs" target="_blank" rel="noopener">ProtectedSystemTables.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerHelperCoverageTests.cs" target="_blank" rel="noopener">TaskServerHelperCoverageTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerUnregisterTests.cs" target="_blank" rel="noopener">TaskServerUnregisterTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-399">399</a> · <a href="#old-573">573</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="unregister" data-mode="V" data-test-filter="FullyQualifiedName~TaskServerHelperCoverageTests|FullyQualifiedName~TaskServerPluginStepFakeSdkCoverageTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="unregister" data-mode="V" data-test-filter="FullyQualifiedName~TaskServerHelperCoverageTests|FullyQualifiedName~TaskServerPluginStepFakeSdkCoverageTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-UNREGISTER-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-UNREGISTER-001</span> <span class="priority">P2</span> <span class="target">CLI</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-UNREGISTER-001</span> <span class="priority">P2</span> <span class="target">CLI</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>devkit server</dd>
@@ -580,18 +582,20 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="identity" data-status="part" data-via="mcp cli vsix" data-vsix="code">
-          <th scope="row">Vòng đời và liên kết managed identity<span class="tag part">Một phần</span></th>
+        <tr id="identity" class="task-done" data-status="ok" data-via="mcp cli vsix" data-vsix="code">
+          <th scope="row">Vòng đời và liên kết managed identity<span class="tag ok">Hỗ trợ</span></th>
           <td data-label="MCP"><code>plugins</code> đọc thông tin identity liên kết với plug-in.</td>
-          <td data-label="CLI"><code>devkit server</code> xử lý thuộc tính assembly, ký bằng PFX, tìm hoặc tạo <code>managedidentity</code> theo tenant và application, gắn vào assembly hoặc package.</td>
+          <td data-label="CLI"><code>devkit server</code> giữ luồng tự tạo/tìm và gắn <code>managedidentity</code> khi deploy, đồng thời bổ sung <code>--type managedidentity --action list|detail|create|update|bind|unbind|delete</code> độc lập (kiểm tra tenant, định danh trùng, <code>publickeytoken</code> chữ ký assembly, đọc lại trước/sau khi bind/unbind, chặn xóa khi còn liên kết và không sửa CLI auth).</td>
           <td data-label="VSIX"><span class="kind">Sinh mã và script</span>Mẫu BatFile tạo <code>Plugin-Managed-Identity.ps1</code>, JSON cấu hình và tài liệu. Cần chạy quy trình cấu hình và triển khai riêng.</td>
-          <td data-label="Phạm vi">Cần cấu hình ký hợp lệ. Tạo và gắn khi triển khai khác với quản trị vòng đời identity độc lập và xác thực CLI bằng <code>--auth ManagedIdentity</code>. Chưa có CRUD độc lập cho <code>managedidentity</code>, truy vấn các liên kết và gỡ liên kết theo yêu cầu ngoài lần deploy.
+          <td data-label="Phạm vi">Liệt kê toàn bộ binding (không giả định 1:1), <code>unbind</code> giữ nguyên các liên kết khác và không xóa identity, <code>delete</code> chặn khi còn bất kỳ assembly/package nào gắn. Hỗ trợ <code>--dry-run</code> và xác nhận.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServer.cs" target="_blank" rel="noopener">TaskServer.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskServerManagedIdentity.cs" target="_blank" rel="noopener">TaskServerManagedIdentity.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerDataProviderCoverageTests.cs" target="_blank" rel="noopener">TaskServerDataProviderCoverageTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerManagedIdentityAndGetTypesTests.cs" target="_blank" rel="noopener">TaskServerManagedIdentityAndGetTypesTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Tasks/TaskServerManagedIdentityLifecycleTests.cs" target="_blank" rel="noopener">TaskServerManagedIdentityLifecycleTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPluginsTool.cs" target="_blank" rel="noopener">GetPluginsTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Vsix/Wizard/ItemTemplates/BatFile.cs" target="_blank" rel="noopener">BatFile.cs</a>
               </div>
@@ -599,11 +603,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-575">575</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="identity" data-mode="V" data-test-filter="FullyQualifiedName~TaskServerDataProviderCoverageTests|FullyQualifiedName~TaskServerManagedIdentityAndGetTypesTests|FullyQualifiedName~TaskServerDataProviderAndManagedIdentityCoverageTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="identity" data-mode="V" data-test-filter="FullyQualifiedName~TaskServerDataProviderCoverageTests|FullyQualifiedName~TaskServerManagedIdentityAndGetTypesTests|FullyQualifiedName~TaskServerDataProviderAndManagedIdentityCoverageTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-IDENTITY-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-IDENTITY-001</span> <span class="priority">P2</span> <span class="target">CLI</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-IDENTITY-001</span> <span class="priority">P2</span> <span class="target">CLI</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>devkit server / managedidentity</dd>
@@ -2860,28 +2864,30 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="ribbon" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Classic Ribbon<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>ribbon</code> liệt kê, xem button, detail, update, undo, rebuild_cache. Có ApplicationRibbon, flyout, split button, hide/show và 7 loại rule.</td>
+        <tr id="ribbon" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Classic Ribbon<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>ribbon</code> hỗ trợ <code>list</code>, <code>buttons</code>, <code>detail</code>, <code>update</code>, <code>undo</code>, <code>rebuild_cache</code>, ApplicationRibbon, flyout, split button, hide/show, cấu trúc <code>Tab</code>/<code>Group</code>/<code>Scaling</code>/<code>MaxSize</code>, <code>TabDisplayRules</code> (entity vs global), action <code>&lt;Url&gt;</code> an toàn (chặn scheme nguy hiểm, giữ action cũ), và 11 loại rule gồm <code>PageRule</code>, <code>CrmClientTypeRule</code>, <code>EntityPropertyRule</code>, <code>MiscellaneousPrivilegeRule</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có thao tác cấu trúc tương đương cho Tab, Group, Scaling, TabDisplayRules, Url action, OrRule lồng nhau và một số rule như PageRule. Rà thêm <code>MaxSize</code>, <code>EntityPropertyRule</code>, <code>MiscellaneousPrivilegeRule</code> và <code>CrmClientTypeRule</code>. Validator hiện từ chối OrRule nằm trong OrRule.
+          <td data-label="Phạm vi">Giữ chặn <code>OrRule</code> lồng nhau kèm path vi phạm, áp <code>minOccurs &gt;= 2</code> cho <code>OrRule</code> mới trong khi bảo toàn <code>OrRule</code> 1 nhánh cũ có sẵn, và cung cấp danh mục đối chiếu rule với <code>RibbonTypes.xsd</code>. Validation lỗi không làm biến đổi XML nguồn.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCommandingTool.cs" target="_blank" rel="noopener">ManageCommandingTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon/RibbonStructureOperations.cs" target="_blank" rel="noopener">RibbonStructureOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon/RibbonRuleBuilder.cs" target="_blank" rel="noopener">RibbonRuleBuilder.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon/RibbonValidation.cs" target="_blank" rel="noopener">RibbonValidation.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRibbon/ManageRibbonOperationsTests.cs" target="_blank" rel="noopener">ManageRibbonOperationsTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-338">338</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="ribbon" data-mode="V" data-test-filter="FullyQualifiedName~ManageRibbonOperationsTests|FullyQualifiedName~RibbonOobEnableRuleTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="ribbon" data-mode="V" data-test-filter="FullyQualifiedName~ManageRibbonOperationsTests|FullyQualifiedName~RibbonOobEnableRuleTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-RIBBON-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RIBBON-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RIBBON-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_commanding / ribbon</dd>
@@ -2921,27 +2927,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="command" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Modern Command Bar<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>command</code> quản lý nút, flyout, split, hide, show, revert và undo. Hỗ trợ JavaScript, đọc <code>appactionrule</code> bằng <code>include_rules</code>.</td>
+        <tr id="command" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Modern Command Bar<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>command</code> quản lý nút, flyout, split, hide, show, revert, undo, liên kết Component Library cùng app cho <code>onclick_type='formula'</code> và <code>set_visibility</code> (đọc lại binding, chặn thân Power Fx thô và library sai app), CRUD <code>appactionrule</code> (<code>create_rule</code>, <code>update_rule</code>, <code>delete_rule</code> qua <code>appaction_appactionrule_classicrules</code>) và CRUD Group độc lập (<code>type=3</code>: <code>create_group</code>, <code>update_group</code>, <code>reorder_group</code>, <code>delete_group</code>).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi"><code>onclick_type=formula</code> chỉ chọn loại. Chưa có chỗ truyền biểu thức Power Fx, liên kết thư viện, soạn visibility rule hoặc CRUD Group độc lập. Chưa có soạn <code>appactionrule</code>, công thức visibility hay chọn Component Library cho biểu thức.
+          <td data-label="Phạm vi">Tách biệt Power Fx visibility với onclick và JavaScript cũ; chặn ghi công thức thô vào trường tên hoặc <code>appactionrule.definition</code>; chặn đổi <code>location</code> trên Group update, chặn chu trình và từ chối xóa Group khi còn nút con.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCommandTool.cs" target="_blank" rel="noopener">ManageCommandTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageCommandingTool.cs" target="_blank" rel="noopener">ManageCommandingTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Command/CommandFormulaOperations.cs" target="_blank" rel="noopener">CommandFormulaOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Command/CommandRuleOperations.cs" target="_blank" rel="noopener">CommandRuleOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Command/CommandGroupOperations.cs" target="_blank" rel="noopener">CommandGroupOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Command/ManageCommandSolutionFakeSdkTests.Step5B.cs" target="_blank" rel="noopener">ManageCommandSolutionFakeSdkTests.Step5B.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-344">344</a> · <a href="#old-345">345</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="command" data-mode="V" data-test-filter="FullyQualifiedName~ManageCommandSolutionFakeSdkTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="command" data-mode="V" data-test-filter="FullyQualifiedName~ManageCommandSolutionFakeSdkTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-COMMAND-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-COMMAND-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-COMMAND-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_commanding / command</dd>

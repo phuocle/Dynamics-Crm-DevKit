@@ -261,6 +261,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var typeValue = e.GetAttributeValue<OptionSetValue>("type")?.Value;
                     return new CommandRuleEntry
                     {
+                        RuleId = e.Id.ToString(),
                         Name = e.GetAttributeValue<string>("name") ?? "",
                         UniqueName = NullIfEmpty(e.GetAttributeValue<string>("uniquename")),
                         RuleType = typeValue == 0 ? "EnableRule" : typeValue == 1 ? "DisplayRule" : "Unknown",
@@ -366,11 +367,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var onClickLibRef = entity.GetAttributeValue<EntityReference>("onclickeventformulacomponentlibraryid");
             if (onClickLibRef != null)
+            {
                 entry.OnClickComponentLibrary = onClickLibRef.Name ?? onClickLibRef.Id.ToString();
+                entry.OnClickComponentLibraryId = onClickLibRef.Id.ToString("D");
+            }
+
+            entry.OnClickComponentName = NullIfEmpty(entity.GetAttributeValue<string>("onclickeventformulacomponentname"));
+            entry.OnClickFunctionName = NullIfEmpty(entity.GetAttributeValue<string>("onclickeventformulafunctionname"));
 
             var visLibRef = entity.GetAttributeValue<EntityReference>("visibilityformulacomponentlibraryid");
             if (visLibRef != null)
+            {
                 entry.VisibilityComponentLibrary = visLibRef.Name ?? visLibRef.Id.ToString();
+                entry.VisibilityComponentLibraryId = visLibRef.Id.ToString("D");
+            }
+
+            entry.VisibilityComponentName = NullIfEmpty(entity.GetAttributeValue<string>("visibilityformulacomponentname"));
+            entry.VisibilityFunctionName = NullIfEmpty(entity.GetAttributeValue<string>("visibilityformulafunctionname"));
 
             entry.VisibilityFormula = NullIfEmpty(entity.GetAttributeValue<string>("visibilityformulacomponentlibrary"));
             entry.OnClickFormula = NullIfEmpty(entity.GetAttributeValue<string>("onclickeventformulacomponentlibrary"));
@@ -583,11 +596,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 FontIcon = NullIfEmpty(e.GetAttributeValue<string>("fonticon")),
                 Origin = OriginMap.TryGetValue(originValue, out var orig) ? orig : originValue.ToString(),
                 Sequence = Convert.ToInt32(e["sequence"] ?? 0),
+                ButtonSequencePriority = e.Contains("buttonsequencepriority") && e["buttonsequencepriority"] != null
+                    ? Convert.ToInt32(e["buttonsequencepriority"])
+                    : (int?)null,
                 Hidden = e.GetAttributeValue<bool?>("hidden") ?? false,
                 IsDisabled = e.GetAttributeValue<bool?>("isdisabled") ?? false,
                 ParentCommandId = e.GetAttributeValue<EntityReference>("parentappactionid")?.Id.ToString(),
                 AppName = string.IsNullOrEmpty(appName) ? null : appName,
-                ClientType = NullIfEmpty(e.GetAttributeValue<string>("clienttype"))
+                ClientType = NullIfEmpty(e.GetAttributeValue<string>("clienttype")),
+                OnClickComponentLibraryId = e.GetAttributeValue<EntityReference>("onclickeventformulacomponentlibraryid")?.Id.ToString("D"),
+                OnClickComponentName = NullIfEmpty(e.GetAttributeValue<string>("onclickeventformulacomponentname")),
+                OnClickFunctionName = NullIfEmpty(e.GetAttributeValue<string>("onclickeventformulafunctionname")),
+                VisibilityComponentLibraryId = e.GetAttributeValue<EntityReference>("visibilityformulacomponentlibraryid")?.Id.ToString("D"),
+                VisibilityComponentName = NullIfEmpty(e.GetAttributeValue<string>("visibilityformulacomponentname")),
+                VisibilityFunctionName = NullIfEmpty(e.GetAttributeValue<string>("visibilityformulafunctionname"))
             };
         }
 

@@ -16,6 +16,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string CommandId { get; set; }
 
+        [JsonPropertyName("ruleId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RuleId { get; set; }
+
         [JsonPropertyName("message")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Message { get; set; }
@@ -27,6 +31,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("commands")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<CommandEntry> Commands { get; set; }
+
+        [JsonPropertyName("rules")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<CommandRuleEntry> Rules { get; set; }
 
         [JsonPropertyName("createMode")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

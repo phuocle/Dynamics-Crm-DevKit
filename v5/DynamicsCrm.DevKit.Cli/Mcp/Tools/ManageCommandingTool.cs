@@ -25,7 +25,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "javascript_function", "javascript_parameters", "font_icon", "icon_webresource", "tooltip_title",
             "tooltip_description", "sequence", "hidden", "app_name", "origin",
             "action_type", "name_filter", "include_rules", "include_children",
-            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version", "publish"
+            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version", "publish",
+            "formula_component_library_id", "formula_component_name", "formula_function_name", "powerfx_formula",
+            "visibility_type", "visibility_component_library_id", "visibility_component_name", "visibility_function_name", "visibility_formula",
+            "rule_id", "rule_name", "rule_type", "rule_definition",
+            "parent_appaction_id", "button_sequence_priority"
         ];
 
         [McpServerTool(
@@ -39,8 +43,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Dataverse command bar. DEFAULT to resource='ribbon' (classic RibbonDiffXml) for buttons, Ribbon Workbench and JS. Use resource='command' ONLY for explicit modern appaction, Power Fx command or Command Designer requests.\n" +
             "Before wiring JS, inspect the web resource and match handler and enable parameters exactly. Map parameters/enable_parameters/javascript_parameters explicitly. Pass [] for zero arguments.\n" +
-            "- 'ribbon': list | buttons | detail | update | undo | rebuild_cache (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon', add_flyout_static or add_flyout_dynamic)\n" +
-            "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button\n" +
+            "- 'ribbon': list | buttons | detail | update | undo | rebuild_cache (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon'; buttons, flyouts, tabs/groups/scaling, TabDisplayRules, Url actions, rules)\n" +
+            "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button | set_visibility | create_rule | update_rule | delete_rule | create_group | update_group | reorder_group | delete_group\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_ribbon | sections: update=operation_contract, ribbon_js, ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
             "- docs://instructions_for_manage_command | sections: create, update, revert, delete; dependencies_publishing, visibility, flyout_split")]
@@ -138,7 +142,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         cancellationToken,
                         backup_path: p.GetString("backup_path"),
                         expected_version: p.GetString("expected_version"),
-                        javascript_parameters: p.GetJsonString("javascript_parameters")).ConfigureAwait(false);
+                        javascript_parameters: p.GetJsonString("javascript_parameters"),
+                        formula_component_library_id: p.GetString("formula_component_library_id"),
+                        formula_component_name: p.GetString("formula_component_name"),
+                        formula_function_name: p.GetString("formula_function_name"),
+                        powerfx_formula: p.GetString("powerfx_formula"),
+                        visibility_type: p.GetString("visibility_type"),
+                        visibility_component_library_id: p.GetString("visibility_component_library_id"),
+                        visibility_component_name: p.GetString("visibility_component_name"),
+                        visibility_function_name: p.GetString("visibility_function_name"),
+                        visibility_formula: p.GetString("visibility_formula"),
+                        rule_id: p.GetString("rule_id"),
+                        rule_name: p.GetString("rule_name"),
+                        rule_type: p.GetString("rule_type"),
+                        rule_definition: p.GetString("rule_definition"),
+                        parent_appaction_id: p.GetString("parent_appaction_id"),
+                        button_sequence_priority: p.GetInt("button_sequence_priority", 0)).ConfigureAwait(false);
                 }
                 catch (ArgumentException ex)
                 {

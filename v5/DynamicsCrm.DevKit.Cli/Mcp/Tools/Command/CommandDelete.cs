@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] CommandBackupColumns =
         {
-            "appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence",
+            "appactionid", "name", "uniquename", "buttonlabeltext", "location", "type", "sequence", "buttonsequencepriority",
             "ismanaged", "context", "contextvalue", "contextentity", "parentappactionid", "appmoduleid",
             "hidden", "isdisabled", "origin", "fonticon", "iconwebresourceid",
             "buttontooltiptitle", "buttontooltipdescription",
@@ -388,6 +388,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 if (seqEl.TryGetDecimal(out var decSeq)) entity["sequence"] = decSeq;
             }
+            var buttonSeqPriority = McpUndoPipeline.GetInt(cmdEl, "buttonSequencePriority");
+            if (buttonSeqPriority.HasValue) entity["buttonsequencepriority"] = buttonSeqPriority.Value;
             if (context.HasValue) entity["context"] = new OptionSetValue(context.Value);
             if (!string.IsNullOrWhiteSpace(contextValue)) entity["contextvalue"] = contextValue;
             if (contextEntityId.HasValue && contextEntityId.Value != Guid.Empty)
@@ -441,6 +443,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 location = item.GetAttributeValue<OptionSetValue>("location")?.Value,
                 type = item.GetAttributeValue<OptionSetValue>("type")?.Value,
                 sequence = item.Contains("sequence") ? item["sequence"] : null,
+                buttonSequencePriority = item.Contains("buttonsequencepriority") ? item["buttonsequencepriority"] : null,
                 context = item.GetAttributeValue<OptionSetValue>("context")?.Value,
                 contextValue = item.GetAttributeValue<string>("contextvalue"),
                 contextEntityId = item.GetAttributeValue<EntityReference>("contextentity")?.Id,

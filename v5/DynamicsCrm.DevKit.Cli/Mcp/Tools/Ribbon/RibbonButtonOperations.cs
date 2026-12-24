@@ -38,25 +38,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 (hasDisplayRules && structuredDisplayRules.Count > 0) ||
                 (hasPlatformRules && platformRuleIds.Count > 0);
 
+            var (hasUrlAction, isUrlClear, urlActionEl, urlErr, urlHint) = RibbonStructureOperations.ReadUrlAction(op, _validation, "add_button");
+            if (urlErr != null) return (urlErr, urlHint, null);
+            var hasEffectiveUrl = hasUrlAction && !isUrlClear && urlActionEl != null;
+
+            var hasJsLib = !string.IsNullOrWhiteSpace(library);
+            var hasJsFn = !string.IsNullOrWhiteSpace(function);
+
             if (string.IsNullOrWhiteSpace(surface))
                 return ("add_button requires 'surface' (form, main_grid, or sub_grid).",
                         "Add \"surface\":\"form\" (valid: form, main_grid, sub_grid).", null);
             if (string.IsNullOrWhiteSpace(label))
                 return ("add_button requires 'label' (button display text).",
                         "Add \"label\":\"<button display text>\".", null);
-            if (string.IsNullOrWhiteSpace(library))
+            if (!hasJsLib && (!hasEffectiveUrl || hasJsFn))
                 return ("add_button requires 'library' (web resource JS file for button click).",
-                        "Add \"library\":\"<web resource JS file>\". Use manage_assets(resource='webresource', action='list') to find valid names.", null);
-            if (string.IsNullOrWhiteSpace(function))
+                        "Add \"library\":\"<web resource JS file>\" (or provide a 'url' action). Use manage_assets(resource='webresource', action='list') to find valid names.", null);
+            if (!hasJsFn && (!hasEffectiveUrl || hasJsLib))
                 return ("add_button requires 'function' (JavaScript function name for button click).",
-                        "Add \"function\":\"<JavaScript function name>\" defined in the library.", null);
+                        "Add \"function\":\"<JavaScript function name>\" defined in the library (or provide a 'url' action).", null);
 
             var hasEnableLib = !string.IsNullOrWhiteSpace(enableLibrary);
             var hasEnableFn = !string.IsNullOrWhiteSpace(enableFunction);
-            if (!hasEnableLib && (!hasStructuredOrPlatformRules || hasEnableFn))
+            if (!hasEnableLib && ((!hasStructuredOrPlatformRules && !hasEffectiveUrl) || hasEnableFn))
                 return ("add_button requires 'enable_library' (web resource JS file for enable rule).",
                         "Add \"enable_library\":\"<web resource JS file>\" for the enable rule. Use manage_assets(resource='webresource', action='list') to find valid names.", null);
-            if (!hasEnableFn && (!hasStructuredOrPlatformRules || hasEnableLib))
+            if (!hasEnableFn && ((!hasStructuredOrPlatformRules && !hasEffectiveUrl) || hasEnableLib))
                 return ("add_button requires 'enable_function' (JavaScript function name for enable rule).",
                         "Add \"enable_function\":\"<JavaScript function name>\" for the enable rule.", null);
 
@@ -64,8 +71,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (!RibbonXmlHelpers.SurfaceLocationMap.ContainsKey(surface))
                 return ($"Invalid surface '{surface}'.", "Valid: form, main_grid, sub_grid.", null);
 
-            var libError = _validation.ValidateWebResourceExists(library);
-            if (libError != null) return (libError, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+            if (hasJsLib)
+            {
+                var libError = _validation.ValidateWebResourceExists(library);
+                if (libError != null) return (libError, "Use manage_assets(resource='webresource', action='list') to find valid JS web resource names.", null);
+            }
             if (hasEnableLib)
             {
                 var enableLibError = _validation.ValidateWebResourceExists(enableLibrary);
@@ -127,10 +137,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (paramErr != null) return (paramErr, paramHint, null);
 
             var commandDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "CommandDefinitions");
-            var jsFunctionEl = new XElement("JavaScriptFunction",
-                new XAttribute("FunctionName", function),
-                new XAttribute("Library", $"$webresource:{library}"));
-            foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(clickParams)) jsFunctionEl.Add(p);
+            var actionsEl = new XElement("Actions");
+            if (hasJsLib && hasJsFn)
+            {
+                actionsEl.Add(RibbonJavaScript.DependencyActions(dependencies));
+                var jsFunctionEl = new XElement("JavaScriptFunction",
+                    new XAttribute("FunctionName", function),
+                    new XAttribute("Library", $"$webresource:{library}"));
+                foreach (var p in CommandParameterBuilder.ToRibbonXmlElements(clickParams)) jsFunctionEl.Add(p);
+                actionsEl.Add(jsFunctionEl);
+            }
+            if (hasEffectiveUrl)
+            {
+                actionsEl.Add(urlActionEl);
+            }
 
             var selectionEnableRuleIdForCleanup = surface is "main_grid" or "sub_grid"
                 ? $"devkit.{idScope}.{slug}.{btnSurfaceSuffix}.EnableRuleSelectCount"
@@ -164,7 +184,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 new XAttribute("Id", commandId),
                 enableRulesInCommand,
                 displayRulesInCommand,
-                new XElement("Actions", RibbonJavaScript.DependencyActions(dependencies), jsFunctionEl)));
+                actionsEl));
 
             var ruleDefsEl = RibbonXmlHelpers.GetOrCreateElement(ribbonDoc.Root, "RuleDefinitions");
             RibbonXmlHelpers.RemoveByIdInChild(ruleDefsEl, "EnableRules", "EnableRule", enableRuleId);
@@ -233,8 +253,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (!string.IsNullOrWhiteSpace(tooltipDesc) || (ttDescTranslations?.Count > 0))
                 RibbonXmlHelpers.UpsertLocLabelTranslations(ribbonDoc.Root, _lcid, $"{buttonId}.ToolTipDescription", tooltipDesc, ttDescTranslations, mergeExisting: false);
 
+            var clickDesc = hasJsFn && hasEffectiveUrl
+                ? $"{function}+url"
+                : hasEffectiveUrl
+                    ? $"url({(string)urlActionEl.Attribute("Address")})"
+                    : function;
             var enableDesc = hasEnableFn ? enableFunction : (hasStructuredOrPlatformRules ? "structured" : "none");
-            return (null, null, $"add_button: '{label}' [{surface}] click={function} enable={enableDesc}");
+            return (null, null, $"add_button: '{label}' [{surface}] click={clickDesc} enable={enableDesc}");
         }
 
         public (string error, string hint, string summary) ExecuteUpdateButton(XDocument ribbonDoc, string entityName, JsonElement op)
@@ -278,6 +303,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var commandId = buttonId.Replace(".Button", ".Command");
             var enableRuleId = buttonId.Replace(".Button", ".EnableRule");
+
+            // Validate URL action up front before mutating ribbonDoc so invalid URLs leave XML untouched.
+            var (hasUrlUpdate, isUrlClear, newUrlEl, urlErr, urlHint) = RibbonStructureOperations.ReadUrlAction(op, _validation, "update_button");
+            if (urlErr != null) return (urlErr, urlHint, null);
 
             var updatedFields = new List<string>();
 
@@ -339,12 +368,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var (handlerError, handlerHint) = RibbonJavaScript.UpdateHandlers(ribbonDoc.Root, commandId, enableRuleId, op, _validation, updatedFields);
             if (handlerError != null) return (handlerError, handlerHint, null);
 
+            if (hasUrlUpdate)
+            {
+                var cmdDef = ribbonDoc.Root?.Element("CommandDefinitions")?.Elements("CommandDefinition")
+                    .FirstOrDefault(e => string.Equals((string)e.Attribute("Id"), commandId, StringComparison.OrdinalIgnoreCase));
+                if (cmdDef == null)
+                    return ($"CommandDefinition '{commandId}' not found for button '{buttonId}'.",
+                            "Use manage_commanding(resource='ribbon', action='detail') to inspect the existing RibbonDiffXml.", null);
+
+                var actionsEl = RibbonXmlHelpers.GetOrCreateElement(cmdDef, "Actions");
+                if (isUrlClear)
+                {
+                    actionsEl.Elements("Url").Remove();
+                    updatedFields.Add("url(cleared)");
+                }
+                else if (newUrlEl != null)
+                {
+                    var replaceActions = RibbonXmlHelpers.GetJsonBool(op, "replace_actions", false);
+                    if (replaceActions)
+                        actionsEl.RemoveNodes();
+                    else
+                        actionsEl.Elements("Url").Remove();
+
+                    actionsEl.Add(newUrlEl);
+                    updatedFields.Add("url");
+                }
+            }
+
             var (ruleUpdateErr, ruleUpdateHint) = UpdateStructuredAndPlatformRules(ribbonDoc.Root, entityName, buttonId, commandId, op, updatedFields);
             if (ruleUpdateErr != null) return (ruleUpdateErr, ruleUpdateHint, null);
 
             if (updatedFields.Count == 0)
                 return ("update_button requires at least one updatable field.",
-                        "Updatable fields: label, translations, library, function, parameters, enable_library, enable_function, enable_parameters, enable_rules, display_rules, platform_enable_rules, dependency_libraries, modern_image, tooltip_title, tooltip_description, sequence.",
+                        "Updatable fields: label, translations, library, function, parameters, url, enable_library, enable_function, enable_parameters, enable_rules, display_rules, platform_enable_rules, dependency_libraries, modern_image, tooltip_title, tooltip_description, sequence.",
                         null);
 
             return (null, null, $"update_button: '{buttonId}' updated [{string.Join(", ", updatedFields)}]");

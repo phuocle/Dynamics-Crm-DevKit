@@ -58,6 +58,109 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             ["SelectedEntity"] = "SelectedEntity"
         };
 
+        private static readonly Dictionary<string, string> CrmClientTypes = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Web"] = "Web",
+            ["Outlook"] = "Outlook"
+        };
+
+        private static readonly Dictionary<string, string> EntityPropertyNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["DuplicateDetectionEnabled"] = "DuplicateDetectionEnabled",
+            ["GridFiltersEnabled"] = "GridFiltersEnabled",
+            ["HasStateCode"] = "HasStateCode",
+            ["IsConnectionsEnabled"] = "IsConnectionsEnabled",
+            ["MailMergeEnabled"] = "MailMergeEnabled",
+            ["WorksWithQueue"] = "WorksWithQueue",
+            ["HasActivities"] = "HasActivities",
+            ["IsActivity"] = "IsActivity",
+            ["HasNotes"] = "HasNotes",
+            ["IsCustomizable"] = "IsCustomizable",
+            ["IsActivityParty"] = "IsActivityParty",
+            ["HasEmailAddresses"] = "HasEmailAddresses",
+            ["IsChildEntity"] = "IsChildEntity",
+            ["IsImportable"] = "IsImportable",
+            ["IsEnabledForCharts"] = "IsEnabledForCharts",
+            ["IsBusinessProcessEnabled"] = "IsBusinessProcessEnabled",
+            ["HasFeedback"] = "HasFeedback",
+            ["IsBPFEntity"] = "IsBPFEntity"
+        };
+
+        internal static readonly IReadOnlyCollection<string> SupportedEnableRuleKinds = new[]
+        {
+            "FormStateRule",
+            "ValueRule",
+            "RecordPrivilegeRule",
+            "SelectionCountRule",
+            "CustomRule",
+            "PageRule",
+            "CrmClientTypeRule"
+        };
+
+        internal static readonly IReadOnlyCollection<string> SupportedDisplayRuleKinds = new[]
+        {
+            "FormStateRule",
+            "ValueRule",
+            "EntityPrivilegeRule",
+            "PageRule",
+            "CrmClientTypeRule",
+            "EntityPropertyRule",
+            "MiscellaneousPrivilegeRule"
+        };
+
+        internal sealed record RibbonRuleSchemaCatalog(
+            IReadOnlyList<string> SchemaEnableRules,
+            IReadOnlyList<string> SchemaDisplayRules,
+            IReadOnlyList<string> SupportedEnableRules,
+            IReadOnlyList<string> SupportedDisplayRules,
+            IReadOnlyDictionary<string, string> UnsupportedEnableRulesByCategory,
+            IReadOnlyDictionary<string, string> UnsupportedDisplayRulesByCategory);
+
+        internal static RibbonRuleSchemaCatalog CompareWithSchema()
+        {
+            var (schemaEnable, schemaDisplay) = RibbonValidation.ExtractSchemaRuleGroups();
+            var supportedEnableSet = new HashSet<string>(SupportedEnableRuleKinds, StringComparer.Ordinal);
+            var supportedDisplaySet = new HashSet<string>(SupportedDisplayRuleKinds, StringComparer.Ordinal);
+
+            var unsupportedEnable = schemaEnable
+                .Where(r => !supportedEnableSet.Contains(r))
+                .OrderBy(r => r, StringComparer.Ordinal)
+                .ToDictionary(r => r, ClassifyUnsupportedSchemaRule, StringComparer.Ordinal);
+
+            var unsupportedDisplay = schemaDisplay
+                .Where(r => !supportedDisplaySet.Contains(r))
+                .OrderBy(r => r, StringComparer.Ordinal)
+                .ToDictionary(r => r, ClassifyUnsupportedSchemaRule, StringComparer.Ordinal);
+
+            return new RibbonRuleSchemaCatalog(
+                schemaEnable.OrderBy(r => r, StringComparer.Ordinal).ToList(),
+                schemaDisplay.OrderBy(r => r, StringComparer.Ordinal).ToList(),
+                SupportedEnableRuleKinds.Where(schemaEnable.Contains).OrderBy(r => r, StringComparer.Ordinal).ToList(),
+                SupportedDisplayRuleKinds.Where(schemaDisplay.Contains).OrderBy(r => r, StringComparer.Ordinal).ToList(),
+                unsupportedEnable,
+                unsupportedDisplay);
+        }
+
+        private static string ClassifyUnsupportedSchemaRule(string ruleName)
+        {
+            if (ruleName.StartsWith("HideIf", StringComparison.Ordinal) ||
+                ruleName.StartsWith("HideFor", StringComparison.Ordinal) ||
+                ruleName.Equals("IsExportToExcelOnlineEnabledRule", StringComparison.Ordinal) ||
+                ruleName.Equals("FeatureControlRule", StringComparison.Ordinal))
+            {
+                return "InternalMscrm (CRM 2015/2016/v8+ internal platform rule — preserved as-is in XML, not exposed in builder)";
+            }
+
+            if (ruleName.Contains("Outlook", StringComparison.Ordinal) ||
+                ruleName.Equals("CrmOfflineAccessStateRule", StringComparison.Ordinal) ||
+                ruleName.Equals("SkuRule", StringComparison.Ordinal))
+            {
+                return "LegacyOutlookOrOnPrem (CRM 2011/2013/2015 Outlook/On-Premises rule — preserved as-is in XML)";
+            }
+
+            return "VersionedStandard (CRM 2011/2013/2015/v9 standard schema rule — preserved as-is in XML)";
+        }
+
         internal static bool IsPlatformRuleId(string id) =>
             !string.IsNullOrWhiteSpace(id) && PlatformRuleIds.Contains(id);
 
@@ -100,7 +203,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 return (false, null, null, null);
             if (prop.ValueKind != JsonValueKind.Array)
                 return (true, null, $"'{propertyName}' must be a JSON array of rule objects.",
-                    "Pass rule objects with 'kind' (FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, OrRule).");
+                    "Pass rule objects with 'kind' (FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, PageRule, CrmClientTypeRule, EntityPropertyRule, MiscellaneousPrivilegeRule, OrRule).");
 
             var elements = new List<XElement>();
             var idx = 0;
@@ -130,7 +233,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var kind = RibbonXmlHelpers.GetJsonString(ruleObj, "kind")?.Trim();
             if (string.IsNullOrWhiteSpace(kind))
                 return (null, $"{path}: 'kind' is required.",
-                    "Valid kinds: FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, OrRule.");
+                    "Valid kinds: FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, PageRule, CrmClientTypeRule, EntityPropertyRule, MiscellaneousPrivilegeRule, OrRule.");
 
             XElement el;
             switch (kind.ToLowerInvariant())
@@ -268,6 +371,81 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     break;
                 }
 
+                case "pagerule":
+                {
+                    var address = RibbonXmlHelpers.GetJsonString(ruleObj, "address")?.Trim();
+                    var addrErr = RibbonValidation.ValidateSafeUrlAddress(address, $"{path}: PageRule");
+                    if (addrErr != null)
+                        return (null, addrErr,
+                            "Specify a valid 'address' (http/https URL, $webresource:..., or root-relative path such as '/userdefined/edit.aspx').");
+                    el = new XElement("PageRule", new XAttribute("Address", address));
+                    break;
+                }
+
+                case "crmclienttyperule":
+                {
+                    var typeRaw = RibbonXmlHelpers.GetJsonString(ruleObj, "type")?.Trim();
+                    if (string.IsNullOrWhiteSpace(typeRaw) || !CrmClientTypes.TryGetValue(typeRaw, out var clientType))
+                        return (null, $"{path}: CrmClientTypeRule requires 'type'.",
+                            $"Valid type: {string.Join(", ", CrmClientTypes.Values)}.");
+                    el = new XElement("CrmClientTypeRule", new XAttribute("Type", clientType));
+                    break;
+                }
+
+                case "entitypropertyrule":
+                {
+                    if (isEnableContext)
+                        return (null, $"{path}: EntityPropertyRule is Display-only and cannot be used in 'enable_rules'.",
+                            "Move EntityPropertyRule to 'display_rules'.");
+
+                    var propNameRaw = RibbonXmlHelpers.GetJsonString(ruleObj, "property_name")?.Trim();
+                    if (string.IsNullOrWhiteSpace(propNameRaw) || !EntityPropertyNames.TryGetValue(propNameRaw, out var propName))
+                        return (null, $"{path}: EntityPropertyRule requires a valid 'property_name'.",
+                            $"Valid property_name: {string.Join(", ", EntityPropertyNames.Values)}.");
+
+                    if (!ruleObj.TryGetProperty("property_value", out var propValEl) ||
+                        propValEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                        return (null, $"{path}: EntityPropertyRule requires boolean 'property_value'.",
+                            "Pass \"property_value\": true or false.");
+
+                    el = new XElement("EntityPropertyRule",
+                        new XAttribute("PropertyName", propName),
+                        new XAttribute("PropertyValue", propValEl.GetBoolean() ? "true" : "false"));
+
+                    var targetEntity = RibbonXmlHelpers.GetJsonString(ruleObj, "entity_name")?.Trim();
+                    if (!string.IsNullOrWhiteSpace(targetEntity))
+                        el.Add(new XAttribute("EntityName", targetEntity));
+
+                    var (appliesTo, appErr, appHint) = ReadAppliesTo(ruleObj, path, AppliesToAll);
+                    if (appErr != null) return (null, appErr, appHint);
+                    if (appliesTo != null) el.Add(new XAttribute("AppliesTo", appliesTo));
+                    break;
+                }
+
+                case "miscellaneousprivilegerule":
+                {
+                    if (isEnableContext)
+                        return (null, $"{path}: MiscellaneousPrivilegeRule is Display-only and cannot be used in 'enable_rules'.",
+                            "Move MiscellaneousPrivilegeRule to 'display_rules'.");
+
+                    var privName = RibbonXmlHelpers.GetJsonString(ruleObj, "privilege_name")?.Trim();
+                    if (string.IsNullOrWhiteSpace(privName))
+                        return (null, $"{path}: MiscellaneousPrivilegeRule requires 'privilege_name'.",
+                            "Specify a Dataverse miscellaneous privilege name (e.g. 'ExportToExcel', 'BulkEdit', 'PublishCustomization').");
+
+                    el = new XElement("MiscellaneousPrivilegeRule", new XAttribute("PrivilegeName", privName));
+
+                    var depthRaw = RibbonXmlHelpers.GetJsonString(ruleObj, "privilege_depth")?.Trim();
+                    if (!string.IsNullOrWhiteSpace(depthRaw))
+                    {
+                        if (!PrivilegeDepths.TryGetValue(depthRaw, out var depth))
+                            return (null, $"{path}: MiscellaneousPrivilegeRule has invalid 'privilege_depth' '{depthRaw}'.",
+                                $"Valid privilege_depth: {string.Join(", ", PrivilegeDepths.Values)}.");
+                        el.Add(new XAttribute("PrivilegeDepth", depth));
+                    }
+                    break;
+                }
+
                 case "orrule":
                 {
                     if (!allowOrRule)
@@ -321,7 +499,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
                 default:
                     return (null, $"{path}: unsupported rule kind '{kind}'.",
-                        "Supported kinds: FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, OrRule.");
+                        "Supported kinds: FormStateRule, ValueRule, EntityPrivilegeRule, RecordPrivilegeRule, SelectionCountRule, CustomRule, PageRule, CrmClientTypeRule, EntityPropertyRule, MiscellaneousPrivilegeRule, OrRule.");
             }
 
             if (ruleObj.TryGetProperty("default", out var defProp))

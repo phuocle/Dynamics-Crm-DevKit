@@ -73,6 +73,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("sequence")]
         public int Sequence { get; set; }
 
+        [JsonPropertyName("buttonSequencePriority")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? ButtonSequencePriority { get; set; }
+
         [JsonPropertyName("hidden")]
         public bool Hidden { get; set; }
 
@@ -100,9 +104,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string OnClickComponentLibrary { get; set; }
 
+        [JsonPropertyName("onClickComponentLibraryId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OnClickComponentLibraryId { get; set; }
+
+        [JsonPropertyName("onClickComponentName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OnClickComponentName { get; set; }
+
+        [JsonPropertyName("onClickFunctionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OnClickFunctionName { get; set; }
+
         [JsonPropertyName("visibilityComponentLibrary")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string VisibilityComponentLibrary { get; set; }
+
+        [JsonPropertyName("visibilityComponentLibraryId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string VisibilityComponentLibraryId { get; set; }
+
+        [JsonPropertyName("visibilityComponentName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string VisibilityComponentName { get; set; }
+
+        [JsonPropertyName("visibilityFunctionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string VisibilityFunctionName { get; set; }
 
         [JsonPropertyName("visibilityFormula")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

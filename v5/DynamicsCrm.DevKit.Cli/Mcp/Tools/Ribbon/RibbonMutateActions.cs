@@ -42,11 +42,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var existingXml = ReadExistingRibbonDiffXml(entityName, reporter, step: 1, totalSteps: 5);
             var existingDoc = XDocument.Parse(existingXml);
 
+            var existingLegacyOrKeys = RibbonValidation.CollectLegacySingleBranchOrRuleKeys(existingDoc);
+            var existingLegacySnapshots = RibbonValidation.SnapshotRuleElementsByKey(existingDoc, existingLegacyOrKeys);
+
             reporter.Report(2, 5, $"Merging ribbon XML patch for '{entityName}'...", force: true);
             RibbonXmlHelpers.PreserveMissingRibbonDiffElements(targetDoc, existingDoc);
             resolvedXml = targetDoc.ToString(SaveOptions.None);
 
-            var (semanticErrors, _) = RibbonValidation.ValidateRibbonSemantics(resolvedXml);
+            var unchangedLegacyOrKeys = RibbonValidation.FilterUnchangedLegacyRuleKeys(targetDoc, existingLegacySnapshots);
+            var (semanticErrors, _) = RibbonValidation.ValidateRibbonSemantics(
+                resolvedXml,
+                preservedLegacySingleBranchOrRuleKeys: unchangedLegacyOrKeys,
+                isApplicationRibbon: RibbonXmlHelpers.IsApplicationRibbon(entityName));
             if (semanticErrors.Count > 0)
                 return Error($"RibbonDiffXml failed pre-publish semantic validation:\n{string.Join("\n", semanticErrors)}",
                     "Fix the invalid rule, action, or parameter reported above and retry.");
@@ -130,11 +137,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Step 4: Parse existing XML
             reporter.Report(3, 6, $"Applying {ops.Count} ribbon operation(s) and validating XSD for '{entityName}'...", force: true);
             var ribbonDoc = XDocument.Parse(existingXml);
+            var existingLegacyOrKeys = RibbonValidation.CollectLegacySingleBranchOrRuleKeys(ribbonDoc);
+            var existingLegacySnapshots = RibbonValidation.SnapshotRuleElementsByKey(ribbonDoc, existingLegacyOrKeys);
 
             // Step 5: Execute operations via helper classes
             var lcid = McpHelper.GetBaseLanguageCode(_orgService);
             var btnOps = new RibbonButtonOperations(validation, lcid);
             var flyoutOps = new RibbonFlyoutOperations(validation, lcid);
+            var structOps = new RibbonStructureOperations(validation, lcid);
 
             var summaries = new List<string>();
             var existingButtonCount = RibbonXmlHelpers.CountExistingButtons(ribbonDoc);
@@ -145,31 +155,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error("Each operation must have an 'action' field.",
                         "Add \"action\":\"<operation>\". Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
                         "add_oob_enable_rule, remove_oob_enable_rule, " +
-                        "add_split_button, update_split_button, add_flyout_static, update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item.");
+                        "add_split_button, update_split_button, add_flyout_static, update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item, " +
+                        "add_tab, update_tab, remove_tab, add_group, update_group, remove_group, set_scaling, add_tab_display_rule, set_tab_display_rule, remove_tab_display_rule.");
 
                 var opAction = actionProp.GetString()?.Trim().ToLowerInvariant();
                 (string error, string hint, string summary) result = opAction switch
                 {
-                    "add_button"            => btnOps.ExecuteAddButton(ribbonDoc, entityName, op),
-                    "update_button"         => btnOps.ExecuteUpdateButton(ribbonDoc, entityName, op),
-                    "hide_button"           => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
-                    "show_button"           => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
-                    "uncustomise_button"    => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
-                    "add_oob_enable_rule"   => btnOps.ExecuteAddOobEnableRule(ribbonDoc, entityName, op),
-                    "remove_oob_enable_rule"=> btnOps.ExecuteRemoveOobEnableRule(ribbonDoc, entityName, op),
-                    "add_split_button"      => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
-                    "update_split_button"   => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
-                    "add_flyout_static"     => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
-                    "update_flyout_static"  => flyoutOps.ExecuteUpdateFlyoutStatic(ribbonDoc, entityName, op),
-                    "add_flyout_dynamic"    => flyoutOps.ExecuteAddFlyoutDynamic(ribbonDoc, entityName, op),
-                    "update_flyout_dynamic" => flyoutOps.ExecuteUpdateFlyoutDynamic(ribbonDoc, entityName, op),
-                    "hide_flyout_item"      => flyoutOps.ExecuteHideFlyoutItem(ribbonDoc, entityName, op),
-                    "show_flyout_item"      => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
+                    "add_button"              => btnOps.ExecuteAddButton(ribbonDoc, entityName, op),
+                    "update_button"           => btnOps.ExecuteUpdateButton(ribbonDoc, entityName, op),
+                    "hide_button"             => btnOps.ExecuteHideButton(ribbonDoc, entityName, op),
+                    "show_button"             => btnOps.ExecuteShowButton(ribbonDoc, entityName, op),
+                    "uncustomise_button"      => btnOps.ExecuteUncustomiseButton(ribbonDoc, entityName, op),
+                    "add_oob_enable_rule"     => btnOps.ExecuteAddOobEnableRule(ribbonDoc, entityName, op),
+                    "remove_oob_enable_rule"  => btnOps.ExecuteRemoveOobEnableRule(ribbonDoc, entityName, op),
+                    "add_split_button"        => flyoutOps.ExecuteAddSplitButton(ribbonDoc, entityName, op),
+                    "update_split_button"     => flyoutOps.ExecuteUpdateSplitButton(ribbonDoc, entityName, op),
+                    "add_flyout_static"       => flyoutOps.ExecuteAddFlyoutStatic(ribbonDoc, entityName, op),
+                    "update_flyout_static"    => flyoutOps.ExecuteUpdateFlyoutStatic(ribbonDoc, entityName, op),
+                    "add_flyout_dynamic"      => flyoutOps.ExecuteAddFlyoutDynamic(ribbonDoc, entityName, op),
+                    "update_flyout_dynamic"   => flyoutOps.ExecuteUpdateFlyoutDynamic(ribbonDoc, entityName, op),
+                    "hide_flyout_item"        => flyoutOps.ExecuteHideFlyoutItem(ribbonDoc, entityName, op),
+                    "show_flyout_item"        => flyoutOps.ExecuteShowFlyoutItem(ribbonDoc, entityName, op),
+                    "add_tab"                 => structOps.ExecuteAddTab(ribbonDoc, entityName, op),
+                    "update_tab"              => structOps.ExecuteUpdateTab(ribbonDoc, entityName, op),
+                    "remove_tab"              => structOps.ExecuteRemoveTab(ribbonDoc, entityName, op),
+                    "add_group"               => structOps.ExecuteAddGroup(ribbonDoc, entityName, op),
+                    "update_group"            => structOps.ExecuteUpdateGroup(ribbonDoc, entityName, op),
+                    "remove_group"            => structOps.ExecuteRemoveGroup(ribbonDoc, entityName, op),
+                    "set_scaling"             => structOps.ExecuteSetScaling(ribbonDoc, entityName, op),
+                    "add_tab_display_rule"    => structOps.ExecuteAddTabDisplayRule(ribbonDoc, entityName, op),
+                    "set_tab_display_rule"    => structOps.ExecuteSetTabDisplayRule(ribbonDoc, entityName, op),
+                    "remove_tab_display_rule" => structOps.ExecuteRemoveTabDisplayRule(ribbonDoc, entityName, op),
                     _ => ($"Unknown action '{opAction}'.",
                           "Valid: add_button, update_button, hide_button, show_button, uncustomise_button, " +
                           "add_oob_enable_rule, remove_oob_enable_rule, " +
                           "add_split_button, update_split_button, add_flyout_static, " +
-                          "update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item", null)
+                          "update_flyout_static, add_flyout_dynamic, update_flyout_dynamic, hide_flyout_item, show_flyout_item, " +
+                          "add_tab, update_tab, remove_tab, add_group, update_group, remove_group, set_scaling, add_tab_display_rule, set_tab_display_rule, remove_tab_display_rule", null)
                 };
 
                 if (result.error != null) return Error(result.error, result.hint);
@@ -184,11 +206,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // Step 7: Validate output XML against Ribbon XSD and semantic rules
             var xmlString = ribbonDoc.ToString(SaveOptions.None);
-            var (xsdErrors, xsdWarnings) = RibbonValidation.ValidateRibbonXml(xmlString);
+            var unchangedLegacyOrKeys = RibbonValidation.FilterUnchangedLegacyRuleKeys(ribbonDoc, existingLegacySnapshots);
+            var (xsdErrors, xsdWarnings) = RibbonValidation.ValidateRibbonXml(xmlString, unchangedLegacyOrKeys);
             if (xsdErrors.Count > 0)
                 return Error($"Generated XML failed Ribbon XSD validation:\n{string.Join("\n", xsdErrors)}",
                     "Fix the operation fields reported above and retry; if a message does not map to an input field, report it to the tool maintainer.");
-            var (semanticErrors, semanticWarnings) = RibbonValidation.ValidateRibbonSemantics(xmlString);
+            var (semanticErrors, semanticWarnings) = RibbonValidation.ValidateRibbonSemantics(
+                xmlString,
+                preservedLegacySingleBranchOrRuleKeys: unchangedLegacyOrKeys,
+                isApplicationRibbon: RibbonXmlHelpers.IsApplicationRibbon(entityName));
             if (semanticErrors.Count > 0)
                 return Error($"Generated XML failed pre-publish semantic validation:\n{string.Join("\n", semanticErrors)}",
                     "Fix the operation fields reported above and retry.");

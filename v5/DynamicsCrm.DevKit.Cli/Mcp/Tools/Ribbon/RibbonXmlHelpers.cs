@@ -334,10 +334,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var targetRules = targetDoc.Root.Element("RuleDefinitions");
             var existingRules = existingDoc.Root.Element("RuleDefinitions");
-            PreserveMissingChildrenById(
+            PreserveMissingChildren(
                 targetRules?.Element("TabDisplayRules"),
                 existingRules?.Element("TabDisplayRules"),
-                "TabDisplayRule");
+                e =>
+                {
+                    if (!string.Equals(e.Name.LocalName, "TabDisplayRule", StringComparison.OrdinalIgnoreCase))
+                        return null;
+                    var key = (string)e.Attribute("TabCommand") ?? (string)e.Attribute("Id");
+                    return string.IsNullOrWhiteSpace(key) ? null : $"TabDisplayRule:{key}";
+                });
             PreserveMissingChildrenById(
                 targetRules?.Element("DisplayRules"),
                 existingRules?.Element("DisplayRules"),
