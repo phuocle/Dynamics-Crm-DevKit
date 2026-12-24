@@ -430,12 +430,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>37</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>45</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>40</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>42</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>4</span></button>
     <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>17</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>9</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>12</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -3458,25 +3458,26 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="records" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Thao tác từng bản ghi<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>record</code> CRUD theo GUID, sửa từng trường, set_state, associate, disassociate, add_to_solution, remove_from_solution, list_solutions và add_solution_component.</td>
-          <td data-label="Phạm vi">Chưa có action riêng cho assign, merge, đọc bằng alternate key, ExecuteWorkflow, QualifyLead, WinOpportunity, CloseIncident hoặc SendEmail. Một số thao tác phụ thuộc ứng dụng. Để upsert một bản ghi, có thể truyền một dòng vào <code>bulk</code>.
+        <tr id="records" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Thao tác từng bản ghi<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>record</code> CRUD theo GUID, <code>read_by_key</code> (alternate key đơn/ghép giữ đúng kiểu metadata), <code>assign</code>, <code>merge</code> (<code>MergeRequest</code> cho account/contact/lead/incident), <code>qualify_lead</code>, <code>win_opportunity</code>, <code>close_incident</code>, <code>send_email</code>, <code>set_state</code>, <code>associate</code>, <code>disassociate</code>, <code>share</code>/<code>set_share</code>/<code>unshare</code> và solution helpers.</td>
+          <td data-label="Phạm vi">Đã bổ sung đầy đủ <code>read_by_key</code>, <code>assign</code>, <code>merge</code>, <code>qualify_lead</code>, <code>win_opportunity</code>, <code>close_incident</code> và <code>send_email</code> trong <code>RecordExtendedOperations.cs</code> với kiểm tra bảng/message chính xác (chặn sạch khi org thiếu Sales/Service như DEVKITV4), dry-run và xác nhận. <code>ExecuteWorkflow</code> thuộc <code>DEVKIT-WORKFLOW-001</code>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDataTool.cs" target="_blank" rel="noopener">ManageDataTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs" target="_blank" rel="noopener">ManageRecordTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/RecordExtendedOperations.cs" target="_blank" rel="noopener">RecordExtendedOperations.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-435">435</a> · <a href="#old-436">436</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="records" data-mode="V" data-test-filter="FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="records" data-mode="V" data-test-filter="FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-RECORDS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RECORDS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RECORDS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / record</dd>
@@ -3561,15 +3562,16 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="upsert" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Upsert và cập nhật hàng loạt<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>bulk → upsert</code> nhận 1 đến 5.000 dòng JSON hoặc CSV. Dùng GUID hoặc <code>key_fields</code>. Không có khóa thì tạo mới. Có xử lý statecode và statuscode ở bước tiếp theo khi cần.</td>
-          <td data-label="Phạm vi">Một phần tử cũng dùng được. Có thể chỉ gửi trường cần sửa, nhưng upsert có thể tạo bản ghi thiếu. Kiểm tra kết quả từng dòng và <code>stateUpdate</code> khi có. Còn thiếu <code>update-only</code>, <code>assign</code>, <code>set_state</code>, <code>associate</code> và <code>disassociate</code> hàng loạt độc lập.
+        <tr id="upsert" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Upsert và cập nhật hàng loạt<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>bulk → upsert</code> (1–5.000 dòng JSON/CSV, GUID hoặc <code>key_fields</code>, giữ <code>stateUpdate</code>), cùng <code>update_only</code>, <code>set_state</code>, <code>assign</code>, <code>associate</code> và <code>disassociate</code> theo lô qua <code>ExecuteMultipleRequest</code>.</td>
+          <td data-label="Phạm vi">Đã bổ sung đầy đủ <code>update_only</code> (chỉ dùng <code>UpdateRequest</code>, không tạo dòng thiếu, hỗ trợ <code>row_version</code>), <code>set_state</code>, <code>assign</code>, <code>associate</code> và <code>disassociate</code> trong <code>BulkBatchOperations.cs</code> với báo lỗi theo <code>RequestIndex</code> (non-atomic <code>ContinueOnError</code>), kiểm tra <code>ProtectedSystemTables</code>, dry-run và xác nhận. Giữ nguyên single-record <code>upsert</code> (<code>L436.2</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDataTool.cs" target="_blank" rel="noopener">ManageDataTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/UpsertRecordsTool.cs" target="_blank" rel="noopener">UpsertRecordsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkBatchOperations.cs" target="_blank" rel="noopener">BulkBatchOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/UpsertRecords/UpsertRecordsToolTests.cs" target="_blank" rel="noopener">UpsertRecordsToolTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs" target="_blank" rel="noopener">BulkDeleteJob.cs</a>
               </div>
@@ -3577,11 +3579,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-436">436</a> · <a href="#old-442">442</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="upsert" data-mode="V" data-test-filter="FullyQualifiedName~UpsertRecordsDryRunTests|FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~BulkRecordDeleteTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="upsert" data-mode="V" data-test-filter="FullyQualifiedName~UpsertRecordsDryRunTests|FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~BulkRecordDeleteTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-UPSERT-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-UPSERT-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-UPSERT-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / bulk</dd>
@@ -3613,15 +3615,16 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="delete" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Xóa hàng loạt và theo dõi job<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>bulk → delete</code> tối đa 100 GUID. <code>delete_job</code> hoặc <code>async_delete</code> thực hiện theo bộ lọc. <code>delete_job_status</code> theo dõi tiến độ. <code>RetrieveTotalRecordCountRequest</code> được dùng để ước lượng nội bộ.</td>
-          <td data-label="Phạm vi">Chưa có lịch định kỳ và giao dịch chủ động trên nhiều bảng. <code>RetrieveTotalRecordCount</code> đã được dùng nội bộ để kiểm tra trước khi xóa. Chưa có API công khai để gọi riêng. Đánh giá <code>ExecuteTransaction</code> theo danh sách thao tác cho phép.
+        <tr id="delete" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Xóa hàng loạt và theo dõi job<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>bulk → delete</code> (tối đa 100 GUID), <code>delete_job</code>/<code>async_delete</code>, <code>delete_job_status</code>, cùng <code>count</code> (<code>RetrieveTotalRecordCountRequest</code>), <code>schedule_delete</code>, <code>list_schedules</code>, <code>cancel_schedule</code> và <code>transaction</code> giới hạn (<code>ExecuteTransactionRequest</code>).</td>
+          <td data-label="Phạm vi">Đã bổ sung đầy đủ <code>count</code> (chỉ đọc + ghi chú độ mới), lịch xóa định kỳ (<code>schedule_delete</code> UTC + preview + chặn trùng/filter rỗng, <code>list_schedules</code>, <code>cancel_schedule</code> bằng <code>UpdateRequest</code> không xóa bản ghi job) và <code>transaction</code> giới hạn (chặn trước lô chứa <code>ProtectedSystemTables</code>, bảng Elastic như <code>flowrun</code>/<code>elasticfileattachment</code>, bảng Virtual/external, báo <code>FaultedRequestIndex</code> rollback). Giữ nguyên toàn bộ bảo vệ <code>execute_webapi</code> (<code>L460.1</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkRecordDelete.cs" target="_blank" rel="noopener">BulkRecordDelete.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs" target="_blank" rel="noopener">BulkDeleteJob.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkScheduleAndTransactionOperations.cs" target="_blank" rel="noopener">BulkScheduleAndTransactionOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDataTool.cs" target="_blank" rel="noopener">ManageDataTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TableDeleteOperation.cs" target="_blank" rel="noopener">TableDeleteOperation.cs</a>
               </div>
@@ -3629,11 +3632,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-442">442</a> · <a href="#old-454">454</a> · <a href="#old-581">581</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="delete" data-mode="V" data-test-filter="FullyQualifiedName~BulkDeleteJobTests|FullyQualifiedName~BulkRecordDeleteTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="delete" data-mode="V" data-test-filter="FullyQualifiedName~BulkDeleteJobTests|FullyQualifiedName~BulkRecordDeleteTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-DELETE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-DELETE-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-DELETE-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / bulk</dd>
