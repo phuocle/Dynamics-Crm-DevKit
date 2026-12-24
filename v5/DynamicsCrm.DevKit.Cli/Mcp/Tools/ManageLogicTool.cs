@@ -54,7 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'bpf': validate | activate | deactivate | delete (read-only graph validation; direct stage mutation & undo blocked due to backing-entity lifecycle)\n" +
             "- 'duplicate_rule': list | detail | create | update | publish | unpublish | delete (requires unpublish before update/delete)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: custom_api, classic_action, function, business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
+            "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
             "Inspection: inspect_automation.")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,

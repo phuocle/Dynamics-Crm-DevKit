@@ -406,7 +406,7 @@ public sealed class McpDeleteUndoWave3And4Tests
             profileId = fspId,
             name = "Sensitive Payroll",
             description = "Payroll fields",
-            permissions = new[] { new { id = Guid.NewGuid(), entityName = "contact", attributeLogicalName = "dev_ssn", canRead = 4, canCreate = 0, canUpdate = 0 } },
+            permissions = new[] { new { id = Guid.NewGuid(), entityName = "contact", attributeLogicalName = "dev_ssn", canRead = 4, canCreate = 0, canUpdate = 0, canReadUnmasked = 0 } },
             users = new[] { new { id = Guid.NewGuid(), name = "Alice" } },
             teams = Array.Empty<object>()
         }, action: "delete", tool: "manage_admin", environmentHost: "dev.crm.dynamics.com"));

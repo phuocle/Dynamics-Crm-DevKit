@@ -235,7 +235,7 @@ public sealed class McpDeleteUndoStageATests
         var delPbi = await ManageDashboardTool.RunAsync(conn, "delete", null, pbiDashId.ToString("D"), null, null,
             MakePayload(new JsonObject { ["kind"] = "powerbi" }), ResolveWs, CancellationToken.None);
         Assert.IsTrue(delPbi.IsError == true);
-        StringAssert.Contains(Text(delPbi), "not supported");
+        StringAssert.Contains(Text(delPbi), "does not support");
     }
 
     // =========================================================================

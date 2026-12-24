@@ -120,7 +120,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy, field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
             "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

@@ -97,7 +97,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- key: list (default) | detail | create | delete | undo | reactivate\n" +
             "- choice: list | detail | create | update | delete | undo\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
+            "- docs://schema_tools_guide | sections: table, table_options; table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
             "Inspect: inspect_metadata(resource='tables'). Publish: manage_admin(resource='publish').")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

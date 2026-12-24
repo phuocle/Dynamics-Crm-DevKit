@@ -46,6 +46,10 @@ public class McpResultModelCoverageTests
     private static object CreateValue(Type type)
     {
         var nullableType = Nullable.GetUnderlyingType(type);
+        if (nullableType == typeof(JsonElement) || type == typeof(JsonElement))
+        {
+            return JsonDocument.Parse("{\"name\":\"value\"}").RootElement.Clone();
+        }
         if (nullableType != null)
         {
             return Activator.CreateInstance(nullableType)!;

@@ -1019,7 +1019,7 @@ public sealed class McpDeleteStage2ATests
             .Returns(Task.FromResult(dryBundle));
         var uiTool = new ManageUiTool(resolver);
 
-        var invalidAction = await uiTool.InvokeAsync(resource: "sitemap", action: "list", id: siteMapId.ToString("D"));
+        var invalidAction = await uiTool.InvokeAsync(resource: "sitemap", action: "invalid_action", id: siteMapId.ToString("D"));
         Assert.IsTrue(invalidAction.IsError == true);
         StringAssert.Contains(Text(invalidAction), "Invalid action");
 

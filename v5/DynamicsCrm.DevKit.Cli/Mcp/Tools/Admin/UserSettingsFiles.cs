@@ -71,7 +71,21 @@ internal sealed class UserSettingsFiles(string workspace, string env)
             stream.Write(bytes);
             stream.Flush(true);
         }
-        try { File.Move(temp, full, replace); }
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(temp, full, replace);
+                    break;
+                }
+                catch (Exception ex) when (replace && attempt < 6 && (ex is UnauthorizedAccessException or IOException))
+                {
+                    System.Threading.Thread.Sleep(attempt * 15);
+                }
+            }
+        }
         finally { if (File.Exists(temp)) File.Delete(temp); }
         return full;
     }

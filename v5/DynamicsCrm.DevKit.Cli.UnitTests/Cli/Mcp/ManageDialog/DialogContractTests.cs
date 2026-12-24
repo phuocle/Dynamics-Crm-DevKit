@@ -77,7 +77,7 @@ public class DialogContractTests
         var payload = properties["payload"]!["properties"]!;
         foreach (var key in new[] { "include_managed", "spec", "expected_version", "expected_digest", "include_spec", "continuation_token", "include_formxml" })
             Assert.IsNotNull(payload[key], key);
-        StringAssert.Contains(ui.Description, "list, detail, validate, create, publish, update, undo");
+        StringAssert.Contains(ui.Description, "list, detail, validate, create, publish, update, copy, delete, undo");
         var spec = payload["spec"]!["properties"]!;
         var parameter = spec["parameters"]!["items"]!;
         var direction = parameter["properties"]!["direction"]!;

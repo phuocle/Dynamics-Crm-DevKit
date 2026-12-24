@@ -46,7 +46,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'ribbon': list | buttons | detail | update | undo | rebuild_cache (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon'; buttons, flyouts, tabs/groups/scaling, TabDisplayRules, Url actions, rules)\n" +
             "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button | set_visibility | create_rule | update_rule | delete_rule | create_group | update_group | reorder_group | delete_group\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract, ribbon_js, ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
+            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract, ribbon_js; ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
             "- docs://instructions_for_manage_command | sections: create, update, revert, delete; dependencies_publishing, visibility, flyout_split")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

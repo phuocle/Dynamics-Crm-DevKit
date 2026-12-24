@@ -37,9 +37,10 @@ public sealed class ManageColumnHelperCoverageTests
         var unsupported = InvokeStatic<string>("ValidateFormulaAttributeType", "lookup", "rollup");
         StringAssert.Contains(unsupported, "not supported");
 
-        Assert.AreEqual("", InvokeStatic<string>("FormatFormulaText", 1, ""));
-        Assert.AreEqual("=1+2", InvokeStatic<string>("FormatFormulaText", 3, "=1+2"));
-        Assert.AreEqual("Summarize {description}", InvokeStatic<string>("FormatFormulaText", 4, "Summarize {description}"));
+        var tool = new ManageColumnTool(null!, new McpDryRunOptions { DryRun = true }, new McpExecutionContext(true), null!);
+        Assert.AreEqual("", (string)InvokeInstance(tool, "FormatFormulaText", 1, "", null)!);
+        Assert.AreEqual("=1+2", (string)InvokeInstance(tool, "FormatFormulaText", 3, "=1+2", null)!);
+        Assert.AreEqual("Summarize {description}", (string)InvokeInstance(tool, "FormatFormulaText", 4, "Summarize {description}", null)!);
     }
 
     [TestMethod]

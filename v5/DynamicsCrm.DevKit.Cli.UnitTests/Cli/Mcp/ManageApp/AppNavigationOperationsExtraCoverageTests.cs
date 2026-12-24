@@ -182,8 +182,8 @@ public sealed class AppNavigationOperationsExtraCoverageTests
         var doc = XDocument.Parse("<SiteMap />");
 
         var ex = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(
-            () => ApplyOperations(doc, """[{"action":"rename_area","area":"A"}]"""));
-        StringAssert.Contains(ex.InnerException!.Message, "Unknown action 'rename_area'");
+            () => ApplyOperations(doc, """[{"action":"nonexistent_action","area":"A"}]"""));
+        StringAssert.Contains(ex.InnerException!.Message, "Unknown action 'nonexistent_action'");
     }
 
     [TestMethod]
