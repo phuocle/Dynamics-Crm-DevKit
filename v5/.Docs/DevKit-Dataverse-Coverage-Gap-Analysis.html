@@ -430,12 +430,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>66</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>20</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>74</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>13</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>3</span></button>
-    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>14</span></button>
+    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>13</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>38</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>46</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -1468,11 +1468,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col" class="cli">Qua CLI</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="tables" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Bảng và quyền sở hữu<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>table</code> có upsert, create, update, delete. Chấp nhận Standard, Activity, Elastic, Virtual. Activity yêu cầu User, Virtual yêu cầu Organization. Audit đặt lúc tạo, sửa qua <code>manage_admin → audit → set_table</code>.</td>
+        <tr id="tables" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Bảng và quyền sở hữu<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>table</code> có upsert, create, update, delete cho Standard, Activity, Elastic, Virtual. Đã bổ sung <code>activity_type_mask</code> (chỉ khi tạo custom Activity: 1 mặc định, 0 ẩn; chặn trên update và loại bảng khác) và <code>entity_color</code> (<code>#RRGGBB</code>, giữ số 0 đầu, so sánh case-insensitive, bỏ qua khi không truyền, đọc lại xác minh). Phân định rõ <code>ttlinseconds</code> và <code>partition_id</code>/<code>partitionid</code> thuộc <code>manage_data(resource='record')</code> (hỗ trợ create/read/delete trên Elastic, chặn đổi <code>partitionid</code> khi update).</td>
           <td data-label="CLI"><code>devkit tool doc</code> xuất Markdown theo bảng, sơ đồ ERD và icon. Không tạo bảng hay tự thêm cột và form theo mẫu.</td>
-          <td data-label="Phạm vi">Không có <code>ActivityTypeMask</code> hoặc <code>EntityColor</code> trong payload. Xóa bảng có bản chụp nhưng không có undo. <code>ttlinseconds</code> thuộc bản ghi Elastic. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/elastic-tables">Bảng Elastic</a>. Tham số <code>partition_id</code> của <code>record</code> chỉ dùng khi delete.
+          <td data-label="Phạm vi">Xóa bảng giữ nguyên bản chụp không có undo. Audit đặt lúc tạo, sửa qua <code>manage_admin → audit → set_table</code>. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/elastic-tables">Bảng Elastic</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1483,16 +1483,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageTableTool.cs" target="_blank" rel="noopener">ManageTableTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRecordTool.cs" target="_blank" rel="noopener">ManageRecordTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TableDeleteOperation.cs" target="_blank" rel="noopener">TableDeleteOperation.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageTable/ManageTableToolTests.Step7A.cs" target="_blank" rel="noopener">ManageTableToolTests.Step7A.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-214">214</a> · <a href="#old-216">216</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="tables" data-mode="V" data-test-filter="FullyQualifiedName~ManageTableToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="tables" data-mode="V" data-test-filter="FullyQualifiedName~ManageTableToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~ToolDocCommandTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-TABLES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TABLES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TABLES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / table</dd>
@@ -2065,23 +2066,25 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="mapping" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Ánh xạ cột giữa bảng<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="3" data-label="MCP, CLI và VSIX">Chưa thấy công cụ quản lý <code>entitymap</code> và <code>attributemap</code> khi tạo bản ghi liên quan. Khai báo quan hệ hoặc ánh xạ cột nguồn ngoài không thay thế thao tác này.
+        <tr id="mapping" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Ánh xạ cột giữa bảng<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="3" data-label="MCP, CLI và VSIX"><code>manage_schema(resource='attribute_map')</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>create</code>, <code>delete</code> cho <code>entitymap</code>/<code>attributemap</code>: phân giải đúng chiều nguồn → đích (chặn sai chiều), kiểm tra tương thích kiểu và độ dài, chặn cột hệ thống/managed, idempotent khi trùng cặp ánh xạ, hỗ trợ dry-run &amp; xác nhận, và <code>delete</code> chỉ xóa <code>attributemap</code> (không bao giờ xóa <code>entitymap</code> cha dùng chung).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/AttributeMapOperations.cs" target="_blank" rel="noopener">AttributeMapOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRelationship/ManageRelationshipToolTests_AttributeMap.cs" target="_blank" rel="noopener">ManageRelationshipToolTests_AttributeMap.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-238">238</a> · <a href="#old-576">576</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="mapping" data-mode="W" data-test-filter="FullyQualifiedName~ManageRelationshipToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="mapping" data-mode="W" data-test-filter="FullyQualifiedName~ManageRelationshipToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-MAPPING-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-MAPPING-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-MAPPING-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / attribute_map</dd>
@@ -2107,29 +2110,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="choices" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Choice, state và status<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>choice</code> quản lý bộ lựa chọn toàn cục. <code>column</code> quản lý lựa chọn cục bộ, <code>statuscode</code> và chuyển trạng thái. Đổi nhãn toàn cục theo cặp nhãn cũ và mới.</td>
+        <tr id="choices" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Choice, state và status<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>choice</code> và <code>column</code> đã bổ sung <code>reorder</code> (<code>OrderOptionRequest</code> cho Global Choice &amp; Local Picklist, chặn tuyệt đối <code>statuscode</code>/<code>statecode</code>), <code>update_external_values</code> (Web API <code>UpdateOptionValue</code> cho Global Choice &amp; Local/Virtual Table Picklist), <code>update_state_labels</code> (<code>UpdateStateValueRequest</code> theo mã state và LCID), <code>update_option_descriptions</code> (mô tả từng option Global Choice) và đổi nhãn theo integer value (<code>20:B</code> hoặc JSON array, giữ tương thích <code>OldLabel:NewLabel</code>).</td>
           <td data-label="CLI"><code>devkit tool doc</code> xuất <code>GlobalOptionSet.md</code> và thông tin lựa chọn trong tài liệu cột.</td>
-          <td data-label="Phạm vi">Chưa có sắp thứ tự bằng <code>OrderOptionRequest</code>, ghi <code>ExternalValue</code> hoặc sửa từng option của <code>statecode</code>. Có thể sửa nhãn và mô tả của chính cột state. OrderOption áp dụng cho Global Choice và Local Picklist. Giữ chặn sắp xếp Status. Đổi màu theo số không đồng nghĩa đổi tên theo số. Thiếu mô tả từng option Global Choice, <code>ExternalValue</code> cho picklist của bảng ảo và <code>UpdateStateValueRequest</code> cho nhãn từng state.
+          <td data-label="Phạm vi">Bảo toàn nhãn LCID khác, mô tả cả bộ, quan hệ state/status và thứ tự option. Hỗ trợ dry-run 0 write và đọc lại metadata xác minh.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageChoiceTool.cs" target="_blank" rel="noopener">ManageChoiceTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs" target="_blank" rel="noopener">ManageColumnTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/ChoiceExtendedOperations.cs" target="_blank" rel="noopener">ChoiceExtendedOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageChoice/ManageChoiceToolTests.cs" target="_blank" rel="noopener">ManageChoiceToolTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageChoice/ManageChoiceToolTests_Step7A.cs" target="_blank" rel="noopener">ManageChoiceToolTests_Step7A.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-225">225</a> · <a href="#old-226">226</a> · <a href="#old-246">246</a> · <a href="#old-247">247</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="choices" data-mode="V" data-test-filter="FullyQualifiedName~ManageChoiceToolTests|FullyQualifiedName~StatusTransitionsTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="choices" data-mode="V" data-test-filter="FullyQualifiedName~ManageChoiceToolTests|FullyQualifiedName~StatusTransitionsTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-CHOICES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CHOICES-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CHOICES-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / choice + column</dd>
@@ -2169,27 +2174,28 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="keys" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Khóa thay thế và trạng thái index<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>key</code> có list, detail, create, delete, undo, reactivate. Yêu cầu 1–5 cột khác nhau.</td>
+        <tr id="keys" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Khóa thay thế và trạng thái index<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>key</code> có list, detail, create, delete, undo, reactivate (1–5 cột). Đã hỗ trợ chọn <code>payload.lcid</code> xác minh qua <code>RetrieveProvisionedLanguagesRequest</code> (bảo toàn nhãn đa ngôn ngữ khi <code>undo</code>) và <code>payload.wait_for_index</code> (+ <code>timeout_seconds</code>/<code>poll_interval_ms</code>) poll đúng ID khóa sau create/reactivate với <code>WaitScalePercent</code>, hỗ trợ cancellation, báo lỗi <code>Failed</code>/<code>timedOut</code> mà không tạo lại khóa.</td>
           <td data-label="CLI"><code>devkit tool doc</code> liệt kê cột của khóa và <code>EntityKeyIndexStatus</code> tại thời điểm tạo tài liệu. Lọc khóa theo ID thành phần khi bảng không thuộc Include All.</td>
-          <td data-label="Phạm vi">Mã tạo và khôi phục dùng LCID 1033. Có thể xem trạng thái index qua detail hoặc tài liệu của CLI. Tạo khóa thành công chưa xác nhận index đã Active. Chưa có tùy chọn chờ index chuyển trạng thái sau create hoặc reactivate.
+          <td data-label="Phạm vi">Giữ tương thích ngược khi bỏ qua <code>lcid</code> và <code>wait_for_index</code>; hỗ trợ dry-run 0 write &amp; 0 poll.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/ManageEntityKeyTool.cs" target="_blank" rel="noopener">ManageEntityKeyTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CrossTool/Phase1TableCapabilitiesAndKeysTests_Step7A.cs" target="_blank" rel="noopener">Phase1TableCapabilitiesAndKeysTests_Step7A.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-251">251</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="keys" data-mode="V" data-test-filter="FullyQualifiedName~ManageEntityKeyToolBoostTests|FullyQualifiedName~Phase1TableCapabilitiesAndKeysTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="keys" data-mode="V" data-test-filter="FullyQualifiedName~ManageEntityKeyToolBoostTests|FullyQualifiedName~Phase1TableCapabilitiesAndKeysTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-KEYS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-KEYS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-KEYS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / key</dd>

@@ -1014,4 +1014,30 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var opt in new[] { "run_id", "action_name", "include_details" })
             Assert.IsTrue(autoOpts.ContainsKey(opt), $"inspect_automation.options must declare '{opt}'.");
     }
+
+    [TestMethod]
+    public void Step7A_ManageSchemaResourcesActionsAndProperties_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+        var schema = ParseSchema(tools["manage_schema"])["properties"]!.AsObject();
+
+        var resources = GetStringArray(schema["resource"]!.AsObject(), "enum");
+        CollectionAssert.Contains(resources, "attribute_map");
+
+        var actions = GetStringArray(schema["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "reorder", "update_external_values", "update_state_labels", "update_option_descriptions" })
+            CollectionAssert.Contains(actions, act, $"manage_schema.action must include '{act}'.");
+
+        var payload = schema["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[]
+        {
+            "activity_type_mask", "entity_color",
+            "source_entity", "target_entity", "source_attribute", "target_attribute", "entity_map_id", "attribute_map_id",
+            "option_order", "external_values", "state_labels", "option_descriptions",
+            "lcid", "wait_for_index", "timeout_seconds", "poll_interval_ms"
+        })
+        {
+            Assert.IsTrue(payload.ContainsKey(prop), $"manage_schema.payload must declare '{prop}'.");
+        }
+    }
 }
