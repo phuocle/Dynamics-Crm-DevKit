@@ -370,7 +370,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["action"] =
                     [
                         "upsert", "create", "update", "enable_capabilities", "virtual_events", "create_1n", "create_nn", "delete", "undo", "add_target", "remove_target", "list", "detail", "reactivate",
-                        "reorder", "update_external_values", "update_state_labels", "update_option_descriptions"
+                        "reorder", "update_external_values", "update_state_labels", "update_option_descriptions",
+                        "validate_formula", "check_rollup_limits", "inspect_prompt"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -455,7 +456,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["min_value"] = Prop("number", null),
                     ["max_value"] = Prop("number", null),
                     ["precision"] = Int(),
-                    ["format"] = StrEnum(null, ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
+                    ["format"] = StrEnum(null, ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "Json", "PhoneticGuide", "VersionNumber", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
+                    ["ime_mode"] = StrEnum("column (string/memo/datetime/decimal/double/money only; omit = unchanged)", ["Auto", "Inactive", "Active", "Disabled"]),
                     ["behavior"] = StrEnum(null, ["UserLocal", "DateOnly", "TimeZoneIndependent"]),
                     ["precision_source"] = IntEnum("money: 0 attr, 1 org, 2 currency", [0, 1, 2]),
                     ["options"] = ChoiceOptions("column array or choice semicolon list"),
@@ -464,6 +466,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["lookup_relationship_name"] = Str("rel schema name"),
                     ["true_label"] = Str(),
                     ["false_label"] = Str(),
+                    ["true_color"] = Str("boolean TrueOption hex color (#RRGGBB)"),
+                    ["false_color"] = Str("boolean FalseOption hex color (#RRGGBB)"),
+                    ["true_description"] = Str("boolean TrueOption description"),
+                    ["false_description"] = Str("boolean FalseOption description"),
                     ["add_options"] = ChoiceOptions("same as options"),
                     ["update_options"] = ChoiceOptions("or Old:New;..."),
                     ["delete_options"] = ArrayOf("option codes", new JsonObject { ["type"] = "integer" }, acceptString: true),
@@ -1037,7 +1043,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "create", "read", "read_by_key", "update", "delete", "associate", "disassociate", "add_to_solution",
                         "remove_from_solution", "list_solutions", "add_solution_component", "share", "set_share", "unshare",
                         "set_state", "assign", "merge", "qualify_lead", "win_opportunity", "close_incident", "send_email",
-                        "remove_from_access_team", "remove_from_queue", "upsert", "update_only", "delete_job",
+                        "calculate_rollup", "remove_from_access_team", "remove_from_queue", "upsert", "update_only", "delete_job",
                         "async_delete", "delete_job_status", "count", "schedule_delete", "list_schedules", "cancel_schedule",
                         "transaction", "info", "upload", "download", "list", "detail",
                         "undo", "status", "turn", "set_retention", "empty", "retrieve", "bulk_detect", "results", "generate"
@@ -1068,6 +1074,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["description"] = Str("win_opportunity/close_incident: resolution/close description"),
                     ["time_spent"] = Int("close_incident: billable minutes", minimum: 0),
                     ["email_id"] = Str("send_email: email record GUID (alternative to record_id)"),
+                    ["field_name"] = Str("record calculate_rollup: rollup column logical name"),
                     ["tracking_token"] = Str("send_email: optional tracking token"),
                     ["records_json"] = ArrayOf("bulk upsert/batch: inline XOR records_file_path",
                         ObjectWith("Row fields keyed by logical column name.", RowProperties())),

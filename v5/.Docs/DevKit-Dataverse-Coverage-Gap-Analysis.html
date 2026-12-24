@@ -1690,11 +1690,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="columns" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Kiểu và định dạng cột<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>column</code> nhận 16 tên kiểu cho 15 nhóm. <code>float</code> và <code>double</code> là một nhóm. Các nhóm còn lại là string, memo, integer, bigint, decimal, money, boolean, datetime, lookup, customer, picklist, multipicklist, image và file.</td>
+        <tr id="columns" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Kiểu và định dạng cột<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>column</code> hỗ trợ 16 tên kiểu cho 15 nhóm, kiểm soát định dạng String (<code>Json</code>, <code>VersionNumber</code> theo provider; chặn tạo/sửa <code>PhoneticGuide</code> tùy chỉnh) và Memo (<code>Email</code>, <code>Json</code> chỉ cho Elastic/non-SQL), <code>ime_mode</code> đúng 6 kiểu SDK, màu &amp; mô tả độc lập của Boolean (<code>true_color</code>/<code>false_color</code>/<code>true_description</code>/<code>false_description</code>), kiểm tra chính xác Int64 cho BigInt không đi qua <code>double</code> (chặn setter min/max), và chặn sentinel <code>default_value=-1</code> trên Picklist.</td>
           <td data-label="CLI"><code>devkit tool doc</code> xuất kiểu, độ dài, nguồn, mức bắt buộc, audit và tìm kiếm. Với bảng chỉ chọn thành phần, lọc cột theo ID trong solution.</td>
-          <td data-label="Phạm vi">Lookup đa bảng dùng nhiều đích trong <code>lookup_target</code>. Integer có 5 format, DateTime có 3 behavior. MCP chưa cho chọn format Json cho string hoặc memo, cấu hình <code>ImeMode</code> hay hiển thị đầy đủ giới hạn BigInt. SDK chỉ cho đọc min/max của BigInt. String còn thiếu <code>PhoneticGuide</code> và <code>VersionNumber</code>, Memo thiếu <code>Email</code>. Cần xác minh khả năng ghi theo provider, riêng Memo Json có giới hạn non-SQL. Boolean có hai nhãn, thiếu màu và mô tả từng option. Cập nhật Picklist nhận số nguyên, kể cả <code>-1</code> ở bước parse. Chưa có bảo đảm rằng giá trị này xóa mặc định. Tạo nhãn theo ngôn ngữ cơ sở chưa bao phủ nhiều LCID. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/format-and-formatname-columns">Định dạng cột</a>.
+          <td data-label="Phạm vi">Đã hoàn thiện đủ 6 tiêu chí <code>L224.1–2</code> và <code>L226.1–4</code> trong <code>ColumnFormatValidationHelper.cs</code> và <code>ManageColumnTool.cs</code>: ưu tiên <code>FormatName</code> khi đọc lại, kiểm tra provider trước khi nhận <code>Json</code> (không tự hạ về Text), giữ giới hạn <code>BigInt</code> read-only và chặn xóa mặc định chưa chứng minh bằng <code>-1</code> với 0 request ghi. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/format-and-formatname-columns">Định dạng cột</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1702,6 +1702,7 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentGeneratorDslTests.cs" target="_blank" rel="noopener">TaskDocumentGeneratorDslTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs" target="_blank" rel="noopener">ManageColumnTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/ColumnFormatValidationHelper.cs" target="_blank" rel="noopener">ColumnFormatValidationHelper.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/schema_tools_guide.md" target="_blank" rel="noopener">schema_tools_guide.md</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageColumn/ManageColumnValidationCoverageTests.cs" target="_blank" rel="noopener">ManageColumnValidationCoverageTests.cs</a>
               </div>
@@ -1709,11 +1710,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-224">224</a> · <a href="#old-226">226</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="columns" data-mode="V" data-test-filter="FullyQualifiedName~ManageColumnValidationCoverageTests|FullyQualifiedName~ManageColumnHelperCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="columns" data-mode="V" data-test-filter="FullyQualifiedName~ManageColumnValidationCoverageTests|FullyQualifiedName~ManageColumnHelperCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-COLUMNS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-COLUMNS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-COLUMNS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / column</dd>
@@ -1838,17 +1839,19 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="rollup" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Cột rollup<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>rollup_definition</code> hỗ trợ count, sum, average, minimum, maximum, điều kiện và phân cấp. Kết quả thuộc integer, decimal, money hoặc datetime.</td>
+        <tr id="rollup" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Cột rollup<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>rollup_definition</code> hỗ trợ count, sum, average, minimum, maximum, điều kiện và phân cấp. Đã bổ sung <code>manage_schema(resource='column', action='check_rollup_limits')</code> (chỉ đọc, kiểm tra <code>organization.maxrollupfieldsperorg</code>/<code>maxrollupfieldsperentity</code> mặc định 200/50, đếm <code>SourceType=2</code> theo <code>MetadataId</code>) và <code>manage_data(resource='record', action='calculate_rollup')</code> gọi <code>CalculateRollupFieldRequest</code> (không gọi <code>Update</code>, 0 ghi khi dry-run).</td>
           <td data-label="CLI"><code>devkit tool doc</code> đọc <code>SourceType=2</code> và mô tả phép tổng hợp. Không yêu cầu Dataverse tính lại.</td>
-          <td data-label="Phạm vi">Mức mặc định được Microsoft công bố là 200 cột mỗi môi trường và 50 mỗi bảng, có thể cấu hình thấp hơn. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/maker/data-platform/define-rollup-fields">Giới hạn rollup</a>. Chưa thấy kiểm tra hạn mức trước khi tạo hoặc lệnh riêng cho <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/calculaterollupfield?view=dataverse-latest">CalculateRollupField</a>, một Web API function.
+          <td data-label="Phạm vi">Đã hoàn thiện <code>L231.1/L435.1</code> (<code>RollupCalculateOperations.cs</code>) và <code>L231.2</code> (<code>RollupLimitsOperations.cs</code>): phân biệt rõ <code>organization_config</code>, <code>default_fallback</code> (200/50, không hard-code 10) và <code>unknown</code> khi thiếu quyền đọc cấu hình. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/maker/data-platform/define-rollup-fields">Giới hạn rollup</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentGeneratorDslTests.cs" target="_blank" rel="noopener">TaskDocumentGeneratorDslTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs" target="_blank" rel="noopener">ManageColumnTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/RollupLimitsOperations.cs" target="_blank" rel="noopener">RollupLimitsOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/RollupCalculateOperations.cs" target="_blank" rel="noopener">RollupCalculateOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/schema_tools_guide.md" target="_blank" rel="noopener">schema_tools_guide.md</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
@@ -1856,11 +1859,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-231">231</a> · <a href="#old-435">435</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="rollup" data-mode="W" data-test-filter="FullyQualifiedName~RollupColumnValidatorAndAuthoringTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="rollup" data-mode="W" data-test-filter="FullyQualifiedName~RollupColumnValidatorAndAuthoringTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-ROLLUP-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-ROLLUP-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-ROLLUP-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / column + manage_data / record</dd>
@@ -1892,17 +1895,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="formula" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Công thức Power Fx<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>formula_expression</code> hỗ trợ string, integer, decimal, float/double, boolean, datetime và picklist. Có kiểm tra kiểu và chuẩn hóa biểu thức, sau đó đọc lại metadata.</td>
+        <tr id="formula" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Công thức Power Fx<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>formula_expression</code> hỗ trợ string, integer, decimal, float/double, boolean, datetime và picklist; giữ chặn ghi <code>money</code>/<code>memo</code> làm kiểu đích (vẫn cho tham chiếu cột tiền đầu ra Decimal/Text), hỗ trợ suy luận kiểu xác định từ metadata bảng khi bỏ trống <code>attribute_type</code>, và bổ sung <code>action='validate_formula'</code> chỉ đọc (0 ghi) tách lỗi cú pháp/tham chiếu/kiểu và cảnh báo locale.</td>
           <td data-label="CLI"><code>devkit tool doc</code> liệt kê cột <code>SourceType=3</code> và xuất công thức khi metadata có cung cấp.</td>
-          <td data-label="Phạm vi">8 tên tương ứng 7 nhóm. Cần <code>attribute_type</code> khi tạo. DevKit từ chối money và memo ở nhánh này. Chưa thấy bộ biên dịch Power Fx phía client.
+          <td data-label="Phạm vi">Đã hoàn thiện <code>L232.1 [B]</code> (chặn ghi <code>money</code>/<code>memo</code>, 0 ghi), <code>L232.2</code> (suy luận kiểu tất định, từ chối mơ hồ/xung đột không đoán theo tên cột) và <code>L232.3</code> (<code>FormulaValidationOperations.cs</code> với <code>validate_formula</code> chỉ đọc).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentGeneratorDslTests.cs" target="_blank" rel="noopener">TaskDocumentGeneratorDslTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs" target="_blank" rel="noopener">ManageColumnTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/FormulaValidationOperations.cs" target="_blank" rel="noopener">FormulaValidationOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetTablesTool.cs" target="_blank" rel="noopener">GetTablesTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
@@ -1910,11 +1914,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-232">232</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="formula" data-mode="V" data-test-filter="FullyQualifiedName~FormulaColumnSpecCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="formula" data-mode="V" data-test-filter="FullyQualifiedName~FormulaColumnSpecCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests|FullyQualifiedName~TaskDocumentGeneratorDslTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-FORMULA-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FORMULA-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FORMULA-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / column</dd>
@@ -1950,11 +1954,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="prompt" data-status="ro" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Cột AI Prompt<span class="tag ro">Chỉ đọc</span></th>
-          <td data-label="MCP"><code>tables</code> nhận diện <code>SourceType=4</code> và trả thông tin công thức nếu có.</td>
-          <td data-label="CLI"><code>devkit tool doc</code> đã hiển thị <code>AI Prompt</code> khi <code>SourceType=4</code>.</td>
-          <td data-label="Phạm vi">Chưa có thao tác tạo hoặc sửa prompt cho cột. Phân biệt với cấu hình tính năng AI cấp môi trường và quản lý model AI Builder. Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/maker/data-platform/prompt-column">Prompt column</a>.
+        <tr id="prompt" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Cột AI Prompt<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>tables</code> và <code>manage_schema(resource='column', action='inspect_prompt')</code> đọc metadata cột <code>SourceType=4</code> (0 ghi, tách biệt <code>readSupported=true</code> / <code>writeSupported=false</code>) và chặn ghi tường minh các yêu cầu tạo/sửa prompt kèm hướng dẫn maker portal.</td>
+          <td data-label="CLI"><code>devkit tool doc</code> hiển thị <code>AI Prompt</code> khi <code>SourceType=4</code> và lọc đúng theo subcomponent của solution (đã có test hồi quy).</td>
+          <td data-label="Phạm vi">Đã hoàn thiện <code>L225.1/L565.1</code> trong <code>PromptColumnOperations.cs</code> và test hồi quy <code>TaskDocumentGeneratorDslTests_Step8A.cs</code>: giữ trạng thái chỉ đọc cho định nghĩa Prompt (không kích hoạt xử lý AI, tách biệt quản trị model AI Builder). Xem <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-apps/maker/data-platform/prompt-column">Prompt column</a>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1962,17 +1966,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentGeneratorDslTests.cs" target="_blank" rel="noopener">TaskDocumentGeneratorDslTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetTablesTool.cs" target="_blank" rel="noopener">GetTablesTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageColumnTool.cs" target="_blank" rel="noopener">ManageColumnTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/PromptColumnOperations.cs" target="_blank" rel="noopener">PromptColumnOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentGenerator.cs" target="_blank" rel="noopener">TaskDocumentGenerator.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-225">225</a> · <a href="#old-565">565</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="prompt" data-mode="V" data-test-filter="FullyQualifiedName~GetTablesVirtualElasticAndPromptTests|FullyQualifiedName~TaskDocumentGeneratorDslTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="prompt" data-mode="V" data-test-filter="FullyQualifiedName~GetTablesVirtualElasticAndPromptTests|FullyQualifiedName~TaskDocumentGeneratorDslTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-PROMPT-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PROMPT-001</span> <span class="priority">P2</span> <span class="target">MCP + CLI</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PROMPT-001</span> <span class="priority">P2</span> <span class="target">MCP + CLI</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_schema / column + devkit tool doc</dd>

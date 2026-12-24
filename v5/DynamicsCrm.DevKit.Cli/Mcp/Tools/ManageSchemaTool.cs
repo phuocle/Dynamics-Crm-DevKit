@@ -48,7 +48,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "clear_auto_number", "auto_number_seed", "formula_expression",
             "calculated_definition", "rollup_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
-            "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name", "publish"
+            "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name",
+            "ime_mode", "true_color", "false_color", "true_description", "false_description",
+            "source_type", "prompt_definition", "publish"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -94,7 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         Description(
             "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, attribute_map, alternate keys and global choices.\n" +
             "- table: upsert (default) | create | update | delete (two-factor MCP Elicitation) | enable_capabilities (one-way) | virtual_events\n" +
-            "- column: upsert (default) | create | update | delete | undo | reorder | update_external_values | update_state_labels\n" +
+            "- column: upsert (default) | create | update | delete | undo | reorder | update_external_values | update_state_labels | validate_formula | check_rollup_limits | inspect_prompt\n" +
             "- relationship: create_1n | create_nn | update | delete | undo | add_target | remove_target\n" +
             "- attribute_map: list (default) | detail | create | delete (entitymap/attributemap column mappings)\n" +
             "- key: list (default) | detail | create | delete | undo | reactivate (optional lcid and wait_for_index)\n" +
@@ -133,6 +135,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "column" when normalizedAction == "update_state_labels" => ChoiceExtendedOperations.UpdateStateLabelsAllowedKeys,
                 "column" when normalizedAction == "update_external_values" => ChoiceExtendedOperations.UpdateExternalValuesAllowedKeys,
                 "column" when normalizedAction == "reorder" => ChoiceExtendedOperations.ReorderAllowedKeys,
+                "column" when normalizedAction == "validate_formula" => FormulaValidationOperations.ValidateFormulaAllowedKeys,
+                "column" when normalizedAction == "check_rollup_limits" => RollupLimitsOperations.AllowedKeys,
+                "column" when normalizedAction == "inspect_prompt" => PromptColumnOperations.InspectPromptAllowedKeys,
+                "column" when normalizedAction is "create_prompt" or "update_prompt" => PromptColumnOperations.PromptMutationAllowedKeys,
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
                 "attribute_map" => AttributeMapOperations.AllowedKeys,
@@ -251,6 +257,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
                     ChoiceExtendedOperations.RunUpdateOptionDescriptions(conn, name, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "validate_formula")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    FormulaValidationOperations.RunValidateFormula(conn, entity_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "check_rollup_limits")
+            {
+                var tableName = !string.IsNullOrWhiteSpace(entity_name) ? entity_name : name;
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    RollupLimitsOperations.Run(conn, tableName, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "inspect_prompt")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    PromptColumnOperations.InspectPromptAsync(conn, entity_name, name, cancellationToken), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "column" && PromptColumnOperations.IsPromptMutationRequest(normalizedAction, p))
+            {
+                return PromptColumnOperations.BlockPromptMutation(normalizedAction, entity_name, name);
             }
 
             if (normalizedResource == "key")
@@ -373,7 +403,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 CascadeShare = p.GetString("cascade_share"),
                                 CascadeUnshare = p.GetString("cascade_unshare"),
                                 EnforceStateTransitions = p.GetNullableBool("enforce_state_transitions"),
-                                ExternalName = p.GetString("external_name")
+                                ExternalName = p.GetString("external_name"),
+                                ImeModeValue = p.GetString("ime_mode"),
+                                TrueColor = p.GetString("true_color"),
+                                FalseColor = p.GetString("false_color"),
+                                TrueDescription = p.GetString("true_description"),
+                                FalseDescription = p.GetString("false_description"),
+                                RawMinValue = p.TryGetNode("min_value", out var minNode) ? minNode?.ToString() ?? "" : "",
+                                RawMaxValue = p.TryGetNode("max_value", out var maxNode) ? maxNode?.ToString() ?? "" : ""
                             };
                             return await worker.manage_column_async(
                                 entity_name ?? "",

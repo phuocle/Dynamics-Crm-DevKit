@@ -61,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse records, associations, sharing, bulk operations, files/images, Recycle Bin and demo data. Queries: query_data.\n" +
-            "- 'record': create | read | read_by_key | update | delete (supports payload.partition_id on create/read/delete and ttlinseconds on create for Elastic Tables; blocks partitionid update) | set_state | assign | merge | qualify_lead | win_opportunity | close_incident | send_email | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
+            "- 'record': create | read | read_by_key | update | delete (supports payload.partition_id on create/read/delete and ttlinseconds on create for Elastic Tables; blocks partitionid update) | set_state | assign | merge | qualify_lead | win_opportunity | close_incident | send_email | calculate_rollup | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
             "- 'bulk': upsert (default, GUID/alternate key, max 5000) | update_only | set_state | assign | associate | disassociate | delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple) | delete_job/async_delete | delete_job_status | count | schedule_delete | list_schedules | cancel_schedule | transaction (bounded atomic, excludes Elastic/Virtual/protected).\n" +
             "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
             "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
@@ -104,6 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "record" when normalizedAction == "win_opportunity" => RecordExtendedOperations.WinOpportunityPayloadKeys,
                 "record" when normalizedAction == "close_incident" => RecordExtendedOperations.CloseIncidentPayloadKeys,
                 "record" when normalizedAction == "send_email" => RecordExtendedOperations.SendEmailPayloadKeys,
+                "record" when normalizedAction == "calculate_rollup" => RollupCalculateOperations.PayloadKeys,
                 "record" => RecordKeys,
                 "bulk" when normalizedAction == "delete" => BulkDeleteKeys,
                 "bulk" when normalizedAction is "delete_job" or "async_delete" => BulkDeleteJobKeys,
@@ -129,7 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            if (normalizedResource == "record" && normalizedAction is ("share" or "set_share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue" or "read_by_key" or "assign" or "merge" or "qualify_lead" or "win_opportunity" or "close_incident" or "send_email") && !string.IsNullOrWhiteSpace(solution_name))
+            if (normalizedResource == "record" && normalizedAction is ("share" or "set_share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue" or "read_by_key" or "assign" or "merge" or "qualify_lead" or "win_opportunity" or "close_incident" or "send_email" or "calculate_rollup") && !string.IsNullOrWhiteSpace(solution_name))
                 return Task.FromResult(Error($"solution_name is not supported for record {normalizedAction}."));
             if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status" or "update_only" or "set_state" or "assign" or "associate" or "disassociate" or "count" or "schedule_delete" or "list_schedules" or "cancel_schedule" or "transaction"))
                 return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'update_only', 'set_state', 'assign', 'associate', 'disassociate', 'delete', 'delete_job' (alias 'async_delete'), 'delete_job_status', 'count', 'schedule_delete', 'list_schedules', 'cancel_schedule', or 'transaction'."));
@@ -211,6 +212,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "record" when normalizedAction == "remove_from_queue" => await RecordMembershipRemoval.RemoveFromQueueAsync(
                             conn, entity_name, record_id, InteractiveConfirmation.FormHandler(server), cancellationToken).ConfigureAwait(false),
+
+                        "record" when normalizedAction == "calculate_rollup" => await RollupCalculateOperations.ExecuteAsync(
+                            conn, entity_name, record_id, p, cancellationToken).ConfigureAwait(false),
 
                         "record" when normalizedAction is "read_by_key" or "assign" or "merge" or "qualify_lead" or "win_opportunity" or "close_incident" or "send_email" =>
                             await RecordExtendedOperations.ExecuteAsync(
