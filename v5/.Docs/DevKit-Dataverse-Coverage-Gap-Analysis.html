@@ -232,6 +232,9 @@
     tr.ai-row.task-done > td { background: #e8f7ef !important; box-shadow: inset 5px 0 #12805c }
     tr.ai-row.task-done .brief { background: #f2fbf6; border-color: #7bc7a4 }
     .done-badge { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 5px; font-size: .8rem; font-weight: 700; color: #0b5d3f; background: #c5eed9; border: 1px solid #7bc7a4 }
+    button[data-filter="done"] { color: #0b5d3f; border-color: #7bc7a4; background: #eefaf4 }
+    button[data-filter="done"]:hover { background: #d9f3e5 }
+    button[data-filter="done"][aria-pressed=true] { color: #fff; background: #12805c; border-color: #12805c }
   </style>
 </head>
 <body>
@@ -427,11 +430,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>30</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>50</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>37</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>45</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>4</span></button>
-    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>18</span></button>
-    <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>1</span></button>
+    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>17</span></button>
+    <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>9</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -1109,13 +1113,14 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="upgrade" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Áp dụng upgrade và gỡ managed solution<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="4" data-label="MCP, CLI và VSIX">Import có <code>holding_solution</code>. Chưa thấy bước <code>DeleteAndPromote</code> hoặc <code>StageAndUpgrade</code>. MCP chặn POST thô cho các bước này. <code>delete</code> chỉ xóa container unmanaged tùy chỉnh, undo tạo lại từ manifest và thêm lại tham chiếu.
+        <tr id="upgrade" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Áp dụng upgrade và gỡ managed solution<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="4" data-label="MCP, CLI và VSIX"><code>manage_admin(resource='solution')</code> đã bổ sung <code>preflight_upgrade</code>, <code>apply_upgrade</code> (<code>DeleteAndPromoteRequest</code>), <code>stage_and_upgrade</code> (<code>StageAndUpgradeAsyncRequest</code> / <code>StageAndUpgradeRequest</code>) và <code>uninstall</code> (<code>UninstallSolutionAsyncRequest</code> tách biệt hoàn toàn với <code>delete</code> unmanaged). Kiểm tra managed, phiên bản, holding, phụ thuộc qua <code>RetrieveDependenciesForUninstallRequest</code>, dry-run và xác nhận 2 lớp.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionManagement.cs" target="_blank" rel="noopener">SolutionManagement.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionUpgradeOperations.cs" target="_blank" rel="noopener">SolutionUpgradeOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SolutionImportOperations.cs" target="_blank" rel="noopener">SolutionImportOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ExecuteWebApiTool.cs" target="_blank" rel="noopener">ExecuteWebApiTool.cs</a>
               </div>
@@ -1123,11 +1128,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-486">486</a> · <a href="#old-487">487</a> · <a href="#old-583">583</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="upgrade" data-mode="V" data-test-filter="FullyQualifiedName~SolutionManagementBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="upgrade" data-mode="V" data-test-filter="FullyQualifiedName~SolutionManagementBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-UPGRADE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-UPGRADE-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-UPGRADE-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / solution</dd>
@@ -1261,12 +1266,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="connections" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Connection reference<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>connection_ref</code> có list, detail, bind, delete, undo. Có thể lọc tham chiếu chưa gắn.</td>
+        <tr id="connections" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Connection reference<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>connection_ref</code> hỗ trợ đầy đủ <code>list</code>, <code>detail</code>, <code>create</code>, <code>update</code>, <code>bind</code> (kiểm tra khớp connector), <code>unbind</code> (kiểm tra metadata <code>IsValidForUpdate</code>/nullable &amp; cảnh báo phụ thuộc), <code>delete</code> và <code>undo</code>.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>ConnectionReferences.md</code> hiển thị tên logic, nhãn và connector. Connected chỉ cho biết <code>connectionid</code> có giá trị.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có create, update tổng quát hoặc unbind riêng. Việc đưa một reference theo solution là quy trình khác.
+          <td data-label="Phạm vi">Đã bổ sung <code>create</code> (gắn solution tùy chọn, chặn trùng logical name), <code>update</code> (kiểm tra <code>ismanaged</code>/owner, chặn sửa <code>logical_name</code> bất biến), kiểm tra khớp connector khi <code>bind</code> và <code>unbind</code> có xác nhận/cảnh báo phụ thuộc mà không xóa connection.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1279,11 +1284,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-494">494</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="connections" data-mode="W" data-test-filter="FullyQualifiedName~ConnectionReferenceOperationsBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="connections" data-mode="W" data-test-filter="FullyQualifiedName~ConnectionReferenceOperationsBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-CONNECTIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CONNECTIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CONNECTIONS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / connection_ref</dd>
@@ -1315,12 +1320,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="variables" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Biến môi trường<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>env_var</code> hỗ trợ list, detail, create, update, delete, clear, undo. <code>clear</code> bỏ giá trị hiện tại để dùng mặc định. Hỗ trợ thêm <code>is_required</code>, <code>hint</code>, <code>learn_more_url</code> và <code>input_control_config</code> khi tạo, cập nhật và xem chi tiết. List có trạng thái bắt buộc. Undo giữ cấu hình.</td>
+        <tr id="variables" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Biến môi trường<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>env_var</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>create</code>/<code>update</code> (gồm <code>is_required</code>, <code>hint</code>, <code>learn_more_url</code>, <code>input_control_config</code>, <code>secret_store</code> cho Secret và <code>connection_reference</code>, <code>parameter_key</code> cho DataSource), <code>delete</code>, <code>clear</code>, <code>undo</code>, <code>export_batch</code>, <code>validate_batch</code> và <code>apply_batch</code>.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>EnvironmentVariables.md</code> ghi kiểu, mặc định và giá trị hiện tại. Với kiểu Secret, giá trị có nội dung được thay bằng <code>***</code>.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Không có khóa nhập riêng cho <code>secretstore</code>, connection reference của data source hoặc bộ tham số triển khai JSON hàng loạt. Còn thiếu <code>parameter key</code> của data source và xuất JSON theo lô. Cấu hình Azure Key Vault cần giữ bí mật ở dạng tham chiếu.
+          <td data-label="Phạm vi">Đã phân loại theo <code>type</code> trước khi xử lý <code>secret_store=0</code> (Azure Key Vault), tách riêng schema Secret khỏi DataSource (<code>connection_reference</code>/<code>parameter_key</code>), chặn trộn schema và khóa trùng trước khi ghi, che toàn bộ bí mật dạng rõ trong xuất/nhập JSON theo lô.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1337,11 +1342,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-500">500</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="variables" data-mode="V" data-test-filter="FullyQualifiedName~ManageEnvironmentVariableToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="variables" data-mode="V" data-test-filter="FullyQualifiedName~ManageEnvironmentVariableToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~ManageEnvironmentVariableAdvancedOptionsTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-VARIABLES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-VARIABLES-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-VARIABLES-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / env_var</dd>
@@ -3224,11 +3229,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="runs" class="task-done" data-status="check" data-via="mcp" data-vsix="">
-          <th scope="row">Lịch sử chạy cloud flow<span class="tag check">Cần xác minh</span></th>
-          <td data-label="MCP"><code>options.action=runs</code> truy vấn <code>flowsession</code>, trả thêm <code>sourceEntity: "flowsession"</code> và <code>runHistoryNote</code> giải thích rõ cửa sổ UTC, quyền và khác biệt với <code>flowrun</code> khi rỗng. <code>env_setting</code> có <code>flow_run_ttl_seconds</code>.</td>
+        <tr id="runs" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Lịch sử chạy cloud flow<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>options.action=runs</code> (và 5 run gần nhất ở chế độ detail) truy vấn bảng Elastic <code>flowrun</code> theo <code>workflow</code>, <code>starttime</code>, <code>status</code>, trả <code>runId</code>, <code>sourceEntity: "flowrun"</code> và <code>runHistoryNote</code> (không trộn <code>flowsession</code> của desktop flow). <code>env_setting</code> có <code>flow_run_ttl_seconds</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Microsoft mô tả <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/dataverse/cloud-flow-run-metadata">FlowRun</a> cho cloud flow trong solution và <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/power-automate/desktop-flows/how-to/delete-desktop-flow-run-history">FlowSession</a> cho desktop flow. Đã bổ sung unit test đối chiếu offline (tách F1/F2 cùng thời điểm UTC, tách <code>flowrun</code> khỏi <code>flowsession</code>, thiếu quyền <code>prvReadflowsession</code>, giới hạn retention/<code>max_records</code>, chỉ đọc). Giữ <strong>Cần xác minh</strong> vì DEVKITV4 chưa có run cloud flow thật để đối chiếu live — cần kích hoạt 1 cloud flow trong solution và so sánh kết quả giữa <code>flowrun</code>, <code>flowsession</code> và API List Flow Runs.
+          <td data-label="Phạm vi">Đã xác minh live trên <strong>DEVKITV4</strong> (<code>flowruntimetoliveinseconds=2419200</code>) với cloud flow thử nghiệm <code>DevKit_Runs_001_Live_Probe</code>: <code>flowrun</code> trả đủ 2 run thật (<code>Succeeded</code>, 55ms/79ms, <code>triggertype=Scheduled</code>) trong khi <code>flowsession</code> trả 0 dòng. Đã chuyển <code>GetFlowsTool</code> sang truy vấn <code>flowrun</code> và vượt qua unit test tách F1/F2, quyền <code>prvReadflowrun</code>, retention UTC và <code>max_records</code>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3245,7 +3250,7 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-RUNS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RUNS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã xong (giữ Cần xác minh live)</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RUNS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích hiện tại</dt><dd>inspect_automation / flows</dd>
@@ -3511,10 +3516,10 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="sharing" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Chia sẻ và kiểm tra quyền<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>share</code> với user hoặc team hợp quyền yêu cầu với quyền trực tiếp hiện có. <code>unshare</code> thu hồi chia sẻ trực tiếp. <code>record_access</code> xem quyền trực tiếp và hiệu lực.</td>
-          <td data-label="Phạm vi">Có dùng <code>ModifyAccessRequest</code> nội bộ. API công khai chưa cho thu hẹp tập quyền trong một lần share. Quyền hiệu lực còn có thể đến từ role hoặc team.
+        <tr id="sharing" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Chia sẻ và kiểm tra quyền<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>share</code> mặc định hợp quyền (hỗ trợ <code>payload.replace=true</code>). <code>set_share</code> thay thế tường minh quyền trực tiếp qua <code>ModifyAccessRequest</code> / <code>GrantAccessRequest</code> / <code>RevokeAccessRequest</code> (<code>[]</code> hoặc <code>['None']</code>). <code>unshare</code> thu hồi chia sẻ trực tiếp. <code>record_access</code> xem quyền trực tiếp và hiệu lực.</td>
+          <td data-label="Phạm vi">Đã hỗ trợ thu hẹp quyền trực tiếp qua <code>set_share</code> hoặc <code>share(replace=true)</code>, tách rõ quyền trực tiếp (<code>directAccessRights</code>) khỏi quyền hiệu lực (<code>effectiveAccessRights</code> qua <code>RetrievePrincipalAccessRequest</code>) và không làm mất quyền kế thừa từ role hoặc team.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3526,11 +3531,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-436">436</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="sharing" data-mode="W" data-test-filter="FullyQualifiedName~RecordSharingTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="sharing" data-mode="W" data-test-filter="FullyQualifiedName~RecordSharingTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="3">
             <div class="brief">
               <details id="DEVKIT-SHARING-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SHARING-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SHARING-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / record</dd>
@@ -3900,12 +3905,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="field" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Field security và khôi phục quyền<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>field_security</code> quản lý profile, set_permissions, assign, unassign, delete và undo. Nhánh set_permissions nhận <code>can_read_unmasked</code>. Gán từng user hoặc team.</td>
+        <tr id="field" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Field security và khôi phục quyền<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>field_security</code> hỗ trợ đầy đủ <code>list</code>, <code>detail</code>, <code>create</code>, <code>update</code>, <code>copy</code>, <code>set_permissions</code>, <code>remove_permissions</code>, <code>assign</code>/<code>unassign</code> (đơn &amp; batch <code>user_ids</code>/<code>team_ids</code>), <code>effective_permissions</code>, <code>delete</code> và <code>undo</code> (đã bảo toàn <code>canreadunmasked</code>).</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>FieldSecurityProfiles.md</code> ghi quyền Read, Create và Update từng cột. Không xuất quyền đọc chưa che.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Rủi ro khi khôi phục. Truy vấn sao lưu và nhánh undo sau delete chỉ chuyển canread, cancreate, canupdate. Cần kiểm thử đủ các giá trị <code>canreadunmasked</code> trước khi coi bản khôi phục tương đương. Còn thiếu batch assign/unassign, copy profile, <code>remove_permissions</code> và <code>effective_permissions</code> theo user.
+          <td data-label="Phạm vi">Đã sửa backup và undo bảo toàn <code>canreadunmasked</code> (0/1/3/null; snapshot cũ hoặc org không hỗ trợ trả <code>[Partial]</code>, không tự nâng quyền). Đã bổ sung batch assign/unassign, <code>copy</code> (không tự sao chép membership), <code>remove_permissions</code> và <code>effective_permissions</code> qua <code>RetrievePrincipalAttributePrivilegesRequest</code> tách nguồn user và team.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3920,11 +3925,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-480">480</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="field" data-mode="W" data-test-filter="FullyQualifiedName~FieldSecurityMutationTests|FullyQualifiedName~FieldSecurityInspectionTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="field" data-mode="W" data-test-filter="FullyQualifiedName~FieldSecurityMutationTests|FullyQualifiedName~FieldSecurityInspectionTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-FIELD-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FIELD-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FIELD-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / field_security</dd>
@@ -3972,12 +3977,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </details>
           </td>
         </tr>
-        <tr id="team" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Team và thành viên<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>team → remove_members</code> gỡ thành viên. <code>user_setting → list_targets</code> chọn user theo team. Có gán role và field security cho team.</td>
+        <tr id="team" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Team và thành viên<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>team</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>list_members</code> (phân trang trực tiếp), <code>create</code> (gồm Entra group team kiểu 2/3), <code>update</code>, <code>delete</code>, <code>add_members</code> và <code>remove_members</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy CRUD team, thêm thành viên hoặc quản lý liên kết Entra group theo quy trình riêng. Còn thiếu <code>list_members</code> riêng để liệt kê thành viên team.
+          <td data-label="Phạm vi">Đã triển khai đầy đủ CRUD team, <code>list_members</code>, <code>add_members</code> (khử trùng lặp, bỏ qua thành viên đã có) và liên kết Entra group khi tạo. Bảo vệ default team và Access Team hệ thống; chặn sửa <code>team_type</code> / <code>aad_object_id</code> / <code>membership_type</code> khi update và chặn thêm thành viên thủ công vào nhóm Entra theo giới hạn Dataverse.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3989,11 +3994,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-547">547</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="team" data-mode="W" data-test-filter="FullyQualifiedName~TeamMembershipOperationsCoverageTests|FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="team" data-mode="W" data-test-filter="FullyQualifiedName~TeamMembershipOperationsCoverageTests|FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-TEAM-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-TEAM-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-TEAM-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / team</dd>
@@ -5263,11 +5268,13 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         (channel.value === 'only-vsix' && via === 'vsix') ||
         (channel.value === 'vsix-live' && row.dataset.vsix === 'live')) &&
         terms.every(term => index[i].includes(term) || (term.startsWith('devkit-') && brief?.querySelector('.task-id').textContent.toLowerCase().includes(term)));
+      const isDone = row.classList.contains('task-done');
       if (matches) {
         counts.all++;
         counts[status] = (counts[status] || 0) + 1;
+        if (isDone) counts.done = (counts.done || 0) + 1;
       }
-      row.hidden = !matches || (mode !== 'all' && mode !== status);
+      row.hidden = !matches || (mode === 'done' ? !isDone : (mode !== 'all' && mode !== status));
       if (brief) brief.hidden = row.hidden;
       if (!row.hidden) total++;
     });
