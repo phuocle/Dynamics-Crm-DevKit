@@ -2594,12 +2594,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="app" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">App và SiteMap<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>app</code> quản lý component, điều hướng, role, setting và validate. Có thể thêm trang, BPF và offline profile. <code>update_navigation</code> nhận web resource và có thể thêm trực tiếp nếu môi trường hỗ trợ loại 61.</td>
+        <tr id="app" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">App và SiteMap<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>app</code> quản lý component (chặn ghi <code>add_components</code> cho Web Resources type=61 với 0 request ghi), điều hướng (<code>update_navigation</code> hỗ trợ đổi tên/cập nhật Area, Group, nhãn đa ngôn ngữ LCID, thêm/gỡ <code>&lt;Privilege&gt;</code>, trả XML diff &amp; node ID), role, setting và validate. <code>sitemap</code> hỗ trợ đầy đủ <code>list</code>, <code>detail</code>, <code>update</code>, <code>delete</code>, <code>undo</code> cho cả SiteMap độc lập, default org và app-specific.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>Apps.md</code> ghi URL suffix, vai trò và cấu trúc SiteMap theo Area, Group, SubArea, Target.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi"><code>sitemap</code> riêng chỉ xóa bản unmanaged không phải mặc định và không còn tham chiếu. Chưa thấy quy tắc <code>&lt;Privilege&gt;</code> hoặc đổi tên Area và Group trực tiếp. Thiếu <code>list/detail/update</code> cho SiteMap độc lập hoặc mặc định. <code>add_components</code> không nhận trực tiếp Web Resources như luồng <code>update_navigation</code>.
+          <td data-label="Phạm vi">Đã bổ sung quản lý <code>&lt;Privilege&gt;</code>, đổi tên/cập nhật Area &amp; Group bảo toàn SubArea/LCID/namespace (<code>L300.1–2</code>), CRUD <code>list/detail/update/undo</code> tách biệt SiteMap mặc định/độc lập/app trong <code>SiteMapOperations.cs</code> (<code>L301.1</code>), và chặn ghi Web Resources type=61 trong <code>add_components</code> hướng dẫn sang <code>update_navigation</code> (<code>L301.2 [B]</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2607,17 +2607,19 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAppTool.cs" target="_blank" rel="noopener">ManageAppTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/App/AppNavigationOperationsHelper.cs" target="_blank" rel="noopener">AppNavigationOperationsHelper.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/SiteMap/SiteMapOperations.cs" target="_blank" rel="noopener">SiteMapOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_manage_app.md" target="_blank" rel="noopener">instructions_for_manage_app.md</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-300">300</a> · <a href="#old-301">301</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="app" data-mode="W" data-test-filter="FullyQualifiedName~ManageAppPagesAndBpfTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="app" data-mode="W" data-test-filter="FullyQualifiedName~ManageAppPagesAndBpfTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-APP-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-APP-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-APP-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / app, sitemap</dd>
@@ -2709,27 +2711,28 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="offline" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Mobile Offline Profile<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>offline_profile</code> tạo, xem, thêm hoặc bỏ bảng, publish, xóa, undo. Có thể gắn profile vào app.</td>
+        <tr id="offline" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Mobile Offline Profile<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>offline_profile</code> hỗ trợ đầy đủ <code>list</code>, <code>detail</code>, <code>create</code>, <code>update_profile</code>, <code>add_entity</code>, <code>remove_entity</code>, <code>update_item_filter</code>, <code>assign</code>, <code>unassign</code>, <code>add_association</code>, <code>remove_association</code>, <code>publish</code>, <code>delete</code>, <code>undo</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có thao tác riêng sửa bộ lọc item, gán trực tiếp user/team hay quản lý <code>mobileofflineprofileitemassociation</code>. Còn thiếu sửa thuộc tính profile và gán qua <code>mobileofflineprofileid</code>.
+          <td data-label="Phạm vi">Đã bổ sung <code>update_profile</code> và <code>update_item_filter</code> kiểm tra FetchXML đúng bảng đích và giữ nguyên item/association (<code>L314.1</code>), gán/gỡ user và team qua <code>mobileofflineprofileid</code> không ghi lặp (<code>L314.2</code>), và <code>add_association/remove_association</code> cho <code>mobileofflineprofileitemassociation</code> kiểm tra hai đầu quan hệ và không publish ngầm (<code>L314.3</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ui/MobileOfflineProfileOperations.cs" target="_blank" rel="noopener">MobileOfflineProfileOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ui/MobileOfflineProfileExtendedOperations.cs" target="_blank" rel="noopener">MobileOfflineProfileExtendedOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-314">314</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="offline" data-mode="V" data-test-filter="FullyQualifiedName~ManageAppPagesAndBpfTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="offline" data-mode="V" data-test-filter="FullyQualifiedName~ManageAppPagesAndBpfTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-OFFLINE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-OFFLINE-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-OFFLINE-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / offline_profile</dd>
@@ -3195,11 +3198,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="flow" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Power Automate cloud flow<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>flows</code> đọc danh sách và định nghĩa có chọn lọc với <code>options.include_definition</code>. <code>flow</code> cho activate, deactivate, delete và undo về Draft.</td>
+        <tr id="flow" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Power Automate cloud flow<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>flows</code> đọc danh sách, định nghĩa (<code>include_definition</code>) và chi tiết action run qua đường chỉ đọc (<code>action='run_actions'</code>, che secure inputs/outputs và dữ liệu nhạy cảm). <code>flow</code> hỗ trợ <code>validate_definition</code>, <code>create_definition</code>, <code>update_definition</code> (kèm optimistic concurrency &amp; backup/undo), <code>activate</code>, <code>deactivate</code>, <code>delete</code>, <code>undo</code> và điều khiển run qua adapter Power Automate có kiểm soát (<code>run</code>, <code>resubmit</code>, <code>cancel</code>).</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>Automations.md</code> tóm tắt trigger, số action, connection reference và trạng thái của cloud flow (category 5).</td>
-          <td data-label="Phạm vi">Chưa có soạn <code>clientdata</code>, chạy, gửi lại hay hủy lần chạy. Quản lý định nghĩa và theo dõi lần chạy là hai khả năng khác nhau. Còn thiếu đọc input và output của từng action trong lần chạy.
+          <td data-label="Phạm vi">Đã bổ sung soạn/kiểm tra <code>clientdata</code> trên <code>workflow</code> category=5 kèm kiểm tra JSON, connection references, concurrency và che secret (<code>L381.1</code>), tách rõ ranh giới kênh ngoài Dataverse <code>[E]</code> cho <code>run/resubmit/cancel</code> (trả lỗi <code>external_channel_required</code> với 0 request ghi khi thiếu adapter, <code>L381.2</code>) và đọc input/output từng action tôn trọng <code>secureInputs</code>/<code>secureOutputs</code> (<code>L381.3</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3207,17 +3210,19 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/InspectAutomationTool.cs" target="_blank" rel="noopener">InspectAutomationTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetFlowsTool.cs" target="_blank" rel="noopener">GetFlowsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/CloudFlowAuthoringOperations.cs" target="_blank" rel="noopener">CloudFlowAuthoringOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/CloudFlowRunControlOperations.cs" target="_blank" rel="noopener">CloudFlowRunControlOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs" target="_blank" rel="noopener">ManageLogicTool.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-381">381</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="flow" data-mode="V" data-test-filter="FullyQualifiedName~CloudFlowDefinitionTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="flow" data-mode="V" data-test-filter="FullyQualifiedName~CloudFlowDefinitionTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-FLOW-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FLOW-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FLOW-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / flow + inspect_automation / flows</dd>
@@ -3310,17 +3315,18 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="bpf" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Business Process Flow<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>bpfs</code> đọc quy trình và stage. <code>bpf</code> hỗ trợ activate, deactivate, delete. <code>app</code> gắn hoặc bỏ BPF.</td>
+        <tr id="bpf" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Business Process Flow<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>bpfs</code> đọc quy trình, stage, step/field, nhánh điều kiện và security roles qua bảng nền BPF (<code>options.include_details</code> / <code>include_roles</code>). <code>bpf</code> hỗ trợ <code>validate_graph</code>, <code>assess_impact</code>, <code>set_roles</code>, <code>activate</code>, <code>deactivate</code>, <code>delete</code> và chặn <code>undo</code> thiếu dữ liệu bảng nền. <code>app</code> gắn hoặc bỏ BPF.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>Automations.md</code> liệt kê BPF (category 4), bảng chính, stage và trạng thái.</td>
-          <td data-label="Phạm vi">Chưa có tạo hoặc sửa stage, step, nhánh và role. Delete có backup JSON, router từ chối undo. Chi tiết stage hiện chưa cho thấy đầy đủ field, branch và security roles của BPF.
+          <td data-label="Phạm vi">Đã bổ sung kiểm tra đồ thị BPF <code>validate_graph</code> (chu trình, nhánh không tới được, bảng nền, Draft, <code>L387.1 [P]</code>), đọc sâu field/branch/security roles của BPF qua <code>inspect_automation(resource='bpfs')</code> tách bạch bước XAML với thứ tự stage (<code>L387.2</code>), và <code>assess_impact</code>/<code>set_roles</code> cùng giữ chặn <code>undo</code> khi backup JSON không đủ tái tạo bảng nền BPF (<code>L387.3 [P]</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentSolutionDocs.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocs.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetBusinessProcessFlowsTool.cs" target="_blank" rel="noopener">GetBusinessProcessFlowsTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs" target="_blank" rel="noopener">BpfGraphOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs" target="_blank" rel="noopener">ManageLogicTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
               </div>
@@ -3328,11 +3334,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-387">387</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="bpf" data-mode="V" data-test-filter="FullyQualifiedName~GetBusinessProcessFlowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="bpf" data-mode="V" data-test-filter="FullyQualifiedName~GetBusinessProcessFlowsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-BPF-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-BPF-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-BPF-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / bpf + inspect_automation / bpfs</dd>
