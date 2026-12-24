@@ -1391,28 +1391,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="settings" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Cấu hình tổ chức và cá nhân<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>env_setting</code> quản lý khóa chọn sẵn và <code>setting:&lt;UniqueName&gt;</code>. <code>orgdb_raw</code> chỉ đọc. <code>user_setting</code> có preset, copy, compare, bulk, import/export, batch và undo.</td>
+        <tr id="settings" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Cấu hình tổ chức và cá nhân<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>env_setting</code> quản lý khóa chọn sẵn, <code>setting:&lt;UniqueName&gt;</code> và <code>reset_override</code> (xóa đúng <code>organizationsetting</code> cấp môi trường, không chạm <code>settingdefinition</code>/<code>appsetting</code>/<code>usersettings</code>, có dry-run, kiểm tra quyền System Admin, xác nhận, backup &amp; <code>undo</code>). <code>orgdb_raw</code> chỉ đọc. <code>user_setting</code> có preset, copy, compare, bulk, import/export, batch và undo.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy thao tác reset override môi trường độc lập. <code>reset_regional</code> thuộc user setting, <code>reset_setting</code> thuộc app. Không suy ra mọi thiết lập PPAC đều có thể đổi.
+          <td data-label="Phạm vi">Đã hoàn thiện <code>env_setting / reset_override</code> (L504.1): xóa đúng override môi trường, đọc lại giá trị kế thừa, báo không đổi nếu chưa có override và chặn khóa chỉ đọc/app-only/lạ hoặc thiếu quyền. <code>reset_regional</code> thuộc user setting, <code>reset_setting</code> thuộc app. Không suy ra mọi thiết lập PPAC đều có thể đổi.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/EnvSettingResetOverrideOperations.cs" target="_blank" rel="noopener">EnvSettingResetOverrideOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OrganizationSettings.cs" target="_blank" rel="noopener">OrganizationSettings.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/EnvironmentSettingDefinitions.cs" target="_blank" rel="noopener">EnvironmentSettingDefinitions.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/UserSettingsRequest.cs" target="_blank" rel="noopener">UserSettingsRequest.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CrossTool/EnvSettingExpansionTests.cs" target="_blank" rel="noopener">EnvSettingExpansionTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-504">504</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="settings" data-mode="W" data-test-filter="FullyQualifiedName~EnvSettingExpansionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="settings" data-mode="W" data-test-filter="FullyQualifiedName~EnvSettingExpansionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-SETTINGS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SETTINGS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SETTINGS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / env_setting</dd>
@@ -4670,17 +4673,25 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="currency" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Tiền tệ và tỷ giá<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Có <code>user_setting → list_currencies</code> và thiết lập hiển thị. Chưa có lệnh tạo tiền tệ hoặc cập nhật tỷ giá của <code>transactioncurrency</code>.
+        <tr id="currency" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Tiền tệ và tỷ giá<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>manage_admin / currency</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>create</code>, <code>update</code> và <code>set_rate</code> trên <code>transactioncurrency</code> (L553.1): kiểm tra mã ISO 3 ký tự không trùng, precision 0..4, tỷ giá decimal dương, chặn đổi tỷ giá tiền cơ sở (<code>organization.basecurrencyid</code>), không tự lấy tỷ giá ngoài hay sửa <code>usersettings</code>, có dry-run, kiểm tra quyền System Admin và xác nhận; <code>user_setting → list_currencies</code> vẫn đọc đồng bộ.
+            <details>
+              <summary>Nguồn trong repo</summary>
+              <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/CurrencyOperations.cs" target="_blank" rel="noopener">CurrencyOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/CurrencyOperationsTests.cs" target="_blank" rel="noopener">CurrencyOperationsTests.cs</a>
+              </div>
+            </details>
             <span class="origin-links">Dòng gốc <a href="#old-553">553</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="currency" data-mode="W" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="currency" data-mode="W" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~CurrencyOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-CURRENCY-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CURRENCY-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CURRENCY-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / currency</dd>
@@ -4752,23 +4763,26 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="integration" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Service endpoint và webhook<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy đăng ký <code>serviceendpoint</code> cho Azure Service Bus, Event Hub hoặc webhook. Bảng này nằm trong danh sách bảo vệ. Đăng ký plug-in qua CLI là khả năng riêng.
+        <tr id="integration" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Service endpoint và webhook<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>manage_admin / service_endpoint</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>check_steps</code>, <code>register</code>, <code>update</code> và <code>unregister</code> cho <code>serviceendpoint</code> (L574.1): phân biệt Contract Queue (2/6), Topic (5), Event Hub (7) và Webhook (8), chặn contract chưa hỗ trợ (như Contract 10), giữ <code>serviceendpoint</code> trong danh sách bảo vệ CRUD chung, che toàn bộ <code>authvalue</code>/SAS/token (<code>[REDACTED]</code>), không chạy <code>TriggerServiceEndpointCheck</code> và chặn <code>unregister</code> khi còn <code>sdkmessageprocessingstep</code> tham chiếu trừ khi xác nhận riêng <code>remove_steps=true</code>.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/ServiceEndpointOperations.cs" target="_blank" rel="noopener">ServiceEndpointOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/ProtectedSystemTables.cs" target="_blank" rel="noopener">ProtectedSystemTables.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/ServiceEndpointOperationsTests.cs" target="_blank" rel="noopener">ServiceEndpointOperationsTests.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-574">574</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="integration" data-mode="V" data-test-filter="FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="integration" data-mode="V" data-test-filter="FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~ServiceEndpointOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-INTEGRATION-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-INTEGRATION-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-INTEGRATION-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / service_endpoint</dd>
@@ -4853,17 +4867,25 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="sharepoint" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Tích hợp tài liệu SharePoint<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Bật document management trên bảng chưa tạo site hoặc quản lý <code>sharepointsite</code> và <code>sharepointdocumentlocation</code>.
+        <tr id="sharepoint" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Tích hợp tài liệu SharePoint<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>manage_admin / sharepoint_site, document_location</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>validate</code>, <code>create</code>, <code>update</code> và <code>delete</code> trên <code>sharepointsite</code> và <code>sharepointdocumentlocation</code> (L578.1): xác minh HTTPS, kiểm tra đúng tenant, chống đường dẫn thoát thư mục (<code>..</code>, <code>%2e%2e</code>, <code>\</code>), kiểm tra chuỗi cha không chu trình, xác minh <code>regardingobjectid</code> / bật document management, chặn xóa khi còn con và chỉ xóa metadata Dataverse (không xóa file/thư mục SharePoint), có dry-run, kiểm tra quyền System Admin và xác nhận.
+            <details>
+              <summary>Nguồn trong repo</summary>
+              <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/SharePointOperations.cs" target="_blank" rel="noopener">SharePointOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/SharePointOperationsTests.cs" target="_blank" rel="noopener">SharePointOperationsTests.cs</a>
+              </div>
+            </details>
             <span class="origin-links">Dòng gốc <a href="#old-578">578</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="sharepoint" data-mode="V" data-test-filter="FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="sharepoint" data-mode="V" data-test-filter="FullyQualifiedName~ManageAdminRoutingValidationCoverageTests|FullyQualifiedName~SharePointOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-SHAREPOINT-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SHAREPOINT-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SHAREPOINT-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / sharepoint_site, document_location</dd>

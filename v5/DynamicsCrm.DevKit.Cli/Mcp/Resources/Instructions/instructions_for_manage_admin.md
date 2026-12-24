@@ -442,6 +442,7 @@ Generic access for any environment-overridable `settingdefinition`:
 - `{"resource":"env_setting","action":"list_definitions","payload":{"filter":"Copilot","max_records":50}}`
 - `{"resource":"env_setting","action":"detail","target":"setting:EnableGenerativePages"}`
 - `{"resource":"env_setting","action":"set","target":"setting:EnableGenerativePages","payload":{"value":false}}`
+- `{"resource":"env_setting","action":"reset_override","target":"setting:EnableGenerativePages"}` — removes ONLY the environment-level `organizationsetting` override (never deletes `settingdefinition`, `appsetting`, or `usersettings`), saves a backup compatible with `action='undo'`, and reads back the inherited effective value. No-op (`changed: false`) if no environment override exists; blocks read-only, app-only (`overridablelevel=2`), and unknown definitions.
 
 Form fill assistance uses setting definitions and environment overrides. List advertises the target. Detail reads the four settings and their defaults/overrides. Set submits all changed overrides in one transaction and reads them back. The stored modes are Default (0), Off (1) and On (2). App-specific overrides and platform governance can affect the resulting app experience. Use App `get_settings`/`set_setting` to inspect or change an individual app override. Browser refresh/cache clearing can be required for users to see a change.
 
@@ -588,3 +589,24 @@ Actions: `list` (default), `detail`, `validate`, `create`, `update`, `suspend`, 
 - `validate`: runs local checks plus `ValidateRetentionConfig` with zero writes.
 - `suspend` / `resume`: idempotent (`alreadySuspended` / `alreadyActive` with zero writes); `resume` updates the existing policy with a valid future schedule and never creates a duplicate policy. `suspend` notes that in-flight runs are not guaranteed to stop.
 - `delete`: removes only the `retentionconfig` record (`recordsDeleted=false`); never submits record deletions or promises restoration of previously archived/deleted data.
+
+## `currency` — Transaction Currencies & Exchange Rates (`resource='currency'`)
+
+Actions: `list` (default), `detail`, `create`, `update`, `set_rate`. Omit `entity_name` and `solution_name`; pass currency GUID or 3-letter ISO code in `target`.
+- Manages Dataverse `transactioncurrency` and identifies the organization's `basecurrencyid`. Never fetches external rates or alters user personal currency defaults (`usersettings`).
+- `create`: requires 3-letter ASCII `iso_code`, `name`, `symbol`, integer `precision` (`0..4`), and positive decimal `exchange_rate` (`> 0`). Blocks duplicate ISO codes.
+- `update` / `set_rate`: validates positive decimal `exchange_rate` and blocks changing the exchange rate of the organization's base currency. Supports dry-run, System Administrator check, and confirmation.
+
+## `service_endpoint` — Service Endpoints & Webhooks (`resource='service_endpoint'`)
+
+Actions: `list` (default), `detail`, `check_steps`, `register`, `update`, `unregister`. Omit `entity_name` and `solution_name`; pass endpoint GUID or name in `target`.
+- Keeps `serviceendpoint` protected from generic CRUD. Supports only `Queue` (`2`/`6`), `Topic` (`5`), `EventHub` (`7`), and `Webhook` (`8`); rejects unsupported contracts (e.g., `10` Managed Data Lake).
+- Validates HTTPS `url` + webhook `auth_type`/`auth_value` for Webhook, and `namespace_address` + `path` + `auth_type` + credentials for Service Bus / Event Hub. Never calls `TriggerServiceEndpointCheck` or sends live test events.
+- Secrets (`auth_value`, `sas_key`, tokens) are redacted (`[REDACTED]`) in all responses, previews, and errors.
+- `unregister`: checks dependent `sdkmessageprocessingstep` rows and blocks with step IDs unless `payload.remove_steps=true` is passed and explicitly confirmed.
+
+## `sharepoint` — SharePoint Sites & Document Locations (`resource='sharepoint_site' | 'document_location'`)
+
+Actions: `list` (default), `detail`, `validate`, `create`, `update`, `delete`. Omit `entity_name` and `solution_name`; pass record GUID or name in `target`.
+- Validates `https://` `absolute_url` (same tenant host as `allowed_tenant_host` or existing default `sharepointsite`), rejects path traversal (`..`, `%2e%2e`, backslashes, root-relative paths) in `relative_url`, checks parent chain cycles, and verifies `regarding_entity`/`regarding_id` (and document management enabled when metadata is available).
+- `delete`: blocks if child `sharepointsite` or `sharepointdocumentlocation` records exist; deleting a leaf removes ONLY the Dataverse metadata record and never deletes files or folders in SharePoint.

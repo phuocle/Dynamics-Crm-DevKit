@@ -165,16 +165,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 BehaviorHint: "When true, blocks maker-provided credentials and restricts agents to end-user credentials.")
         ];
 
+        internal static bool IsDirectOrganizationSetting(string? target) =>
+            !string.IsNullOrWhiteSpace(target) &&
+            Settings.Any(item => string.Equals(item.Name, target.Trim(), StringComparison.OrdinalIgnoreCase));
+
+        internal static Task<CallToolResult> ResetOverrideAsync(
+            ConnectionBundle connection,
+            string? target,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string>>? getWorkspaceFolder,
+            CancellationToken cancellationToken) =>
+            EnvSettingResetOverrideOperations.ResetOverrideAsync(connection, target, askUser, getWorkspaceFolder, cancellationToken);
+
         internal static CallToolResult Run(ConnectionBundle connection, string action, string? target,
             JsonElement? value, bool dryRun, CancellationToken cancellationToken) =>
             RunAsync(connection, action, target, value, dryRun, null, cancellationToken).GetAwaiter().GetResult();
 
         internal static async Task<CallToolResult> RunAsync(ConnectionBundle connection, string action, string? target,
             JsonElement? value, bool dryRun, Func<Task<string>>? getWorkspace, CancellationToken cancellationToken,
-            string? filter = null, int maxRecords = 100)
+            string? filter = null, int maxRecords = 100,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser = null)
         {
             if (action == "list_definitions")
                 return EnvironmentSettingDefinitions.ListDefinitions(connection, filter, maxRecords, cancellationToken);
+            if (action == "reset_override")
+                return await ResetOverrideAsync(connection, target, askUser, getWorkspace, cancellationToken).ConfigureAwait(false);
 
             var trimmedTarget = target?.Trim();
             if (string.Equals(trimmedTarget, "is_audit_enabled", StringComparison.OrdinalIgnoreCase) ||

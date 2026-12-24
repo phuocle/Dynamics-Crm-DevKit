@@ -507,7 +507,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             }
         }
 
-        private static string FormatDataType(int? code) => code switch
+        internal static string FormatDataType(int? code) => code switch
         {
             0 => "Number",
             1 => "String",
@@ -515,7 +515,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             _ => "Unknown"
         };
 
-        private static string FormatOverridableLevel(int? code) => code switch
+        internal static string FormatOverridableLevel(int? code) => code switch
         {
             0 => "App And Organization",
             1 => "Organization",
@@ -523,7 +523,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             _ => "Unknown"
         };
 
-        private static object? ParseWireValue(string? raw, string dataType)
+        internal static object? ParseWireValue(string? raw, string dataType)
         {
             if (raw == null) return null;
             return dataType switch

@@ -91,6 +91,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] UserKeys = UserManagementOperations.AllowedPayloadKeys;
         private static readonly string[] BusinessUnitKeys = BusinessUnitOperations.AllowedPayloadKeys;
         private static readonly string[] RetentionPolicyKeys = RetentionPolicyOperations.AllowedKeys;
+        private static readonly string[] CurrencyKeys = CurrencyOperations.AllowedPayloadKeys;
+        private static readonly string[] ServiceEndpointKeys = ServiceEndpointOperations.AllowedPayloadKeys;
+        private static readonly string[] SharePointKeys = SharePointOperations.AllowedPayloadKeys;
 
         [McpServerTool(
             Name = "manage_admin",
@@ -109,7 +112,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- field_security: list (default) | detail | create | update | copy | set_permissions | remove_permissions | assign | unassign | effective_permissions | delete | undo\n" +
             "- masking_rule: list (default) | detail | create | update | delete | test | bind | unbind | list_bindings | undo\n" +
             "- env_var: list | detail | create | update | delete | clear | undo | export_batch | validate_batch | apply_batch\n" +
-            "- env_setting: list (default) | detail | set | list_definitions | undo\n" +
+            "- env_setting: list (default) | detail | set | reset_override | list_definitions | undo\n" +
+            "- currency: list (default) | detail | create | update | set_rate\n" +
+            "- service_endpoint: list (default) | detail | check_steps | register | update | unregister\n" +
+            "- sharepoint_site, document_location: list (default) | detail | validate | create | update | delete\n" +
             "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
             "- publisher: list (default) | detail | create | update | delete | undo\n" +
             "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
@@ -120,7 +126,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
+            "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; currency, service_endpoint, sharepoint; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
             "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -134,11 +140,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+                return Task.FromResult(Error("resource is required.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("role" or "user" or "business_unit" or "retention_policy" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
-                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
+            if (normalizedResource is not ("role" or "user" or "business_unit" or "retention_policy" or "field_security" or "masking_rule" or "env_var" or "env_setting" or "currency" or "service_endpoint" or "sharepoint_site" or "document_location" or "user_setting" or "publisher" or "solution" or "connection_ref" or "audit" or "diagnostics" or "team" or "search_index" or "publish"))
+                return Task.FromResult(Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'role', 'user', 'business_unit', 'retention_policy', 'field_security', 'masking_rule', 'env_var', 'env_setting', 'currency', 'service_endpoint', 'sharepoint_site', 'document_location', 'user_setting', 'publisher', 'solution', 'connection_ref', 'audit', 'diagnostics', 'team', 'search_index', 'publish'."));
 
             var p = McpPayload.From(payload);
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
@@ -193,6 +199,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "" or "list" => EnvSettingListKeys,
                     _ => Array.Empty<string>()
                 },
+                "currency" => CurrencyKeys,
+                "service_endpoint" => ServiceEndpointKeys,
+                "sharepoint_site" or "document_location" => SharePointKeys,
                 "publisher" => PublisherKeys,
                 "solution" => normalizedAction switch
                 {
@@ -319,14 +328,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (normalizedResource == "env_setting")
             {
                 var settingAction = normalizedAction.Length == 0 ? "list" : normalizedAction;
-                if (settingAction is not ("list" or "detail" or "set" or "list_definitions" or "undo"))
-                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'env_setting'.", "Valid actions: 'list', 'detail', 'set', 'list_definitions', 'undo'."));
+                if (settingAction is not ("list" or "detail" or "set" or "reset_override" or "list_definitions" or "undo"))
+                    return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'env_setting'.", "Valid actions: 'list', 'detail', 'set', 'reset_override', 'list_definitions', 'undo'."));
                 if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
                     return Task.FromResult(Error("Environment settings apply to the selected environment. Omit entity_name and solution_name."));
                 if (settingAction == "undo")
                 {
                     return McpToolInvocation.InvokeAsync(connections, env, conn => OrganizationSettings.UndoAsync(
                         conn, p.GetNullableString("backup_path"),
+                        () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        cancellationToken), cancellationToken);
+                }
+                if (settingAction == "reset_override")
+                {
+                    return McpToolInvocation.InvokeAsync(connections, env, conn => OrganizationSettings.ResetOverrideAsync(
+                        conn, target,
+                        UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server),
                         () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
                         cancellationToken), cancellationToken);
                 }
@@ -338,6 +355,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     conn, settingAction, target, p.GetJsonElement("value"), false,
                     () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
                     cancellationToken, filter, maxRecords), cancellationToken);
+            }
+
+            if (normalizedResource == "currency")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Currency operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => CurrencyOperations.RunAsync(
+                    conn, normalizedAction, target, p,
+                    UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource == "service_endpoint")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("Service endpoint operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => ServiceEndpointOperations.RunAsync(
+                    conn, normalizedAction, target, p,
+                    UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
+            }
+
+            if (normalizedResource is "sharepoint_site" or "document_location")
+            {
+                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
+                    return Task.FromResult(Error("SharePoint operations do not accept entity_name or solution_name."));
+                return McpToolInvocation.InvokeAsync(connections, env, conn => SharePointOperations.RunAsync(
+                    conn, normalizedResource, normalizedAction, target, p,
+                    UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken);
             }
 
             if (normalizedResource == "masking_rule")

@@ -455,6 +455,250 @@ public sealed class EnvSettingExpansionTests
         Assert.AreEqual("orgdborgsettings", undone.GetProperty("source").GetString());
     }
 
+    [TestMethod]
+    public async Task ResetOverride_DemoSetting_DeletesOnlyEnvOverrideAndPreservesAppAndDefinition()
+    {
+        using var probe = new Probe();
+        var appId = Guid.NewGuid();
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        var overrideId = probe.SetOverride("Demo", "true");
+        probe.SetAppOverride("Demo", appId, "true");
+
+        var reset = Result(await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "reset");
+
+        Assert.AreEqual("reset_override", reset.GetProperty("action").GetString());
+        Assert.AreEqual("environment", reset.GetProperty("scope").GetString());
+        Assert.AreEqual("Demo", reset.GetProperty("uniqueName").GetString());
+        Assert.IsTrue(reset.GetProperty("changed").GetBoolean());
+        Assert.IsTrue(reset.GetProperty("had_override").GetBoolean());
+        Assert.IsTrue(reset.GetProperty("previous_override").GetBoolean());
+        Assert.IsFalse(reset.GetProperty("effective_value").GetBoolean());
+        Assert.IsFalse(reset.GetProperty("defaultValue").GetBoolean());
+        Assert.IsTrue(reset.GetProperty("app_overrides_untouched").GetBoolean());
+        Assert.IsTrue(reset.GetProperty("user_settings_untouched").GetBoolean());
+        Assert.IsTrue(reset.GetProperty("definition_untouched").GetBoolean());
+
+        var backupPath = reset.GetProperty("backup_path").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+
+        // Only the organizationsetting row was deleted; app override and settingdefinition remain untouched.
+        Assert.HasCount(1, probe.DeletedRecords);
+        Assert.AreEqual(("organizationsetting", overrideId), probe.DeletedRecords[0]);
+        Assert.IsFalse(probe.HasOverride("Demo"));
+        Assert.AreEqual("true", probe.GetAppOverride("Demo", appId));
+        Assert.IsTrue(probe.HasDefinition("Demo"));
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_WhenNoOverrideExists_ReportsNoChangesWithZeroWrites()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        probe.SetOverride("Demo", "true");
+
+        Result(await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "reset");
+        Assert.HasCount(1, probe.DeletedRecords);
+
+        // Calling reset_override again when no environment override exists reports no_changes with 0 additional writes.
+        var second = Result(await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "no_changes");
+
+        Assert.IsFalse(second.GetProperty("changed").GetBoolean());
+        Assert.IsFalse(second.GetProperty("had_override").GetBoolean());
+        Assert.IsFalse(second.GetProperty("effective_value").GetBoolean());
+        Assert.HasCount(1, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_UnknownSettingName_IsBlockedWithZeroWrites()
+    {
+        using var probe = new Probe();
+
+        var response = await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:UnknownSettingXYZ",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None);
+
+        Assert.IsTrue(response.IsError == true);
+        Assert.HasCount(0, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_AppOnlyReadOnlyAndInvalidTargets_AreBlockedWithZeroWrites()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("AppOnlySetting", "App Only Setting", 2, "false", level: 2, isOverridable: true);
+        probe.AddDefinition("ReadOnlySetting", "Read Only Setting", 2, "false", level: 0, isOverridable: false);
+
+        string?[] invalidTargets =
+        [
+            null,
+            "",
+            "setting:",
+            "setting:AppOnlySetting",
+            "setting:ReadOnlySetting",
+            "app:Demo",
+            "appsetting:Demo",
+            "is_auto_save_enabled",
+            "orgdb_raw",
+            "disable_empty_address_record_creation",
+            "natural_language_grid_search"
+        ];
+
+        foreach (var target in invalidTargets)
+        {
+            var response = await OrganizationSettings.ResetOverrideAsync(
+                probe.Connection,
+                target,
+                AcceptResetConfirmation,
+                () => Task.FromResult(probe.WorkspaceDir),
+                CancellationToken.None);
+            Assert.IsTrue(response.IsError == true, $"Expected target '{target ?? "<null>"}' to be blocked.");
+        }
+
+        Assert.HasCount(0, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_MissingAdminPermission_IsBlockedWithZeroWrites()
+    {
+        using var probe = new Probe { IsSystemAdministrator = false };
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        probe.SetOverride("Demo", "true");
+
+        var response = await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None);
+
+        Assert.IsTrue(response.IsError == true);
+        Assert.IsTrue(probe.HasOverride("Demo"));
+        Assert.HasCount(0, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_DryRun_PreviewsWithoutMutating()
+    {
+        using var probe = new Probe(dryRun: true);
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        probe.SetOverride("Demo", "true");
+
+        var preview = Result(await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            AcceptResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "not_executed");
+
+        Assert.IsFalse(preview.GetProperty("changed").GetBoolean());
+        Assert.IsTrue(preview.GetProperty("had_override").GetBoolean());
+        Assert.IsTrue(preview.GetProperty("previous_override").GetBoolean());
+        Assert.IsFalse(preview.GetProperty("effective_value").GetBoolean());
+        Assert.IsTrue(probe.HasOverride("Demo"));
+        Assert.HasCount(0, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_ConfirmationCancelled_IsBlockedWithZeroWrites()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        probe.SetOverride("Demo", "true");
+
+        var cancelled = Result(await OrganizationSettings.ResetOverrideAsync(
+            probe.Connection,
+            "setting:Demo",
+            CancelResetConfirmation,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "confirmation_declined");
+
+        Assert.IsFalse(cancelled.GetProperty("executed").GetBoolean());
+        Assert.IsTrue(probe.HasOverride("Demo"));
+        Assert.HasCount(0, probe.DeletedRecords);
+        Assert.HasCount(0, probe.Updates);
+        Assert.HasCount(0, probe.SaveSettingRequests);
+    }
+
+    [TestMethod]
+    public async Task ResetOverride_UndoRestoresRemovedOverrideFromBackup()
+    {
+        using var probe = new Probe();
+        probe.AddDefinition("Demo", "Demo Setting", 2, "false", level: 0);
+        probe.SetOverride("Demo", "true");
+
+        // Also verifies OrganizationSettings.RunAsync delegates action="reset_override" with askUser.
+        var reset = Result(await OrganizationSettings.RunAsync(
+            probe.Connection,
+            "reset_override",
+            "setting:Demo",
+            value: null,
+            dryRun: false,
+            getWorkspace: () => Task.FromResult(probe.WorkspaceDir),
+            cancellationToken: CancellationToken.None,
+            askUser: AcceptResetConfirmation), "reset");
+
+        var backupPath = reset.GetProperty("backup_path").GetString()!;
+        Assert.IsTrue(File.Exists(backupPath));
+        Assert.IsFalse(probe.HasOverride("Demo"));
+
+        var undone = Result(await OrganizationSettings.UndoAsync(
+            probe.Connection,
+            backupPath,
+            () => Task.FromResult(probe.WorkspaceDir),
+            CancellationToken.None), "undone");
+
+        Assert.AreEqual("settingdefinition", undone.GetProperty("source").GetString());
+        Assert.AreEqual("Demo", undone.GetProperty("uniqueName").GetString());
+        Assert.AreEqual("true", undone.GetProperty("restoredRaw").GetString());
+        Assert.IsTrue(probe.HasOverride("Demo"));
+        Assert.HasCount(1, probe.SaveSettingRequests);
+        Assert.AreEqual("Demo", probe.SaveSettingRequests[0]["SettingName"]);
+        Assert.AreEqual("true", probe.SaveSettingRequests[0]["Value"]);
+    }
+
+    private static Task<ElicitResult> AcceptResetConfirmation(ElicitRequestParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new ElicitResult
+        {
+            Action = "accept",
+            Content = new Dictionary<string, JsonElement>
+            {
+                ["confirmResetEnvSettingOverride"] = JsonSerializer.SerializeToElement(true)
+            }
+        });
+
+    private static Task<ElicitResult> CancelResetConfirmation(ElicitRequestParams request, CancellationToken cancellationToken) =>
+        Task.FromResult(new ElicitResult { Action = "cancel" });
+
     private static JsonElement Result(CallToolResult result, string status, bool error = false)
     {
         Assert.AreEqual(error, result.IsError == true, result.StructuredContent?.GetRawText());
@@ -483,20 +727,25 @@ public sealed class EnvSettingExpansionTests
     {
         private readonly FakeSdkClient _fake = new();
         private readonly string _workspaceDir = Path.Combine(Path.GetTempPath(), $"devkit-env-setting-exp-{Guid.NewGuid():N}");
-        private readonly Dictionary<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level)> _defs = new(StringComparer.OrdinalIgnoreCase)
+        private readonly Dictionary<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level, bool IsOverridable)> _defs = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["NLGridSearchSetting"] = (Guid.NewGuid(), "Natural Language grid and view search", 0, "0", 0),
-            ["NLChartDataVisualizationSetting"] = (Guid.NewGuid(), "Allow AI to generate charts", 0, "1", 0),
-            ["EnableGenerativePages"] = (Guid.NewGuid(), "Enable generative pages", 2, "true", 0),
-            ["EnableFormInsights"] = (Guid.NewGuid(), "AI insight cards on forms", 2, "true", 0)
+            ["NLGridSearchSetting"] = (Guid.NewGuid(), "Natural Language grid and view search", 0, "0", 0, true),
+            ["NLChartDataVisualizationSetting"] = (Guid.NewGuid(), "Allow AI to generate charts", 0, "1", 0, true),
+            ["EnableGenerativePages"] = (Guid.NewGuid(), "Enable generative pages", 2, "true", 0, true),
+            ["EnableFormInsights"] = (Guid.NewGuid(), "AI insight cards on forms", 2, "true", 0, true)
         };
-        private readonly Dictionary<Guid, string> _overrides = [];
+        private readonly Dictionary<Guid, (Guid OverrideId, string Value)> _overrides = [];
+        private readonly Dictionary<(Guid DefId, Guid AppId), string> _appOverrides = [];
 
         public Guid OrganizationId { get; } = Guid.NewGuid();
+        public ConnectionBundle Connection { get; }
+        public string WorkspaceDir => _workspaceDir;
+        public bool IsSystemAdministrator { get; set; } = true;
         public ManageAdminTool Tool { get; }
         public List<Entity> Updates { get; } = [];
         public List<OrganizationRequest> SaveSettingRequests { get; } = [];
         public List<Guid> DeletedOverrides { get; } = [];
+        public List<(string EntityName, Guid Id)> DeletedRecords { get; } = [];
         public Dictionary<string, object?> Values { get; } = new()
         {
             ["enablebingmapsintegration"] = false,
@@ -534,9 +783,9 @@ public sealed class EnvSettingExpansionTests
         public Probe(bool dryRun = false)
         {
             Directory.CreateDirectory(_workspaceDir);
-            var connection = new ConnectionBundle("sandbox", _fake.Client, dryRun, null, _fake.Client, _fake.Client,
+            Connection = new ConnectionBundle("sandbox", _fake.Client, dryRun, null, _fake.Client, _fake.Client,
                 null!, null!, null!);
-            Tool = new ManageAdminTool(new Resolver(connection))
+            Tool = new ManageAdminTool(new Resolver(Connection))
             {
                 WorkspaceResolver = _ => Task.FromResult(_workspaceDir)
             };
@@ -551,7 +800,7 @@ public sealed class EnvSettingExpansionTests
                     {
                         SaveSettingRequests.Add(child);
                         var settingName = (string)child["SettingName"];
-                        _overrides[_defs[settingName].Id] = (string)child["Value"];
+                        SetOverride(settingName, (string)child["Value"]);
                     }
                     return new ExecuteTransactionResponse();
                 }
@@ -560,7 +809,7 @@ public sealed class EnvSettingExpansionTests
                     SaveSettingRequests.Add(request);
                     var settingName = (string)request["SettingName"];
                     var val = (string)request["Value"];
-                    _overrides[_defs[settingName].Id] = val;
+                    SetOverride(settingName, val);
                     return new OrganizationResponse();
                 }
                 throw new NotSupportedException(request.RequestName);
@@ -585,20 +834,30 @@ public sealed class EnvSettingExpansionTests
 
             _fake.OnDelete = (entityName, id) =>
             {
+                DeletedRecords.Add((entityName, id));
                 if (entityName == "organizationsetting")
+                {
                     DeletedOverrides.Add(id);
+                    var key = _overrides.FirstOrDefault(kv => kv.Value.OverrideId == id).Key;
+                    if (key != Guid.Empty)
+                        _overrides.Remove(key);
+                }
             };
 
             _fake.OnRetrieveMultiple = query =>
             {
                 if (query is FetchExpression)
-                    return new EntityCollection([new Entity("role") { ["name"] = "System Administrator" }]);
+                {
+                    return IsSystemAdministrator
+                        ? new EntityCollection([new Entity("role") { ["name"] = "System Administrator" }])
+                        : new EntityCollection();
+                }
 
                 var qe = (QueryExpression)query;
                 if (qe.EntityName == "settingdefinition")
                 {
                     var nameCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "uniquename");
-                    IEnumerable<KeyValuePair<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level)>> matches =
+                    IEnumerable<KeyValuePair<string, (Guid Id, string DisplayName, int DataType, string DefaultValue, int Level, bool IsOverridable)>> matches =
                         nameCond != null
                             ? _defs.Where(kv => string.Equals(kv.Key, (string)nameCond.Values[0], StringComparison.OrdinalIgnoreCase))
                             : _defs;
@@ -609,7 +868,7 @@ public sealed class EnvSettingExpansionTests
                         ["displayname"] = kv.Value.DisplayName,
                         ["datatype"] = new OptionSetValue(kv.Value.DataType),
                         ["defaultvalue"] = kv.Value.DefaultValue,
-                        ["isoverridable"] = true,
+                        ["isoverridable"] = kv.Value.IsOverridable,
                         ["overridablelevel"] = new OptionSetValue(kv.Value.Level)
                     }).ToList());
                 }
@@ -620,19 +879,21 @@ public sealed class EnvSettingExpansionTests
                     if (defCond != null)
                     {
                         var defId = (Guid)defCond.Values[0];
-                        return _overrides.TryGetValue(defId, out var val)
-                            ? new EntityCollection([new Entity("organizationsetting", Guid.NewGuid())
+                        return _overrides.TryGetValue(defId, out var entry)
+                            ? new EntityCollection([new Entity("organizationsetting", entry.OverrideId)
                             {
+                                ["organizationsettingid"] = entry.OverrideId,
                                 ["settingdefinitionid"] = new EntityReference("settingdefinition", defId),
-                                ["value"] = val
+                                ["value"] = entry.Value
                             }])
                             : new EntityCollection();
                     }
 
-                    return new EntityCollection(_overrides.Select(kv => new Entity("organizationsetting", Guid.NewGuid())
+                    return new EntityCollection(_overrides.Select(kv => new Entity("organizationsetting", kv.Value.OverrideId)
                     {
+                        ["organizationsettingid"] = kv.Value.OverrideId,
                         ["settingdefinitionid"] = new EntityReference("settingdefinition", kv.Key),
-                        ["value"] = kv.Value
+                        ["value"] = kv.Value.Value
                     }).ToList());
                 }
 
@@ -650,10 +911,27 @@ public sealed class EnvSettingExpansionTests
             Tool.InvokeAsync(resource: "env_setting", action: "set", target: target,
                 payload: new JsonObject { ["value"] = JsonNode.Parse(jsonValue) });
 
-        public void AddDefinition(string uniqueName, string displayName, int dataType, string defaultValue, int level = 0) =>
-            _defs[uniqueName] = (Guid.NewGuid(), displayName, dataType, defaultValue, level);
+        public void AddDefinition(string uniqueName, string displayName, int dataType, string defaultValue, int level = 0, bool isOverridable = true) =>
+            _defs[uniqueName] = (Guid.NewGuid(), displayName, dataType, defaultValue, level, isOverridable);
 
-        public void SetOverride(string uniqueName, string value) => _overrides[_defs[uniqueName].Id] = value;
+        public Guid SetOverride(string uniqueName, string value)
+        {
+            var defId = _defs[uniqueName].Id;
+            var overrideId = _overrides.TryGetValue(defId, out var existing) ? existing.OverrideId : Guid.NewGuid();
+            _overrides[defId] = (overrideId, value);
+            return overrideId;
+        }
+
+        public bool HasOverride(string uniqueName) =>
+            _defs.TryGetValue(uniqueName, out var def) && _overrides.ContainsKey(def.Id);
+
+        public bool HasDefinition(string uniqueName) => _defs.ContainsKey(uniqueName);
+
+        public void SetAppOverride(string uniqueName, Guid appId, string value) =>
+            _appOverrides[(_defs[uniqueName].Id, appId)] = value;
+
+        public string? GetAppOverride(string uniqueName, Guid appId) =>
+            _defs.TryGetValue(uniqueName, out var def) && _appOverrides.TryGetValue((def.Id, appId), out var val) ? val : null;
 
         public void AddFormFillSettings()
         {
