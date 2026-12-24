@@ -3846,18 +3846,20 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col" class="mcp">Qua MCP</th><th scope="col" class="cli">Qua CLI</th><th scope="col" class="vsix">Qua VSIX</th><th scope="col">Phạm vi và giới hạn</th></tr>
       </thead>
       <tbody>
-        <tr id="role" data-status="part" data-via="mcp cli" data-doc="true" data-vsix="">
-          <th scope="row">Security role và thành viên<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>role</code> có 12 action, gồm CRUD, copy, undo, compare, effective_privileges, assign và unassign. <code>user</code> phân biệt trực tiếp và qua team. <code>user_setting → list_targets</code> lọc theo role_id hoặc role_name, role_scope và role_membership.</td>
+        <tr id="role" class="task-done" data-status="ok" data-via="mcp cli" data-doc="true" data-vsix="">
+          <th scope="row">Security role và thành viên<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>role</code> có 16 action: CRUD, copy, undo, compare, effective_privileges, assign/unassign (đơn &amp; batch), <code>user</code>, <code>list_members</code> (user + team, phân biệt direct/team/both và giữ <code>isInherited</code>), <code>list_bu_roles</code> (cây role con theo <code>parentrootroleid</code>, <code>exact</code>/<code>role_family</code>), và <code>get_misc_privileges</code>/<code>set_misc_privileges</code> (allowlist <code>prvExportToExcel</code>, <code>prvBulkDelete</code>, <code>prvPublishCustomization</code>).</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>SecurityRoles.md</code> xuất ma trận Create, Read, Write, Delete, Append, AppendTo, Assign và Share theo bảng của solution.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Danh sách user theo role chịu bộ lọc tài khoản. Undo xóa role không tự gán lại thành viên. <code>directRoles</code> và <code>teamRoles</code> đã cho biết nguồn gán. <code>role_family</code> dùng <code>parentrootroleid</code>. Chưa có <code>list_members</code> chung, <code>isinherited</code> trên từng dòng hoặc cây role con theo BU. Ví dụ quyền cần đối chiếu gồm <code>prvExportToExcel</code>, <code>prvPublishCustomization</code> và <code>prvBulkDelete</code>.
+          <td data-label="Phạm vi">Đã bổ sung <code>list_members</code> (phân trang, lọc user vô hiệu, giữ nguồn <code>direct</code>/<code>team</code>/<code>both</code> và chú giải <code>isInherited</code>), <code>list_bu_roles</code> (phân biệt role cùng tên khác nhánh <code>parentrootroleid</code>), và <code>get_misc_privileges</code>/<code>set_misc_privileges</code> dùng <code>AddPrivilegesRoleRequest</code>/<code>RemovePrivilegeRoleRequest</code> (chặn cấp mới <code>prvPublishCustomization</code> deprecated mặc định, chặn cấp vượt quyền caller, hỗ trợ dry-run và xác nhận). Undo xóa role giữ nguyên không tự gán lại thành viên.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Tasks/Tool/TaskDocumentSolutionDocs.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocs.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Tool/TaskDocumentSolutionDocsTests.cs" target="_blank" rel="noopener">TaskDocumentSolutionDocsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageRoleTool.cs" target="_blank" rel="noopener">ManageRoleTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/RoleGovernanceOperations.cs" target="_blank" rel="noopener">RoleGovernanceOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/RoleMiscPrivilegeOperations.cs" target="_blank" rel="noopener">RoleMiscPrivilegeOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/UserSettingsAdvancedTargets.cs" target="_blank" rel="noopener">UserSettingsAdvancedTargets.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/RoleDiagnosticsOperations.cs" target="_blank" rel="noopener">RoleDiagnosticsOperations.cs</a>
@@ -3866,11 +3868,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-472">472</a> · <a href="#old-473">473</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="role" data-mode="V" data-test-filter="FullyQualifiedName~ManageRoleToolTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="role" data-mode="V" data-test-filter="FullyQualifiedName~ManageRoleToolTests|FullyQualifiedName~ManageRoleToolStep3Tests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-ROLE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-ROLE-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-ROLE-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / role</dd>
@@ -4483,17 +4485,27 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col">Phạm vi đã đối chiếu trên MCP, CLI và VSIX</th></tr>
       </thead>
       <tbody>
-        <tr id="users" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Quản trị người dùng và business unit<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Có tra cứu, chọn và gán quyền cho user. Chưa thấy quy trình cấp Application User, bật tắt user, <code>SetBusinessSystemUser</code>, <code>ReassignObjectsSystemUser</code>, CRUD business unit và <code>SetParentBusinessUnit</code>. Cần xét cả vô hiệu hóa BU và ràng buộc của BU gốc.
+        <tr id="users" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Quản trị người dùng và business unit<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>manage_admin / user</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>provision_app_user</code> (kiểm tra trùng <code>applicationid</code>, ghi rõ ranh giới Entra / <code>pac admin assign-user --application-user</code>), <code>enable</code>/<code>disable</code> đơn lẻ (chặn self-disable và last System Administrator), <code>move</code> (<code>SetBusinessSystemUserRequest</code> + preview tác động role, không tự gọi reassign) và <code>reassign</code> tách biệt (<code>ReassignObjectsSystemUserRequest</code>). <code>manage_admin / business_unit</code> hỗ trợ CRUD, <code>set_parent</code> (<code>SetParentBusinessUnitRequest</code>, chống chu trình cây BU), <code>enable</code>, <code>disable</code> tách biệt và <code>delete</code> (bắt buộc disable trước, chặn BU gốc và kiểm tra phụ thuộc).
+            <details>
+              <summary>Nguồn trong repo</summary>
+              <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/UserManagementOperations.cs" target="_blank" rel="noopener">UserManagementOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/BusinessUnitOperations.cs" target="_blank" rel="noopener">BusinessUnitOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/UserManagementOperationsTests.cs" target="_blank" rel="noopener">UserManagementOperationsTests.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/BusinessUnitOperationsTests.cs" target="_blank" rel="noopener">BusinessUnitOperationsTests.cs</a>
+              </div>
+            </details>
             <span class="origin-links">Dòng gốc <a href="#old-546">546</a> · <a href="#old-548">548</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="users" data-mode="V" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="users" data-mode="V" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~UserManagementOperationsTests|FullyQualifiedName~BusinessUnitOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-USERS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-USERS-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-USERS-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / user, business_unit</dd>
@@ -4916,12 +4928,15 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="retention" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Lưu trữ dài hạn và xóa định kỳ<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Có cờ retention của bảng, thời gian giữ thùng rác và job xóa một lần. Chưa thấy quản lý policy dài hạn hoặc lịch BulkDelete lặp lại.
+        <tr id="retention" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Lưu trữ dài hạn và xóa định kỳ<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX"><code>manage_admin / retention_policy</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>validate</code> (<code>ValidateRetentionConfig</code>, 0 ghi), <code>create</code>, <code>update</code>, <code>suspend</code>, <code>resume</code> (idempotent, cập nhật đúng policy không tạo bản sao), <code>delete</code> (chỉ gỡ <code>retentionconfig</code>, không xóa bản ghi dữ liệu) và <code>status</code> (đọc <code>retentionoperation</code> + <code>asyncoperation</code>). Chọn rõ <code>Type=0</code> (Archival), kiểm tra <code>IsRetentionEnabled</code>, điều kiện lọc không rỗng, chuẩn hóa múi giờ UTC, chống trùng tên/lịch và tách biệt khỏi thùng rác / BulkDelete (<code>DEVKIT-DELETE-001</code>).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/RetentionPolicyOperations.cs" target="_blank" rel="noopener">RetentionPolicyOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Admin/RetentionPolicyOperationsTests.cs" target="_blank" rel="noopener">RetentionPolicyOperationsTests.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/BulkDeleteJob.cs" target="_blank" rel="noopener">BulkDeleteJob.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/OperationalLogsCleanup.cs" target="_blank" rel="noopener">OperationalLogsCleanup.cs</a>
               </div>
@@ -4929,11 +4944,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-581">581</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P1" data-for="retention" data-mode="V" data-test-filter="FullyQualifiedName~BulkDeleteJobTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P1" data-for="retention" data-mode="V" data-test-filter="FullyQualifiedName~BulkDeleteJobTests|FullyQualifiedName~RetentionPolicyOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-RETENTION-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RETENTION-001</span> <span class="priority">P1</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RETENTION-001</span> <span class="priority">P1</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / retention_policy</dd>
