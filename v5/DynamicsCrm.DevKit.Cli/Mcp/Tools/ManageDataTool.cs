@@ -61,13 +61,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             OutputSchemaType = typeof(JsonObject)),
         Description(
             "Dataverse records, associations, sharing, bulk operations, files/images, Recycle Bin and demo data. Queries: query_data.\n" +
-            "- 'record': create | read | update | delete (supports payload.partition_id for Elastic Tables) | set_state | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
-            "- 'bulk': upsert (default, GUID/alternate key, max 5000). delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple). delete_job/async_delete: preview/confirm filtered BulkDelete without GUID arrays. delete_job_status: progress.\n" +
+            "- 'record': create | read | read_by_key | update | delete (supports payload.partition_id for Elastic Tables) | set_state | assign | merge | qualify_lead | win_opportunity | close_incident | send_email | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
+            "- 'bulk': upsert (default, GUID/alternate key, max 5000) | update_only | set_state | assign | associate | disassociate | delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple) | delete_job/async_delete | delete_job_status | count | schedule_delete | list_schedules | cancel_schedule | transaction (bounded atomic, excludes Elastic/Virtual/protected).\n" +
             "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
             "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
             "- 'demo': generate (default)\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_share; field_formats; bulk_upsert; bulk_delete; bulk_delete_job; file delete and undo=file_backup")]
+            "- docs://data_operations_guide | sections: record_share; record_extended; field_formats; bulk_upsert; bulk_batch; bulk_delete; bulk_delete_job; bulk_schedule_transaction; file delete and undo=file_backup")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -96,10 +96,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "record" when normalizedAction == "set_state" => RecordSetStateKeys,
                 "record" when normalizedAction == "remove_from_access_team" => RecordRemoveFromAccessTeamKeys,
                 "record" when normalizedAction == "remove_from_queue" => Array.Empty<string>(),
+                "record" when normalizedAction == "read_by_key" => RecordExtendedOperations.ReadByKeyPayloadKeys,
+                "record" when normalizedAction == "assign" => RecordExtendedOperations.AssignPayloadKeys,
+                "record" when normalizedAction == "merge" => RecordExtendedOperations.MergePayloadKeys,
+                "record" when normalizedAction == "qualify_lead" => RecordExtendedOperations.QualifyLeadPayloadKeys,
+                "record" when normalizedAction == "win_opportunity" => RecordExtendedOperations.WinOpportunityPayloadKeys,
+                "record" when normalizedAction == "close_incident" => RecordExtendedOperations.CloseIncidentPayloadKeys,
+                "record" when normalizedAction == "send_email" => RecordExtendedOperations.SendEmailPayloadKeys,
                 "record" => RecordKeys,
                 "bulk" when normalizedAction == "delete" => BulkDeleteKeys,
                 "bulk" when normalizedAction is "delete_job" or "async_delete" => BulkDeleteJobKeys,
                 "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJobStatusKeys,
+                "bulk" when normalizedAction == "update_only" => BulkBatchOperations.UpdateOnlyKeys,
+                "bulk" when normalizedAction == "set_state" => BulkBatchOperations.SetStateKeys,
+                "bulk" when normalizedAction == "assign" => BulkBatchOperations.AssignKeys,
+                "bulk" when normalizedAction is "associate" or "disassociate" => BulkBatchOperations.AssociationKeys,
+                "bulk" when normalizedAction == "count" => BulkScheduleAndTransactionOperations.CountKeys,
+                "bulk" when normalizedAction == "schedule_delete" => BulkScheduleAndTransactionOperations.ScheduleDeleteKeys,
+                "bulk" when normalizedAction == "list_schedules" => BulkScheduleAndTransactionOperations.ListSchedulesKeys,
+                "bulk" when normalizedAction == "cancel_schedule" => BulkScheduleAndTransactionOperations.CancelScheduleKeys,
+                "bulk" when normalizedAction == "transaction" => BulkScheduleAndTransactionOperations.TransactionKeys,
                 "bulk" => BulkKeys,
                 "file" when normalizedAction == "undo" => ["backup_path"],
                 "file" => FileKeys,
@@ -111,10 +127,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (keyError != null)
                 return Task.FromResult(keyError);
 
-            if (normalizedResource == "record" && normalizedAction is ("share" or "set_share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue") && !string.IsNullOrWhiteSpace(solution_name))
-                return Task.FromResult(Error("solution_name is not supported for record share, set_share, unshare, set_state, remove_from_access_team, or remove_from_queue."));
-            if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status"))
-                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'delete', 'delete_job' (alias 'async_delete'), or 'delete_job_status'."));
+            if (normalizedResource == "record" && normalizedAction is ("share" or "set_share" or "unshare" or "set_state" or "remove_from_access_team" or "remove_from_queue" or "read_by_key" or "assign" or "merge" or "qualify_lead" or "win_opportunity" or "close_incident" or "send_email") && !string.IsNullOrWhiteSpace(solution_name))
+                return Task.FromResult(Error($"solution_name is not supported for record {normalizedAction}."));
+            if (normalizedResource == "bulk" && normalizedAction is not ("" or "upsert" or "delete" or "delete_job" or "async_delete" or "delete_job_status" or "update_only" or "set_state" or "assign" or "associate" or "disassociate" or "count" or "schedule_delete" or "list_schedules" or "cancel_schedule" or "transaction"))
+                return Task.FromResult(Error($"Invalid action '{action?.Trim()}' for resource 'bulk'.", "Valid actions: 'upsert' (default), 'update_only', 'set_state', 'assign', 'associate', 'disassociate', 'delete', 'delete_job' (alias 'async_delete'), 'delete_job_status', 'count', 'schedule_delete', 'list_schedules', 'cancel_schedule', or 'transaction'."));
             if (normalizedResource == "deleted" && normalizedAction == "set_retention" && !p.HasKey("retention_days"))
                 return Task.FromResult(Error("payload.retention_days (integer 1..30) is required for deleted set_retention."));
             if (normalizedResource == "bulk" && normalizedAction == "delete" &&
@@ -194,6 +210,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "record" when normalizedAction == "remove_from_queue" => await RecordMembershipRemoval.RemoveFromQueueAsync(
                             conn, entity_name, record_id, InteractiveConfirmation.FormHandler(server), cancellationToken).ConfigureAwait(false),
 
+                        "record" when normalizedAction is "read_by_key" or "assign" or "merge" or "qualify_lead" or "win_opportunity" or "close_incident" or "send_email" =>
+                            await RecordExtendedOperations.ExecuteAsync(
+                                conn, normalizedAction, entity_name, record_id, p,
+                                InteractiveConfirmation.FormHandler(server), cancellationToken).ConfigureAwait(false),
+
                         "record" => await new ManageRecordTool(conn.OrgService, conn.Options, conn.Context)
                         {
                             AskUser = InteractiveConfirmation.FormHandler(server),
@@ -228,6 +249,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                         "bulk" when normalizedAction == "delete_job_status" => BulkDeleteJob.GetStatus(conn.OrgService,
                             p.GetString("job_id", p.GetString("record_id", record_id ?? ""))),
+
+                        "bulk" when normalizedAction == "update_only" => await BulkBatchOperations.UpdateOnlyAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "set_state" => await BulkBatchOperations.SetStateAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "assign" => await BulkBatchOperations.AssignAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "associate" => await BulkBatchOperations.AssociateAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "disassociate" => await BulkBatchOperations.DisassociateAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "count" => BulkScheduleAndTransactionOperations.Count(
+                            conn, entity_name, p),
+
+                        "bulk" when normalizedAction == "schedule_delete" => await BulkScheduleAndTransactionOperations.ScheduleDeleteAsync(
+                            conn, server, entity_name, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "list_schedules" => BulkScheduleAndTransactionOperations.ListSchedules(
+                            conn, entity_name, p),
+
+                        "bulk" when normalizedAction == "cancel_schedule" => await BulkScheduleAndTransactionOperations.CancelScheduleAsync(
+                            conn, server, record_id, p, cancellationToken).ConfigureAwait(false),
+
+                        "bulk" when normalizedAction == "transaction" => await BulkScheduleAndTransactionOperations.TransactionAsync(
+                            conn, server, p, cancellationToken).ConfigureAwait(false),
 
                         "bulk" => await new UpsertRecordsTool(conn.Client, conn.Options, conn.Context)
                         {
