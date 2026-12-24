@@ -50,6 +50,9 @@ Pass only `name` and `options.attribute_name` (do not combine with list/detail p
 - Without `name` or `entity_name`, a derived name collision fails even for `upsert` or omitted `action`. Pass the existing table's logical name to update it.
 - Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`. Creating an Activity table (including via `upsert`) also enables fixed Notes, Feedback, Connections and Queues. Live creation requires explicit MCP Elicitation form approval (`confirmCreateActivityTable=true`), even with bypass configured.
 - `is_duplicate_detection_enabled` maps to the table's `IsDuplicateDetectionEnabled` property and defaults to `false`.
+- `activity_type_mask` (`0` hidden, `1` shown in activity menu — default `1`) is create-only for custom Activity tables and rejected on non-Activity tables or `update`.
+- `entity_color` (`#RRGGBB` hex, case-insensitive, preserving leading zeros such as `#005A9C`) is supported on `create` and `update`; omit to preserve existing color.
+- Elastic row properties (`ttlinseconds`, `partitionid` / `partition_id`) belong to `manage_data(resource='record')` (`create`/`read`/`delete`; `partitionid` cannot be changed on `update`), not `manage_schema(resource='table')`.
 - `is_audit_enabled` can be set on create; to change auditing on an existing table, use `manage_admin(resource='audit', action='set_table')`.
 - To enable or disable Dataverse Search on a table, use `manage_admin(resource='search_index', action='set_table')`.
 
@@ -183,6 +186,8 @@ Register plug-ins on these messages only as **Asynchronous Post-Operation**, or 
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
 Use `resource='key'` with `action='list'` (default), `'detail'`, `'create'`, `'delete'`, `'undo'`, or `'reactivate'` to manage 1–5 column Alternate Keys on a table.
+- **`payload.lcid`**: Optional provisioned language LCID verified via `RetrieveProvisionedLanguagesRequest` (falls back to org default / `1033` when omitted; `undo` preserves all multilingual `localizedLabels` from backup).
+- **`payload.wait_for_index`** (`timeout_seconds`, `poll_interval_ms`): After `create` or `reactivate`, polls the created/reactivated key's `EntityKeyIndexStatus` until `Active`, `Failed` (with `asyncJobId` and indexing error), timeout (`timedOut: true`, never re-creating the key), or cancellation.
 
 ### Naming contract (`action='create'`)
 
@@ -625,3 +630,14 @@ Use `Label;Label` or `value:label` entries for `options` and `add_options`. Labe
 Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`, `IsCustomOptionSet=true`, `IsManaged=false`), fast-fails on `RetrieveDependenciesForDelete` blockers (component type `9`), requires two-factor MCP Elicitation confirmation (`confirmDeleteChoice` + typing the choice name into `confirmChoiceName`), saves a fail-closed `.choice.json` backup (`backupPath`), and emits MCP progress notifications.
 
 `payload.description` is an optional string on create or update.
+
+### Extended Choice, State & Attribute Map Operations
+- **`reorder`** (`choice` or `column` Local Picklist): Calls `OrderOptionRequest` with `payload.option_order` (exact permutation of integer values; strictly blocks `statuscode` and `statecode`).
+- **`update_external_values`** (`choice` or `column` Local/Virtual Table Picklist): Calls Web API `UpdateOptionValue` with `payload.external_values` (`[{value, external_value}]`) without overwriting labels, and reads back metadata.
+- **`update_state_labels`** (`column`, `name='statecode'`): Calls `UpdateStateValueRequest` with `payload.state_labels` (`[{value, label, description?, lcid?, default_status_code?}]`, `MergeLabels=true`), preserving column `DisplayName` and other LCIDs.
+- **`update_option_descriptions`** (`choice`, or `payload.option_descriptions` on `choice` `update`): Updates per-option descriptions by integer value while preserving set-level description and all LCID labels. `update_options` also accepts integer value syntax (`"20:B"` or `[{"value":20,"label":"B"}]`) to disambiguate duplicate labels.
+
+## `attribute_map` — manage_schema(resource='attribute_map')
+
+Manages `entitymap` / `attributemap` column mappings (`list`, `detail`, `create`, `delete`):
+- Resolves exact `source_entity` → `target_entity` direction (rejects reversed direction), validates compatible data types and lengths (`target.MaxLength >= source.MaxLength`), blocks system/managed columns, is idempotent for identical duplicate pairs, and `delete` removes only the `attributemap` (never deletes the shared parent `entitymap`).

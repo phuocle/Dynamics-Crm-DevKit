@@ -2,13 +2,17 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +40,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
         ];
 
         private const int EntityKeyComponentType = 14;
+        private const int FallbackLcid = 1033;
+        private const int DefaultTimeoutSeconds = 60;
+        private const int MinTimeoutSeconds = 1;
+        private const int MaxTimeoutSeconds = 600;
+        private const int DefaultPollIntervalMs = 2000;
+        private const int MinPollIntervalMs = 100;
+        private const int MaxPollIntervalMs = 60000;
+
+        private static int? _waitScalePercentOverride;
+
+        /// <summary>
+        /// Scales index-polling delays. Defaults to <see cref="MetadataOperationWaitHelper.WaitScalePercent"/>
+        /// (100 in production, 0 in unit tests via TestAssemblyInit). Tests may also set this directly.
+        /// </summary>
+        internal static int WaitScalePercent
+        {
+            get => _waitScalePercentOverride ?? MetadataOperationWaitHelper.WaitScalePercent;
+            set => _waitScalePercentOverride = value;
+        }
+
+        internal static void ResetWaitScalePercent() => _waitScalePercentOverride = null;
+
+        private readonly record struct BackupLocalizedLabel(int Lcid, string Label);
+
+        private sealed class WaitForIndexResult
+        {
+            public Guid? MetadataId { get; init; }
+            public string IndexStatus { get; init; } = EntityKeyIndexStatus.Pending.ToString();
+            public bool TimedOut { get; init; }
+            public bool Cancelled { get; init; }
+            public int Polls { get; init; }
+            public Guid? AsyncJobId { get; init; }
+            public string? IndexingError { get; init; }
+        }
 
         internal static CallToolResult Run(
             ConnectionBundle connection,
@@ -97,9 +135,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 {
                     "list" => HandleList(connection.OrgService, entityLogical),
                     "detail" => HandleDetail(connection.OrgService, entityLogical, keyName, payload),
-                    "create" => HandleCreate(connection, entityLogical, keyName, solutionName, payload),
+                    "create" => await HandleCreateAsync(connection, entityLogical, keyName, solutionName, payload, cancellationToken).ConfigureAwait(false),
                     "delete" => await HandleDeleteAsync(connection, entityLogical, keyName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
-                    _ => HandleReactivate(connection, entityLogical, keyName, payload)
+                    _ => await HandleReactivateAsync(connection, entityLogical, keyName, payload, cancellationToken).ConfigureAwait(false)
                 };
             }
             catch (ArgumentException ex)
@@ -167,12 +205,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 });
         }
 
-        private static CallToolResult HandleCreate(
+        private static async Task<CallToolResult> HandleCreateAsync(
             ConnectionBundle connection,
             string entityLogical,
             string? keyName,
             string? solutionName,
-            McpPayload payload)
+            McpPayload payload,
+            CancellationToken cancellationToken)
         {
             var displayName = payload.GetString("display_name");
             if (string.IsNullOrWhiteSpace(displayName))
@@ -190,7 +229,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (keyAttributes.Length != rawAttrs.Length)
                 return McpToolResults.Error("payload.key_attributes must contain distinct non-empty column logical names.");
 
+            if (!TryParseWaitOptions(payload, out var waitForIndex, out var timeoutSeconds, out var pollIntervalMs, out var waitOptError))
+                return waitOptError!;
+
             var orgService = connection.OrgService;
+            var (resolvedLcid, lcidError) = ResolveAndValidateLcid(orgService, payload);
+            if (lcidError != null)
+                return lcidError;
+
             string? resolvedPrefix = null;
             string? resolvedSolutionUniqueName = null;
             if (!string.IsNullOrWhiteSpace(solutionName))
@@ -284,15 +330,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         schemaName,
                         logicalName = effectiveLogical,
                         displayName,
+                        lcid = resolvedLcid,
                         keyAttributes,
-                        solutionName = resolvedSolutionUniqueName
+                        solutionName = resolvedSolutionUniqueName,
+                        waitForIndex,
+                        timeoutSeconds
                     });
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             var keyMeta = new EntityKeyMetadata
             {
                 SchemaName = schemaName,
-                DisplayName = new Label(displayName, 1033),
+                DisplayName = new Label(displayName, resolvedLcid),
                 KeyAttributes = keyAttributes
             };
             var request = new CreateEntityKeyRequest
@@ -304,20 +354,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 request.SolutionUniqueName = resolvedSolutionUniqueName;
 
             var resp = (CreateEntityKeyResponse)DataverseMutationExecutor.Execute(connection.Context, orgService, request);
-            return McpToolResults.Success(
-                $"Created alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}'. Index creation runs asynchronously in Dataverse.",
-                new
-                {
-                    action = "create",
-                    status = "created",
-                    entityName = entityLogical,
-                    entityKeyId = resp.EntityKeyId,
-                    schemaName,
-                    logicalName = effectiveLogical,
-                    displayName,
-                    keyAttributes,
-                    solutionName = resolvedSolutionUniqueName
-                });
+            if (!waitForIndex)
+            {
+                return McpToolResults.Success(
+                    $"Created alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}'. Index creation runs asynchronously in Dataverse.",
+                    new
+                    {
+                        action = "create",
+                        status = "created",
+                        entityName = entityLogical,
+                        entityKeyId = resp.EntityKeyId,
+                        schemaName,
+                        logicalName = effectiveLogical,
+                        displayName,
+                        lcid = resolvedLcid,
+                        keyAttributes,
+                        solutionName = resolvedSolutionUniqueName
+                    });
+            }
+
+            var waitResult = await WaitForKeyIndexAsync(
+                orgService,
+                entityLogical,
+                effectiveLogical,
+                resp.EntityKeyId,
+                timeoutSeconds,
+                pollIntervalMs,
+                cancellationToken).ConfigureAwait(false);
+
+            return BuildCreateWaitResult(
+                entityLogical,
+                resp.EntityKeyId,
+                schemaName,
+                effectiveLogical,
+                displayName,
+                resolvedLcid,
+                keyAttributes,
+                resolvedSolutionUniqueName,
+                waitResult);
         }
 
         private static async Task<CallToolResult> HandleDeleteAsync(
@@ -395,6 +469,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
             cancellationToken.ThrowIfCancellationRequested();
             var workspace = resolveWorkspace != null ? await resolveWorkspace().ConfigureAwait(false) : null;
+            var localizedLabels = ExtractLocalizedLabels(match.DisplayName);
+            var primaryDisplayName = match.DisplayName?.UserLocalizedLabel?.Label
+                ?? localizedLabels.FirstOrDefault().Label;
             var backupPath = McpUndoPipeline.SaveEnvelopeBackup(
                 workspace,
                 envName,
@@ -414,7 +491,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     entityName = entityLogical,
                     logicalName = match.LogicalName,
                     schemaName = match.SchemaName,
-                    displayName = match.DisplayName?.UserLocalizedLabel?.Label,
+                    displayName = primaryDisplayName,
+                    localizedLabels = localizedLabels.Select(l => new { lcid = l.Lcid, label = l.Label }).ToArray(),
                     keyAttributes = match.KeyAttributes,
                     metadataId = match.MetadataId,
                     indexStatus = match.EntityKeyIndexStatus.ToString()
@@ -483,19 +561,67 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var schemaName = McpUndoPipeline.GetString(data, "schemaName") ?? McpUndoPipeline.GetString(data, "logicalName");
             var logicalName = McpUndoPipeline.GetString(data, "logicalName") ?? schemaName?.ToLowerInvariant();
             var displayName = McpUndoPipeline.GetString(data, "displayName") ?? schemaName ?? logicalName ?? "Restored Key";
+            var backupLabels = ReadBackupLocalizedLabels(data);
             var keyAttributes = new List<string>();
             if (McpUndoPipeline.TryGetPropertyIgnoreCase(data, "keyAttributes", out var attrsEl) &&
-                attrsEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+                attrsEl.ValueKind == JsonValueKind.Array)
             {
                 foreach (var a in attrsEl.EnumerateArray())
                 {
-                    if (a.ValueKind == System.Text.Json.JsonValueKind.String && !string.IsNullOrWhiteSpace(a.GetString()))
+                    if (a.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(a.GetString()))
                         keyAttributes.Add(a.GetString()!);
                 }
             }
 
             if (string.IsNullOrWhiteSpace(schemaName) || keyAttributes.Count == 0)
                 return McpToolResults.Error($"Key backup '{loaded.ResolvedPath}' is missing schemaName or keyAttributes.");
+
+            var hasExplicitLcid = payload.TryGetNode("lcid", out var undoLcidNode) && undoLcidNode != null;
+            int? validatedExplicitLcid = null;
+            if (hasExplicitLcid)
+            {
+                var (explicitLcid, lcidErr) = ResolveAndValidateLcid(connection.OrgService, payload);
+                if (lcidErr != null)
+                    return lcidErr;
+                validatedExplicitLcid = explicitLcid;
+            }
+
+            Label restoredDisplayName;
+            int resolvedLcid;
+            if (backupLabels.Count > 0)
+            {
+                restoredDisplayName = new Label();
+                foreach (var item in backupLabels)
+                    restoredDisplayName.LocalizedLabels.Add(new LocalizedLabel(item.Label, item.Lcid));
+
+                var chosen = validatedExplicitLcid.HasValue && backupLabels.Any(l => l.Lcid == validatedExplicitLcid.Value)
+                    ? backupLabels.First(l => l.Lcid == validatedExplicitLcid.Value)
+                    : backupLabels.FirstOrDefault(l => string.Equals(l.Label, displayName, StringComparison.Ordinal)) is { Lcid: > 0 } matched
+                        ? matched
+                        : backupLabels[0];
+
+                restoredDisplayName.UserLocalizedLabel = new LocalizedLabel(chosen.Label, chosen.Lcid);
+                resolvedLcid = chosen.Lcid;
+            }
+            else
+            {
+                if (validatedExplicitLcid.HasValue)
+                {
+                    resolvedLcid = validatedExplicitLcid.Value;
+                }
+                else
+                {
+                    var (fallbackLcid, lcidErr) = ResolveAndValidateLcid(connection.OrgService, payload);
+                    if (lcidErr != null)
+                        return lcidErr;
+                    resolvedLcid = fallbackLcid;
+                }
+                restoredDisplayName = new Label(displayName, resolvedLcid);
+            }
+
+            var restoredLabelsPayload = ExtractLocalizedLabels(restoredDisplayName)
+                .Select(l => new { lcid = l.Lcid, label = l.Label })
+                .ToArray();
 
             string? resolvedSolutionUniqueName = null;
             if (!string.IsNullOrWhiteSpace(solutionName))
@@ -509,13 +635,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (connection.Options.DryRun || connection.Context.MutationsBlocked)
                 return McpToolResults.DryRun(
                     $"Would UNDO delete (re-create) alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}' from '{loaded.ResolvedPath}'.",
-                    new { action = "undo", status = "not_executed", entityName = entityLogical, schemaName, logicalName, displayName, keyAttributes, solutionName = resolvedSolutionUniqueName, restoredFromBackup = loaded.ResolvedPath });
+                    new
+                    {
+                        action = "undo",
+                        status = "not_executed",
+                        entityName = entityLogical,
+                        schemaName,
+                        logicalName,
+                        displayName,
+                        lcid = resolvedLcid,
+                        localizedLabels = restoredLabelsPayload,
+                        keyAttributes,
+                        solutionName = resolvedSolutionUniqueName,
+                        restoredFromBackup = loaded.ResolvedPath
+                    });
 
             cancellationToken.ThrowIfCancellationRequested();
             var keyMeta = new EntityKeyMetadata
             {
                 SchemaName = schemaName,
-                DisplayName = new Label(displayName, 1033),
+                DisplayName = restoredDisplayName,
                 KeyAttributes = keyAttributes.ToArray()
             };
             var request = new CreateEntityKeyRequest
@@ -538,17 +677,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     schemaName,
                     logicalName,
                     displayName,
+                    lcid = resolvedLcid,
+                    localizedLabels = restoredLabelsPayload,
                     keyAttributes,
                     solutionName = resolvedSolutionUniqueName,
                     restoredFromBackup = loaded.ResolvedPath
                 });
         }
 
-        private static CallToolResult HandleReactivate(ConnectionBundle connection, string entityLogical, string? keyName, McpPayload payload)
+        private static async Task<CallToolResult> HandleReactivateAsync(
+            ConnectionBundle connection,
+            string entityLogical,
+            string? keyName,
+            McpPayload payload,
+            CancellationToken cancellationToken)
         {
             var selector = !string.IsNullOrWhiteSpace(keyName) ? keyName.Trim().ToLowerInvariant() : payload.GetString("logical_name").ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(selector))
                 return McpToolResults.Error("name is required for key reactivate.");
+
+            if (!TryParseWaitOptions(payload, out var waitForIndex, out var timeoutSeconds, out var pollIntervalMs, out var waitOptError))
+                return waitOptError!;
 
             var dryRun = connection.Options.DryRun || connection.Context.MutationsBlocked;
             if (dryRun)
@@ -560,24 +709,612 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         action = "reactivate",
                         status = "not_executed",
                         entityName = entityLogical,
-                        logicalName = selector
+                        logicalName = selector,
+                        waitForIndex,
+                        timeoutSeconds
                     });
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new ReactivateEntityKeyRequest
             {
                 EntityLogicalName = entityLogical,
                 EntityKeyLogicalName = selector
             });
+
+            if (!waitForIndex)
+            {
+                return McpToolResults.Success(
+                    $"Submitted reactivation for alternate key '{selector}' on '{entityLogical}'.",
+                    new
+                    {
+                        action = "reactivate",
+                        status = "reactivated",
+                        entityName = entityLogical,
+                        logicalName = selector
+                    });
+            }
+
+            var waitResult = await WaitForKeyIndexAsync(
+                connection.OrgService,
+                entityLogical,
+                selector,
+                expectedKeyId: null,
+                timeoutSeconds,
+                pollIntervalMs,
+                cancellationToken).ConfigureAwait(false);
+
+            return BuildReactivateWaitResult(entityLogical, selector, waitResult);
+        }
+
+        private static (int Lcid, CallToolResult? Error) ResolveAndValidateLcid(IOrganizationService orgService, McpPayload payload)
+        {
+            var hasExplicit = payload.TryGetNode("lcid", out var node) && node != null;
+            int? explicitLcid = null;
+            if (hasExplicit)
+            {
+                var parsed = payload.GetInt("lcid", 0);
+                if (parsed <= 0)
+                    return (0, McpToolResults.Error("payload.lcid must be a positive integer (e.g., 1033, 1066)."));
+                explicitLcid = parsed;
+            }
+
+            var provisioned = TryGetProvisionedLanguages(orgService);
+            if (explicitLcid.HasValue)
+            {
+                if (provisioned != null)
+                {
+                    if (!provisioned.Contains(explicitLcid.Value))
+                    {
+                        var enabledText = provisioned.Length > 0
+                            ? $"Enabled language LCIDs: {string.Join(", ", provisioned)}."
+                            : "No provisioned languages were reported by the organization.";
+                        return (0, McpToolResults.Error(
+                            $"Language LCID {explicitLcid.Value} is not enabled/provisioned in this Dataverse organization.",
+                            $"{enabledText} Enable the language in Dataverse or choose a provisioned LCID."));
+                    }
+                }
+                return (explicitLcid.Value, null);
+            }
+
+            if (provisioned is { Length: > 0 })
+                return (provisioned[0], null);
+
+            return (FallbackLcid, null);
+        }
+
+        private static int[]? TryGetProvisionedLanguages(IOrganizationService orgService)
+        {
+            try
+            {
+                var response = orgService.Execute(new RetrieveProvisionedLanguagesRequest());
+                if (response is RetrieveProvisionedLanguagesResponse langResp)
+                    return langResp.RetrieveProvisionedLanguages ?? Array.Empty<int>();
+            }
+            catch
+            {
+                // Some unit-test fakes or restricted environments do not implement RetrieveProvisionedLanguagesRequest.
+            }
+            return null;
+        }
+
+        private static bool TryParseWaitOptions(
+            McpPayload payload,
+            out bool waitForIndex,
+            out int timeoutSeconds,
+            out int pollIntervalMs,
+            out CallToolResult? error)
+        {
+            waitForIndex = payload.GetBool("wait_for_index", false);
+            timeoutSeconds = payload.GetInt("timeout_seconds", DefaultTimeoutSeconds);
+            pollIntervalMs = payload.GetInt("poll_interval_ms", DefaultPollIntervalMs);
+            error = null;
+
+            if (timeoutSeconds < MinTimeoutSeconds || timeoutSeconds > MaxTimeoutSeconds)
+            {
+                error = McpToolResults.Error(
+                    $"payload.timeout_seconds must be between {MinTimeoutSeconds} and {MaxTimeoutSeconds} (got {timeoutSeconds}).");
+                return false;
+            }
+
+            if (pollIntervalMs < MinPollIntervalMs || pollIntervalMs > MaxPollIntervalMs)
+            {
+                error = McpToolResults.Error(
+                    $"payload.poll_interval_ms must be between {MinPollIntervalMs} and {MaxPollIntervalMs} (got {pollIntervalMs}).");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static async Task<WaitForIndexResult> WaitForKeyIndexAsync(
+            IOrganizationService orgService,
+            string entityLogical,
+            string keyLogicalName,
+            Guid? expectedKeyId,
+            int timeoutSeconds,
+            int pollIntervalMs,
+            CancellationToken cancellationToken)
+        {
+            var scale = Math.Max(0, WaitScalePercent);
+            var scaledDelayMs = (int)Math.Round(pollIntervalMs * (scale / 100.0), MidpointRounding.AwayFromZero);
+            var maxPolls = Math.Max(1, (int)Math.Ceiling((timeoutSeconds * 1000.0) / pollIntervalMs));
+            var deadline = TimeSpan.FromSeconds(timeoutSeconds);
+            var sw = Stopwatch.StartNew();
+
+            var polls = 0;
+            Guid? lastMetadataId = expectedKeyId is Guid eid && eid != Guid.Empty ? eid : null;
+            Guid? lastAsyncJobId = null;
+            var lastStatus = EntityKeyIndexStatus.Pending;
+
+            while (polls < maxPolls)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new WaitForIndexResult
+                    {
+                        MetadataId = lastMetadataId,
+                        IndexStatus = lastStatus.ToString(),
+                        TimedOut = false,
+                        Cancelled = true,
+                        Polls = polls,
+                        AsyncJobId = lastAsyncJobId
+                    };
+                }
+
+                polls++;
+                EntityKeyMetadata? keyMeta;
+                try
+                {
+                    keyMeta = TryRetrieveKeyMetadata(orgService, entityLogical, keyLogicalName, lastMetadataId);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return new WaitForIndexResult
+                    {
+                        MetadataId = lastMetadataId,
+                        IndexStatus = lastStatus.ToString(),
+                        TimedOut = false,
+                        Cancelled = true,
+                        Polls = polls,
+                        AsyncJobId = lastAsyncJobId
+                    };
+                }
+
+                if (keyMeta != null)
+                {
+                    if (lastMetadataId == null && keyMeta.MetadataId is Guid mid && mid != Guid.Empty)
+                        lastMetadataId = mid;
+                    if (keyMeta.AsyncJob != null && keyMeta.AsyncJob.Id != Guid.Empty)
+                        lastAsyncJobId = keyMeta.AsyncJob.Id;
+                    lastStatus = keyMeta.EntityKeyIndexStatus;
+
+                    if (lastStatus == EntityKeyIndexStatus.Active)
+                    {
+                        return new WaitForIndexResult
+                        {
+                            MetadataId = lastMetadataId,
+                            IndexStatus = EntityKeyIndexStatus.Active.ToString(),
+                            TimedOut = false,
+                            Cancelled = false,
+                            Polls = polls,
+                            AsyncJobId = lastAsyncJobId
+                        };
+                    }
+
+                    if (lastStatus == EntityKeyIndexStatus.Failed)
+                    {
+                        var indexingError = TryReadAsyncJobError(orgService, lastAsyncJobId);
+                        return new WaitForIndexResult
+                        {
+                            MetadataId = lastMetadataId,
+                            IndexStatus = EntityKeyIndexStatus.Failed.ToString(),
+                            TimedOut = false,
+                            Cancelled = false,
+                            Polls = polls,
+                            AsyncJobId = lastAsyncJobId,
+                            IndexingError = indexingError
+                        };
+                    }
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new WaitForIndexResult
+                    {
+                        MetadataId = lastMetadataId,
+                        IndexStatus = lastStatus.ToString(),
+                        TimedOut = false,
+                        Cancelled = true,
+                        Polls = polls,
+                        AsyncJobId = lastAsyncJobId
+                    };
+                }
+
+                if (polls >= maxPolls)
+                    break;
+
+                if (scaledDelayMs > 0)
+                {
+                    if (sw.Elapsed >= deadline)
+                        break;
+
+                    var remainingMs = (int)Math.Max(1, (deadline - sw.Elapsed).TotalMilliseconds);
+                    var delayMs = Math.Min(scaledDelayMs, remainingMs);
+                    try
+                    {
+                        await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return new WaitForIndexResult
+                        {
+                            MetadataId = lastMetadataId,
+                            IndexStatus = lastStatus.ToString(),
+                            TimedOut = false,
+                            Cancelled = true,
+                            Polls = polls,
+                            AsyncJobId = lastAsyncJobId
+                        };
+                    }
+
+                    if (sw.Elapsed >= deadline)
+                        break;
+                }
+            }
+
+            return new WaitForIndexResult
+            {
+                MetadataId = lastMetadataId,
+                IndexStatus = lastStatus.ToString(),
+                TimedOut = true,
+                Cancelled = false,
+                Polls = polls,
+                AsyncJobId = lastAsyncJobId
+            };
+        }
+
+        private static EntityKeyMetadata? TryRetrieveKeyMetadata(
+            IOrganizationService orgService,
+            string entityLogical,
+            string keyLogicalName,
+            Guid? expectedKeyId)
+        {
+            try
+            {
+                var req = new RetrieveEntityKeyRequest
+                {
+                    EntityLogicalName = entityLogical,
+                    LogicalName = keyLogicalName,
+                    MetadataId = expectedKeyId ?? Guid.Empty,
+                    RetrieveAsIfPublished = true
+                };
+                if (orgService.Execute(req) is RetrieveEntityKeyResponse keyResp && keyResp.EntityKeyMetadata != null)
+                {
+                    if (expectedKeyId is Guid eid && eid != Guid.Empty &&
+                        keyResp.EntityKeyMetadata.MetadataId is Guid actualId && actualId != Guid.Empty &&
+                        actualId != eid)
+                    {
+                        return null;
+                    }
+                    return keyResp.EntityKeyMetadata;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Fall back to RetrieveEntityRequest if RetrieveEntityKeyRequest is unavailable in a mock or transient state.
+            }
+
+            try
+            {
+                var entResp = orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityLogical,
+                    EntityFilters = EntityFilters.All,
+                    RetrieveAsIfPublished = true
+                }) as RetrieveEntityResponse;
+                var keys = entResp?.EntityMetadata?.Keys ?? Array.Empty<EntityKeyMetadata>();
+                if (expectedKeyId is Guid id && id != Guid.Empty)
+                    return keys.FirstOrDefault(k => k.MetadataId == id);
+                return keys.FirstOrDefault(k => string.Equals(k.LogicalName, keyLogicalName, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string? TryReadAsyncJobError(IOrganizationService orgService, Guid? asyncJobId)
+        {
+            if (asyncJobId is not Guid id || id == Guid.Empty)
+                return null;
+
+            try
+            {
+                var job = orgService.Retrieve("asyncoperation", id, new ColumnSet("friendlymessage", "message"));
+                if (job == null)
+                    return null;
+                var friendly = job.GetAttributeValue<string>("friendlymessage");
+                if (!string.IsNullOrWhiteSpace(friendly))
+                    return friendly;
+                var message = job.GetAttributeValue<string>("message");
+                return string.IsNullOrWhiteSpace(message) ? null : message;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static CallToolResult BuildCreateWaitResult(
+            string entityLogical,
+            Guid createdKeyId,
+            string schemaName,
+            string effectiveLogical,
+            string displayName,
+            int resolvedLcid,
+            string[] keyAttributes,
+            string? resolvedSolutionUniqueName,
+            WaitForIndexResult wait)
+        {
+            var effectiveId = wait.MetadataId ?? createdKeyId;
+            if (wait.IndexStatus == EntityKeyIndexStatus.Active.ToString())
+            {
+                return McpToolResults.Success(
+                    $"Created alternate key '{schemaName}' ({string.Join(" + ", keyAttributes)}) on '{entityLogical}' and index is Active after {wait.Polls} poll(s).",
+                    new
+                    {
+                        action = "create",
+                        status = "created",
+                        entityName = entityLogical,
+                        entityKeyId = effectiveId,
+                        metadataId = effectiveId,
+                        schemaName,
+                        logicalName = effectiveLogical,
+                        displayName,
+                        lcid = resolvedLcid,
+                        keyAttributes,
+                        solutionName = resolvedSolutionUniqueName,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = false,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    });
+            }
+
+            if (wait.IndexStatus == EntityKeyIndexStatus.Failed.ToString())
+            {
+                var errSuffix = string.IsNullOrWhiteSpace(wait.IndexingError) ? "" : $" Reason: {wait.IndexingError}";
+                return McpToolResults.Partial(
+                    $"Created alternate key '{schemaName}' on '{entityLogical}', but index creation Failed.{errSuffix}",
+                    new
+                    {
+                        action = "create",
+                        status = "index_failed",
+                        entityName = entityLogical,
+                        entityKeyId = effectiveId,
+                        metadataId = effectiveId,
+                        schemaName,
+                        logicalName = effectiveLogical,
+                        displayName,
+                        lcid = resolvedLcid,
+                        keyAttributes,
+                        solutionName = resolvedSolutionUniqueName,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = false,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    });
+            }
+
+            if (wait.Cancelled)
+            {
+                return McpToolResults.Success(
+                    $"Created alternate key '{schemaName}' on '{entityLogical}', but waiting for index was cancelled (last status: {wait.IndexStatus}).",
+                    new
+                    {
+                        action = "create",
+                        status = "wait_cancelled",
+                        entityName = entityLogical,
+                        entityKeyId = effectiveId,
+                        metadataId = effectiveId,
+                        schemaName,
+                        logicalName = effectiveLogical,
+                        displayName,
+                        lcid = resolvedLcid,
+                        keyAttributes,
+                        solutionName = resolvedSolutionUniqueName,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = true,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    },
+                    hint: $"The key was not re-created. Check its current status with manage_schema(resource='key', action='detail', entity_name='{entityLogical}', name='{effectiveLogical}').");
+            }
+
             return McpToolResults.Success(
-                $"Submitted reactivation for alternate key '{selector}' on '{entityLogical}'.",
+                $"Created alternate key '{schemaName}' on '{entityLogical}', but index did not complete before timeout (status: {wait.IndexStatus} after {wait.Polls} poll(s)).",
+                new
+                {
+                    action = "create",
+                    status = "timed_out",
+                    entityName = entityLogical,
+                    entityKeyId = effectiveId,
+                    metadataId = effectiveId,
+                    schemaName,
+                    logicalName = effectiveLogical,
+                    displayName,
+                    lcid = resolvedLcid,
+                    keyAttributes,
+                    solutionName = resolvedSolutionUniqueName,
+                    indexStatus = wait.IndexStatus,
+                    timedOut = true,
+                    cancelled = false,
+                    polls = wait.Polls,
+                    asyncJobId = wait.AsyncJobId,
+                    indexingError = wait.IndexingError
+                },
+                hint: $"Do not re-create the key. Check its status later with manage_schema(resource='key', action='detail', entity_name='{entityLogical}', name='{effectiveLogical}').");
+        }
+
+        private static CallToolResult BuildReactivateWaitResult(
+            string entityLogical,
+            string selector,
+            WaitForIndexResult wait)
+        {
+            if (wait.IndexStatus == EntityKeyIndexStatus.Active.ToString())
+            {
+                return McpToolResults.Success(
+                    $"Reactivated alternate key '{selector}' on '{entityLogical}' and index is Active after {wait.Polls} poll(s).",
+                    new
+                    {
+                        action = "reactivate",
+                        status = "reactivated",
+                        entityName = entityLogical,
+                        entityKeyId = wait.MetadataId,
+                        metadataId = wait.MetadataId,
+                        logicalName = selector,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = false,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    });
+            }
+
+            if (wait.IndexStatus == EntityKeyIndexStatus.Failed.ToString())
+            {
+                var errSuffix = string.IsNullOrWhiteSpace(wait.IndexingError) ? "" : $" Reason: {wait.IndexingError}";
+                return McpToolResults.Partial(
+                    $"Reactivated alternate key '{selector}' on '{entityLogical}', but index creation Failed.{errSuffix}",
+                    new
+                    {
+                        action = "reactivate",
+                        status = "index_failed",
+                        entityName = entityLogical,
+                        entityKeyId = wait.MetadataId,
+                        metadataId = wait.MetadataId,
+                        logicalName = selector,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = false,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    });
+            }
+
+            if (wait.Cancelled)
+            {
+                return McpToolResults.Success(
+                    $"Submitted reactivation for alternate key '{selector}' on '{entityLogical}', but waiting for index was cancelled (last status: {wait.IndexStatus}).",
+                    new
+                    {
+                        action = "reactivate",
+                        status = "wait_cancelled",
+                        entityName = entityLogical,
+                        entityKeyId = wait.MetadataId,
+                        metadataId = wait.MetadataId,
+                        logicalName = selector,
+                        indexStatus = wait.IndexStatus,
+                        timedOut = false,
+                        cancelled = true,
+                        polls = wait.Polls,
+                        asyncJobId = wait.AsyncJobId,
+                        indexingError = wait.IndexingError
+                    },
+                    hint: $"Check its current status with manage_schema(resource='key', action='detail', entity_name='{entityLogical}', name='{selector}').");
+            }
+
+            return McpToolResults.Success(
+                $"Submitted reactivation for alternate key '{selector}' on '{entityLogical}', but index did not complete before timeout (status: {wait.IndexStatus} after {wait.Polls} poll(s)).",
                 new
                 {
                     action = "reactivate",
-                    status = "reactivated",
+                    status = "timed_out",
                     entityName = entityLogical,
-                    logicalName = selector
-                });
+                    entityKeyId = wait.MetadataId,
+                    metadataId = wait.MetadataId,
+                    logicalName = selector,
+                    indexStatus = wait.IndexStatus,
+                    timedOut = true,
+                    cancelled = false,
+                    polls = wait.Polls,
+                    asyncJobId = wait.AsyncJobId,
+                    indexingError = wait.IndexingError
+                },
+                hint: $"Do not re-create the key. Check its status later with manage_schema(resource='key', action='detail', entity_name='{entityLogical}', name='{selector}').");
+        }
+
+        private static List<BackupLocalizedLabel> ExtractLocalizedLabels(Label? label)
+        {
+            var result = new List<BackupLocalizedLabel>();
+            if (label == null)
+                return result;
+
+            var seen = new HashSet<int>();
+            if (label.LocalizedLabels != null)
+            {
+                foreach (var loc in label.LocalizedLabels)
+                {
+                    if (loc == null || loc.LanguageCode <= 0 || string.IsNullOrWhiteSpace(loc.Label))
+                        continue;
+                    if (seen.Add(loc.LanguageCode))
+                        result.Add(new BackupLocalizedLabel(loc.LanguageCode, loc.Label));
+                }
+            }
+
+            if (label.UserLocalizedLabel != null &&
+                label.UserLocalizedLabel.LanguageCode > 0 &&
+                !string.IsNullOrWhiteSpace(label.UserLocalizedLabel.Label) &&
+                seen.Add(label.UserLocalizedLabel.LanguageCode))
+            {
+                result.Add(new BackupLocalizedLabel(label.UserLocalizedLabel.LanguageCode, label.UserLocalizedLabel.Label));
+            }
+
+            return result;
+        }
+
+        private static List<BackupLocalizedLabel> ReadBackupLocalizedLabels(JsonElement data)
+        {
+            var result = new List<BackupLocalizedLabel>();
+            if (!McpUndoPipeline.TryGetPropertyIgnoreCase(data, "localizedLabels", out var labelsEl) ||
+                labelsEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            var seen = new HashSet<int>();
+            foreach (var item in labelsEl.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                    continue;
+                if (!McpUndoPipeline.TryGetPropertyIgnoreCase(item, "lcid", out var lcidEl) ||
+                    lcidEl.ValueKind != JsonValueKind.Number ||
+                    !lcidEl.TryGetInt32(out var lcid) ||
+                    lcid <= 0)
+                    continue;
+                var labelText = McpUndoPipeline.GetString(item, "label");
+                if (string.IsNullOrWhiteSpace(labelText))
+                    continue;
+                if (seen.Add(lcid))
+                    result.Add(new BackupLocalizedLabel(lcid, labelText));
+            }
+
+            return result;
         }
 
         private static object FormatKey(EntityKeyMetadata key) => new

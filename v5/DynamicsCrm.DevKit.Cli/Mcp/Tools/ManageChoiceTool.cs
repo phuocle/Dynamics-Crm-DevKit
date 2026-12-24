@@ -13,7 +13,10 @@ using System.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
 using DynamicsCrm.DevKit.Cli.Mcp;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -104,12 +107,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string solution_name = "",
             string option_colors = "",
             CancellationToken cancellationToken = default,
-            string backup_path = "")
+            string backup_path = "",
+            string option_descriptions = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
-                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.");
+                    return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'update_option_descriptions'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
 
@@ -118,16 +122,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "list" => HandleList(!string.IsNullOrWhiteSpace(filter) ? filter : display_name),
                     "detail" => HandleDetail(optionset_name),
                     "create" => HandleCreate(optionset_name, display_name, description, options, solution_name, option_colors),
-                    "update" => await HandleUpdateSafeAsync(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors, cancellationToken).ConfigureAwait(false),
+                    "update" => await HandleUpdateSafeAsync(optionset_name, display_name, description, add_options, update_options, remove_options, solution_name, option_colors, option_descriptions, cancellationToken).ConfigureAwait(false),
+                    "update_option_descriptions" => HandleUpdateOptionDescriptions(optionset_name, solution_name, option_descriptions, cancellationToken),
                     "delete" => await HandleDeleteAsync(optionset_name, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name),
-                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
+                    _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo', 'update_option_descriptions'.")
                 };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return ThrowExceptionFriendly(ex);
             }
+        }
+
+        private CallToolResult HandleUpdateOptionDescriptions(
+            string optionsetName,
+            string solutionName,
+            string optionDescriptions,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(optionsetName))
+                return Error("optionset_name is required for 'update_option_descriptions'.",
+                    "Use manage_schema(resource='choice', action='list') to see all available global option sets.");
+
+            if (string.IsNullOrWhiteSpace(optionDescriptions))
+                return Error("option_descriptions is required for 'update_option_descriptions'.",
+                    "Pass option_descriptions as a non-empty JSON array of { value: int, description: string, lcid?: int }.");
+
+            var (items, parseError) = ChoiceExtendedOperations.ParseOptionDescriptionUpdatesJson(optionDescriptions);
+            if (parseError != null || items == null || items.Count == 0)
+                return Error(parseError ?? "option_descriptions must be a non-empty JSON array.",
+                    "Pass option_descriptions as a non-empty JSON array of { value: int, description: string, lcid?: int }.");
+
+            return ChoiceExtendedOperations.ExecuteUpdateOptionDescriptions(
+                _orgService,
+                _options,
+                _context,
+                optionsetName,
+                solutionName,
+                items,
+                cancellationToken);
         }
 
         #region Action Handlers
@@ -183,7 +217,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> HandleUpdateSafeAsync(string optionsetName, string displayName, string description,
-            string addOptions, string updateOptions, string removeOptionValues, string solutionName, string optionColors, CancellationToken cancellationToken)
+            string addOptions, string updateOptions, string removeOptionValues, string solutionName, string optionColors,
+            string optionDescriptions, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(optionsetName))
                 return Error("optionset_name is required for 'update'.",
@@ -199,9 +234,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (string.IsNullOrWhiteSpace(displayName) && string.IsNullOrWhiteSpace(description) &&
                 string.IsNullOrWhiteSpace(addOptions) && string.IsNullOrWhiteSpace(updateOptions) &&
-                string.IsNullOrWhiteSpace(removeOptionValues) && string.IsNullOrWhiteSpace(optionColors))
+                string.IsNullOrWhiteSpace(removeOptionValues) && string.IsNullOrWhiteSpace(optionColors) &&
+                string.IsNullOrWhiteSpace(optionDescriptions))
                 return Error("No changes specified.",
-                    "Provide at least one of: display_name, description, add_options, update_options, remove_options, option_colors.");
+                    "Provide at least one of: display_name, description, add_options, update_options, remove_options, option_colors, option_descriptions.");
+
+            var (parsedOptionDescriptions, optionDescParseError) = ChoiceExtendedOperations.ParseOptionDescriptionUpdatesJson(optionDescriptions);
+            if (optionDescParseError != null)
+                return Error(optionDescParseError,
+                    "Pass option_descriptions as a JSON array of { value: int, description: string, lcid?: int }.");
 
             var resolved = DisplayNameFirstResolver.ResolveGlobalOptionSet(_orgService, optionsetName, "manage_schema(resource='choice')");
             if (!resolved.IsSuccess)
@@ -216,6 +257,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var hasDisplayName = !string.IsNullOrWhiteSpace(displayName);
             var hasDescription = !string.IsNullOrWhiteSpace(description);
             var hasColors = !string.IsNullOrWhiteSpace(optionColors);
+            var hasOptionDescriptions = parsedOptionDescriptions != null && parsedOptionDescriptions.Count > 0;
 
             var addStartValue = 0;
             if (!string.IsNullOrWhiteSpace(addOptions) && !string.IsNullOrWhiteSpace(solutionName))
@@ -232,25 +274,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var parsedAddRequest = !string.IsNullOrWhiteSpace(addOptions) && !string.IsNullOrWhiteSpace(solutionName)
                 ? ParseOptionsWithAutoValue(addOptions, addStartValue)
                 : ParseOptions(addOptions);
-            var parsedUpdateLabels = ParseLabelPairs(updateOptions);
+            var (parsedUpdateEntries, updateParseError) = ParseUpdateOptionEntries(updateOptions);
             var parsedRemoveLabels = ParseLabelList(removeOptionValues);
 
             if (!string.IsNullOrWhiteSpace(addOptions) && parsedAddRequest == null)
                 return Error("Invalid add_options format.",
                     "Use label-only 'NewLabel' (requires solution_name) e.g. 'Pending;Archived', or explicit 'value:label' pairs.");
-            if (!string.IsNullOrWhiteSpace(updateOptions) && parsedUpdateLabels == null)
-                return Error("Invalid update_options format.",
-                    "Expected 'OldLabel:NewLabel;...' (e.g., 'Draft:Open;Paid:Completed').");
+            if (!string.IsNullOrWhiteSpace(updateOptions) && (updateParseError != null || parsedUpdateEntries == null))
+                return Error(updateParseError ?? "Invalid update_options format.",
+                    "Expected 'OldLabel:NewLabel;...', 'value:NewLabel;...', or JSON array [{\"value\": 20, \"label\": \"B\", \"lcid\": 1033}].");
             if (!string.IsNullOrWhiteSpace(removeOptionValues) && parsedRemoveLabels == null)
                 return Error("Invalid remove_options format.",
                     "Expected comma-separated label names (e.g., 'Draft,Cancelled').");
 
             var hasAddRequest = parsedAddRequest != null && parsedAddRequest.Count > 0;
-            var hasUpdate = parsedUpdateLabels != null && parsedUpdateLabels.Count > 0;
+            var hasUpdate = parsedUpdateEntries != null && parsedUpdateEntries.Count > 0;
             var hasRemove = parsedRemoveLabels != null && parsedRemoveLabels.Count > 0;
-            if (!hasDisplayName && !hasDescription && !hasAddRequest && !hasUpdate && !hasRemove && !hasColors)
+            if (!hasDisplayName && !hasDescription && !hasAddRequest && !hasUpdate && !hasRemove && !hasColors && !hasOptionDescriptions)
                 return Error("No changes specified.",
-                    "Provide at least one of: display_name, description, add_options, update_options, remove_options, option_colors.");
+                    "Provide at least one of: display_name, description, add_options, update_options, remove_options, option_colors, option_descriptions.");
 
             var optionsToInsert = new List<(int value, string label)>();
             var optionsAlreadyExisted = new List<(int value, string label)>();
@@ -271,16 +313,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            var parsedUpdate = new List<(int value, string newLabel)>();
+            var rawBaseLcid = (hasDisplayName || hasDescription || hasAddRequest || hasUpdate || hasOptionDescriptions)
+                ? McpHelper.GetBaseLanguageCode(_orgService)
+                : 1033;
+            var baseLcid = rawBaseLcid > 0 ? rawBaseLcid : 1033;
+
+            var parsedUpdate = new List<(int value, string newLabel, int lcid, string displayFrom)>();
+            var seenUpdateKeys = new HashSet<(int value, int lcid)>();
             if (hasUpdate)
             {
-                foreach (var (oldLabel, newLabel) in parsedUpdateLabels)
+                foreach (var entry in parsedUpdateEntries)
                 {
-                    var match = FindOptionByLabel(existingMeta, oldLabel);
-                    if (match?.Value == null)
-                        return Error($"Option label '{oldLabel}' not found in '{name}'.",
-                            "Use action='detail' to see existing option labels.");
-                    parsedUpdate.Add((match.Value.Value, newLabel));
+                    var effectiveLcid = entry.Lcid ?? baseLcid;
+                    int resolvedValue;
+                    string displayFrom;
+
+                    if (entry.ExplicitValue.HasValue)
+                    {
+                        var byValue = existingMeta.Options?.FirstOrDefault(o => o.Value == entry.ExplicitValue.Value);
+                        if (byValue?.Value == null)
+                            return Error($"Option value '{entry.ExplicitValue.Value}' not found in '{name}'.",
+                                "Use action='detail' to see existing option labels and integer values.");
+                        resolvedValue = byValue.Value.Value;
+                        displayFrom = resolvedValue.ToString();
+                    }
+                    else if (int.TryParse(entry.Key, out var numericKey) &&
+                             existingMeta.Options?.Any(o => o.Value == numericKey) == true)
+                    {
+                        resolvedValue = numericKey;
+                        displayFrom = numericKey.ToString();
+                    }
+                    else
+                    {
+                        var matches = FindOptionsByLabel(existingMeta, entry.Key);
+                        if (matches.Count == 0)
+                            return Error($"Option label '{entry.Key}' not found in '{name}'.",
+                                "Use action='detail' to see existing option labels.");
+                        if (matches.Count > 1)
+                            return Error(
+                                $"Ambiguous option label '{entry.Key}' matches {matches.Count} options in '{name}' (values: {string.Join(", ", matches.Select(m => m.Value))}).",
+                                "Specify the integer option value instead (e.g., '20:NewLabel' or '[{\"value\":20,\"label\":\"NewLabel\"}]').");
+                        resolvedValue = matches[0].Value.Value;
+                        displayFrom = entry.Key;
+                    }
+
+                    if (!seenUpdateKeys.Add((resolvedValue, effectiveLcid)))
+                        return Error($"Duplicate update_options entry for option value '{resolvedValue}' and LCID '{effectiveLcid}'.",
+                            "Specify each (value, lcid) pair at most once.");
+
+                    parsedUpdate.Add((resolvedValue, entry.NewLabel, effectiveLcid, displayFrom));
                 }
             }
 
@@ -308,7 +389,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            var projected = BuildProjectedOptions(existingMeta, parsedRemove, parsedUpdate, optionsToInsert);
+            var projected = BuildProjectedOptions(
+                existingMeta,
+                parsedRemove,
+                parsedUpdate.Select(u => (u.value, u.newLabel)).ToList(),
+                optionsToInsert);
+
+            var resolvedOptionDescriptions = new List<(ChoiceExtendedOperations.OptionDescriptionUpdateItem Item, int Lcid)>();
+            if (hasOptionDescriptions)
+            {
+                var projectedValues = new HashSet<int>(projected.Select(p => p.value));
+                var seenDescKeys = new HashSet<(int Value, int Lcid)>();
+                foreach (var descItem in parsedOptionDescriptions)
+                {
+                    if (!projectedValues.Contains(descItem.Value))
+                    {
+                        var validList = string.Join(", ", projectedValues.OrderBy(v => v));
+                        return Error($"Option value '{descItem.Value}' not found in '{name}'.",
+                            $"Existing option values: {validList}.");
+                    }
+                    var effectiveLcid = descItem.Lcid ?? baseLcid;
+                    if (!seenDescKeys.Add((descItem.Value, effectiveLcid)))
+                        return Error($"Duplicate option_descriptions entry for option value '{descItem.Value}' and LCID '{effectiveLcid}'.",
+                            "Specify each (value, lcid) pair at most once.");
+                    resolvedOptionDescriptions.Add((descItem, effectiveLcid));
+                }
+            }
+
             Dictionary<string, string> colorMap;
             if (hasColors)
             {
@@ -325,7 +432,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 colorMap = new Dictionary<string, string>();
             }
 
-            if (_options.DryRun)
+            if (_options.DryRun || _context.MutationsBlocked)
             {
                 var parts = new List<string>();
                 if (hasDisplayName) parts.Add("displayName");
@@ -335,6 +442,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (hasUpdate) parts.Add($"update {parsedUpdate.Count} label(s)");
                 if (hasRemove) parts.Add($"remove {parsedRemove.Count} option(s)");
                 if (hasColors) parts.Add("colors");
+                if (hasOptionDescriptions) parts.Add($"update {resolvedOptionDescriptions.Count} option description(s)");
                 return DryRun($"Would UPDATE global option set '{name}': {string.Join(", ", parts)}.", new ManageChoiceResult
                 {
                     Action = "update",
@@ -405,9 +513,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var updateMeta = new OptionSetMetadata { Name = name, IsGlobal = true };
                 if (hasDisplayName)
-                    updateMeta.DisplayName = new Label(displayName.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
+                    updateMeta.DisplayName = new Label(displayName.Trim(), baseLcid);
                 if (hasDescription)
-                    updateMeta.Description = new Label(description.Trim(), McpHelper.GetBaseLanguageCode(_orgService));
+                    updateMeta.Description = new Label(description.Trim(), baseLcid);
                 DataverseMutationExecutor.Execute(_context, _orgService, new UpdateOptionSetRequest { OptionSet = updateMeta });
                 metadataMutated = true;
             }
@@ -426,7 +534,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var insertReq = InitializeRequest(new InsertOptionValueRequest());
                 insertReq.OptionSetName = name;
                 insertReq.Value = value;
-                insertReq.Label = new Label(label, McpHelper.GetBaseLanguageCode(_orgService));
+                insertReq.Label = new Label(label, baseLcid);
                 if (colorMap.TryGetValue(value.ToString(), out var insertColor))
                 {
                     SetRequestParameter(insertReq, "Color", insertColor);
@@ -437,13 +545,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 metadataMutated = true;
             }
 
-            foreach (var (_, newLabel) in parsedUpdateLabels ?? [])
+            foreach (var (value, newLabel, lcid, _) in parsedUpdate)
             {
-                var (value, _) = parsedUpdate.First(t => t.newLabel == newLabel);
                 var updateReq = InitializeRequest(new UpdateOptionValueRequest());
                 updateReq.OptionSetName = name;
                 updateReq.Value = value;
-                updateReq.Label = new Label(newLabel, McpHelper.GetBaseLanguageCode(_orgService));
+                updateReq.Label = new Label(newLabel, lcid);
                 updateReq.MergeLabels = true;
                 if (colorMap.TryGetValue(value.ToString(), out var updateColor) && !ColorEquals(GetOptionColor(existingMeta, value), updateColor))
                 {
@@ -452,6 +559,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     coloredSummary.Add($"{value}:{newLabel}:{updateColor}");
                 }
                 DataverseMutationExecutor.Execute(_context, _orgService, updateReq);
+                metadataMutated = true;
+            }
+
+            foreach (var (descItem, lcid) in resolvedOptionDescriptions)
+            {
+                var descReq = InitializeRequest(new UpdateOptionValueRequest());
+                descReq.OptionSetName = name;
+                descReq.Value = descItem.Value;
+                descReq.Description = new Label(descItem.Description, lcid);
+                descReq.MergeLabels = true;
+                DataverseMutationExecutor.Execute(_context, _orgService, descReq);
                 metadataMutated = true;
             }
 
@@ -478,13 +596,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 MetadataOperationWaitHelper.WaitAfterMutation();
                 var verifiedMeta = RetrieveOptionSetMetadata(name);
                 var verifyErrors = VerifyChoiceUpdate(verifiedMeta, displayName, description, parsedAddRequest,
-                    parsedUpdateLabels, parsedRemoveLabels, colorMap);
+                    parsedUpdate, parsedRemoveLabels, colorMap, resolvedOptionDescriptions);
                 if (verifyErrors.Count > 0)
                     return Error("Choice metadata update could not be verified after waiting. " + string.Join(" ", verifyErrors),
                         "Wait a few seconds, run action='detail' to inspect the current state, then retry the update.");
             }
 
-            var requiresPublish = metadataMutated && (hasDisplayName || hasDescription || optionsToInsert.Count > 0 || hasUpdate || hasColors);
+            var requiresPublish = metadataMutated && (hasDisplayName || hasDescription || optionsToInsert.Count > 0 || hasUpdate || hasColors || hasOptionDescriptions);
             var published = requiresPublish && PublishHelper.PublishOptionSet(_context, _orgService, name);
             if (metadataMutated)
                 EntityParserHelper.InvalidateAllAttributeMetadata(_orgService);
@@ -498,6 +616,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (hasUpdate) changeParts.Add($"{parsedUpdate.Count} renamed");
             if (hasRemove) changeParts.Add($"{parsedRemove.Count} removed");
             if (hasColors) changeParts.Add(coloredSummary.Count > 0 ? $"{coloredSummary.Count} colored" : "colors unchanged");
+            if (hasOptionDescriptions) changeParts.Add($"{resolvedOptionDescriptions.Count} option description(s) updated");
             if (published) changeParts.Add("published");
             var summary = changeParts.Count > 0
                 ? $"Updated global option set '{name}': {string.Join(", ", changeParts)}."
@@ -505,8 +624,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (published)
                 summary += $" Wait {MetadataOperationWaitHelper.DefaultWaitSeconds}s before readback.";
 
+            var renamedPairsForResult = parsedUpdate.Select(u => (u.displayFrom, u.newLabel)).ToList();
             var choiceUpdateResult = BuildChoiceUpdateResult(name, displayName, hasDisplayName,
-                optionsToInsert, optionsAlreadyExisted, parsedUpdateLabels, parsedRemoveLabels, coloredSummary,
+                optionsToInsert, optionsAlreadyExisted, renamedPairsForResult, parsedRemoveLabels, coloredSummary,
                 published, metadataVerified, metadataMutated ? "updated" : "unchanged", null, needsWait: published);
             if (!string.IsNullOrWhiteSpace(removeOptionsBackupPath))
             {
@@ -843,12 +963,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private CallToolResult BuildDetailResult(OptionSetMetadataBase meta)
         {
             var options = (meta as OptionSetMetadata)?.Options
-                .OrderBy(o => o.Value)
                 .Select(o => new ChoiceOptionItem
                 {
                     Value = o.Value ?? 0,
                     Label = o.Label?.UserLocalizedLabel?.Label ?? "",
-                    Color = string.IsNullOrWhiteSpace(o.Color) ? null : o.Color
+                    Color = string.IsNullOrWhiteSpace(o.Color) ? null : o.Color,
+                    Description = string.IsNullOrWhiteSpace(o.Description?.UserLocalizedLabel?.Label) ? null : o.Description.UserLocalizedLabel.Label,
+                    ExternalValue = string.IsNullOrWhiteSpace(o.ExternalValue) ? null : o.ExternalValue
                 }).ToList();
             var display = meta.DisplayName?.UserLocalizedLabel?.Label;
             var optionInfo = meta is BooleanOptionSetMetadata
@@ -1084,6 +1205,101 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 o.Label?.UserLocalizedLabel?.Label?.Equals(label, StringComparison.OrdinalIgnoreCase) == true);
         }
 
+        private static List<OptionMetadata> FindOptionsByLabel(OptionSetMetadata meta, string label)
+        {
+            if (meta?.Options == null || string.IsNullOrWhiteSpace(label))
+                return [];
+
+            return meta.Options
+                .Where(o => o?.Value.HasValue == true &&
+                            o.Label?.UserLocalizedLabel?.Label?.Equals(label, StringComparison.OrdinalIgnoreCase) == true)
+                .ToList();
+        }
+
+        internal sealed record UpdateOptionEntry(int? ExplicitValue, string Key, string NewLabel, int? Lcid);
+
+        internal static (List<UpdateOptionEntry> Entries, string Error) ParseUpdateOptionEntries(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return ([], null);
+
+            var trimmed = input.Trim();
+            if (trimmed.StartsWith("[", StringComparison.Ordinal))
+            {
+                JsonNode parsed;
+                try
+                {
+                    parsed = JsonNode.Parse(trimmed);
+                }
+                catch (JsonException)
+                {
+                    return (null, "Invalid update_options format.");
+                }
+
+                if (parsed is not JsonArray arr || arr.Count == 0)
+                    return (null, "Invalid update_options format.");
+
+                var list = new List<UpdateOptionEntry>(arr.Count);
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    if (arr[i] is not JsonObject obj)
+                        return (null, $"Invalid update_options format: entry [{i}] must be a JSON object.");
+
+                    JsonNode valNode = null;
+                    JsonNode labelNode = null;
+                    JsonNode lcidNode = null;
+                    foreach (var kvp in obj)
+                    {
+                        if (string.Equals(kvp.Key, "value", StringComparison.OrdinalIgnoreCase))
+                            valNode = kvp.Value;
+                        else if (string.Equals(kvp.Key, "label", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(kvp.Key, "new_label", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(kvp.Key, "newLabel", StringComparison.OrdinalIgnoreCase))
+                            labelNode = kvp.Value;
+                        else if (string.Equals(kvp.Key, "lcid", StringComparison.OrdinalIgnoreCase))
+                            lcidNode = kvp.Value;
+                    }
+
+                    if (!TryParseIntJsonNode(valNode, out var intVal))
+                        return (null, $"Invalid update_options format: entry [{i}].value must be an integer.");
+
+                    if (labelNode is not JsonValue lv || !lv.TryGetValue<string>(out var newLabel) || string.IsNullOrWhiteSpace(newLabel))
+                        return (null, $"Invalid update_options format: entry [{i}].label must be a non-empty string.");
+
+                    int? lcid = null;
+                    if (lcidNode != null)
+                    {
+                        if (!TryParseIntJsonNode(lcidNode, out var parsedLcid) || parsedLcid <= 0)
+                            return (null, $"Invalid update_options format: entry [{i}].lcid must be a positive integer.");
+                        lcid = parsedLcid;
+                    }
+
+                    list.Add(new UpdateOptionEntry(intVal, intVal.ToString(), newLabel.Trim(), lcid));
+                }
+
+                return (list, null);
+            }
+
+            var pairs = ParseLabelPairs(trimmed);
+            if (pairs == null)
+                return (null, "Invalid update_options format.");
+
+            return (pairs.Select(p => new UpdateOptionEntry(null, p.oldLabel, p.newLabel, null)).ToList(), null);
+        }
+
+        private static bool TryParseIntJsonNode(JsonNode node, out int value)
+        {
+            value = 0;
+            if (node is not JsonValue jv) return false;
+            if (jv.TryGetValue<int>(out value)) return true;
+            if (jv.TryGetValue<long>(out var lVal) && lVal is >= int.MinValue and <= int.MaxValue)
+            {
+                value = (int)lVal;
+                return true;
+            }
+            return false;
+        }
+
         private static List<(int value, string label)> BuildProjectedOptions(
             OptionSetMetadata existingMeta,
             List<int> removedValues,
@@ -1138,9 +1354,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string displayName,
             string description,
             List<(int value, string label)> requestedAdds,
-            List<(string oldLabel, string newLabel)> requestedRenames,
+            List<(int value, string newLabel, int lcid, string displayFrom)> requestedRenames,
             List<string> requestedRemoves,
-            Dictionary<string, string> colorsByValue)
+            Dictionary<string, string> colorsByValue,
+            List<(ChoiceExtendedOperations.OptionDescriptionUpdateItem Item, int Lcid)> requestedOptionDescriptions)
         {
             var errors = new List<string>();
             if (meta == null)
@@ -1168,10 +1385,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (requestedRenames != null)
             {
-                foreach (var (_, newLabel) in requestedRenames)
+                foreach (var (value, newLabel, lcid, _) in requestedRenames)
                 {
-                    if (FindOptionByLabel(meta, newLabel) == null)
-                        errors.Add($"Renamed option '{newLabel}' was not found after update.");
+                    var opt = meta.Options?.FirstOrDefault(o => o.Value == value);
+                    var actual = ChoiceExtendedOperations.GetLabelForLcid(opt?.Label, lcid)
+                                 ?? opt?.Label?.UserLocalizedLabel?.Label;
+                    if (!string.Equals(actual, newLabel, StringComparison.OrdinalIgnoreCase))
+                        errors.Add($"Renamed option '{newLabel}' (value {value}) was not found after update.");
                 }
             }
 
@@ -1193,6 +1413,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var actual = GetOptionColor(meta, value);
                     if (!ColorEquals(actual, kv.Value))
                         errors.Add($"Color for option value '{value}' was not updated to '{kv.Value}'.");
+                }
+            }
+
+            if (requestedOptionDescriptions != null)
+            {
+                foreach (var (item, lcid) in requestedOptionDescriptions)
+                {
+                    var opt = meta.Options?.FirstOrDefault(o => o.Value == item.Value);
+                    var actualDesc = ChoiceExtendedOperations.GetLabelForLcid(opt?.Description, lcid);
+                    if (!string.Equals(actualDesc, item.Description, StringComparison.Ordinal))
+                        errors.Add($"Description for option value '{item.Value}' (LCID {lcid}) was not updated.");
                 }
             }
 

@@ -10,6 +10,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema;
@@ -24,6 +25,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public class ManageTableTool : McpToolBase
     {
         private const int TableComponentType = 1;
+        private static readonly Regex HexColorRegex = new("^#[0-9A-Fa-f]{6}$", RegexOptions.Compiled);
         private readonly IOrganizationService _orgService;
         private readonly McpDryRunOptions _options;
         private readonly McpExecutionContext _context;
@@ -49,6 +51,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal bool? HasEmailAddresses { get; init; }
         internal bool? IsArchivalEnabled { get; init; }
         internal JsonNode ManagedPropertiesNode { get; init; }
+        public int? ActivityTypeMask { get; set; }
+
+        private string _entityColor;
+        private bool _hasEntityColor;
+        public string EntityColor
+        {
+            get => _entityColor;
+            set
+            {
+                _entityColor = value;
+                if (value != null)
+                    _hasEntityColor = true;
+            }
+        }
+        public bool HasEntityColor
+        {
+            get => _hasEntityColor;
+            set => _hasEntityColor = value;
+        }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -382,6 +403,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"Invalid table_type '{table_type}'.", "Valid values: 'Standard', 'Elastic', 'Activity', or 'Virtual'.");
             var tableKind = isActivity ? "Activity" : isElastic ? "Elastic" : isVirtual ? "Virtual" : "Standard";
 
+            int? effectiveActivityTypeMask = null;
+            if (ActivityTypeMask.HasValue && !isActivity)
+                return Error(
+                    $"activity_type_mask is only supported when creating a custom Activity table (table_type='Activity'), not '{tableKind}'.",
+                    "Set payload.table_type='Activity' or omit activity_type_mask.");
+            if (isActivity)
+            {
+                effectiveActivityTypeMask = ActivityTypeMask ?? 1;
+                if (effectiveActivityTypeMask is not (0 or 1))
+                    return Error(
+                        $"Invalid activity_type_mask '{effectiveActivityTypeMask}'. Valid values for custom Activity tables are 0 (hide from activity menus) or 1 (show in activity menus, default).",
+                        "Pass activity_type_mask=1 (default, show in activity menus) or activity_type_mask=0 (hide from activity menus).");
+            }
+
+            if (!TryValidateEntityColor(out var validatedEntityColor, out var colorError))
+                return colorError;
+
             var dataProviderIdRaw = DataProviderId?.Trim() ?? "";
             var dataSourceIdRaw = DataSourceId?.Trim() ?? "";
             var externalName = ExternalName?.Trim() ?? "";
@@ -569,6 +607,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         LogicalName = entityName,
                         OwnershipType = ownershipTypeValue.ToString(),
                         TableType = tableKind == "Standard" ? null : tableKind,
+                        ActivityTypeMask = effectiveActivityTypeMask,
+                        EntityColor = validatedEntityColor,
                         DataProviderId = parsedDataProviderId?.ToString(),
                         DataSourceId = parsedDataSourceId?.ToString(),
                         ExternalName = externalName.Length > 0 ? externalName : null,
@@ -596,6 +636,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entityMetadata.DisplayCollectionName = new Label(display_collection_name, McpHelper.GetBaseLanguageCode(_orgService));
             entityMetadata.OwnershipType = ownershipTypeValue;
             entityMetadata.IsActivity = isActivity;
+            if (validatedEntityColor != null)
+                entityMetadata.EntityColor = validatedEntityColor;
             if (!string.IsNullOrWhiteSpace(description))
                 entityMetadata.Description = new Label(description, McpHelper.GetBaseLanguageCode(_orgService));
 
@@ -631,6 +673,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     entityMetadata.IsAvailableOffline = true;
                     entityMetadata.IsMailMergeEnabled = new BooleanManagedProperty(false);
+                    entityMetadata.ActivityTypeMask = effectiveActivityTypeMask;
                 }
 
                 if (isElastic)
@@ -773,6 +816,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (createdMetadata != null)
                     EntityParserHelper.SeedTargetEntities(_orgService, [createdMetadata]);
 
+                var createWarnings = new List<string>();
+                if (isActivity && createdMetadata != null && createdMetadata.ActivityTypeMask.HasValue &&
+                    createdMetadata.ActivityTypeMask.Value != effectiveActivityTypeMask)
+                {
+                    createWarnings.Add(
+                        $"Dataverse returned ActivityTypeMask={createdMetadata.ActivityTypeMask.Value} instead of requested {effectiveActivityTypeMask} on table '{entityName}'.");
+                }
+                if (validatedEntityColor != null && createdMetadata != null &&
+                    !string.Equals(createdMetadata.EntityColor, validatedEntityColor, StringComparison.OrdinalIgnoreCase))
+                {
+                    createWarnings.Add(
+                        $"Dataverse did not persist EntityColor='{validatedEntityColor}' on table '{entityName}' " +
+                        $"(readback={createdMetadata.EntityColor ?? "null"}). EntityColor persistence and Unified Interface rendering depend on Dataverse server behavior.");
+                }
+
                 var structured = new ManageTableResult
                 {
                     DisplayName = display_name,
@@ -781,6 +839,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     LogicalName = entityName,
                     OwnershipType = ownershipTypeValue.ToString(),
                     TableType = tableKind == "Standard" ? null : tableKind,
+                    ActivityTypeMask = isActivity ? (createdMetadata?.ActivityTypeMask ?? effectiveActivityTypeMask) : null,
+                    EntityColor = validatedEntityColor != null ? (createdMetadata != null ? createdMetadata.EntityColor : validatedEntityColor) : null,
                     DataProviderId = parsedDataProviderId?.ToString(),
                     DataSourceId = parsedDataSourceId?.ToString(),
                     ExternalName = externalName.Length > 0 ? externalName : null,
@@ -806,6 +866,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     CanEnableSyncToExternalSearchIndexCanBeChanged = createdMetadata?.CanEnableSyncToExternalSearchIndex?.CanBeChanged,
                     Description = string.IsNullOrWhiteSpace(description) ? null : description,
                     Changes = optionChanges.Count > 0 ? optionChanges : null,
+                    Warnings = createWarnings.Count > 0 ? createWarnings : null,
                     Status = "created"
                 };
 
@@ -848,6 +909,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     "Changing is_audit_enabled on an existing table is no longer supported via manage_schema(resource='table'). Use manage_admin(resource='audit', action='set_table') instead.",
                     "Call manage_admin(resource='audit', action='set_table', target='" + entityName + "', payload={\"is_audit_enabled\": " + (isAuditEnabled.Value ? "true" : "false") + "}).");
+
+            if (ActivityTypeMask.HasValue)
+                return Error(
+                    "ActivityTypeMask can only be set at create time for custom Activity tables; update is rejected even though the SDK exposes a setter.",
+                    "Omit activity_type_mask when updating an existing table.");
+
+            if (!TryValidateEntityColor(out var normalizedEntityColor, out var colorError))
+                return colorError;
 
             var isActivity = existingMetadata.IsActivity == true;
             var isVirtual = GetTablesTool.IsVirtualTable(existingMetadata);
@@ -1055,6 +1124,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            var entityColorChanged = false;
+            if (normalizedEntityColor != null && !string.Equals(existingMetadata.EntityColor, normalizedEntityColor, StringComparison.OrdinalIgnoreCase))
+            {
+                var oldVal = existingMetadata.EntityColor;
+                updatedMetadata.EntityColor = normalizedEntityColor;
+                entityColorChanged = true;
+                changes.Add($"EntityColor: \"{oldVal ?? "null"}\" -> \"{normalizedEntityColor}\"");
+                structuredChanges["entityColor"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = normalizedEntityColor };
+            }
+
             var currentIconVectorName = existingMetadata.IconVectorName ?? "";
             var iconChanged = iconVectorName.Length > 0 && currentIconVectorName != iconVectorName;
             if (iconChanged)
@@ -1184,6 +1263,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         OwnershipType = existingMetadata.OwnershipType?.ToString() ?? "",
                         MetadataId = existingMetadata.MetadataId?.ToString() ?? "",
                         EntitySetName = existingMetadata.EntitySetName,
+                        ActivityTypeMask = isActivity ? existingMetadata.ActivityTypeMask : null,
+                        EntityColor = HasEntityColor ? existingMetadata.EntityColor : null,
                         Warnings = warnings.Count > 0 ? warnings : null,
                         Status = "not_executed",
                         Published = false
@@ -1218,6 +1299,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         OwnershipType = existingMetadata.OwnershipType?.ToString() ?? "",
                         MetadataId = existingMetadata.MetadataId?.ToString() ?? "",
                         EntitySetName = existingMetadata.EntitySetName,
+                        ActivityTypeMask = isActivity ? existingMetadata.ActivityTypeMask : null,
+                        EntityColor = entityColorChanged ? normalizedEntityColor : (HasEntityColor ? existingMetadata.EntityColor : null),
                         Changes = structuredChanges.Count > 0 ? structuredChanges : null,
                         Warnings = warnings.Count > 0 ? warnings : null,
                         SolutionName = solutionUniqueName,
@@ -1286,7 +1369,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 warnings.Add("Publish withheld or failed. Inspect draft capabilities before explicitly publishing this table.");
 
             var needsReadback = legacyIconChanged || autoRouteChanged || teamsChanged ||
-                externalChannelsChanged || archivalChanged || retentionChanged || managedPropsChanged;
+                externalChannelsChanged || archivalChanged || retentionChanged || managedPropsChanged || entityColorChanged;
             EntityMetadata readbackMetadata = null;
             if (needsReadback)
             {
@@ -1307,6 +1390,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (readbackMetadata != null)
             {
+                if (entityColorChanged && normalizedEntityColor != null &&
+                    !string.Equals(readbackMetadata.EntityColor, normalizedEntityColor, StringComparison.OrdinalIgnoreCase))
+                {
+                    warnings.Add(
+                        $"Dataverse did not persist EntityColor='{normalizedEntityColor}' on table '{entityName}' " +
+                        $"(readback={readbackMetadata.EntityColor ?? "null"}). EntityColor persistence and Unified Interface rendering depend on Dataverse server behavior.");
+                }
+
                 if (teamsChanged && IsMsTeamsIntegrationEnabled is bool expectedTeams &&
                     readbackMetadata.IsMSTeamsIntegrationEnabled != expectedTeams)
                 {
@@ -1408,6 +1499,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 OwnershipType = existingMetadata.OwnershipType?.ToString() ?? "",
                 MetadataId = existingMetadata.MetadataId?.ToString() ?? "",
                 EntitySetName = existingMetadata.EntitySetName,
+                ActivityTypeMask = isActivity ? (readbackMetadata ?? existingMetadata).ActivityTypeMask : null,
+                EntityColor = entityColorChanged
+                    ? (readbackMetadata != null ? readbackMetadata.EntityColor : normalizedEntityColor)
+                    : (HasEntityColor ? existingMetadata.EntityColor : null),
                 SolutionName = association?.SolutionUniqueName,
                 IsAddToSolution = association?.IsAddToSolution,
                 AddToSolutionMethod = association?.AddToSolutionMethod,
@@ -1445,6 +1540,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
 
             return Success(summary, structured);
+        }
+
+        private bool TryValidateEntityColor(out string normalizedColor, out CallToolResult errorResult)
+        {
+            normalizedColor = null;
+            errorResult = null;
+            if (!HasEntityColor)
+                return true;
+
+            var raw = EntityColor?.Trim();
+            if (string.IsNullOrEmpty(raw) || !HexColorRegex.IsMatch(raw))
+            {
+                var displayVal = EntityColor == null ? "null" : $"'{EntityColor}'";
+                errorResult = Error(
+                    $"Invalid entity_color {displayVal}. Must be a 6-digit hex color in '#RRGGBB' format (e.g. '#005A9C').",
+                    "Pass a 6-digit hex color starting with '#' (e.g. '#005A9C'), preserving leading zeros, or omit entity_color to keep the current value.");
+                return false;
+            }
+
+            normalizedColor = raw;
+            return true;
         }
 
         private static string FormatNullableBool(bool? value) =>

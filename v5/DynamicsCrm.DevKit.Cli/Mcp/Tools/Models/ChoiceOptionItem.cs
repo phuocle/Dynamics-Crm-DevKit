@@ -19,6 +19,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Description { get; set; }
 
+        [JsonPropertyName("externalValue")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExternalValue { get; set; }
+
         [JsonPropertyName("allowedTransitions")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<int> AllowedTransitions { get; set; }

@@ -31,6 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "is_reading_pane_enabled", "is_valid_for_advanced_find", "is_knowledge_management_enabled",
             "auto_route_to_owner_queue", "is_ms_teams_integration_enabled", "is_enabled_for_external_channels",
             "has_email_addresses", "is_archival_enabled", "managed_properties",
+            "activity_type_mask", "entity_color",
             "data_provider_id", "data_source_id", "external_name", "external_collection_name",
             "primary_id_external_name", "primary_attribute_external_name", "publish"
         ];
@@ -64,7 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] ChoiceKeys =
         [
             "display_name", "filter", "description", "options",
-            "add_options", "update_options", "remove_options", "option_colors", "backup_path", "publish"
+            "add_options", "update_options", "remove_options", "option_colors", "option_descriptions", "backup_path", "publish"
         ];
 
         private static readonly string[] ChoiceDeleteKeys = ["publish"];
@@ -78,7 +79,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static readonly string[] KeyPayloadKeys =
         [
-            "display_name", "schema_name", "key_attributes", "backup_path"
+            "display_name", "schema_name", "key_attributes", "backup_path",
+            "lcid", "wait_for_index", "timeout_seconds", "poll_interval_ms"
         ];
 
         [McpServerTool(
@@ -90,14 +92,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
+            "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, attribute_map, alternate keys and global choices.\n" +
             "- table: upsert (default) | create | update | delete (two-factor MCP Elicitation) | enable_capabilities (one-way) | virtual_events\n" +
-            "- column: upsert (default) | create | update | delete | undo\n" +
+            "- column: upsert (default) | create | update | delete | undo | reorder | update_external_values | update_state_labels\n" +
             "- relationship: create_1n | create_nn | update | delete | undo | add_target | remove_target\n" +
-            "- key: list (default) | detail | create | delete | undo | reactivate\n" +
-            "- choice: list | detail | create | update | delete | undo\n" +
+            "- attribute_map: list (default) | detail | create | delete (entitymap/attributemap column mappings)\n" +
+            "- key: list (default) | detail | create | delete | undo | reactivate (optional lcid and wait_for_index)\n" +
+            "- choice: list | detail | create | update | delete | undo | reorder | update_external_values | update_option_descriptions\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, key, choice\n" +
+            "- docs://schema_tools_guide | sections: table, table_options, table_virtual_events, table_delete; column, column_formula; column_status; column_autonumber; relationship, attribute_map, key, choice\n" +
             "Inspect: inspect_metadata(resource='tables'). Publish: manage_admin(resource='publish').")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -111,11 +114,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(resource))
-                return Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'.");
+                return Error("resource is required.", "Valid values: 'table', 'column', 'relationship', 'attribute_map', 'key', 'choice'.");
 
             var normalizedResource = resource.Trim().ToLowerInvariant();
-            if (normalizedResource is not ("table" or "column" or "relationship" or "key" or "choice"))
-                return Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'key', 'choice'.");
+            if (normalizedResource is not ("table" or "column" or "relationship" or "attribute_map" or "key" or "choice"))
+                return Error($"Invalid resource '{resource.Trim()}'.", "Valid values: 'table', 'column', 'relationship', 'attribute_map', 'key', 'choice'.");
 
             var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
             var p = McpPayload.From(payload);
@@ -127,11 +130,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "table" => TableKeys,
                 "column" when normalizedAction == "delete" => ColumnDeleteKeys,
                 "column" when normalizedAction == "undo" => ColumnUndoKeys,
+                "column" when normalizedAction == "update_state_labels" => ChoiceExtendedOperations.UpdateStateLabelsAllowedKeys,
+                "column" when normalizedAction == "update_external_values" => ChoiceExtendedOperations.UpdateExternalValuesAllowedKeys,
+                "column" when normalizedAction == "reorder" => ChoiceExtendedOperations.ReorderAllowedKeys,
                 "column" => ColumnKeys,
                 "relationship" => RelationshipKeys,
+                "attribute_map" => AttributeMapOperations.AllowedKeys,
                 "key" => KeyPayloadKeys,
                 "choice" when normalizedAction == "delete" => ChoiceDeleteKeys,
                 "choice" when normalizedAction == "undo" => ChoiceUndoKeys,
+                "choice" when normalizedAction == "update_external_values" => ChoiceExtendedOperations.UpdateExternalValuesAllowedKeys,
+                "choice" when normalizedAction == "reorder" => ChoiceExtendedOperations.ReorderAllowedKeys,
+                "choice" when normalizedAction == "update_option_descriptions" => ChoiceExtendedOperations.UpdateOptionDescriptionsAllowedKeys,
                 _ => ChoiceKeys
             };
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide", TopLevelKeys);
@@ -212,6 +222,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }, cancellationToken).ConfigureAwait(false);
             }
 
+            if (normalizedResource == "attribute_map")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    AttributeMapOperations.RunAsync(conn, normalizedAction, entity_name, name, solution_name, p,
+                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "column" && normalizedAction == "update_state_labels")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    ChoiceExtendedOperations.RunUpdateStateLabels(conn, entity_name, name, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource is "choice" or "column" && normalizedAction == "update_external_values")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    ChoiceExtendedOperations.RunUpdateExternalValues(conn, normalizedResource, entity_name, name, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource is "choice" or "column" && normalizedAction == "reorder")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    ChoiceExtendedOperations.RunReorder(conn, normalizedResource, entity_name, name, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
+            if (normalizedResource == "choice" && normalizedAction == "update_option_descriptions")
+            {
+                return await McpToolInvocation.InvokeAsync(connections, env, conn => Task.FromResult(
+                    ChoiceExtendedOperations.RunUpdateOptionDescriptions(conn, name, solution_name, p, cancellationToken)), cancellationToken).ConfigureAwait(false);
+            }
+
             if (normalizedResource == "key")
             {
                 return await McpToolInvocation.InvokeAsync(connections, env, conn =>
@@ -271,7 +312,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 IsEnabledForExternalChannels = p.GetNullableBool("is_enabled_for_external_channels"),
                                 HasEmailAddresses = p.GetNullableBool("has_email_addresses"),
                                 IsArchivalEnabled = p.GetNullableBool("is_archival_enabled"),
-                                ManagedPropertiesNode = managedPropertiesNode
+                                ManagedPropertiesNode = managedPropertiesNode,
+                                ActivityTypeMask = p.HasKey("activity_type_mask") ? p.GetInt("activity_type_mask", -1) : null,
+                                HasEntityColor = p.HasKey("entity_color"),
+                                EntityColor = p.GetNullableString("entity_color")
                             }.ManageTableAsync(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
@@ -441,7 +485,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 solution_name ?? "",
                                 p.GetJsonString("option_colors"),
                                 cancellationToken,
-                                backup_path: p.GetString("backup_path")).ConfigureAwait(false);
+                                backup_path: p.GetString("backup_path"),
+                                option_descriptions: p.GetJsonString("option_descriptions")).ConfigureAwait(false);
                         }
                     }
                 }
