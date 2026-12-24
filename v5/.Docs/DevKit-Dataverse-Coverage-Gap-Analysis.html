@@ -232,6 +232,10 @@
     tr.ai-row.task-done > td { background: #e8f7ef !important; box-shadow: inset 5px 0 #12805c }
     tr.ai-row.task-done .brief { background: #f2fbf6; border-color: #7bc7a4 }
     .done-badge { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 5px; font-size: .8rem; font-weight: 700; color: #0b5d3f; background: #c5eed9; border: 1px solid #7bc7a4 }
+    tr.task-ignored, tr.task-ignored:hover { background: #fff8dc !important; box-shadow: inset 5px 0 #c98a00 }
+    tr.ai-row.task-ignored > td { background: #fff8dc !important; box-shadow: inset 5px 0 #c98a00 }
+    tr.ai-row.task-ignored .brief { background: #fffdf2; border-color: #e6c35c }
+    .ignored-badge { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 5px; font-size: .8rem; font-weight: 700; color: #7a4f00; background: #ffebb0; border: 1px solid #e0b43c }
     button[data-filter="done"] { color: #0b5d3f; border-color: #7bc7a4; background: #eefaf4 }
     button[data-filter="done"]:hover { background: #d9f3e5 }
     button[data-filter="done"][aria-pressed=true] { color: #fff; background: #12805c; border-color: #12805c }
@@ -263,7 +267,7 @@
         <p>Đối chiếu lịch sử chạy cloud flow với FlowRun và kiểm tra <a href="#field">quyền đọc dữ liệu chưa che</a> sau khi khôi phục profile.</p>
       </div>
     </div>
-    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.</div>
+    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.<br><strong>Tiến độ chốt phạm vi:</strong> 65 / 75 Đã xử lý (tô xanh — 100% P1, 100% P2 và 3 P3 lõi CDS) · 10 / 75 Bỏ qua có chủ đích (tô vàng — module first-party / ngoài Dataverse / giới hạn API).</div>
     <div class="api-summary" id="api-review">
       <div class="api-line"><strong>Đối chiếu API · 132 tiêu chí trong 61 prompt</strong><span data-api="A">41 có API</span><span data-api="C">44 có điều kiện</span><span data-api="P">42 một phần</span><span data-api="B">5 chặn ghi</span></div>
       <p>Đã so với 224 trang Microsoft Learn và hai DLL Microsoft.Xrm.Sdk, Microsoft.Crm.Sdk.Proxy trong Microsoft.PowerPlatform.Dataverse.Client 1.2.27 (net10.0). Các nhãn trên mô tả hợp đồng API theo tài liệu và SDK. Các thao tác quản trị ngoài SDK ghi rõ kênh riêng.</p>
@@ -2841,12 +2845,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="pages" data-status="ro" data-via="mcp cli" data-doc="true" data-vsix="">
+        <tr id="pages" class="task-ignored" data-status="ro" data-via="mcp cli" data-doc="true" data-vsix="">
           <th scope="row">Nội dung Canvas app và Custom Page<span class="tag ro">Chỉ đọc</span></th>
           <td data-label="MCP"><code>pages</code> liệt kê canvas_app, custom_page, generative_page. Kết quả <code>all</code> có thể chứa <code>component_library</code>, không có bộ lọc riêng cho loại đó.</td>
           <td data-label="CLI">Khi chạy <code>devkit tool doc</code>, <code>ReportsAndDashboards.md</code> phân loại canvas app (0), component library (1) và custom page (2).</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Gắn trang có sẵn vào app được tính ở mục App. Chưa có thao tác tải <code>.msapp</code>, biên tập, publish hay chia sẻ nội dung. CRUD chung bị chặn cho <code>canvasapp</code>. Cần tách <code>detail</code> và CRUD cho cả Component Library khỏi việc chỉ liệt kê.
+          <td data-label="Phạm vi">Gắn trang có sẵn vào app được tính ở mục App. Chưa có thao tác tải <code>.msapp</code>, biên tập, publish hay chia sẻ nội dung. CRUD chung bị chặn cho <code>canvasapp</code>. Cần tách <code>detail</code> và CRUD cho cả Component Library khỏi việc chỉ liệt kê. <strong>Bỏ qua — Canvas App / .msapp phần lớn nằm ngoài Dataverse.</strong>
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -2859,11 +2863,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-326">326</a> · <a href="#old-563">563</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="pages" data-mode="V" data-test-filter="FullyQualifiedName~GetPagesToolCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="pages" data-mode="V" data-test-filter="FullyQualifiedName~GetPagesToolCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests|FullyQualifiedName~TaskDocumentSolutionDocsTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-PAGES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PAGES-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PAGES-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / pages + manage_assets / canvas_app</dd>
@@ -3100,11 +3104,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="functions" data-status="part" data-via="mcp" data-vsix="">
+        <tr id="functions" class="task-ignored" data-status="part" data-via="mcp" data-vsix="">
           <th scope="row">Dataverse Function<span class="tag part">Một phần</span></th>
           <td data-label="MCP"><code>function</code> có list, detail, validate và invoke với boolean, datetime, decimal, float, integer, string. Invoke có thể làm thay đổi dữ liệu.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chặn create, update, delete. Validate kiểm tra cấu trúc và metadata, không biên dịch công thức. Chưa thấy thao tác riêng cho automated low-code plug-in. <code>invoke</code> từ chối kiểu không vô hướng như Entity, EntityReference, Money và Picklist.
+          <td data-label="Phạm vi">Chặn create, update, delete. Validate kiểm tra cấu trúc và metadata, không biên dịch công thức. Chưa thấy thao tác riêng cho automated low-code plug-in. <code>invoke</code> từ chối kiểu không vô hướng như Entity, EntityReference, Money và Picklist. <strong>Bỏ qua — Low-Code Plug-ins authoring bị giới hạn API.</strong>
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3115,11 +3119,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-369">369</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="functions" data-mode="V" data-test-filter="FullyQualifiedName~FormulaAndRuleGoldenDslProofTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="functions" data-mode="V" data-test-filter="FullyQualifiedName~FormulaAndRuleGoldenDslProofTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-FUNCTIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FUNCTIONS-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FUNCTIONS-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / function</dd>
@@ -3396,11 +3400,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="sla" data-status="ro" data-via="mcp" data-vsix="">
+        <tr id="sla" class="task-ignored" data-status="ro" data-via="mcp" data-vsix="">
           <th scope="row">SLA và SLA KPI<span class="tag ro">Chỉ đọc</span></th>
           <td data-label="MCP"><code>slas</code> đọc SLA và <code>slaitem</code>. Cờ <code>is_sla_enabled</code> thuộc bảng.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có CRUD, kích hoạt, chọn SLA mặc định hoặc quản lý KPI. Phạm vi nghiệp vụ phụ thuộc ứng dụng <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/dynamics365/customer-service/use/overview-service-level-agreements">Dynamics 365 Customer Service</a>. Kiểm tra cả deactivate và liên kết <code>msdyn_slakpi</code> với <code>slaitem</code>.
+          <td data-label="Phạm vi">Chưa có CRUD, kích hoạt, chọn SLA mặc định hoặc quản lý KPI. Phạm vi nghiệp vụ phụ thuộc ứng dụng <a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/dynamics365/customer-service/use/overview-service-level-agreements">Dynamics 365 Customer Service</a>. Kiểm tra cả deactivate và liên kết <code>msdyn_slakpi</code> với <code>slaitem</code>. <strong>Bỏ qua — đặc thù Customer Service / SLA (không thuộc lõi CDS chung).</strong>
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3411,11 +3415,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-534">534</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="sla" data-mode="V" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="sla" data-mode="V" data-test-filter="FullyQualifiedName~TableCapabilitiesTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-SLA-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SLA-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SLA-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / sla</dd>
@@ -4219,12 +4223,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="index" data-status="part" data-via="mcp" data-vsix="">
+        <tr id="index" class="task-ignored" data-status="part" data-via="mcp" data-vsix="">
           <th scope="row">Chỉ mục tìm kiếm và Quick Find<span class="tag part">Một phần</span></th>
           <td data-label="MCP"><code>search_index</code> có status, set_org, set_table, set_find_columns. <code>view</code> có thể sửa FetchXML và layout của Quick Find đã có.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Phân biệt cột dùng tìm kiếm với cột hiển thị và điều kiện lọc. Chưa thấy action riêng ép lập lại chỉ mục. Có thể dùng view để chỉnh LayoutXML và FetchXML của Quick Find đã có. <code>set_find_columns</code> chỉ xử lý nhóm cột tìm kiếm.
+          <td data-label="Phạm vi">Phân biệt cột dùng tìm kiếm với cột hiển thị và điều kiện lọc. Chưa thấy action riêng ép lập lại chỉ mục. Có thể dùng view để chỉnh LayoutXML và FetchXML của Quick Find đã có. <code>set_find_columns</code> chỉ xử lý nhóm cột tìm kiếm. <strong>Bỏ qua — reindex tìm kiếm thiếu API công khai.</strong>
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -4236,11 +4240,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-509">509</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="index" data-mode="V" data-test-filter="FullyQualifiedName~SearchIndexOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="index" data-mode="V" data-test-filter="FullyQualifiedName~SearchIndexOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-INDEX-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-INDEX-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-INDEX-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / search_index</dd>
@@ -4735,17 +4739,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="calendar" data-status="miss" data-via="none" data-vsix="">
+        <tr id="calendar" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">Lịch làm việc và ngày nghỉ<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa có lệnh chuyên biệt quản lý <code>calendar</code>, <code>calendarrule</code>, lịch nghỉ hoặc ngày đóng cửa. Thiết lập lịch cá nhân không bao phủ lịch dịch vụ.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa có lệnh chuyên biệt quản lý <code>calendar</code>, <code>calendarrule</code>, lịch nghỉ hoặc ngày đóng cửa. Thiết lập lịch cá nhân không bao phủ lịch dịch vụ. <strong>Bỏ qua — lịch làm việc/ngày nghỉ gắn với Service/SLA, ngoài lõi CDS dev.</strong>
             <span class="origin-links">Dòng gốc <a href="#old-538">538</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="calendar" data-mode="V" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="calendar" data-mode="V" data-test-filter="FullyQualifiedName~UserSettingsOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-CALENDAR-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-CALENDAR-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-CALENDAR-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / calendar</dd>
@@ -4831,17 +4835,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="email" data-status="miss" data-via="none" data-vsix="">
+        <tr id="email" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">Email và đồng bộ máy chủ<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa có quy trình quản lý <code>emailserverprofile</code>, phê duyệt và kiểm thử <code>mailbox</code>, cảnh báo đồng bộ, mẫu email, chữ ký hoặc <code>mailmergetemplate</code>. Bao gồm kích hoạt đồng bộ mailbox, cảnh báo và <code>tracelog</code>. Cần tách <code>template</code> khỏi <code>emailsignature</code>.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa có quy trình quản lý <code>emailserverprofile</code>, phê duyệt và kiểm thử <code>mailbox</code>, cảnh báo đồng bộ, mẫu email, chữ ký hoặc <code>mailmergetemplate</code>. Bao gồm kích hoạt đồng bộ mailbox, cảnh báo và <code>tracelog</code>. Cần tách <code>template</code> khỏi <code>emailsignature</code>. <strong>Bỏ qua — Mailbox/Server-Side Sync nặng quản trị Exchange và nhiều giới hạn API.</strong>
             <span class="origin-links">Dòng gốc <a href="#old-561">561</a> · <a href="#old-562">562</a> · <a href="#old-577">577</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="email" data-mode="V" data-test-filter="FullyQualifiedName~ManageDocumentTemplateTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="email" data-mode="V" data-test-filter="FullyQualifiedName~ManageDocumentTemplateTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-EMAIL-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-EMAIL-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-EMAIL-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / mailbox, email_profile + manage_assets / email_template</dd>
@@ -5134,17 +5138,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
         <tr><th scope="col">Công việc · DevKit</th><th scope="col">Phạm vi đã đối chiếu trên MCP, CLI và VSIX</th></tr>
       </thead>
       <tbody>
-        <tr id="service" data-status="miss" data-via="none" data-vsix="">
+        <tr id="service" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">Customer Service<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản trị routingrule, routingruleitem, convertrule, convertruleitem, entitlement hoặc vòng đời knowledgearticle. Đã tính khả năng đọc SLA ở nhóm quy tắc.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản trị routingrule, routingruleitem, convertrule, convertruleitem, entitlement hoặc vòng đời knowledgearticle. Đã tính khả năng đọc SLA ở nhóm quy tắc. <strong>Bỏ qua — đặc thù module Customer Service (không thuộc lõi CDS chung; thiếu bảng trên org).</strong>
             <span class="origin-links">Dòng gốc <a href="#old-536">536</a> · <a href="#old-537">537</a> · <a href="#old-539">539</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="service" data-mode="V" data-test-filter="FullyQualifiedName~GetBusinessRulesToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="service" data-mode="V" data-test-filter="FullyQualifiedName~GetBusinessRulesToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-SERVICE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SERVICE-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SERVICE-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / routing_rule, conversion_rule + manage_data / entitlement, knowledge_article</dd>
@@ -5190,17 +5194,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="sales" data-status="miss" data-via="none" data-vsix="">
+        <tr id="sales" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">Lãnh thổ, chủ đề và mục tiêu<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản trị riêng territory, subject, goal, metric và rollupquery. Việc lọc system job theo goal_rollup không cấu hình mục tiêu.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản trị riêng territory, subject, goal, metric và rollupquery. Việc lọc system job theo goal_rollup không cấu hình mục tiêu. <strong>Bỏ qua — đặc thù module Sales (không thuộc lõi CDS chung).</strong>
             <span class="origin-links">Dòng gốc <a href="#old-554">554</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="sales" data-mode="V" data-test-filter="FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="sales" data-mode="V" data-test-filter="FullyQualifiedName~GetSystemJobsToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-SALES-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-SALES-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-SALES-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / territory, subject, goal, metric, rollup_query</dd>
@@ -5234,17 +5238,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="ai" data-status="miss" data-via="none" data-vsix="">
+        <tr id="ai" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">AI Builder và Copilot Studio<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản lý model <code>msdyn_aimodel</code>, agent <code>bot</code> hoặc <code>botcomponent</code>. Đọc metadata cột Prompt là khả năng khác.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản lý model <code>msdyn_aimodel</code>, agent <code>bot</code> hoặc <code>botcomponent</code>. Đọc metadata cột Prompt là khả năng khác. <strong>Bỏ qua — đặc thù AI Builder &amp; Copilot Studio (không thuộc lõi CDS chung).</strong>
             <span class="origin-links">Dòng gốc <a href="#old-565">565</a> · <a href="#old-566">566</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="ai" data-mode="V" data-test-filter="FullyQualifiedName~GetPagesToolCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="ai" data-mode="V" data-test-filter="FullyQualifiedName~GetPagesToolCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-AI-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-AI-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-AI-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>inspect_metadata / ai_models, agents + manage_assets / agent</dd>
@@ -5281,17 +5285,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="ppac" data-status="miss" data-via="none" data-vsix="">
+        <tr id="ppac" class="task-ignored" data-status="miss" data-via="none" data-vsix="">
           <th scope="row">Vận hành Power Platform<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quy trình tạo hoặc xóa environment, Admin Mode, báo cáo capacity, pipelines hoặc Solution Checker qua bốn kênh. Không cộng vào DevKit các tính năng chỉ có khi chạy PAC độc lập.
+          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quy trình tạo hoặc xóa environment, Admin Mode, báo cáo capacity, pipelines hoặc Solution Checker qua bốn kênh. Không cộng vào DevKit các tính năng chỉ có khi chạy PAC độc lập. <strong>Bỏ qua — quản trị PPAC nằm ngoài Dataverse (đã có PAC CLI).</strong>
             <span class="origin-links">Dòng gốc <a href="#old-488">488</a> · <a href="#old-504">504</a> · <a href="#old-584">584</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="ppac" data-mode="V" data-test-filter="FullyQualifiedName~TaskPacSolutionPackagerOfflineTests">
+        <tr class="ai-row task-ignored" data-priority="P3" data-for="ppac" data-mode="V" data-test-filter="FullyQualifiedName~TaskPacSolutionPackagerOfflineTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-PPAC-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PPAC-001</span> <span class="priority">P3</span> <span class="target">CLI</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PPAC-001</span> <span class="priority">P3</span> <span class="target">CLI</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>devkit admin</dd>
