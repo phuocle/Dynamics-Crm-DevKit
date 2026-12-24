@@ -1,0 +1,19 @@
+# Local credentials & MCP state — NEVER commit
+.env
+.env.*
+!.env.example
+.devkit/
+
+# Live test run outputs & exported solution ZIPs
+results/
+captures/
+*.zip
+
+# Optional CLI / C# / JS test project build outputs created during live testing
+bin/
+obj/
+node_modules/
+.vs/
+*.user
+*.suo
+*.log

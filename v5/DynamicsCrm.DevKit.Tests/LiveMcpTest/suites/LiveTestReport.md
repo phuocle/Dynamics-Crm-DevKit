@@ -1,0 +1,54 @@
+﻿# DynamicsCrm.DevKit MCP — End-to-End Live Test Report (Mini App)
+
+> **Template nguồn (Folder đọc):** `suites/LiveTestReport.md`  
+> **Bản kết quả thực tế (Folder result):** `results/<RUN_ID>/LiveTestReport.md`
+
+- **Mini App:** `DevKit Project & Expense Tracker` (`DevKitMiniApp_<RUN_ID>`)
+- **Run ID (`HHmmss`):** *(ví dụ `171500`)*
+- **Generated / Updated:** *(YYYY-MM-DD HH:mm:ss)*
+- **Environments:** `live-test` *(Fresh Sandbox Live, `--bypass-elicitation`)*, `dry-test` *(Dry-Run)*
+- **Target Org URL:** *(điền sau `S0-01`)*
+- **Dataverse Version:** *(điền sau `S0-01`)*
+- **DevKit CLI Version:** *(điền kết quả `devkit --version`)*
+- **Model-Driven App URL (để anh Phước mở duyệt xem):** *(điền sau `S2-07`)*
+
+---
+
+## Tổng quan 7 Suites
+
+| # | Suite (Folder đọc) | PASS | FAIL | EXPECTED_LIMIT | Total | Calls | Est. Tokens (In/Out) | Max Call (tok) | Bloat (>6k) | Time (s) | Capture (Folder result) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 00 | **[Pre-flight & Read-Only](../../suites/suite-00-preflight-readonly.md)** | 0 | 0 | 0 | 10 | 0 | 0 / 0 | 0 | 0 | 0.0 | [00.preflight.md](00.preflight.md) *(PENDING)* |
+| 01 | **[Mini App Schema & ALM](../../suites/suite-01-alm-schema.md)** | 0 | 0 | 0 | 13 | 0 | 0 / 0 | 0 | 0 | 0.0 | [01.schema.md](01.schema.md) *(PENDING)* |
+| 02 | **[Mini App UI & Commanding](../../suites/suite-02-ui-commanding.md)** | 0 | 0 | 0 | 11 | 0 | 0 / 0 | 0 | 0 | 0.0 | [02.ui-commanding.md](02.ui-commanding.md) *(PENDING)* |
+| 03 | **[Mini App Data, Bulk & Sharing](../../suites/suite-03-data-bulk-sharing.md)** | 0 | 0 | 0 | 12 | 0 | 0 / 0 | 0 | 0 | 0.0 | [03.data-sharing.md](03.data-sharing.md) *(PENDING)* |
+| 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 0 | 0 | 0 | 8 | 0 | 0 / 0 | 0 | 0 | 0.0 | [04.logic.md](04.logic.md) *(PENDING)* |
+| 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 0 | 0 | 0 | 14 | 0 | 0 / 0 | 0 | 0 | 0.0 | [05.admin.md](05.admin.md) *(PENDING)* |
+| 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 0 | 0 | 0 | 9 | 0 | 0 / 0 | 0 | 0 | 0.0 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PENDING)* |
+| **ALL** | **TOTAL** | **0** | **0** | **0** | **77** | **0** | **0 / 0** | **0** | **0** | **0.0** | [token-summary.txt](token-summary.txt) |
+
+> **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
+> 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).
+
+---
+
+## 7 Mốc Xác Minh Trọng Điểm (End-to-End Checkpoints)
+
+| Checkpoint | Case ID | Trạng thái | Ghi chú kết quả live |
+|---|---|---|---|
+| FetchXML `continuation_token` phân trang 2+ trang | `S0-07` | PENDING | |
+| `GetAutoNumberSeed` đọc đúng seed `1000` của `dkt_project.dkt_code` | `S1-05` | PENDING | |
+| Rollup `dkt_totalspent` + Power Fx Formula `dkt_remaining` tính đúng từ 10 khoản chi | `S3-02` | PENDING | |
+| `set_share` thu hẹp quyền trực tiếp (`ModifyAccessRequest`) | `S3-04` | PENDING | |
+| **`DEVKIT-RUNS-001` chốt live `flowrun` vs `flowsession` trên Cloud Flow thật** | `S4-06` | PENDING | |
+| **`field_security` delete + undo giữ nguyên `canReadUnmasked=3`** | `S5-04` | PENDING | |
+| Anh Phước mở Model-Driven App `DevKit Project Tracker` kiểm tra thực tế (trước 6B Teardown) | `S6-06` | PENDING | |
+
+---
+
+## Danh sách Bug phát hiện & Trạng thái Fix
+
+| # | Case ID | Tool / Resource | Mô tả lỗi | Commit Fix | Re-test PASS? |
+|---|---|---|---|---|---|
+| — | — | — | *(chưa có)* | | |
+

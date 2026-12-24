@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "mcp": {
+      "command": "devkit",
+      "args": [ "mcp", "anti-live-mcp-test" ],
+      "timeoutSeconds": 600
+    }
+  }
+}
