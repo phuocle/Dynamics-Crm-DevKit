@@ -313,5 +313,25 @@ public sealed class GetTablesAutoNumberTests
 
         Assert.IsTrue(bad.IsError == true);
         StringAssert.Contains(bad.GetText(), "Invalid tables action");
+
+        // Reject combining get_auto_number_seed with list/detail parameters
+        var withListDetailArgs = await router.InvokeAsync(
+            resource: "tables",
+            name: "account",
+            filter: "new_",
+            detail_level: "full",
+            max_records: 10,
+            options: new JsonObject
+            {
+                ["action"] = "get_auto_number_seed",
+                ["attribute_name"] = "new_code",
+                ["custom_only"] = true,
+                ["names"] = "account",
+                ["table_type"] = "standard",
+                ["include_intersect"] = true
+            });
+
+        Assert.IsTrue(withListDetailArgs.IsError == true);
+        StringAssert.Contains(withListDetailArgs.GetText(), "cannot be combined with list/detail parameter");
     }
 }

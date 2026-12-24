@@ -10,7 +10,7 @@ Reference for automation inspection and activation, Custom APIs, and Power Fx fu
 | inspect_automation(resource='workflows') | Classic workflows (background + realtime) | workflow | category=0 |
 | manage_logic(resource='custom_api') | Custom API definitions, request parameters, response properties (list/detail/create/update/delete) | customapi | N/A |
 | manage_logic(resource='function') | Power Fx functions (list/detail/validate/invoke) | customapi + fxexpression | N/A |
-| inspect_automation(resource='flows') | Power Automate cloud flows + run history | workflow + flowsession | category=5 |
+| inspect_automation(resource='flows') | Power Automate cloud flows + run history | workflow + flowrun | category=5 |
 | inspect_automation(resource='bpfs') | BPF definitions + stages | workflow | category=4 |
 | inspect_automation(resource='business_rules') | Business rules | workflow | category=2 |
 | inspect_automation(resource='messages') | SDK messages and legacy Custom Actions | sdkmessage + workflow | category=3 for Custom Actions |
@@ -228,6 +228,9 @@ This opt-in detail reads `workflow.clientdata` for one definition GUID and adds 
 
 ### Run Status Values
 NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Suspended(6), Cancelled(7), Failed(8)
+
+### Run History Source Note (`flowrun` vs `flowsession`)
+`options.action='runs'` (and recent runs in detail mode) queries Dataverse's Elastic `flowrun` table (filtered by `workflow`, `starttime`, and `status`) and returns `sourceEntity: "flowrun"`, Power Automate `runId`, and `runHistoryNote`. An empty result does **not** prove a cloud flow never ran: check `flow_run_ttl_seconds` retention, `prvReadflowrun` read permissions, and sync delay. Desktop flows use `flowsession` and are not merged with cloud flow runs.
 
 ## `bpfs` — inspect_automation(resource='bpfs')
 

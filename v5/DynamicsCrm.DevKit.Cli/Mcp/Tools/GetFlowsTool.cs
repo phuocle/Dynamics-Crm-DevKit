@@ -327,42 +327,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use inspect_automation(resource='flows') without flow_id to list available flows.");
 
             var fromDate = DateTime.UtcNow.AddMinutes(-minutesAgo).ToString("o");
-            var statusCondition = BuildStatusFilter(statusFilter);
+            var statusCondition = BuildFlowRunStatusFilter(statusFilter);
 
             var fetchXml = $@"<fetch top='{maxRecords}'>
-  <entity name='flowsession'>
-    <attribute name='flowsessionid'/>
+  <entity name='flowrun'>
+    <attribute name='flowrunid'/>
     <attribute name='name'/>
-    <attribute name='startedon'/>
-    <attribute name='completedon'/>
-    <attribute name='statuscode'/>
+    <attribute name='starttime'/>
+    <attribute name='endtime'/>
+    <attribute name='status'/>
     <attribute name='errorcode'/>
     <attribute name='errormessage'/>
-    <attribute name='runduration'/>
+    <attribute name='duration'/>
     <attribute name='triggertype'/>
     <filter type='and'>
-      <condition attribute='regardingobjectid' operator='eq' value='{EscapeXml(flowId)}'/>
-      <condition attribute='startedon' operator='ge' value='{fromDate}'/>
+      <condition attribute='workflow' operator='eq' value='{EscapeXml(flowId)}'/>
+      <condition attribute='starttime' operator='ge' value='{fromDate}'/>
       {statusCondition}
     </filter>
-    <order attribute='startedon' descending='true'/>
+    <order attribute='starttime' descending='true'/>
   </entity>
 </fetch>";
 
             var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
-            var runs = result.Entities.Select(MapRunEntry).ToList();
+            var runs = result.Entities.Select(MapFlowRunEntry).ToList();
 
             var summary = new FlowRunSummary
             {
-                Succeeded = runs.Count(r => r.Status == "Succeeded"),
-                Failed = runs.Count(r => r.Status == "Failed"),
-                Running = runs.Count(r => r.Status == "Running"),
-                Cancelled = runs.Count(r => r.Status == "Cancelled"),
-                Waiting = runs.Count(r => r.Status == "Waiting"),
-                Paused = runs.Count(r => r.Status == "Paused"),
-                Skipped = runs.Count(r => r.Status == "Skipped"),
-                Suspended = runs.Count(r => r.Status == "Suspended"),
-                NotSpecified = runs.Count(r => r.Status == "NotSpecified")
+                Succeeded = runs.Count(r => string.Equals(r.Status, "Succeeded", StringComparison.OrdinalIgnoreCase)),
+                Failed = runs.Count(r => string.Equals(r.Status, "Failed", StringComparison.OrdinalIgnoreCase)),
+                Running = runs.Count(r => string.Equals(r.Status, "Running", StringComparison.OrdinalIgnoreCase)),
+                Cancelled = runs.Count(r => string.Equals(r.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)),
+                Waiting = runs.Count(r => string.Equals(r.Status, "Waiting", StringComparison.OrdinalIgnoreCase)),
+                Paused = runs.Count(r => string.Equals(r.Status, "Paused", StringComparison.OrdinalIgnoreCase)),
+                Skipped = runs.Count(r => string.Equals(r.Status, "Skipped", StringComparison.OrdinalIgnoreCase)),
+                Suspended = runs.Count(r => string.Equals(r.Status, "Suspended", StringComparison.OrdinalIgnoreCase)),
+                NotSpecified = runs.Count(r => string.Equals(r.Status, "NotSpecified", StringComparison.OrdinalIgnoreCase))
             };
 
             var timeLabel = minutesAgo switch
@@ -373,8 +373,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
 
             var runHistoryNote = runs.Count == 0
-                ? $"Queried 'flowsession' (UTC window from {fromDate}). An empty result does not prove the cloud flow never ran: solution-aware cloud flow runs in Dataverse are stored in 'flowrun' (subject to flow_run_ttl_seconds retention and read permissions), while 'flowsession' records desktop flow sessions."
-                : $"Queried 'flowsession' (UTC window from {fromDate}).";
+                ? $"Queried 'flowrun' (UTC window from {fromDate}). An empty result does not prove the cloud flow never ran: check flow_run_ttl_seconds retention, read permissions (prvReadflowrun), and sync delay; desktop flows use 'flowsession' and are not merged."
+                : $"Queried 'flowrun' (UTC window from {fromDate}).";
 
             var structured = new GetFlowsResult
             {
@@ -382,7 +382,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Action = "runs",
                 Runs = runs.Count > 0 ? runs : null,
                 RunSummary = summary,
-                SourceEntity = "flowsession",
+                SourceEntity = "flowrun",
                 RunHistoryNote = runHistoryNote
             };
 
@@ -393,23 +393,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private List<FlowRunEntry> GetRecentRuns(string flowId, int count)
         {
             var fetchXml = $@"<fetch top='{count}'>
-  <entity name='flowsession'>
-    <attribute name='flowsessionid'/>
-    <attribute name='startedon'/>
-    <attribute name='completedon'/>
-    <attribute name='statuscode'/>
+  <entity name='flowrun'>
+    <attribute name='flowrunid'/>
+    <attribute name='name'/>
+    <attribute name='starttime'/>
+    <attribute name='endtime'/>
+    <attribute name='status'/>
     <attribute name='errorcode'/>
     <attribute name='errormessage'/>
-    <attribute name='runduration'/>
+    <attribute name='duration'/>
+    <attribute name='triggertype'/>
     <filter>
-      <condition attribute='regardingobjectid' operator='eq' value='{EscapeXml(flowId)}'/>
+      <condition attribute='workflow' operator='eq' value='{EscapeXml(flowId)}'/>
     </filter>
-    <order attribute='startedon' descending='true'/>
+    <order attribute='starttime' descending='true'/>
   </entity>
 </fetch>";
 
             var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
-            return result.Entities.Select(MapRunEntry).ToList();
+            return result.Entities.Select(MapFlowRunEntry).ToList();
         }
 
         private string GetFlowName(string flowId)
@@ -449,6 +451,57 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsManaged = e.GetAttributeValue<bool>("ismanaged"),
                 ModifiedOn = e.GetAttributeValue<DateTime?>("modifiedon")?.ToString("yyyy-MM-dd")
             };
+        }
+
+        private static FlowRunEntry MapFlowRunEntry(Entity e)
+        {
+            var startedOn = e.GetAttributeValue<DateTime?>("starttime");
+            var completedOn = e.GetAttributeValue<DateTime?>("endtime");
+            var status = NullIfEmpty(e.GetAttributeValue<string>("status")) ?? "NotSpecified";
+            var durationMs = e.GetAttributeValue<long?>("duration");
+            var durationText = durationMs.HasValue
+                ? FormatDurationMs(durationMs.Value)
+                : FormatDuration(startedOn, completedOn);
+
+            return new FlowRunEntry
+            {
+                FlowSessionId = e.Id.ToString(),
+                RunId = NullIfEmpty(e.GetAttributeValue<string>("name")),
+                StartedOn = startedOn?.ToString("yyyy-MM-dd HH:mm:ss"),
+                CompletedOn = completedOn?.ToString("yyyy-MM-dd HH:mm:ss"),
+                Status = status,
+                Duration = durationText,
+                ErrorCode = NullIfEmpty(e.GetAttributeValue<string>("errorcode")),
+                ErrorMessage = NullIfEmpty(e.GetAttributeValue<string>("errormessage")),
+                TriggerType = NullIfEmpty(e.GetAttributeValue<string>("triggertype"))
+            };
+        }
+
+        private static string FormatDurationMs(long ms)
+        {
+            if (ms < 1000) return "<1s";
+            var ts = TimeSpan.FromMilliseconds(ms);
+            if (ts.TotalMinutes < 1) return $"{(int)ts.TotalSeconds}s";
+            if (ts.TotalHours < 1) return $"{(int)ts.TotalMinutes}m {ts.Seconds}s";
+            return $"{(int)ts.TotalHours}h {ts.Minutes}m";
+        }
+
+        private static string BuildFlowRunStatusFilter(string statusFilter)
+        {
+            if (string.IsNullOrWhiteSpace(statusFilter)) return "";
+            var canonical = statusFilter.Trim().ToLowerInvariant() switch
+            {
+                "succeeded" => "Succeeded",
+                "failed" => "Failed",
+                "running" => "Running",
+                "cancelled" => "Cancelled",
+                "waiting" => "Waiting",
+                "paused" => "Paused",
+                "skipped" => "Skipped",
+                "suspended" => "Suspended",
+                _ => ""
+            };
+            return string.IsNullOrEmpty(canonical) ? "" : $"<condition attribute='status' operator='eq' value='{canonical}'/>";
         }
 
         private static FlowRunEntry MapRunEntry(Entity e)

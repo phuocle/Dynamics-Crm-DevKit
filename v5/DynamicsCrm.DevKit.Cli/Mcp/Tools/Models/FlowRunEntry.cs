@@ -8,6 +8,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("flowSessionId")]
         public string FlowSessionId { get; set; }
 
+        [JsonPropertyName("runId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RunId { get; set; }
+
         [JsonPropertyName("startedOn")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string StartedOn { get; set; }

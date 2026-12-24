@@ -252,6 +252,20 @@ public class FetchXmlPagingHelperTests
         Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
             token, BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", out _, out var expErr, now.AddMinutes(31)));
         StringAssert.Contains(expErr, "expired");
+
+        // Tampered payload (modified page/cookie with original signature)
+        var parts = token.Split('.');
+        Assert.AreEqual(3, parts.Length);
+        var tamperedPayload = parts[1][..^1] + (parts[1][^1] == 'A' ? 'B' : 'A');
+        var tamperedToken = $"{parts[0]}.{tamperedPayload}.{parts[2]}";
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            tamperedToken, BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", out _, out var tamperErr, now.AddMinutes(1)));
+        StringAssert.Contains(tamperErr, "signature verification failed");
+
+        // Forged unsigned token
+        Assert.IsFalse(FetchXmlPagingHelper.TryParseContinuationToken(
+            $"{parts[0]}.{parts[1]}", BasicFetchXml, "mcp-dev", "dev.crm.dynamics.com", out _, out var unsignedErr, now.AddMinutes(1)));
+        StringAssert.Contains(unsignedErr, "signature");
     }
 
     [TestMethod]

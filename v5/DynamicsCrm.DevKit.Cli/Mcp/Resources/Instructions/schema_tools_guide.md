@@ -24,6 +24,12 @@ Use the integer `typeId` and component `objectId` from `solution_components` as 
 
 For optional flags and `enable_capabilities` see `table_options`. Use `table_virtual_events` for external events and `table_delete` for deletion checks. For `status_transitions` use `update` on existing tables, never `create`. See `column_status`.
 
+To read the current environment-specific AutoNumber seed of a string AutoNumber column (read-only `GetAutoNumberSeed`, never calls `SetAutoNumberSeed`):
+```json
+{"resource":"tables","name":"account","options":{"action":"get_auto_number_seed","attribute_name":"new_code"}}
+```
+Pass only `name` and `options.attribute_name` (do not combine with list/detail parameters such as `filter`, `detail_level`, `max_records`, `custom_only`, `names`, `table_type`, `include_intersect`). The returned seed is environment-specific and does not guarantee the next generated value under concurrent writes.
+
 ### Three-Field Name Model
 - `payload.display_name` and `payload.display_collection_name` are human labels, required on create and mutable on update.
 - Top-level `name` (fallback `entity_name`) selects the table by logical name. On create, omit it or use the lowercase schema name.

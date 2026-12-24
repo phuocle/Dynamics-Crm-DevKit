@@ -109,6 +109,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         return Task.FromResult(Error(
                             $"Invalid tables action '{rawAction}'.",
                             "Omit options.action for list/detail, or pass 'get_auto_number_seed'."));
+
+                    var disallowed = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(filter)) disallowed.Add("filter");
+                    if (!string.IsNullOrWhiteSpace(detail_level)) disallowed.Add("detail_level");
+                    if (max_records.HasValue) disallowed.Add("max_records");
+                    foreach (var optKey in new[] { "custom_only", "include_intersect", "names", "table_type", "include_relationships" })
+                    {
+                        if (payload.HasKey(optKey)) disallowed.Add($"options.{optKey}");
+                    }
+                    if (disallowed.Count > 0)
+                        return Task.FromResult(Error(
+                            $"options.action='get_auto_number_seed' cannot be combined with list/detail parameter(s): {string.Join(", ", disallowed)}.",
+                            "Pass only top-level name and options.attribute_name (plus optional env) for get_auto_number_seed."));
+
                     tablesAction = rawAction;
                 }
             }

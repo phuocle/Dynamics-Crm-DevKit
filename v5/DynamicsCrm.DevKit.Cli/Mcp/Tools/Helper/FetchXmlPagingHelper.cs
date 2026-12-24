@@ -34,6 +34,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     {
         private const string TokenPrefix = "fx1.";
         internal static readonly TimeSpan DefaultTokenTtl = TimeSpan.FromMinutes(30);
+        private static readonly byte[] SessionSigningKey = RandomNumberGenerator.GetBytes(32);
 
         public static string ApplyPaging(string fetchXml, int page, int count, string pagingCookie = null)
         {
@@ -105,11 +106,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             };
 
             var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
-            var encoded = Convert.ToBase64String(jsonBytes)
-                .TrimEnd('=')
-                .Replace('+', '-')
-                .Replace('/', '_');
-            return TokenPrefix + encoded;
+            var encodedPayload = Base64UrlEncode(jsonBytes);
+            var sigBytes = ComputeHmac(encodedPayload);
+            var encodedSig = Base64UrlEncode(sigBytes);
+            return $"{TokenPrefix}{encodedPayload}.{encodedSig}";
         }
 
         internal static bool TryParseContinuationToken(
@@ -131,26 +131,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 return false;
             }
 
-            var encoded = trimmed.Substring(TokenPrefix.Length);
-            if (string.IsNullOrWhiteSpace(encoded))
+            var remainder = trimmed.Substring(TokenPrefix.Length);
+            var dotIdx = remainder.IndexOf('.');
+            if (dotIdx <= 0 || dotIdx == remainder.Length - 1 || remainder.IndexOf('.', dotIdx + 1) >= 0)
             {
-                error = "Invalid continuation_token: payload is empty.";
+                error = "Invalid continuation_token: missing or malformed signature.";
+                return false;
+            }
+
+            var encodedPayload = remainder.Substring(0, dotIdx);
+            var encodedSig = remainder.Substring(dotIdx + 1);
+            if (!TryBase64UrlDecode(encodedSig, out var providedSig))
+            {
+                error = "Invalid continuation_token: malformed signature encoding.";
+                return false;
+            }
+
+            var expectedSig = ComputeHmac(encodedPayload);
+            if (providedSig.Length != expectedSig.Length ||
+                !CryptographicOperations.FixedTimeEquals(providedSig, expectedSig))
+            {
+                error = "Invalid continuation_token: signature verification failed (token was tampered with or created in another session).";
                 return false;
             }
 
             FetchXmlContinuationPayload decoded;
             try
             {
-                var base64 = encoded.Replace('-', '+').Replace('_', '/');
-                switch (base64.Length % 4)
+                if (!TryBase64UrlDecode(encodedPayload, out var bytes))
                 {
-                    case 2: base64 += "=="; break;
-                    case 3: base64 += "="; break;
-                    case 1:
-                        error = "Invalid continuation_token: malformed encoding.";
-                        return false;
+                    error = "Invalid continuation_token: malformed encoding.";
+                    return false;
                 }
-                var bytes = Convert.FromBase64String(base64);
                 decoded = JsonSerializer.Deserialize<FetchXmlContinuationPayload>(bytes);
             }
             catch
@@ -195,6 +207,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             var hash = SHA256.HashData(Encoding.UTF8.GetBytes(input));
             return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        private static byte[] ComputeHmac(string encodedPayload) =>
+            HMACSHA256.HashData(SessionSigningKey, Encoding.UTF8.GetBytes(encodedPayload));
+
+        private static string Base64UrlEncode(byte[] bytes) =>
+            Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        private static bool TryBase64UrlDecode(string encoded, out byte[] bytes)
+        {
+            bytes = null;
+            if (string.IsNullOrWhiteSpace(encoded)) return false;
+            var base64 = encoded.Replace('-', '+').Replace('_', '/');
+            switch (base64.Length % 4)
+            {
+                case 2: base64 += "=="; break;
+                case 3: base64 += "="; break;
+                case 1: return false;
+            }
+            try
+            {
+                bytes = Convert.FromBase64String(base64);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 }

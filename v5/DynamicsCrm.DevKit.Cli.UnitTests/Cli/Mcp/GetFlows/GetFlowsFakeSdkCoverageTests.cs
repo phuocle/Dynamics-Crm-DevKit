@@ -62,19 +62,31 @@ public sealed class GetFlowsFakeSdkCoverageTests
 
     private Entity MakeRun(Entity flow, int statusCode, string? error = null)
     {
-        var run = new Entity("flowsession", Guid.NewGuid())
+        var statusText = statusCode switch
         {
-            ["flowsessionid"] = Guid.NewGuid(),
-            ["name"] = $"{flow.GetAttributeValue<string>("name")} run",
-            ["startedon"] = DateTime.UtcNow.AddMinutes(-30),
-            ["completedon"] = DateTime.UtcNow.AddMinutes(-29),
-            ["statuscode"] = new OptionSetValue(statusCode),
+            4 => "Succeeded",
+            8 => "Failed",
+            2 => "Running",
+            7 => "Cancelled",
+            3 => "Waiting",
+            1 => "Paused",
+            5 => "Skipped",
+            6 => "Suspended",
+            _ => "NotSpecified"
+        };
+        var run = new Entity("flowrun", Guid.NewGuid())
+        {
+            ["flowrunid"] = Guid.NewGuid(),
+            ["name"] = $"run-{Guid.NewGuid():N}",
+            ["starttime"] = DateTime.UtcNow.AddMinutes(-30),
+            ["endtime"] = DateTime.UtcNow.AddMinutes(-29),
+            ["status"] = statusText,
             ["errorcode"] = error != null ? "500" : null,
             ["errormessage"] = error,
-            ["runduration"] = 1000,
-            ["triggertype"] = "Automated"
+            ["duration"] = 1000L,
+            ["triggertype"] = "Scheduled",
+            ["workflow"] = new EntityReference("workflow", flow.Id)
         };
-        run["regardingobjectid"] = new EntityReference("workflow", flow.Id);
         return run;
     }
 
@@ -90,9 +102,9 @@ public sealed class GetFlowsFakeSdkCoverageTests
             _listCalls++;
             return new EntityCollection(_flows.ToList());
         }
-        if (fetch.Contains("<entity name='flowsession'"))
+        if (fetch.Contains("<entity name='flowrun'"))
             return new EntityCollection(_runs.Where(r =>
-                ((EntityReference)r["regardingobjectid"]).Id == _flows[0].Id).ToList());
+                ((EntityReference)r["workflow"]).Id == _flows[0].Id).ToList());
         return new EntityCollection();
     }
 
@@ -238,32 +250,34 @@ public sealed class GetFlowsFakeSdkCoverageTests
         var f1 = MakeFlow("Cloud Flow F1");
         var f2 = MakeFlow("Cloud Flow F2");
         var sharedUtc = DateTime.UtcNow.AddMinutes(-15);
-        var r1 = new Entity("flowsession", Guid.NewGuid())
+        var r1 = new Entity("flowrun", Guid.NewGuid())
         {
-            ["flowsessionid"] = Guid.NewGuid(),
-            ["startedon"] = sharedUtc,
-            ["completedon"] = sharedUtc.AddSeconds(12),
-            ["statuscode"] = new OptionSetValue(4),
-            ["regardingobjectid"] = new EntityReference("workflow", f1.Id),
-            ["triggertype"] = "Automated"
+            ["flowrunid"] = Guid.NewGuid(),
+            ["name"] = "R1",
+            ["starttime"] = sharedUtc,
+            ["endtime"] = sharedUtc.AddSeconds(12),
+            ["status"] = "Succeeded",
+            ["duration"] = 12000L,
+            ["workflow"] = new EntityReference("workflow", f1.Id),
+            ["triggertype"] = "Scheduled"
         };
-        var r2 = new Entity("flowsession", Guid.NewGuid())
+        var r2 = new Entity("flowrun", Guid.NewGuid())
         {
-            ["flowsessionid"] = Guid.NewGuid(),
-            ["startedon"] = sharedUtc,
-            ["completedon"] = sharedUtc.AddSeconds(12),
-            ["statuscode"] = new OptionSetValue(8),
-            ["regardingobjectid"] = new EntityReference("workflow", f2.Id),
-            ["triggertype"] = "Automated"
+            ["flowrunid"] = Guid.NewGuid(),
+            ["name"] = "R2",
+            ["starttime"] = sharedUtc,
+            ["endtime"] = sharedUtc.AddSeconds(12),
+            ["status"] = "Failed",
+            ["duration"] = 12000L,
+            ["workflow"] = new EntityReference("workflow", f2.Id),
+            ["triggertype"] = "Scheduled"
         };
 
         var writeCalls = 0;
-        var seenQueries = new List<string>();
         _fake.OnExecute = _ => { writeCalls++; throw new InvalidOperationException("Unexpected mutation"); };
         _fake.OnRetrieveMultiple = query =>
         {
             var fetch = ((FetchExpression)query).Query;
-            seenQueries.Add(fetch);
             var doc = XDocument.Parse(fetch);
             var entityName = doc.Root!.Element("entity")!.Attribute("name")!.Value;
             if (entityName == "workflow")
@@ -272,10 +286,10 @@ public sealed class GetFlowsFakeSdkCoverageTests
                 var match = new[] { f1, f2 }.Where(f => f.Id.ToString().Equals(wfId, StringComparison.OrdinalIgnoreCase)).ToList();
                 return new EntityCollection(match);
             }
-            if (entityName == "flowsession")
+            if (entityName == "flowrun")
             {
-                var regId = doc.Descendants("condition").First(c => c.Attribute("attribute")?.Value == "regardingobjectid").Attribute("value")!.Value;
-                var match = new[] { r1, r2 }.Where(r => ((EntityReference)r["regardingobjectid"]).Id.ToString().Equals(regId, StringComparison.OrdinalIgnoreCase)).ToList();
+                var wfId = doc.Descendants("condition").First(c => c.Attribute("attribute")?.Value == "workflow").Attribute("value")!.Value;
+                var match = new[] { r1, r2 }.Where(r => ((EntityReference)r["workflow"]).Id.ToString().Equals(wfId, StringComparison.OrdinalIgnoreCase)).ToList();
                 return new EntityCollection(match);
             }
             return new EntityCollection();
@@ -285,22 +299,23 @@ public sealed class GetFlowsFakeSdkCoverageTests
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         var json = Structured(result);
-        Assert.AreEqual("flowsession", json.GetProperty("sourceEntity").GetString());
+        Assert.AreEqual("flowrun", json.GetProperty("sourceEntity").GetString());
         Assert.AreEqual(1, json.GetProperty("totalCount").GetInt32());
         Assert.AreEqual(r1.Id.ToString(), json.GetProperty("runs")[0].GetProperty("flowSessionId").GetString());
+        Assert.AreEqual("R1", json.GetProperty("runs")[0].GetProperty("runId").GetString());
         Assert.AreEqual("Succeeded", json.GetProperty("runs")[0].GetProperty("status").GetString());
         Assert.AreEqual(0, writeCalls);
     }
 
     [TestMethod]
-    public void Runs_CloudFlowRunOnlyInFlowRunTable_ReturnsZeroFromFlowSessionWithExplicitDiagnosticNote()
+    public void Runs_QueriesFlowRunAndDoesNotMergeDesktopFlowSession()
     {
         var f1 = MakeFlow("Solution Cloud Flow");
-        var flowRunRecord = new Entity("flowrun", Guid.NewGuid())
+        var desktopSession = new Entity("flowsession", Guid.NewGuid())
         {
-            ["workflowid"] = new EntityReference("workflow", f1.Id),
-            ["starttime"] = DateTime.UtcNow.AddMinutes(-10),
-            ["status"] = "Succeeded"
+            ["regardingobjectid"] = new EntityReference("workflow", f1.Id),
+            ["startedon"] = DateTime.UtcNow.AddMinutes(-10),
+            ["statuscode"] = new OptionSetValue(4)
         };
 
         var queriedEntities = new List<string>();
@@ -310,25 +325,25 @@ public sealed class GetFlowsFakeSdkCoverageTests
             var entityName = doc.Root!.Element("entity")!.Attribute("name")!.Value;
             queriedEntities.Add(entityName);
             if (entityName == "workflow") return new EntityCollection(new[] { f1 });
-            if (entityName == "flowrun") return new EntityCollection(new[] { flowRunRecord });
-            return new EntityCollection(); // flowsession is empty for solution cloud flow
+            if (entityName == "flowsession") return new EntityCollection(new[] { desktopSession });
+            return new EntityCollection(); // flowrun is empty
         };
 
         var result = new GetFlowsTool(_fake.Client).get_flows(flow_id: f1.Id.ToString(), action: "runs", minutes_ago: 60);
 
         Assert.IsFalse(result.IsError == true, result.GetText());
-        CollectionAssert.Contains(queriedEntities, "flowsession");
-        CollectionAssert.DoesNotContain(queriedEntities, "flowrun");
+        CollectionAssert.Contains(queriedEntities, "flowrun");
+        CollectionAssert.DoesNotContain(queriedEntities, "flowsession");
         var json = Structured(result);
         Assert.AreEqual(0, json.GetProperty("totalCount").GetInt32());
-        Assert.AreEqual("flowsession", json.GetProperty("sourceEntity").GetString());
+        Assert.AreEqual("flowrun", json.GetProperty("sourceEntity").GetString());
         var note = json.GetProperty("runHistoryNote").GetString()!;
-        StringAssert.Contains(note, "flowrun");
         StringAssert.Contains(note, "flow_run_ttl_seconds");
+        StringAssert.Contains(note, "flowsession");
     }
 
     [TestMethod]
-    public void Runs_PermissionDeniedOnFlowSession_ReturnsError()
+    public void Runs_PermissionDeniedOnFlowRun_ReturnsError()
     {
         var f1 = MakeFlow("Secured Flow");
         _fake.OnRetrieveMultiple = query =>
@@ -337,14 +352,14 @@ public sealed class GetFlowsFakeSdkCoverageTests
             var entityName = doc.Root!.Element("entity")!.Attribute("name")!.Value;
             if (entityName == "workflow") return new EntityCollection(new[] { f1 });
             throw new FaultException<OrganizationServiceFault>(
-                new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Principal user is missing prvReadflowsession privilege." },
-                new FaultReason("Principal user is missing prvReadflowsession privilege."));
+                new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Principal user is missing prvReadflowrun privilege." },
+                new FaultReason("Principal user is missing prvReadflowrun privilege."));
         };
 
         var result = new GetFlowsTool(_fake.Client).get_flows(flow_id: f1.Id.ToString(), action: "runs");
 
         Assert.IsTrue(result.IsError == true);
-        StringAssert.Contains(result.GetText(), "prvReadflowsession");
+        StringAssert.Contains(result.GetText(), "prvReadflowrun");
     }
 
     [TestMethod]
@@ -370,12 +385,45 @@ public sealed class GetFlowsFakeSdkCoverageTests
         Assert.IsNotNull(capturedRunFetch);
         var doc = XDocument.Parse(capturedRunFetch);
         Assert.AreEqual("250", doc.Root!.Attribute("top")!.Value);
-        var startedOnValue = doc.Descendants("condition")
-            .First(c => c.Attribute("attribute")?.Value == "startedon")
+        var startTimeValue = doc.Descendants("condition")
+            .First(c => c.Attribute("attribute")?.Value == "starttime")
             .Attribute("value")!.Value;
-        var parsedCutoff = DateTime.Parse(startedOnValue, null, System.Globalization.DateTimeStyles.RoundtripKind);
+        var parsedCutoff = DateTime.Parse(startTimeValue, null, System.Globalization.DateTimeStyles.RoundtripKind);
         Assert.AreEqual(DateTimeKind.Utc, parsedCutoff.Kind);
         // Clamped to 43200 minutes (30 days)
         Assert.IsTrue((before.AddMinutes(-43200) - parsedCutoff).Duration() < TimeSpan.FromMinutes(1));
+    }
+
+    [TestMethod]
+    public void Runs_AtMaxRecordsWithMoreRecordsTrue_RespectsTopBoundAndRemainsReadOnly()
+    {
+        var f1 = MakeFlow("Busy Flow");
+        var writeCalls = 0;
+        string? capturedFetch = null;
+        _fake.OnExecute = _ => { writeCalls++; throw new InvalidOperationException("Unexpected mutation"); };
+        _fake.OnRetrieveMultiple = query =>
+        {
+            var fetch = ((FetchExpression)query).Query;
+            var doc = XDocument.Parse(fetch);
+            var entityName = doc.Root!.Element("entity")!.Attribute("name")!.Value;
+            if (entityName == "workflow") return new EntityCollection(new[] { f1 });
+            capturedFetch = fetch;
+            return new EntityCollection(new[] { MakeRun(f1, 4), MakeRun(f1, 8, "Err") })
+            {
+                MoreRecords = true,
+                PagingCookie = "<cookie page=\"1\" />"
+            };
+        };
+
+        var result = new GetFlowsTool(_fake.Client).get_flows(
+            flow_id: f1.Id.ToString(), action: "runs", minutes_ago: 60, max_records: 2);
+
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsNotNull(capturedFetch);
+        Assert.AreEqual("2", XDocument.Parse(capturedFetch).Root!.Attribute("top")!.Value);
+        var json = Structured(result);
+        Assert.AreEqual(2, json.GetProperty("totalCount").GetInt32());
+        Assert.AreEqual("flowrun", json.GetProperty("sourceEntity").GetString());
+        Assert.AreEqual(0, writeCalls);
     }
 }
