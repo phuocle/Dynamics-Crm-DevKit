@@ -802,4 +802,39 @@ public sealed class McpInputSchemaEnricherTests
         var ffEnum = uiPayload["form_factors"]!["items"]!["enum"]!.AsArray().Select(x => x!.GetValue<int>()).ToArray();
         CollectionAssert.AreEquivalent(new[] { 0, 1, 2 }, ffEnum);
     }
+
+    [TestMethod]
+    public void Step3A_ManageDataActionsAndPayloadProperties_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+        var manageData = tools["manage_data"];
+        var schema = ParseSchema(manageData);
+        var props = schema["properties"]!.AsObject();
+        var actions = GetStringArray(props["action"]!.AsObject(), "enum");
+
+        foreach (var expectedAction in new[]
+        {
+            "read_by_key", "assign", "merge", "qualify_lead", "win_opportunity", "close_incident", "send_email",
+            "update_only", "set_state", "associate", "disassociate",
+            "count", "schedule_delete", "list_schedules", "cancel_schedule", "transaction"
+        })
+        {
+            CollectionAssert.Contains(actions, expectedAction, $"manage_data.action must include '{expectedAction}'.");
+        }
+
+        var payload = props["payload"]!["properties"]!.AsObject();
+        foreach (var expectedProp in new[]
+        {
+            "keys", "owner_id", "owner_type", "target_id", "subordinate_id", "perform_parenting_checks",
+            "records", "items", "continue_on_error", "dry_run", "primary_entity_role",
+            "entities", "recurrence_pattern", "start_date_time", "time_zone", "operations"
+        })
+        {
+            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_data.payload must declare '{expectedProp}'.");
+        }
+
+        Assert.IsFalse(payload.ContainsKey("entity_name"));
+        Assert.IsFalse(payload.ContainsKey("job_id"));
+        Assert.IsFalse(payload.ContainsKey("record_id"));
+    }
 }

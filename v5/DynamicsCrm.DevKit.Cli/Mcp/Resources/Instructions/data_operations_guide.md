@@ -30,6 +30,29 @@ For Access Team or Queue membership cleanup on a record:
 
 Server dry-run returns the current and proposed direct rights with `status="not_executed"` when a change would be made. Repeating an already applied action returns `status="no_changes"`.
 
+## `record_extended` — manage_data(resource='record') -- Alternate key, assign, merge, lifecycle & email
+
+- `action='read_by_key'`: read-only lookup by single or composite alternate key (`payload.keys` or `payload.key_values`, optional `payload.columns`). Do not combine with `record_id`. Attribute types are resolved from table metadata so string values like `"001"` stay strings (never coerced to `1`). Distinguishes `record_not_found` from `invalid_key`.
+- `action='assign'`: updates `ownerid` (`payload.owner_id`, `payload.owner_type`: `systemuser` or `team`, optional `payload.bypass_custom_logic`), enforces `ProtectedSystemTables`, verifies owner existence, supports dry-run, and reads back `ownerid` after update.
+- `action='merge'`: executes `MergeRequest` only for `account`, `contact`, `lead`, or `incident`. `target_id` (or `record_id`) and `payload.subordinate_id` must be distinct GUIDs. Sets `PerformParentingChecks` (default `true`). For `incident`, `update_content` is ignored and Dataverse runs under caller privileges. Requires confirmation, reads back both record statuses, and never deletes the subordinate record.
+- `action='qualify_lead'`, `action='win_opportunity'`, `action='close_incident'`: pre-checks exact logical table names (`lead`; `opportunity`+`opportunityclose`; `incident`+`incidentresolution`) and exact `sdkmessage` catalog entries (`QualifyLead`, `WinOpportunity`, `CloseIncident`) before any write — cleanly blocks on environments without those Sales/Service tables/messages. Verifies Open/Active source state, requires confirmation, supports dry-run, and re-queries closed record + related activity (`opportunityclose` / `incidentresolution`) or returns `CreatedEntities` (`qualify_lead`).
+- `action='send_email'`: verifies `email` is Draft (`statecode=0, statuscode=1`), checks non-empty `from` and `to` activity parties, blocks duplicate/non-Draft sends, requires confirmation, sends `SendEmailRequest(IssueSend=true)` once without automatic retry, and reads back status to distinguish `pending` (`PendingSend`/`Sending`) vs `sent`.
+
+## `bulk_batch` — manage_data(resource='bulk') -- Batch update_only, set_state, assign, associate, disassociate
+
+All batch actions below enforce `ProtectedSystemTables`, cap batch size at 500 items, support `payload.dry_run`, and execute via `ExecuteMultipleRequest(ReturnResponses=true, ContinueOnError=true)` — **non-atomic** (succeeded items are not rolled back if other items fail; errors are reported per input `index` / `RequestIndex`).
+- `action='update_only'`: partial update strictly via `UpdateRequest` (never `UpsertRequest`, so missing records are reported as errors and never created). Supports `row_version` (`ConcurrencyBehavior.IfRowVersionMatches`), alternate `key_fields`, and rejects duplicate targets within the same batch.
+- `action='set_state'` / `action='assign'`: sends per-item `UpdateRequest` containing only `statecode`/`statuscode` or `ownerid` (`systemuser`/`team`), distinct from `upsert`'s follow-up `stateUpdate`.
+- `action='associate'` / `action='disassociate'`: batch `AssociateRequest`/`DisassociateRequest` with optional `primary_entity_role` (`Referencing`/`Referenced` for self-referencing N:N). Duplicate links or missing records isolate errors to the failing row.
+
+## `bulk_schedule_transaction` — manage_data(resource='bulk') -- Count, recurring delete schedules & bounded transactions
+
+- `action='count'`: read-only `RetrieveTotalRecordCountRequest` for `payload.entities` (or `entity_name`, max 100 tables). Returns per-table snapshot counts with freshness/limitation notes; 0 writes.
+- `action='schedule_delete'`: creates a recurring `BulkDeleteRequest` with mandatory filter (`fetchxml`/`fetch_xml`/`filter`), validated `recurrence_pattern` (e.g. `FREQ=DAILY;INTERVAL=1;`), UTC-converted `start_date_time` (with optional `time_zone`), record count preview, duplicate active schedule detection, `ProtectedSystemTables` guard, dry-run, and confirmation.
+- `action='list_schedules'`: read-only listing of recurring bulk delete jobs from `bulkdeleteoperation` + `asyncoperation`.
+- `action='cancel_schedule'`: cancels an open/waiting bulk delete schedule via `UpdateRequest` (`statecode=3, statuscode=32`) — never deletes the job record and never claims to restore previously deleted data.
+- `action='transaction'`: bounded single `ExecuteTransactionRequest` (max 50 operations, never split) restricted to allowlisted operations (`create`, `update`, `delete`, `associate`, `disassociate`, `set_state`, `assign`). Pre-flight validates all items before item 0: blocks `ProtectedSystemTables`, **Elastic tables** (`TableType='Elastic'` / Elastic provider / `flowrun` / `elasticfileattachment`), Virtual/external providers, nested batches, and duplicate associate links. Supports `row_version`, dry-run, confirmation, and reports `ExecuteTransactionFault.FaultedRequestIndex` rollback with external side-effect warnings.
+
 ## `poa_report` — inspect_diagnostics(resource='poa_report')
 
 ```json
