@@ -797,7 +797,10 @@ public sealed class McpInputSchemaEnricherTests
 
         var schemaPayload = ParseSchema(tools["manage_schema"])["properties"]!["payload"]!["properties"]!.AsObject();
         var formatEnum = GetStringArray(schemaPayload["format"]!.AsObject(), "enum");
-        Assert.AreEqual(14, formatEnum.Length);
+        Assert.AreEqual(17, formatEnum.Length);
+        CollectionAssert.Contains(formatEnum, "Json");
+        CollectionAssert.Contains(formatEnum, "PhoneticGuide");
+        CollectionAssert.Contains(formatEnum, "VersionNumber");
         CollectionAssert.Contains(formatEnum, "TickerSymbol");
         CollectionAssert.Contains(formatEnum, "Duration");
         CollectionAssert.Contains(formatEnum, "DateOnly");
@@ -1039,5 +1042,26 @@ public sealed class McpInputSchemaEnricherTests
         {
             Assert.IsTrue(payload.ContainsKey(prop), $"manage_schema.payload must declare '{prop}'.");
         }
+    }
+
+    [TestMethod]
+    public void Step8A_ManageSchemaColumnAndRollup_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var schema = ParseSchema(tools["manage_schema"])["properties"]!.AsObject();
+        var schemaActions = GetStringArray(schema["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "validate_formula", "check_rollup_limits", "inspect_prompt" })
+            CollectionAssert.Contains(schemaActions, act, $"manage_schema.action must include '{act}'.");
+
+        var schemaPayload = schema["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "ime_mode", "true_color", "false_color", "true_description", "false_description" })
+            Assert.IsTrue(schemaPayload.ContainsKey(prop), $"manage_schema.payload must declare '{prop}'.");
+
+        var data = ParseSchema(tools["manage_data"])["properties"]!.AsObject();
+        var dataActions = GetStringArray(data["action"]!.AsObject(), "enum");
+        CollectionAssert.Contains(dataActions, "calculate_rollup", "manage_data.action must include 'calculate_rollup'.");
+        var dataPayload = data["payload"]!["properties"]!.AsObject();
+        Assert.IsTrue(dataPayload.ContainsKey("field_name"), "manage_data.payload must declare 'field_name'.");
     }
 }
