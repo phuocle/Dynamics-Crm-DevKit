@@ -267,7 +267,7 @@
         <p>Đối chiếu lịch sử chạy cloud flow với FlowRun và kiểm tra <a href="#field">quyền đọc dữ liệu chưa che</a> sau khi khôi phục profile.</p>
       </div>
     </div>
-    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.<br><strong>Tiến độ chốt phạm vi:</strong> 65 / 75 Đã xử lý (tô xanh — 100% P1, 100% P2 và 3 P3 lõi CDS) · 10 / 75 Bỏ qua có chủ đích (tô vàng — module first-party / ngoài Dataverse / giới hạn API).</div>
+    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.<br><strong>Tiến độ chốt phạm vi:</strong> 66 / 75 Đã xử lý (tô xanh — 100% P1, 100% P2 và 4 P3 lõi CDS) · 9 / 75 Bỏ qua có chủ đích (tô vàng — module first-party / ngoài Dataverse / giới hạn API).</div>
     <div class="api-summary" id="api-review">
       <div class="api-line"><strong>Đối chiếu API · 132 tiêu chí trong 61 prompt</strong><span data-api="A">41 có API</span><span data-api="C">44 có điều kiện</span><span data-api="P">42 một phần</span><span data-api="B">5 chặn ghi</span></div>
       <p>Đã so với 224 trang Microsoft Learn và hai DLL Microsoft.Xrm.Sdk, Microsoft.Crm.Sdk.Proxy trong Microsoft.PowerPlatform.Dataverse.Client 1.2.27 (net10.0). Các nhãn trên mô tả hợp đồng API theo tài liệu và SDK. Các thao tác quản trị ngoài SDK ghi rõ kênh riêng.</p>
@@ -434,12 +434,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>93</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>2</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>94</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>1</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>2</span></button>
     <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>6</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>65</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>66</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -4223,12 +4223,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="index" class="task-ignored" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Chỉ mục tìm kiếm và Quick Find<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>search_index</code> có status, set_org, set_table, set_find_columns. <code>view</code> có thể sửa FetchXML và layout của Quick Find đã có.</td>
+        <tr id="index" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Chỉ mục tìm kiếm và Quick Find<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>search_index</code> có <code>status</code>, <code>search_status</code> (đọc <code>searchstatus</code> theo scope org/bảng), <code>reindex</code> (chặn ghi an toàn với 0 request ghi khi chưa có API công khai / đang index / chưa cấp Search / API không khả dụng), <code>set_org</code>, <code>set_table</code>, <code>set_find_columns</code>. <code>view</code> có thể sửa FetchXML và layout của Quick Find đã có.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Phân biệt cột dùng tìm kiếm với cột hiển thị và điều kiện lọc. Chưa thấy action riêng ép lập lại chỉ mục. Có thể dùng view để chỉnh LayoutXML và FetchXML của Quick Find đã có. <code>set_find_columns</code> chỉ xử lý nhóm cột tìm kiếm. <strong>Bỏ qua — reindex tìm kiếm thiếu API công khai.</strong>
+          <td data-label="Phạm vi">Đã hoàn thiện L509.2 theo giới hạn API công khai và DEVKITV4: bổ sung <code>search_status</code> đọc tình trạng lập chỉ mục qua <code>searchstatus</code> (SDK + Web API fallback) cho scope org/bảng và <code>reindex</code> trả khả năng hỗ trợ/trạng thái rồi chặn ghi an toàn (0 request ghi, không tắt bật Search hay sửa Quick Find/<code>find_columns</code> để kích hoạt ngầm; ngăn gọi lặp khi đang index). Chỉnh LayoutXML và FetchXML của Quick Find dùng <code>view</code> (DEVKIT-VIEWS-001).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -4240,11 +4240,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-509">509</a></span>
           </td>
         </tr>
-        <tr class="ai-row task-ignored" data-priority="P3" data-for="index" data-mode="V" data-test-filter="FullyQualifiedName~SearchIndexOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P3" data-for="index" data-mode="V" data-test-filter="FullyQualifiedName~SearchIndexOperationsTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-INDEX-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-INDEX-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-INDEX-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / search_index</dd>

@@ -564,8 +564,10 @@ Actions: `list`, `detail`, `list_members`, `create`, `update`, `delete`, `add_me
 
 ## `search_index` — Dataverse Search & Quick Find Columns (`resource='search_index'`)
 
-Actions: `status` (default), `set_org`, `set_table`, `set_find_columns`.
+Actions: `status` (default), `search_status`, `reindex`, `set_org`, `set_table`, `set_find_columns`.
 - `status`: inspects organization Dataverse Search state and per-table search/Quick Find status (optional `target`/`entity_name` table selector, or `payload.custom_only=true`).
+- `search_status`: read-only Dataverse Search provisioning and per-table index sync status via `searchstatus` (`reindexSupported=false`, `isIndexing`, `entityStatuses`; 0 writes).
+- `reindex`: read-only guard — checks `searchstatus` (reports `already_indexing` / `not_provisioned` / `unsupported` with 0 writes). Public Dataverse Search APIs do not expose a force re-index command or job ID; DevKit never toggles Search or edits Quick Find views to simulate re-indexing.
 - `set_org`: enables or disables Dataverse Search at the organization level via `payload.enabled` (disabling requires MCP Elicitation confirmation).
 - `set_table`: enables (requires published Change Tracking) or disables search indexing (`SyncToExternalSearchIndex`) on a table via `target` or `entity_name` and `payload.enabled` (optional `payload.publish=true`).
 - `set_find_columns`: updates Quick Find View (`querytype=4`) Find Columns for `target` or `entity_name` using `payload.columns` (replace all), `payload.add_columns`, or `payload.remove_columns` (optional `payload.publish=true`).

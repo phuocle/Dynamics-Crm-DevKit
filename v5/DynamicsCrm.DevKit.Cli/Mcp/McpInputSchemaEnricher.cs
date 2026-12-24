@@ -1234,7 +1234,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "cleanup", "cancel_job", "pause_job", "resume_job", "retry_job", "list_schedules", "create_schedule", "cancel_schedule",
                         "list_members", "add_members", "remove_members", "add_member", "remove_member", "associate_roles", "disassociate_roles",
                         "list_positions", "detail_position", "create_position", "update_position", "delete_position", "assign_position", "inspect_model", "configure_model",
-                        "set_find_columns", "publish"
+                        "search_status", "reindex", "set_find_columns", "publish"
                     ]
                 },
                 ObjectParamName: "payload",

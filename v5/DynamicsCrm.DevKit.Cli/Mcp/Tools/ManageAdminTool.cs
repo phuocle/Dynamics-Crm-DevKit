@@ -128,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- queue: list (default) | detail | create | update | delete | list_members | add_member | remove_member\n" +
             "- connection_role: list (default) | detail | create | update | delete | associate_roles | disassociate_roles\n" +
             "- hierarchy: list_positions (default) | detail_position | create_position | update_position | delete_position | assign_position | inspect_model | configure_model\n" +
-            "- search_index: status (default) | set_org | set_table | set_find_columns\n" +
+            "- search_index: status (default) | search_status | reindex (read-only guard; no public API) | set_org | set_table | set_find_columns\n" +
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; currency, service_endpoint, sharepoint; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +

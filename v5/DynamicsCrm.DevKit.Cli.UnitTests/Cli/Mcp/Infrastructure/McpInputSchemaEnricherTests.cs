@@ -1104,7 +1104,7 @@ public sealed class McpInputSchemaEnricherTests
         var admin = ParseSchema(adminTool)["properties"]!.AsObject();
         CollectionAssert.Contains(GetStringArray(admin["resource"]!.AsObject(), "enum"), "hierarchy");
         var adminActions = GetStringArray(admin["action"]!.AsObject(), "enum");
-        foreach (var act in new[] { "list_positions", "assign_position", "inspect_model", "configure_model" })
+        foreach (var act in new[] { "list_positions", "assign_position", "inspect_model", "configure_model", "search_status", "reindex" })
             CollectionAssert.Contains(adminActions, act, $"manage_admin.action must include '{act}'.");
         var adminPayload = admin["payload"]!["properties"]!.AsObject();
         foreach (var prop in new[] { "phone", "address_line1", "city", "postal_code", "country", "position_id", "parent_position_id", "max_depth" })

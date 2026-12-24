@@ -11,6 +11,8 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -33,16 +35,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             try
             {
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "status" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("status" or "set_org" or "set_table" or "set_find_columns"))
+                if (effectiveAction is not ("status" or "search_status" or "index_status" or "reindex" or "trigger_reindex" or "set_org" or "set_table" or "set_find_columns"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_admin(resource='search_index').",
-                        "Valid actions: 'status' (default), 'set_org', 'set_table', 'set_find_columns'.");
+                        "Valid actions: 'status' (default), 'search_status', 'reindex', 'set_org', 'set_table', 'set_find_columns'.");
 
                 var tableSelector = !string.IsNullOrWhiteSpace(entityName) ? entityName.Trim() : (target ?? "").Trim();
 
                 return effectiveAction switch
                 {
                     "status" => HandleStatus(conn.OrgService, tableSelector, payload),
+                    "search_status" or "index_status" => HandleSearchStatus(conn, tableSelector),
+                    "reindex" or "trigger_reindex" => HandleReindex(conn, tableSelector),
                     "set_org" => await HandleSetOrgAsync(conn, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "set_table" => HandleSetTable(conn, tableSelector, payload),
                     "set_find_columns" => HandleSetFindColumns(conn, tableSelector, payload),
@@ -479,5 +483,407 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             return doc.ToString(SaveOptions.DisableFormatting);
         }
+
+        // ── L509.2: searchstatus read & reindex guard (0 writes) ───────────
+
+        private static CallToolResult HandleSearchStatus(ConnectionBundle conn, string tableSelector)
+        {
+            var (probe, scopeLogicalName, scopeError) = ProbeSearchStatus(conn, tableSelector);
+            if (scopeError != null)
+                return scopeError;
+
+            if (!probe.ApiAvailable)
+            {
+                return McpToolResults.Success(
+                    $"Dataverse Search status API is unavailable on this environment ({probe.UnavailableReason}). Re-index trigger is not supported.",
+                    new
+                    {
+                        action = "search_status",
+                        scope = scopeLogicalName ?? "organization",
+                        status = "api_unavailable",
+                        provisioningState = "unknown",
+                        apiAvailable = false,
+                        unavailableReason = probe.UnavailableReason,
+                        reindexSupported = false,
+                        isIndexing = false,
+                        jobId = (string?)null,
+                        writesPerformed = 0
+                    });
+            }
+
+            if (scopeLogicalName != null)
+            {
+                var entry = probe.EntityStatuses.FirstOrDefault(e =>
+                    string.Equals(e.EntityLogicalName, scopeLogicalName, StringComparison.OrdinalIgnoreCase));
+                var tableIndexing = entry?.IsIndexing ?? probe.OrgIsIndexing;
+                var tableStatusText = entry?.EntityStatus ?? (probe.ProvisioningState == "not_provisioned" ? "NotProvisioned" : "NotInSearchIndex");
+                return McpToolResults.Success(
+                    $"Dataverse Search status for '{scopeLogicalName}': provisioningState={probe.ProvisioningState}, entityStatus={tableStatusText}, isIndexing={tableIndexing}, reindexSupported=false.",
+                    new
+                    {
+                        action = "search_status",
+                        scope = scopeLogicalName,
+                        status = probe.ProvisioningState,
+                        provisioningState = probe.ProvisioningState,
+                        apiAvailable = true,
+                        searchStatusSource = probe.Source,
+                        lockboxStatus = probe.LockboxStatus,
+                        cmkStatus = probe.CmkStatus,
+                        reindexSupported = false,
+                        isIndexing = tableIndexing,
+                        jobId = (string?)null,
+                        tableStatus = entry == null ? null : new
+                        {
+                            entityLogicalName = entry.EntityLogicalName,
+                            primaryName = entry.PrimaryName,
+                            entityStatus = entry.EntityStatus,
+                            isIndexing = entry.IsIndexing,
+                            lastDataSyncTimestamp = entry.LastDataSyncTimestamp,
+                            lastPrincipalObjectAccessSyncTimestamp = entry.LastPrincipalObjectAccessSyncTimestamp
+                        },
+                        writesPerformed = 0
+                    });
+            }
+
+            var indexingTables = probe.EntityStatuses.Where(e => e.IsIndexing).Select(e => e.EntityLogicalName).ToArray();
+            return McpToolResults.Success(
+                $"Dataverse Search status: provisioningState={probe.ProvisioningState}, entities={probe.EntityStatuses.Count}, indexingInProgress={indexingTables.Length}, reindexSupported=false.",
+                new
+                {
+                    action = "search_status",
+                    scope = "organization",
+                    status = probe.ProvisioningState,
+                    provisioningState = probe.ProvisioningState,
+                    apiAvailable = true,
+                    searchStatusSource = probe.Source,
+                    lockboxStatus = probe.LockboxStatus,
+                    cmkStatus = probe.CmkStatus,
+                    reindexSupported = false,
+                    isIndexing = probe.OrgIsIndexing || indexingTables.Length > 0,
+                    jobId = (string?)null,
+                    entityCount = probe.EntityStatuses.Count,
+                    indexingInProgressCount = indexingTables.Length,
+                    indexingTables,
+                    entityStatuses = probe.EntityStatuses.Select(e => new
+                    {
+                        entityLogicalName = e.EntityLogicalName,
+                        primaryName = e.PrimaryName,
+                        entityStatus = e.EntityStatus,
+                        isIndexing = e.IsIndexing,
+                        lastDataSyncTimestamp = e.LastDataSyncTimestamp
+                    }).ToArray(),
+                    writesPerformed = 0
+                });
+        }
+
+        private static CallToolResult HandleReindex(ConnectionBundle conn, string tableSelector)
+        {
+            var (probe, scopeLogicalName, scopeError) = ProbeSearchStatus(conn, tableSelector);
+            if (scopeError != null)
+                return scopeError;
+
+            var scopeLabel = scopeLogicalName ?? "organization";
+            var dryRun = conn.Options.DryRun || conn.Context.MutationsBlocked;
+            const string docsUrl = "https://learn.microsoft.com/en-us/power-apps/developer/data-platform/search/statistics-status";
+            const string noWorkaroundNote = "DevKit MCP does not simulate re-indexing by toggling organization Search, modifying table SyncToExternalSearchIndex, editing Quick Find views, or invoking unrelated ingestion services.";
+
+            if (!probe.ApiAvailable)
+            {
+                return McpToolResults.Blocked(
+                    $"Re-index is not supported for '{scopeLabel}', and the searchstatus API is unavailable ({probe.UnavailableReason}).",
+                    $"Public Dataverse Search APIs do not provide a force re-index command or re-index job ID. {noWorkaroundNote} See {docsUrl}.",
+                    new
+                    {
+                        action = "reindex",
+                        scope = scopeLabel,
+                        status = "unsupported",
+                        reason = "api_unavailable",
+                        provisioningState = "unknown",
+                        apiAvailable = false,
+                        unavailableReason = probe.UnavailableReason,
+                        reindexSupported = false,
+                        isIndexing = false,
+                        jobId = (string?)null,
+                        executed = false,
+                        dryRun,
+                        writesPerformed = 0,
+                        docsUrl
+                    });
+            }
+
+            if (probe.ProvisioningState == "not_provisioned")
+            {
+                return McpToolResults.Blocked(
+                    $"Dataverse Search is not provisioned for '{scopeLabel}'; re-index cannot be triggered.",
+                    $"Enable Dataverse Search first via manage_admin(resource='search_index', action='set_org', payload={{\"enabled\":true}}). Note that public Dataverse Search APIs do not expose a standalone force re-index command. {noWorkaroundNote}",
+                    new
+                    {
+                        action = "reindex",
+                        scope = scopeLabel,
+                        status = "not_provisioned",
+                        provisioningState = probe.ProvisioningState,
+                        apiAvailable = true,
+                        searchStatusSource = probe.Source,
+                        reindexSupported = false,
+                        isIndexing = false,
+                        jobId = (string?)null,
+                        executed = false,
+                        dryRun,
+                        writesPerformed = 0,
+                        docsUrl
+                    });
+            }
+
+            var tableEntry = scopeLogicalName != null
+                ? probe.EntityStatuses.FirstOrDefault(e => string.Equals(e.EntityLogicalName, scopeLogicalName, StringComparison.OrdinalIgnoreCase))
+                : null;
+            var isIndexing = tableEntry?.IsIndexing ?? (scopeLogicalName == null && (probe.OrgIsIndexing || probe.EntityStatuses.Any(e => e.IsIndexing)));
+
+            if (isIndexing)
+            {
+                var activeStatus = tableEntry?.EntityStatus ?? probe.RawStatus ?? "Indexing";
+                return McpToolResults.Blocked(
+                    $"Dataverse Search indexing is already in progress for '{scopeLabel}' ({activeStatus}); no duplicate request was sent.",
+                    $"Monitor progress with manage_admin(resource='search_index', action='search_status') or query_data(mode='search_status'). Public Dataverse Search APIs do not expose a force re-index command or job ID. {noWorkaroundNote}",
+                    new
+                    {
+                        action = "reindex",
+                        scope = scopeLabel,
+                        status = "already_indexing",
+                        provisioningState = probe.ProvisioningState,
+                        entityStatus = tableEntry?.EntityStatus,
+                        lastDataSyncTimestamp = tableEntry?.LastDataSyncTimestamp,
+                        apiAvailable = true,
+                        searchStatusSource = probe.Source,
+                        reindexSupported = false,
+                        isIndexing = true,
+                        jobId = (string?)null,
+                        executed = false,
+                        dryRun,
+                        writesPerformed = 0,
+                        docsUrl
+                    });
+            }
+
+            return McpToolResults.Blocked(
+                $"Force re-index is not supported by the public Dataverse Search API (scope='{scopeLabel}', provisioningState={probe.ProvisioningState}{(tableEntry != null ? $", entityStatus={tableEntry.EntityStatus}" : "")}).",
+                $"Dataverse Search automatically synchronizes indexed tables and does not expose a public force re-index action or job ID. {noWorkaroundNote} Use manage_admin(resource='search_index', action='search_status') or query_data(mode='search_status') to monitor status. See {docsUrl}.",
+                new
+                {
+                    action = "reindex",
+                    scope = scopeLabel,
+                    status = "unsupported",
+                    provisioningState = probe.ProvisioningState,
+                    entityStatus = tableEntry?.EntityStatus,
+                    lastDataSyncTimestamp = tableEntry?.LastDataSyncTimestamp,
+                    apiAvailable = true,
+                    searchStatusSource = probe.Source,
+                    reindexSupported = false,
+                    isIndexing = false,
+                    jobId = (string?)null,
+                    executed = false,
+                    dryRun,
+                    writesPerformed = 0,
+                    docsUrl
+                });
+        }
+
+        private sealed record SearchEntityStatusInfo(
+            string EntityLogicalName,
+            string? PrimaryName,
+            string EntityStatus,
+            bool IsIndexing,
+            string? LastDataSyncTimestamp,
+            string? LastPrincipalObjectAccessSyncTimestamp);
+
+        private sealed record SearchStatusProbe(
+            bool ApiAvailable,
+            string? UnavailableReason,
+            string Source,
+            string ProvisioningState,
+            string? RawStatus,
+            string? LockboxStatus,
+            string? CmkStatus,
+            bool OrgIsIndexing,
+            IReadOnlyList<SearchEntityStatusInfo> EntityStatuses);
+
+        private static (SearchStatusProbe Probe, string? ScopeLogicalName, CallToolResult? ScopeError) ProbeSearchStatus(
+            ConnectionBundle conn,
+            string tableSelector)
+        {
+            string? scopeLogicalName = null;
+            if (!string.IsNullOrWhiteSpace(tableSelector))
+            {
+                var resolved = DisplayNameFirstResolver.ResolveEntity(conn.OrgService, tableSelector, "manage_admin(search_index)");
+                if (!resolved.IsSuccess)
+                    return (default!, null, McpToolResults.Error(resolved.Error ?? $"Table '{tableSelector}' not found."));
+                scopeLogicalName = resolved.Value.LogicalName;
+            }
+
+            // 1. Prefer SDK OrganizationRequest("searchstatus")
+            string? rawJson = null;
+            string source = "sdk:searchstatus";
+            string? sdkError = null;
+            try
+            {
+                var resp = conn.OrgService.Execute(new OrganizationRequest("searchstatus"));
+                if (resp?.Results != null)
+                {
+                    if (resp.Results.TryGetValue("response", out var rVal) && rVal is string s1 && !string.IsNullOrWhiteSpace(s1))
+                        rawJson = s1;
+                    else if (resp.Results.TryGetValue("Response", out var rVal2) && rVal2 is string s2 && !string.IsNullOrWhiteSpace(s2))
+                        rawJson = s2;
+                }
+            }
+            catch (Exception ex)
+            {
+                sdkError = ex.Message;
+            }
+
+            // 2. Fallback to Web API GET searchstatus if available
+            if (string.IsNullOrWhiteSpace(rawJson) && conn.WebApi != null)
+            {
+                try
+                {
+                    var http = conn.WebApi.ExecuteWebRequest(HttpMethod.Get, "searchstatus", null, null, "application/json");
+                    if (http != null && http.IsSuccessStatusCode)
+                    {
+                        var body = http.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
+                        if (!string.IsNullOrWhiteSpace(body))
+                        {
+                            rawJson = body;
+                            source = "webapi:searchstatus";
+                        }
+                    }
+                    else if (http != null)
+                    {
+                        sdkError = $"HTTP {(int)http.StatusCode} ({http.StatusCode})";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sdkError = ex.Message;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(rawJson))
+            {
+                return (new SearchStatusProbe(
+                    ApiAvailable: false,
+                    UnavailableReason: sdkError ?? "searchstatus returned an empty response",
+                    Source: source,
+                    ProvisioningState: "unknown",
+                    RawStatus: null,
+                    LockboxStatus: null,
+                    CmkStatus: null,
+                    OrgIsIndexing: false,
+                    EntityStatuses: Array.Empty<SearchEntityStatusInfo>()), scopeLogicalName, null);
+            }
+
+            return (ParseSearchStatusJson(rawJson, source), scopeLogicalName, null);
+        }
+
+        private static SearchStatusProbe ParseSearchStatusJson(string rawJson, string source)
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("value", out var inner) && inner.ValueKind == JsonValueKind.Object)
+                root = inner;
+            else if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("response", out var respProp) && respProp.ValueKind == JsonValueKind.String)
+            {
+                var nested = respProp.GetString();
+                if (!string.IsNullOrWhiteSpace(nested))
+                    return ParseSearchStatusJson(nested, source);
+            }
+
+            var rawStatus = TryReadString(root, "status");
+            var lockbox = TryReadString(root, "lockboxstatus");
+            var cmk = TryReadString(root, "cmkstatus");
+            var (provState, orgIndexing) = ClassifyProvisioningStatus(rawStatus);
+
+            var entities = new List<SearchEntityStatusInfo>();
+            if (root.ValueKind == JsonValueKind.Object &&
+                TryGetPropertyCaseInsensitive(root, "entitystatusinfo", out var arr) &&
+                arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    var logical = TryReadString(item, "entitylogicalname");
+                    if (string.IsNullOrWhiteSpace(logical)) continue;
+                    var primaryName = TryReadString(item, "primaryname");
+                    var entityStatus = TryReadString(item, "entitystatus") ?? "Unknown";
+                    var lastSync = TryReadString(item, "lastdatasynctimestamp");
+                    var lastPoa = TryReadString(item, "lastprincipalobjectaccesssynctimestamp");
+                    entities.Add(new SearchEntityStatusInfo(
+                        logical,
+                        primaryName,
+                        entityStatus,
+                        IsEntityStatusIndexing(entityStatus),
+                        lastSync,
+                        lastPoa));
+                }
+            }
+
+            return new SearchStatusProbe(
+                ApiAvailable: true,
+                UnavailableReason: null,
+                Source: source,
+                ProvisioningState: provState,
+                RawStatus: rawStatus,
+                LockboxStatus: lockbox,
+                CmkStatus: cmk,
+                OrgIsIndexing: orgIndexing,
+                EntityStatuses: entities);
+        }
+
+        private static (string State, bool IsIndexing) ClassifyProvisioningStatus(string? rawStatus)
+        {
+            if (string.IsNullOrWhiteSpace(rawStatus))
+                return ("unknown", false);
+            var s = rawStatus.Trim().ToLowerInvariant();
+            if (s.Contains("notprovisioned") || s.Contains("not_provisioned") || s.Contains("disabled") || s.Contains("deprovisioned"))
+                return ("not_provisioned", false);
+            if (s.Contains("provisioning") || s.Contains("inprogress") || s.Contains("in_progress") || s.Contains("indexing"))
+                return ("provisioning", true);
+            if (s.Contains("provisioned") || s.Contains("ready") || s.Contains("complete"))
+                return ("provisioned", false);
+            return (s, false);
+        }
+
+        private static bool IsEntityStatusIndexing(string? entityStatus)
+        {
+            if (string.IsNullOrWhiteSpace(entityStatus))
+                return false;
+            var s = entityStatus.Trim().ToLowerInvariant();
+            if (s.Contains("complete") || s.Contains("failed") || s.Contains("error") || s.Contains("disabled"))
+                return false;
+            return s.Contains("inprogress") || s.Contains("in_progress") || s.Contains("indexing") ||
+                   s.Contains("syncing") || s.Contains("provisioning") || s.Contains("queued") || s.Contains("pending");
+        }
+
+        private static bool TryGetPropertyCaseInsensitive(JsonElement obj, string name, out JsonElement value)
+        {
+            if (obj.ValueKind == JsonValueKind.Object)
+            {
+                if (obj.TryGetProperty(name, out value))
+                    return true;
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = prop.Value;
+                        return true;
+                    }
+                }
+            }
+            value = default;
+            return false;
+        }
+
+        private static string? TryReadString(JsonElement obj, string name) =>
+            TryGetPropertyCaseInsensitive(obj, name, out var val) && val.ValueKind == JsonValueKind.String
+                ? val.GetString()
+                : null;
     }
 }
