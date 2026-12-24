@@ -24,6 +24,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
         internal string EnvironmentLabel { get; init; }
         internal string WorkspaceFolder { get; init; }
+        internal ICloudFlowManagementClient FlowManagementClient { get; init; }
 
         public GetFlowsTool(IOrganizationService orgService) : this(orgService, null) { }
 
@@ -83,25 +84,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public CallToolResult get_flows(
             [Description("GUID. Empty = list. Set: action determines detail vs runs.")] string flow_id = "",
-            [Description("'list' or 'runs'. 'runs' needs flow_id.")] string action = "list",
+            [Description("'list', 'runs', or 'action_io'. 'runs' and 'action_io' need flow_id.")] string action = "list",
             [Description("list only. Name contains.")] string name_filter = "",
             [Description("list only. Owner contains.")] string owner_filter = "",
             [Description("'active' / 'draft' / 'suspended' / 'all'.")] string status = "active",
             [Description("runs only: succeeded/failed/running/cancelled/waiting/paused/skipped/suspended.")] string status_filter = "",
             [Description("runs only. Default 1440 (last 24h). Max 43200.")] int minutes_ago = 1440,
             [Description("1–250.")] int max_records = 50,
-            bool include_definition = false)
+            bool include_definition = false,
+            string run_id = "",
+            string action_name = "")
         {
             try
             {
             var normalizedAction = (action ?? "list").Trim().ToLowerInvariant();
-            if (normalizedAction != "list" && normalizedAction != "runs")
+            if (normalizedAction != "list" && normalizedAction != "runs" && normalizedAction != "action_io")
                 return Error($"Invalid action '{action?.Trim()}'.",
-                    "Use 'list' or 'runs'.");
+                    "Use 'list', 'runs', or 'action_io'.");
 
             if (normalizedAction == "runs" && string.IsNullOrWhiteSpace(flow_id))
                 return Error("action='runs' requires flow_id.",
                     "Provide a valid flow GUID as flow_id.");
+
+            if (normalizedAction == "action_io")
+            {
+                if (include_definition)
+                    return Error("options.include_definition=true requires a Cloud Flow definition GUID in id and the default action ('list').");
+                return CloudFlowRunControlOperations.GetActionIoAsync(
+                    _orgService,
+                    flow_id,
+                    run_id,
+                    action_name,
+                    FlowManagementClient).GetAwaiter().GetResult();
+            }
 
             if (include_definition && (normalizedAction != "list" || !Guid.TryParse(flow_id, out var definitionId) || definitionId == Guid.Empty))
                 return Error("options.include_definition=true requires a Cloud Flow definition GUID in id and the default action ('list').");

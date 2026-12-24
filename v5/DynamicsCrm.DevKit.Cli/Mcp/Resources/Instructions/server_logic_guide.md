@@ -232,6 +232,11 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 ### Run History Source Note (`flowrun` vs `flowsession`)
 `options.action='runs'` (and recent runs in detail mode) queries Dataverse's Elastic `flowrun` table (filtered by `workflow`, `starttime`, and `status`) and returns `sourceEntity: "flowrun"`, Power Automate `runId`, and `runHistoryNote`. An empty result does **not** prove a cloud flow never ran: check `flow_run_ttl_seconds` retention, `prvReadflowrun` read permissions, and sync delay. Desktop flows use `flowsession` and are not merged with cloud flow runs.
 
+### Cloud Flow Authoring, Run Control & Action I/O
+- `manage_logic(resource='flow')` supports Draft-state `validate_definition` (read-only JSON + `connectionreference` verification, redacting secrets), `create_definition` (`category=5, type=1`, Draft, never auto-activates), and `update_definition` (`expected_version` optimistic concurrency, backup, redaction, read-back).
+- `run`, `resubmit`, and `cancel` operate over the external Power Automate Management API channel (without calling `CancelAllCloudFlowRuns` or private `callPowerAutomateAPI`): when no external management adapter is configured, they return `external_channel_required` with 0 writes; terminal runs cannot be cancelled, duplicate resubmits are guarded, and trigger URLs/tokens are redacted.
+- `inspect_automation(resource='flows', id='<flowId>', options={"action":"action_io","run_id":"<runId>","action_name":"<action>"})` inspects action metadata read-only and strictly redacts/blocks payloads whenever `secureInputs=true`, `secureOutputs=true`, or security status is unknown.
+
 ## `bpfs` — inspect_automation(resource='bpfs')
 
 ### Filter Parameters
@@ -241,11 +246,12 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 | name | Name contains. One match triggers detail. |
 | entity_name | Primary entity logical name |
 | status | active, draft, or all (default) |
-| options.include_stages | Include stages in list mode. Detail always includes them. |
+| options.include_stages / options.include_details | Include stages, steps (fields + required), branch conditions, and security roles in list mode. Detail always includes them. |
 
 ### Detail Includes
-- Ordered stage IDs, names, categories, and primary entities
-- Definition metadata, including status and primary entity
+- Ordered stage IDs, names, categories, primary entities, `nextStageId`, `steps` (`attributeName`, `displayName`, `isRequired`), and `branches` (`condition`, `targetStageId`, `targetStageName`)
+- `securityRoles` associated with the BPF (separate from stage list)
+- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes. Direct stage/clientdata mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
 
 ## `business_rules` — inspect_automation(resource='business_rules')
 

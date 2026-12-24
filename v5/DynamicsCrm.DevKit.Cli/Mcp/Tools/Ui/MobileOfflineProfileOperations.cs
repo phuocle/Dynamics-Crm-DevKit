@@ -45,18 +45,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var effectiveAction = string.IsNullOrWhiteSpace(action) ? "list" : action.Trim().ToLowerInvariant();
-                if (effectiveAction is not ("list" or "detail" or "create" or "add_entity" or "remove_entity" or "publish" or "delete" or "undo"))
+                if (effectiveAction is not (
+                    "list" or "detail" or "create" or "add_entity" or "remove_entity" or "publish" or "delete" or "undo" or
+                    "update_profile" or "update_item_filter" or "assign" or "unassign" or "add_association" or "remove_association"))
                     return McpToolResults.Error(
                         $"Invalid action '{action}' for manage_ui(resource='offline_profile').",
-                        "Valid actions: 'list' (default), 'detail', 'create', 'add_entity', 'remove_entity', 'publish', 'delete', 'undo'.");
+                        "Valid actions: 'list' (default), 'detail', 'create', 'update_profile', 'add_entity', 'update_item_filter', 'remove_entity', 'assign', 'unassign', 'add_association', 'remove_association', 'publish', 'delete', 'undo'.");
 
                 return effectiveAction switch
                 {
                     "list" => HandleList(conn.OrgService, name, payload),
                     "detail" => HandleDetail(conn.OrgService, id, name),
                     "create" => HandleCreate(conn, name, solutionName, payload),
+                    "update_profile" => MobileOfflineProfileExtendedOperations.HandleUpdateProfile(conn, id, name, payload),
                     "add_entity" => HandleAddEntity(conn, id, name, entityName, payload),
+                    "update_item_filter" => MobileOfflineProfileExtendedOperations.HandleUpdateItemFilter(conn, id, name, entityName, payload),
                     "remove_entity" => await HandleRemoveEntityAsync(conn, id, name, entityName, payload, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "assign" => MobileOfflineProfileExtendedOperations.HandleAssign(conn, id, name, payload),
+                    "unassign" => MobileOfflineProfileExtendedOperations.HandleUnassign(conn, id, name, payload),
+                    "add_association" => MobileOfflineProfileExtendedOperations.HandleAddAssociation(conn, id, name, entityName, payload),
+                    "remove_association" => await MobileOfflineProfileExtendedOperations.HandleRemoveAssociationAsync(conn, id, name, entityName, payload, askUser, cancellationToken).ConfigureAwait(false),
                     "publish" => HandlePublish(conn, id, name, payload),
                     "delete" => await HandleDeleteAsync(conn, id, name, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "undo" => await HandleUndoAsync(conn, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
@@ -668,7 +676,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 });
         }
 
-        private static (Entity? Profile, CallToolResult? Error) ResolveProfile(IOrganizationService orgService, string? id, string? name)
+        internal static (Entity? Profile, CallToolResult? Error) ResolveProfile(IOrganizationService orgService, string? id, string? name)
         {
             if (string.IsNullOrWhiteSpace(id) && string.IsNullOrWhiteSpace(name))
                 return (null, McpToolResults.Error("id (GUID) or name is required to select a Mobile Offline Profile."));
@@ -696,7 +704,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             return (matches[0], null);
         }
 
-        private static List<Entity> RetrieveProfileItems(IOrganizationService orgService, Guid profileId)
+        internal static List<Entity> RetrieveProfileItems(IOrganizationService orgService, Guid profileId)
         {
             var query = new QueryExpression("mobileofflineprofileitem")
             {
@@ -717,7 +725,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             publishedOn = e.GetAttributeValue<DateTime?>("publishedon")
         };
 
-        private static bool TryParseCriteria(string raw, out int code)
+        internal static bool TryParseCriteria(string raw, out int code)
         {
             switch (raw.Trim().ToLowerInvariant())
             {
@@ -742,7 +750,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             }
         }
 
-        private static string MapCriteria(int? value) => value switch
+        internal static string MapCriteria(int? value) => value switch
         {
             0 => "DownloadRelatedDataOnly",
             1 => "AllRecords",

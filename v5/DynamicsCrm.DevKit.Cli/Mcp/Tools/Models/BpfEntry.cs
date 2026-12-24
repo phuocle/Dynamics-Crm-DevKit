@@ -52,5 +52,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("stages")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<BpfStageEntry> Stages { get; set; }
+
+        [JsonPropertyName("securityRoles")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<BpfSecurityRoleEntry> SecurityRoles { get; set; }
+    }
+
+    internal sealed class BpfSecurityRoleEntry
+    {
+        [JsonPropertyName("roleId")]
+        public string RoleId { get; set; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; }
+
+        [JsonPropertyName("businessUnit")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string BusinessUnit { get; set; }
+
+        [JsonPropertyName("isManaged")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsManaged { get; set; }
+
+        [JsonPropertyName("privileges")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> Privileges { get; set; }
     }
 }

@@ -76,7 +76,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         [
             "app", "display_name", "unique_name", "description", "icon_webresource", "welcome_page_webresource",
             "operations", "max_records", "view_ids", "form_ids", "dashboard_ids", "chart_ids",
-            "page_ids", "bpf_ids", "offline_profile_ids", "backup_path", "publish"
+            "page_ids", "bpf_ids", "offline_profile_ids", "webresource_ids", "component_types", "backup_path", "publish"
         ];
 
         private static readonly string[] DashboardKeys =
@@ -98,7 +98,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private static readonly string[] AppResetSettingKeys = ["setting_name", "publish"];
         private static readonly string[] AppDeleteKeys = ["app", "publish"];
         private static readonly string[] SiteMapDeleteKeys = ["publish"];
-        private static readonly string[] OfflineProfileKeys = ["description", "criteria", "filter_xml", "max_records", "backup_path"];
+        private static readonly string[] OfflineProfileKeys =
+        [
+            "description", "new_name", "item_id", "criteria", "filter_xml",
+            "user_id", "team_id", "allow_multiple",
+            "relationship_name", "target_entity", "association_name", "association_id",
+            "max_records", "backup_path"
+        ];
 
         [McpServerTool(
             Name = "manage_ui",
@@ -120,8 +126,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
             "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name; payload.scope='system'|'personal', datadescription |\n" +
             "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | id/name; create: solution_name+display_name |\n" +
-            "| sitemap | delete | id (unmanaged, unreferenced, non-default) |\n" +
-            "| offline_profile | list (default), detail, create, add_entity, remove_entity, publish, delete, undo | id/name; entity_name for entity edits |\n" +
+            "| sitemap | list (default), detail, update, delete | id/name; update supports operations/sitemap_xml (blocks managed & unconfirmed default); delete unmanaged unreferenced non-default |\n" +
+            "| offline_profile | list (default), detail, create, update_profile, add_entity, update_item_filter, remove_entity, assign, unassign, add_association, remove_association, publish, delete, undo | id/name; entity_name for item/association edits |\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_dialogxml | sections: intent, list_detail; spec, controls, parameters, events; lookup, wizard, pcf; validate, create, publish, update_undo; diagnostics, limitations, client_example\n" +
             "- docs://instructions_for_formxml | sections: create_form; read_roles, set_roles; set_order; set_state; delete_form; update=operation_contract, tabs_sections, tab_section_positioning; manage_fields, manage_subgrid; controls=form_webresource, form_pcf, related_navigation; libraries_events, specialized_controls; safety=backup, rollback; checks=verify_fields, before_changes, after_changes; naming_conventions, placement_rules; structure_reference, control_classids; dashboards\n" +
@@ -188,6 +194,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "app" when normalizedAction == "set_settings" => (AppSetSettingsKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "reset_setting" => (AppResetSettingKeys, "docs://instructions_for_manage_app"),
                 "app" when normalizedAction == "delete" => (AppDeleteKeys, "docs://instructions_for_manage_app"),
+                "sitemap" when string.IsNullOrEmpty(normalizedAction) || normalizedAction == "list" => (SiteMapOperations.ListKeys, "docs://instructions_for_manage_app"),
+                "sitemap" when normalizedAction == "detail" => (SiteMapOperations.DetailKeys, "docs://instructions_for_manage_app"),
+                "sitemap" when normalizedAction == "update" => (SiteMapOperations.UpdateKeys, "docs://instructions_for_manage_app"),
                 "sitemap" => (SiteMapDeleteKeys, "docs://instructions_for_manage_app"),
                 "offline_profile" => (OfflineProfileKeys, "docs://instructions_for_manage_app"),
                 _ => (AppKeys, "docs://instructions_for_manage_app")
@@ -232,17 +241,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             if (normalizedResource == "sitemap")
             {
-                if (normalizedAction != "delete")
-                    return Task.FromResult(Error($"Invalid action '{action ?? ""}' for manage_ui(resource='sitemap').",
-                        "Valid values: 'delete'. Use manage_ui(resource='app') for app-scoped SiteMap navigation editing."));
-                if (!Guid.TryParse(id, out var siteMapId) || siteMapId == Guid.Empty)
-                    return Task.FromResult(Error("id must be a non-empty SiteMap GUID for sitemap delete.",
-                        "Provide the orphaned SiteMap GUID in id."));
-                if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
-                    return Task.FromResult(Error("SiteMap delete selects by GUID in id. Omit entity_name, name, and solution_name."));
+                if (normalizedAction == "delete")
+                {
+                    if (!Guid.TryParse(id, out var siteMapId) || siteMapId == Guid.Empty)
+                        return Task.FromResult(Error("id must be a non-empty SiteMap GUID for sitemap delete.",
+                            "Provide the orphaned SiteMap GUID in id."));
+                    if (!string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(solution_name))
+                        return Task.FromResult(Error("SiteMap delete selects by GUID in id. Omit entity_name, name, and solution_name."));
+                }
 
                 return McpToolInvocation.InvokeAsync(connections, env,
-                    conn => SiteMapDelete.RunAsync(conn, siteMapId,
+                    conn => SiteMapOperations.RunAsync(conn, action, id, name, p,
                         () => WorkspaceFolderHelper.GetAsync(server, cancellationToken), cancellationToken,
                         InteractiveConfirmation.FormHandler(server)), cancellationToken);
             }
@@ -650,7 +659,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetBool("include_hidden", true),
                                 p.GetStringArray("offline_profile_ids"),
                                 p.HasKey("description") && string.IsNullOrWhiteSpace(p.GetString("description")),
-                                p.GetJsonElement("settings")).ConfigureAwait(false);
+                                p.GetJsonElement("settings"),
+                                webresource_ids: p.GetStringArray("webresource_ids"),
+                                component_types: ParseOptionalIntArray(p, "component_types")).ConfigureAwait(false);
                         }
                     }
                 }
@@ -659,6 +670,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(ex.Message, "Check payload types and retry.");
                 }
             }, cancellationToken);
+        }
+
+        private static int[]? ParseOptionalIntArray(McpPayload payload, string key)
+        {
+            if (!payload.HasKey(key)) return null;
+            var el = payload.GetJsonElement(key);
+            if (el is not { } val || val.ValueKind == JsonValueKind.Null) return null;
+            if (val.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<int>();
+                foreach (var item in val.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Number && item.TryGetInt32(out var n))
+                        list.Add(n);
+                    else if (item.ValueKind == JsonValueKind.String && int.TryParse(item.GetString(), out var s))
+                        list.Add(s);
+                    else
+                        throw new ArgumentException($"payload.{key} must contain integer component type codes.");
+                }
+                return list.ToArray();
+            }
+            if (val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out var single))
+                return [single];
+            throw new ArgumentException($"payload.{key} must be an array of integers.");
         }
     }
 }

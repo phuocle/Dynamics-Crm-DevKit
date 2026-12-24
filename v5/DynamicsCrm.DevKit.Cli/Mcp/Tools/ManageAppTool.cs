@@ -150,7 +150,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool include_hidden = true,
             string[] offline_profile_ids = null,
             bool clear_description = false,
-            JsonElement? settings = null)
+            JsonElement? settings = null,
+            string[] webresource_ids = null,
+            int[] component_types = null)
         {
             try
             {
@@ -172,7 +174,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "update" => HandleUpdateCore(app, display_name, description, icon_webresource, welcome_page_webresource, clear_description),
                     "update_navigation" => HandleUpdateNavigation(app, operations),
                     "add_components" or "remove_components" => HandleAppComponentsCore(
-                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? [], offline_profile_ids ?? []),
+                        normalizedAction, app, entity_name, view_ids ?? [], form_ids ?? [], dashboard_ids ?? [], chart_ids ?? [], page_ids ?? [], bpf_ids ?? [], offline_profile_ids ?? [], webresource_ids ?? [], component_types ?? []),
                     "validate" => HandleValidate(app),
                     "undo" => HandleUndo(app, backup_path, solution_name),
                     "delete" => await HandleDeleteAsync(app, cancellationToken).ConfigureAwait(false),
@@ -1083,11 +1085,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleAppComponentsCore(string action, string app, string entityName,
             string[] views, string[] forms, string[] dashboards, string[] charts, string[] pages, string[] bpfs,
-            string[] offlineProfiles = null)
+            string[] offlineProfiles = null, string[] webResources = null, int[] componentTypes = null)
         {
             pages ??= [];
             bpfs ??= [];
             offlineProfiles ??= [];
+            webResources ??= [];
+            componentTypes ??= [];
+            if (webResources.Length > 0 || componentTypes.Contains(WebResourceComponentType))
+            {
+                return Error(
+                    $"Web Resources (component type {WebResourceComponentType} / webresource_ids) are blocked for action='{action}' because Dataverse AddAppComponents does not document standalone Web Resource component membership.",
+                    "Use manage_ui(resource='app', action='update_navigation') to add a SiteMap SubArea referencing the web resource (e.g. {\"action\":\"add_item\",\"area\":\"<area>\",\"group\":\"<group>\",\"webresource\":\"<webresource_name>\",\"label\":\"<title>\"}).",
+                    new ManageAppResult
+                    {
+                        Action = action,
+                        Status = "blocked_unsupported_component",
+                        Published = false
+                    });
+            }
             if (string.IsNullOrWhiteSpace(app))
                 return Error($"app is required for action='{action}'. Provide an app display name, unique name, or GUID.", DiscoverAppsHint);
             var add = action == "add_components";

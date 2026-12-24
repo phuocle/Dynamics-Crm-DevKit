@@ -312,15 +312,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["action"] = new JsonObject
                     {
                         ["type"] = "string",
-                        ["enum"] = new JsonArray("list", "runs"),
+                        ["enum"] = new JsonArray("list", "runs", "action_io"),
                         ["default"] = "list",
-                        ["description"] = "flows. List flows or inspect runs by flow GUID."
+                        ["description"] = "flows. List flows, inspect runs by flow GUID, or inspect action_io metadata (respects secureInputs/secureOutputs)."
                     },
+                    ["run_id"] = Str("flows (action='action_io'): flow run GUID"),
+                    ["action_name"] = Str("flows (action='action_io'): action name"),
                     ["owner_filter"] = Str("flows"),
                     ["status_filter"] = StrEnum("flows: run status", ["succeeded", "failed", "running", "cancelled", "waiting", "paused", "skipped", "suspended"]),
                     ["minutes_ago"] = Int("flows", 1440),
                     ["include_definition"] = Bool("flows: detail by GUID", false),
-                    ["include_stages"] = Bool("bpfs", false),
+                    ["include_stages"] = Bool("bpfs: include stages, steps, branches, and security roles", false),
+                    ["include_details"] = Bool("bpfs: alias for include_stages", false),
                     ["include_custom_actions"] = Bool("messages: include APIs too", true),
                 }),
 
@@ -558,7 +561,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "copy", "delete", "create", "update", "rename", "undo", "set_default", "apply_modern",
                         "clone", "publish", "share", "unshare", "list_shares", "share_batch", "bind_control", "update_control",
                         "unbind_control", "update_navigation", "add_components", "remove_components",
-                        "get_settings", "set_setting", "set_settings", "reset_setting", "validate", "add_entity", "remove_entity"
+                        "get_settings", "set_setting", "set_settings", "reset_setting", "validate", "add_entity", "remove_entity",
+                        "update_profile", "update_item_filter", "assign", "unassign", "add_association", "remove_association"
                     ]
                 },
                 ObjectParamName: "payload",
@@ -741,6 +745,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["logo_tooltip"] = Str("theme"),
                     ["criteria"] = StrEnum("offline_profile", ["related_only", "all_records", "other", "custom_filter"], "all_records"),
                     ["filter_xml"] = Str("offline_profile FetchXML"),
+                    ["item_id"] = Str("offline_profile update_item_filter: mobileofflineprofileitem GUID"),
+                    ["allow_multiple"] = Bool("offline_profile assign: allow multiple profiles (advanced mode)", false),
+                    ["relationship_name"] = Str("offline_profile add_association/remove_association: relationship schema name"),
+                    ["target_entity"] = Str("offline_profile add_association: target entity logical name"),
+                    ["association_name"] = Str("offline_profile add_association: display name"),
+                    ["association_id"] = Str("offline_profile remove_association: mobileofflineprofileitemassociation GUID"),
+                    ["is_app_aware"] = Bool("sitemap list: filter app-aware vs standalone"),
+                    ["include_xml"] = Bool("sitemap detail: include sitemapxml", true),
+                    ["sitemap_xml"] = Str("sitemap update: raw SiteMap XML (DTD/XXE blocked)"),
+                    ["confirm_default_sitemap"] = Bool("sitemap update: explicit confirmation for suspected org default SiteMap", false),
+                    ["dry_run"] = Bool("sitemap update: preview without writes", false),
                 }),
 
             ["manage_commanding"] = new(
@@ -834,7 +849,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["custom_api", "classic_action", "function", "flow", "workflow", "business_rule", "bpf", "duplicate_rule"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate", "execute_workflow", "publish", "unpublish"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate", "execute_workflow", "publish", "unpublish", "validate_definition", "create_definition", "update_definition", "run", "resubmit", "cancel"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
@@ -906,6 +921,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["max_records"] = Int("custom_api/classic_action/function/duplicate_rule"),
                     ["include_managed"] = Bool("function/classic_action list", false),
                     ["backup_path"] = Str("undo v2 file"),
+                    ["clientdata"] = Str("flow validate_definition/create_definition/update_definition: Cloud Flow clientdata JSON"),
+                    ["check_connection_references"] = Bool("flow authoring: verify connectionreference records in Dataverse", true),
+                    ["run_id"] = Str("flow resubmit/cancel: Power Automate run ID"),
+                    ["trigger_name"] = Str("flow run: trigger name"),
+                    ["inputs_json"] = ObjectWith("flow run: trigger inputs", RowProperties(), acceptString: true),
+                    ["idempotency_key"] = Str("flow resubmit: duplicate-resubmit guard key"),
+                    ["environment_id"] = Str("flow run/resubmit/cancel: Power Platform environment ID"),
+                    ["check_active_instances"] = Bool("bpf validate: warn about active BPF instances", true),
                 }),
 
             ["manage_assets"] = new(

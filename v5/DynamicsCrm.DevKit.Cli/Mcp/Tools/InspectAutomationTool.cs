@@ -21,8 +21,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "include_images", "include_config", "download", "package_id", "package_name"
         ];
         private static readonly string[] WorkflowOptionKeys = ["mode", "trigger_field"];
-        private static readonly string[] FlowOptionKeys = ["action", "owner_filter", "status_filter", "minutes_ago", "include_definition"];
-        private static readonly string[] BpfOptionKeys = ["include_stages"];
+        private static readonly string[] FlowOptionKeys = ["action", "owner_filter", "status_filter", "minutes_ago", "include_definition", "run_id", "action_name"];
+        private static readonly string[] BpfOptionKeys = ["include_stages", "include_details"];
         private static readonly string[] BusinessRuleOptionKeys = [];
         private static readonly string[] MessageOptionKeys = ["include_custom_actions"];
 
@@ -38,8 +38,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Inspect Dataverse server logic and automation. Use id for definition detail, message name for SDK detail.\n" +
             "- 'plugins': assemblies, types, steps, images, DLL/.nupkg download\n" +
             "- 'workflows': classic, decompiled XAML\n" +
-            "- 'flows': Power Automate. With id: include_definition or options.action='runs'\n" +
-            "- 'bpfs': Business Process Flows and stages\n" +
+            "- 'flows': Power Automate. With id: include_definition, options.action='runs', or options.action='action_io' (requires run_id + action_name; respects secureInputs/secureOutputs)\n" +
+            "- 'bpfs': Business Process Flows, stages, steps, branches, and security roles\n" +
             "- 'business_rules': client DSL for entity_name\n" +
             "- 'slas': Service Level Agreements and items\n" +
             "- 'duplicate_rules': detection rules and conditions\n" +
@@ -138,14 +138,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetString("status_filter", ""),
                             payload.GetInt("minutes_ago", 1440),
                             max_records ?? 50,
-                            includeFlowDefinition),
+                            includeFlowDefinition,
+                            run_id: payload.GetString("run_id", ""),
+                            action_name: payload.GetString("action_name", "")),
 
                         "bpfs" => new GetBusinessProcessFlowsTool(conn.OrgService).get_business_process_flows(
                             id,
                             name,
                             entity_name,
                             status ?? "all",
-                            payload.GetBool("include_stages", false),
+                            payload.GetBool("include_stages", false) || payload.GetBool("include_details", false),
                             max_records ?? 50),
 
                         "business_rules" => new GetBusinessRulesTool(conn.OrgService).get_business_rules(

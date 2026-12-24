@@ -987,4 +987,31 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var prop in new[] { "query_type", "status_code", "recipients", "user_ids", "team_ids", "access_rights", "replace", "page", "datadescription", "owner_id", "scope" })
             Assert.IsTrue(payload.ContainsKey(prop), $"manage_ui.payload must declare '{prop}'.");
     }
+
+    [TestMethod]
+    public void Step7B_ManageUiLogicAndInspectAutomation_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var ui = ParseSchema(tools["manage_ui"])["properties"]!.AsObject();
+        var uiActions = GetStringArray(ui["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "update_profile", "update_item_filter", "assign", "unassign", "add_association", "remove_association" })
+            CollectionAssert.Contains(uiActions, act, $"manage_ui.action must include '{act}'.");
+        var uiPayload = ui["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "item_id", "allow_multiple", "relationship_name", "target_entity", "association_id", "is_app_aware", "include_xml", "sitemap_xml", "confirm_default_sitemap" })
+            Assert.IsTrue(uiPayload.ContainsKey(prop), $"manage_ui.payload must declare '{prop}'.");
+
+        var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
+        var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "validate_definition", "create_definition", "update_definition", "run", "resubmit", "cancel" })
+            CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+        var logicPayload = logic["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "clientdata", "check_connection_references", "run_id", "trigger_name", "inputs_json", "idempotency_key", "check_active_instances" })
+            Assert.IsTrue(logicPayload.ContainsKey(prop), $"manage_logic.payload must declare '{prop}'.");
+
+        var autoOpts = ParseSchema(tools["inspect_automation"])["properties"]!["options"]!["properties"]!.AsObject();
+        CollectionAssert.Contains(GetStringArray(autoOpts["action"]!.AsObject(), "enum"), "action_io");
+        foreach (var opt in new[] { "run_id", "action_name", "include_details" })
+            Assert.IsTrue(autoOpts.ContainsKey(opt), $"inspect_automation.options must declare '{opt}'.");
+    }
 }

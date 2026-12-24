@@ -197,6 +197,8 @@ public sealed class CloudFlowDefinitionTests
                 var table = (string?)fetch.Root?.Element("entity")?.Attribute("name");
                 if (table == "flowsession")
                     return new EntityCollection([new Entity("flowsession", Guid.NewGuid()) { ["statuscode"] = new OptionSetValue(4) }]);
+                if (table == "flowrun")
+                    return new EntityCollection([new Entity("flowrun", Guid.NewGuid()) { ["status"] = "Succeeded" }]);
 
                 Assert.AreEqual("workflow", table);
                 var row = new Entity("workflow", Id) { ["name"] = "Sample flow", ["statecode"] = new OptionSetValue(0) };

@@ -12,6 +12,7 @@ using System.Text;
 using System.Text.Json;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
@@ -174,9 +175,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             foreach (var bpf in bpfs)
                 bpf.StageCount = stageCounts.TryGetValue(bpf.WorkflowId, out var count) ? count : 0;
 
-            // Optionally include full stages
+            // Optionally include full stages (with steps, branches) and BPF security roles
             if (includeStages)
             {
+                var rolesByUniqueName = BpfGraphOperations.QuerySecurityRolesBatch(
+                    _orgService,
+                    bpfs.Select(b => b.UniqueName));
+
                 foreach (var bpf in bpfs)
                 {
                     var source = entities.FirstOrDefault(e =>
@@ -186,6 +191,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     // a stable JSON shape: when include_stages=true, every BPF
                     // exposes a "stages" field — never omitted.
                     bpf.Stages = stages ?? new List<BpfStageEntry>();
+
+                    if (!string.IsNullOrWhiteSpace(bpf.UniqueName) &&
+                        rolesByUniqueName.TryGetValue(bpf.UniqueName, out var roles))
+                    {
+                        bpf.SecurityRoles = roles;
+                    }
                 }
             }
 
@@ -243,6 +254,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entry.StageCount = stages.Count;
             if (stages.Count > 0)
                 entry.Stages = stages;
+
+            var securityRoles = BpfGraphOperations.QuerySecurityRoles(_orgService, entry.UniqueName);
+            if (securityRoles != null)
+                entry.SecurityRoles = securityRoles;
 
             return Success(
                 $"BPF '{entry.Name}': {stages.Count} stages.",
@@ -339,6 +354,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // processstage has no sequence column; the true visual stage order lives in
             // the BPF workflow's clientdata (StageStep.stageId == processstageid).
             var stageOrder = ParseStageOrder(clientData);
+            var parsedClientData = BpfGraphOperations.ParseClientData(clientData);
+            var parsedById = new Dictionary<string, BpfGraphOperations.BpfGraphStageInput>(StringComparer.OrdinalIgnoreCase);
+            foreach (var parsed in parsedClientData.Stages)
+            {
+                if (!string.IsNullOrWhiteSpace(parsed.StageId))
+                    parsedById.TryAdd(parsed.StageId, parsed);
+            }
 
             var fetchXml = $@"<fetch>
   <entity name='processstage'>
@@ -367,7 +389,49 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
             }).ToList();
 
-            return OrderStages(stages, stageOrder);
+            var orderedStages = OrderStages(stages, stageOrder);
+
+            // Build stageId -> stageName lookup to resolve branch targetStageName cleanly
+            var stageNameById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in orderedStages)
+            {
+                if (!string.IsNullOrWhiteSpace(s.StageId) && !string.IsNullOrWhiteSpace(s.StageName))
+                    stageNameById.TryAdd(s.StageId, s.StageName);
+            }
+            foreach (var p in parsedClientData.Stages)
+            {
+                if (!string.IsNullOrWhiteSpace(p.StageId) && !string.IsNullOrWhiteSpace(p.StageName))
+                    stageNameById.TryAdd(p.StageId, p.StageName);
+            }
+
+            // Enrich stages with parsed clientdata steps (fields + required), branches, and nextStageId
+            foreach (var stage in orderedStages)
+            {
+                if (string.IsNullOrWhiteSpace(stage.StageId) || !parsedById.TryGetValue(stage.StageId, out var parsed))
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(parsed.NextStageId))
+                    stage.NextStageId = parsed.NextStageId;
+
+                if (parsed.Steps.Count > 0)
+                    stage.Steps = parsed.Steps;
+
+                if (parsed.Branches.Count > 0)
+                {
+                    foreach (var branch in parsed.Branches)
+                    {
+                        if (string.IsNullOrWhiteSpace(branch.TargetStageName) &&
+                            !string.IsNullOrWhiteSpace(branch.TargetStageId) &&
+                            stageNameById.TryGetValue(branch.TargetStageId, out var resolvedName))
+                        {
+                            branch.TargetStageName = resolvedName;
+                        }
+                    }
+                    stage.Branches = parsed.Branches;
+                }
+            }
+
+            return orderedStages;
         }
 
         // Order stages by the clientdata visual sequence; unknown/missing clientdata

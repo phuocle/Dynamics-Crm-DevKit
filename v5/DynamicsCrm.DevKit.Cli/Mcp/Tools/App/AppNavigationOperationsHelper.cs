@@ -86,22 +86,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             !string.IsNullOrWhiteSpace(summary) &&
             summary.IndexOf("no changes made", StringComparison.OrdinalIgnoreCase) >= 0;
 
+        private static readonly Dictionary<string, string> AllowedSiteMapPrivileges = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Read"] = "Read",
+            ["Write"] = "Write",
+            ["Create"] = "Create",
+            ["Delete"] = "Delete",
+            ["Append"] = "Append",
+            ["AppendTo"] = "AppendTo",
+            ["Share"] = "Share",
+            ["Assign"] = "Assign",
+            ["All"] = "All"
+        };
+
         private static string Dispatch(XDocument doc, JsonElement op, string action, int lcid, AppNavigationOperationsResult result) =>
             action switch
             {
                 "add_area" => AddArea(doc, op, lcid),
+                "rename_area" => UpdateArea(doc, op, lcid, requireLabel: true),
+                "update_area" => UpdateArea(doc, op, lcid, requireLabel: false),
                 "order_area" => OrderArea(doc, op),
                 "remove_area" => RemoveArea(doc, op),
                 "add_group" => AddGroup(doc, op, lcid),
+                "rename_group" => UpdateGroup(doc, op, lcid, requireLabel: true),
+                "update_group" => UpdateGroup(doc, op, lcid, requireLabel: false),
                 "order_group" => OrderGroup(doc, op),
                 "remove_group" => RemoveGroup(doc, op),
                 "add_item" => AddItem(doc, op, lcid, result),
                 "update_item" => UpdateItem(doc, op, lcid, result),
                 "move_item" => MoveItem(doc, op),
                 "remove_item" => RemoveItem(doc, op),
+                "add_privilege" => AddPrivilege(doc, op),
+                "remove_privilege" => RemovePrivilege(doc, op),
                 "set_navigation_options" => SetNavigationOptions(op, result),
                 _ => throw new InvalidOperationException(
-                    $"Unknown action '{action}'. Valid actions: add_area, order_area, remove_area, add_group, order_group, remove_group, add_item, update_item, move_item, remove_item, set_navigation_options.")
+                    $"Unknown action '{action}'. Valid actions: add_area, rename_area, update_area, order_area, remove_area, add_group, rename_group, update_group, order_group, remove_group, add_item, update_item, move_item, remove_item, add_privilege, remove_privilege, set_navigation_options.")
             };
 
         private static string SetNavigationOptions(JsonElement op, AppNavigationOperationsResult result)
@@ -161,6 +180,331 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
 
             InsertElement(doc.Root, area, GetStringProp(op, "position"), "Area", r => FindArea(doc, r));
             return $"Added Area '{label}' (Id={id})";
+        }
+
+        private static string UpdateArea(XDocument doc, JsonElement op, int defaultLcid, bool requireLabel)
+        {
+            var actionName = requireLabel ? "rename_area" : "update_area";
+            var areaId = GetStringProp(op, "area_id") ?? GetStringProp(op, "area") ?? GetStringProp(op, "id");
+            if (string.IsNullOrWhiteSpace(areaId))
+                throw new InvalidOperationException($"{actionName} requires 'area_id' (or 'area').");
+            areaId = areaId.Trim();
+
+            var matches = FindAreasById(doc, areaId);
+            if (matches.Count == 0)
+                throw new InvalidOperationException($"Area '{areaId}' not found.");
+            if (matches.Count > 1)
+                throw new InvalidOperationException($"Multiple Area elements share Id '{areaId}'. Area IDs must be unique.");
+
+            var area = matches[0];
+            var label = GetLabel(op);
+            if (requireLabel && string.IsNullOrWhiteSpace(label))
+                throw new InvalidOperationException("rename_area requires 'title' or 'label'.");
+
+            var effectiveLcid = ReadOptionalLcid(op, actionName, "lcid", defaultLcid);
+            var description = ReadOptionalStringAllowEmpty(op, actionName, "description");
+            var descriptionLcid = ReadOptionalLcid(op, actionName, "description_lcid", effectiveLcid);
+            var showGroups = ReadOptionalBoolProp(op, actionName, "show_groups");
+            var icon = ReadOptionalString(op, actionName, "icon");
+
+            if (string.IsNullOrWhiteSpace(label) && description == null && !showGroups.HasValue && icon == null)
+                throw new InvalidOperationException($"{actionName} requires at least one of 'title'/'label', 'description', 'show_groups', or 'icon'.");
+
+            var changed = false;
+            if (!string.IsNullOrWhiteSpace(label))
+                changed |= UpsertLocalizedTitle(area, effectiveLcid, label.Trim());
+            if (description != null)
+                changed |= UpsertLocalizedDescription(area, descriptionLcid, description);
+            if (showGroups.HasValue)
+            {
+                var valueStr = showGroups.Value ? "true" : "false";
+                if (!string.Equals(area.Attribute("ShowGroups")?.Value, valueStr, StringComparison.OrdinalIgnoreCase))
+                {
+                    area.SetAttributeValue("ShowGroups", valueStr);
+                    changed = true;
+                }
+            }
+            if (icon != null && !string.Equals(area.Attribute("Icon")?.Value, icon, StringComparison.Ordinal))
+            {
+                area.SetAttributeValue("Icon", icon);
+                changed = true;
+            }
+
+            return changed
+                ? $"Updated Area '{areaId}' (LCID={effectiveLcid})"
+                : $"Area '{areaId}' already matches; no changes made";
+        }
+
+        private static string UpdateGroup(XDocument doc, JsonElement op, int defaultLcid, bool requireLabel)
+        {
+            var actionName = requireLabel ? "rename_group" : "update_group";
+            var groupId = GetStringProp(op, "group_id") ?? GetStringProp(op, "group") ?? GetStringProp(op, "id");
+            if (string.IsNullOrWhiteSpace(groupId))
+                throw new InvalidOperationException($"{actionName} requires 'group_id' (or 'group').");
+            groupId = groupId.Trim();
+
+            var areaId = GetStringProp(op, "area_id") ?? GetStringProp(op, "area");
+            List<XElement> matches;
+            if (!string.IsNullOrWhiteSpace(areaId))
+            {
+                var areas = FindAreasById(doc, areaId.Trim());
+                if (areas.Count == 0)
+                    throw new InvalidOperationException($"Area '{areaId.Trim()}' not found.");
+                if (areas.Count > 1)
+                    throw new InvalidOperationException($"Multiple Area elements share Id '{areaId.Trim()}'. Area IDs must be unique.");
+                matches = FindGroupsById(areas[0], groupId);
+            }
+            else
+            {
+                matches = FindGroupsById(doc, groupId);
+            }
+
+            if (matches.Count == 0)
+                throw new InvalidOperationException($"Group '{groupId}' not found.");
+            if (matches.Count > 1)
+                throw new InvalidOperationException($"Multiple Group elements share Id '{groupId}'. Provide 'area_id' to disambiguate or ensure Group IDs are unique.");
+
+            var group = matches[0];
+            var label = GetLabel(op);
+            if (requireLabel && string.IsNullOrWhiteSpace(label))
+                throw new InvalidOperationException("rename_group requires 'title' or 'label'.");
+
+            var effectiveLcid = ReadOptionalLcid(op, actionName, "lcid", defaultLcid);
+            var description = ReadOptionalStringAllowEmpty(op, actionName, "description");
+            var descriptionLcid = ReadOptionalLcid(op, actionName, "description_lcid", effectiveLcid);
+            var isProfile = ReadOptionalBoolProp(op, actionName, "is_profile");
+
+            if (string.IsNullOrWhiteSpace(label) && description == null && !isProfile.HasValue)
+                throw new InvalidOperationException($"{actionName} requires at least one of 'title'/'label', 'description', or 'is_profile'.");
+
+            var changed = false;
+            if (!string.IsNullOrWhiteSpace(label))
+                changed |= UpsertLocalizedTitle(group, effectiveLcid, label.Trim());
+            if (description != null)
+                changed |= UpsertLocalizedDescription(group, descriptionLcid, description);
+            if (isProfile.HasValue)
+            {
+                var valueStr = isProfile.Value ? "true" : "false";
+                if (!string.Equals(group.Attribute("IsProfile")?.Value, valueStr, StringComparison.OrdinalIgnoreCase))
+                {
+                    group.SetAttributeValue("IsProfile", valueStr);
+                    changed = true;
+                }
+            }
+
+            return changed
+                ? $"Updated Group '{groupId}' (LCID={effectiveLcid})"
+                : $"Group '{groupId}' already matches; no changes made";
+        }
+
+        private static string AddPrivilege(XDocument doc, JsonElement op)
+        {
+            var (subArea, subAreaId, entity, privilege) = ResolvePrivilegeTarget(doc, op, "add_privilege");
+            var ns = subArea.Name.Namespace;
+            var existing = subArea.Elements(ns + "Privilege").FirstOrDefault(p =>
+                string.Equals(p.Attribute("Entity")?.Value, entity, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(p.Attribute("Privilege")?.Value, privilege, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+                throw new InvalidOperationException(
+                    $"Privilege '{privilege}' for entity '{entity}' already exists on SubArea '{subAreaId}'. Duplicate <Privilege> entries are not allowed.");
+
+            subArea.Add(new XElement(ns + "Privilege",
+                new XAttribute("Entity", entity),
+                new XAttribute("Privilege", privilege)));
+            return $"Added Privilege (Entity='{entity}', Privilege='{privilege}') to SubArea '{subAreaId}'";
+        }
+
+        private static string RemovePrivilege(XDocument doc, JsonElement op)
+        {
+            var (subArea, subAreaId, entity, privilege) = ResolvePrivilegeTarget(doc, op, "remove_privilege");
+            var ns = subArea.Name.Namespace;
+            var existing = subArea.Elements(ns + "Privilege").FirstOrDefault(p =>
+                string.Equals(p.Attribute("Entity")?.Value, entity, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(p.Attribute("Privilege")?.Value, privilege, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+                return $"Privilege (Entity='{entity}', Privilege='{privilege}') not found on SubArea '{subAreaId}'; no changes made";
+
+            existing.Remove();
+            return $"Removed Privilege (Entity='{entity}', Privilege='{privilege}') from SubArea '{subAreaId}'";
+        }
+
+        private static (XElement SubArea, string SubAreaId, string Entity, string Privilege) ResolvePrivilegeTarget(
+            XDocument doc, JsonElement op, string action)
+        {
+            var subAreaId = GetStringProp(op, "subarea_id") ?? GetStringProp(op, "subarea") ?? GetStringProp(op, "item");
+            if (string.IsNullOrWhiteSpace(subAreaId))
+                throw new InvalidOperationException($"{action} requires 'subarea_id'.");
+            subAreaId = subAreaId.Trim();
+
+            var entity = GetStringProp(op, "entity");
+            if (string.IsNullOrWhiteSpace(entity))
+                throw new InvalidOperationException($"{action} requires non-empty 'entity'.");
+            entity = entity.Trim();
+
+            var rawPrivilege = GetStringProp(op, "privilege");
+            if (string.IsNullOrWhiteSpace(rawPrivilege) ||
+                !AllowedSiteMapPrivileges.TryGetValue(rawPrivilege.Trim(), out var canonicalPrivilege))
+            {
+                throw new InvalidOperationException(
+                    $"Invalid privilege '{rawPrivilege ?? ""}' for {action}. Allowed privileges: Read, Write, Create, Delete, Append, AppendTo, Share, Assign, All.");
+            }
+
+            var matches = FindSubAreasById(doc, subAreaId);
+            if (matches.Count == 0)
+                throw new InvalidOperationException($"SubArea '{subAreaId}' not found.");
+            if (matches.Count > 1)
+                throw new InvalidOperationException($"Multiple SubArea elements share Id '{subAreaId}'. SubArea IDs must be unique.");
+
+            return (matches[0], subAreaId, entity, canonicalPrivilege);
+        }
+
+        private static List<XElement> FindAreasById(XDocument doc, string areaId)
+        {
+            if (doc.Root == null) return [];
+            var ns = doc.Root.Name.Namespace;
+            return doc.Root.Elements(ns + "Area")
+                .Where(a => string.Equals(a.Attribute("Id")?.Value, areaId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        private static List<XElement> FindGroupsById(XElement area, string groupId)
+        {
+            var ns = area.Name.Namespace;
+            return area.Elements(ns + "Group")
+                .Where(g => string.Equals(g.Attribute("Id")?.Value, groupId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        private static List<XElement> FindGroupsById(XDocument doc, string groupId)
+        {
+            if (doc.Root == null) return [];
+            var ns = doc.Root.Name.Namespace;
+            return doc.Root.Elements(ns + "Area")
+                .SelectMany(a => a.Elements(ns + "Group"))
+                .Where(g => string.Equals(g.Attribute("Id")?.Value, groupId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        private static List<XElement> FindSubAreasById(XDocument doc, string subAreaId)
+        {
+            if (doc.Root == null) return [];
+            var ns = doc.Root.Name.Namespace;
+            return doc.Root.Descendants(ns + "SubArea")
+                .Where(sa => string.Equals(sa.Attribute("Id")?.Value, subAreaId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        private static bool UpsertLocalizedTitle(XElement parent, int lcid, string titleValue)
+        {
+            var ns = parent.Name.Namespace;
+            var titles = parent.Element(ns + "Titles");
+            if (titles == null)
+            {
+                titles = new XElement(ns + "Titles",
+                    new XElement(ns + "Title",
+                        new XAttribute("LCID", lcid),
+                        new XAttribute("Title", titleValue)));
+                parent.AddFirst(titles);
+                return true;
+            }
+
+            var existing = titles.Elements(ns + "Title")
+                .FirstOrDefault(t => (int?)t.Attribute("LCID") == lcid);
+            if (existing == null)
+            {
+                titles.Add(new XElement(ns + "Title",
+                    new XAttribute("LCID", lcid),
+                    new XAttribute("Title", titleValue)));
+                return true;
+            }
+
+            if (string.Equals(existing.Attribute("Title")?.Value, titleValue, StringComparison.Ordinal))
+                return false;
+
+            existing.SetAttributeValue("Title", titleValue);
+            return true;
+        }
+
+        private static bool UpsertLocalizedDescription(XElement parent, int lcid, string descriptionValue)
+        {
+            var ns = parent.Name.Namespace;
+            var descriptions = parent.Element(ns + "Descriptions");
+            if (descriptions == null)
+            {
+                descriptions = new XElement(ns + "Descriptions",
+                    new XElement(ns + "Description",
+                        new XAttribute("LCID", lcid),
+                        new XAttribute("Description", descriptionValue)));
+                var titles = parent.Element(ns + "Titles");
+                if (titles != null)
+                    titles.AddAfterSelf(descriptions);
+                else
+                    parent.AddFirst(descriptions);
+                return true;
+            }
+
+            var existing = descriptions.Elements(ns + "Description")
+                .FirstOrDefault(d => (int?)d.Attribute("LCID") == lcid);
+            if (existing == null)
+            {
+                descriptions.Add(new XElement(ns + "Description",
+                    new XAttribute("LCID", lcid),
+                    new XAttribute("Description", descriptionValue)));
+                return true;
+            }
+
+            if (string.Equals(existing.Attribute("Description")?.Value, descriptionValue, StringComparison.Ordinal))
+                return false;
+
+            existing.SetAttributeValue("Description", descriptionValue);
+            return true;
+        }
+
+        private static int ReadOptionalLcid(JsonElement op, string action, string propName, int defaultLcid)
+        {
+            if (!TryGetPropertyIgnoreCase(op, propName, out var el) || el.ValueKind == JsonValueKind.Null)
+                return defaultLcid;
+            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var num) && num > 0)
+                return num;
+            if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString()?.Trim(), out var parsed) && parsed > 0)
+                return parsed;
+            throw new InvalidOperationException($"{action}.{propName} must be a positive integer LCID (e.g. 1033, 1066).");
+        }
+
+        private static bool? ReadOptionalBoolProp(JsonElement op, string action, string propName)
+        {
+            if (!TryGetPropertyIgnoreCase(op, propName, out var el) || el.ValueKind == JsonValueKind.Null)
+                return null;
+            if (el.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                return el.GetBoolean();
+            if (el.ValueKind == JsonValueKind.String && bool.TryParse(el.GetString()?.Trim(), out var parsed))
+                return parsed;
+            throw new InvalidOperationException($"{action}.{propName} must be a JSON Boolean (true or false).");
+        }
+
+        private static string ReadOptionalStringAllowEmpty(JsonElement op, string action, string propName)
+        {
+            if (!TryGetPropertyIgnoreCase(op, propName, out var el) || el.ValueKind == JsonValueKind.Null)
+                return null;
+            if (el.ValueKind != JsonValueKind.String)
+                throw new InvalidOperationException($"{action}.{propName} must be a string.");
+            return el.GetString();
+        }
+
+        private static bool TryGetPropertyIgnoreCase(JsonElement op, string name, out JsonElement value)
+        {
+            if (op.TryGetProperty(name, out value))
+                return true;
+            foreach (var prop in op.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    value = prop.Value;
+                    return true;
+                }
+            }
+            value = default;
+            return false;
         }
 
         private static string OrderArea(XDocument doc, JsonElement op)

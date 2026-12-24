@@ -50,8 +50,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
             "- 'business_rule': validate | create | update | activate | deactivate | delete | undo (flat IF/ELSE IF/ELSE only; blocks nested IF, BPF stage, and related-entity conditions)\n" +
             "- 'workflow': validate | create | update | execute_workflow | activate | deactivate | delete | undo (Draft-only authoring from template/exported XAML; Active on-demand execute_workflow)\n" +
-            "- 'flow': activate | deactivate | delete | undo (Draft-state recreate from backup)\n" +
-            "- 'bpf': activate | deactivate | delete (JSON backup only; undo not supported due to backing-entity lifecycle)\n" +
+            "- 'flow': validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo (Draft-state authoring; run/resubmit/cancel require Power Automate Management external channel)\n" +
+            "- 'bpf': validate | activate | deactivate | delete (read-only graph validation; direct stage mutation & undo blocked due to backing-entity lifecycle)\n" +
             "- 'duplicate_rule': list | detail | create | update | publish | unpublish | delete (requires unpublish before update/delete)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://server_logic_guide | sections: custom_api, classic_action, function, business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
@@ -226,8 +226,72 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }, cancellationToken);
                 }
 
+                if (normalizedResource == "flow" && stateAction is "validate_definition" or "create_definition" or "update_definition")
+                {
+                    var flowKeyError = p.ValidateAllowedKeys(CloudFlowAuthoringOperations.PayloadKeys, $"manage_logic(flow:{stateAction})", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                    if (flowKeyError != null)
+                        return Task.FromResult(flowKeyError);
+
+                    return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                    {
+                        try
+                        {
+                            return await CloudFlowAuthoringOperations.RunAsync(
+                                conn, stateAction, id, name, solution_name, p,
+                                () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: flows).");
+                        }
+                    }, cancellationToken);
+                }
+
+                if (normalizedResource == "flow" && stateAction is "run" or "resubmit" or "cancel")
+                {
+                    var flowRunKeyError = p.ValidateAllowedKeys(CloudFlowRunControlOperations.RunControlPayloadKeys, $"manage_logic(flow:{stateAction})", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                    if (flowRunKeyError != null)
+                        return Task.FromResult(flowRunKeyError);
+
+                    return McpToolInvocation.InvokeAsync(connections, env, async conn =>
+                    {
+                        try
+                        {
+                            return await CloudFlowRunControlOperations.RunControlAsync(
+                                conn, stateAction, id, p,
+                                Helper.InteractiveConfirmation.FormHandler(server),
+                                managementClient: null,
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            return Error(ex.Message, "Check payload types and retry. See docs://server_logic_guide (section: flows).");
+                        }
+                    }, cancellationToken);
+                }
+
+                if (normalizedResource == "bpf" && stateAction == "validate")
+                {
+                    var bpfKeyError = p.ValidateAllowedKeys(BpfGraphOperations.ValidatePayloadKeys, "manage_logic(bpf:validate)", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                    if (bpfKeyError != null)
+                        return Task.FromResult(bpfKeyError);
+
+                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                        BpfGraphOperations.RunAsync(conn, stateAction, id, name, entity_name, solution_name, p, cancellationToken),
+                        cancellationToken);
+                }
+
+                if (normalizedResource == "bpf" && BpfGraphOperations.IsBlockedMutationAction(stateAction))
+                    return Task.FromResult(BpfGraphOperations.BlockDirectStageMutation(stateAction!, id, name, entity_name));
+
                 if (normalizedResource == "bpf" && stateAction == "undo")
-                    return Task.FromResult(Error("BPF action must be 'activate', 'deactivate', or 'delete'."));
+                    return Task.FromResult(Error(
+                        "BPF action must be 'validate', 'activate', 'deactivate', or 'delete'. BPF undo from JSON snapshot is blocked because definition, backing entity, and active instances have separate lifecycles; re-import the solution containing the BPF definition instead.",
+                        "Use manage_admin(resource='solution', action='import') to restore a BPF definition from a solution package."));
                 if (stateAction == "undo")
                 {
                     if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(entity_name) || !string.IsNullOrWhiteSpace(solution_name))
@@ -244,9 +308,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (stateAction is not ("activate" or "deactivate" or "delete"))
                     return Task.FromResult(Error(normalizedResource switch
                     {
-                        "bpf" => "BPF action must be 'activate', 'deactivate', or 'delete'.",
+                        "bpf" => "BPF action must be 'validate', 'activate', 'deactivate', or 'delete'.",
                         "business_rule" => "Business rule action must be 'validate', 'create', 'update', 'activate', 'deactivate', 'delete', or 'undo'.",
                         "workflow" => "Workflow action must be 'validate', 'create', 'update', 'execute_workflow', 'activate', 'deactivate', 'delete', or 'undo'.",
+                        "flow" => "Flow action must be 'validate_definition', 'create_definition', 'update_definition', 'run', 'resubmit', 'cancel', 'activate', 'deactivate', 'delete', or 'undo'.",
                         _ => "Automation action must be 'activate', 'deactivate', 'delete', or 'undo'."
                     }));
                 if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
