@@ -25,8 +25,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var record = orgService.RetrieveMultiple(lookup).Entities.FirstOrDefault();
                 if (record == null)
                     return McpToolResults.Error($"No system form found with ID '{formId:D}'.");
-                if (record.GetAttributeValue<OptionSetValue>("type")?.Value != (int)DynamicsCrm.DevKit.Shared.FormType.Main)
-                    return McpToolResults.Error($"Form '{formId:D}' is not a Main Form (type 2).");
+                var actualType = record.GetAttributeValue<OptionSetValue>("type")?.Value ?? -1;
+                if (actualType != MainFormRecords.FormTypeMain)
+                    return McpToolResults.Error(
+                        $"Form '{formId:D}' (type {actualType} - {MainFormRecords.GetFormTypeName(actualType)}) is not a Main Form (type 2). Only Main Forms (type 2) support 'set_state'.");
                 var entity = record.GetAttributeValue<string>("objecttypecode");
                 if (string.IsNullOrWhiteSpace(entity))
                     return McpToolResults.Error($"Main Form '{formId:D}' has no table logical name to publish.");

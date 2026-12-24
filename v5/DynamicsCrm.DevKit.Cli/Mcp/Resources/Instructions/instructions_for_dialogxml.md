@@ -107,7 +107,9 @@ Send id and the matching draft receipt's version and digest as payload.expected_
 
 Use validate with id and payload.expected_version for a replacement preview. Update uses the same id, name, solution_name, payload.spec and payload.expected_version. Omit include_formxml. Preserve all logical names, handlers and output parameters. Omitted description is retained. A false roundTripSafe value means the original cannot be rebuilt losslessly.
 
-Undo a verified update with id, payload.backup_path from the update's backupPath and payload.expected_version from the update's version. Omit name, solution_name and spec. Use the same server session, connection and workspace. Changes since the verified update block undo. Undo does not remove a created dialog or restore scripts or commands.
+Undo a verified update with id, payload.backup_path from the update's backupPath and payload.expected_version from the update's version. Omit name, solution_name and spec. Use the same server session, connection and workspace. Changes since the verified update block undo. Undo of a `delete` backup restores the deleted type-8 dialog from its Envelope v2 snapshot.
+
+`copy` (type 8 only) uses `CopySystemFormRequest` (never synthesizes a manual `Create` fallback if unsupported), verifies the copied XML preserves buttons/events/parameters/PCF, and supports dry-run. `delete` (type 8 only) checks `ismanaged`, `canbedeleted`, and `RetrieveDependenciesForDelete` (`ComponentType=60`), requires MCP Elicitation confirmation, saves an Envelope v2 backup, and supports dry-run. `set_state` is blocked (Main-only Dataverse contract; 0 writes). Entity-bound dialog creation/update (`entity_name` or `payload.object_type_code` other than empty/`"none"`) is blocked (global dialogs only; 0 writes).
 
 ## `diagnostics` — Next steps
 

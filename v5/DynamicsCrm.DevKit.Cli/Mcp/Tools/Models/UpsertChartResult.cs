@@ -13,6 +13,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Entity { get; set; }
 
+        [JsonPropertyName("scope")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Scope { get; set; }
+
+        [JsonPropertyName("ownerId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OwnerId { get; set; }
+
         [JsonPropertyName("chartId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ChartId { get; set; }
@@ -146,6 +154,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("entity")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Entity { get; set; }
+
+        [JsonPropertyName("scope")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string Scope { get; set; }
+
+        [JsonPropertyName("ownerId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OwnerId { get; set; }
 
         [JsonPropertyName("isDefault")]
         public bool IsDefault { get; set; }

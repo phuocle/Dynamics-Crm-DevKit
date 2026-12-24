@@ -16,15 +16,15 @@ Use the GUID of a Main Form (type 2) from `action='list'`. Omit other selectors 
 
 Pass the complete desired list of role GUIDs from `manage_admin(resource='role', action='list')`. An explicit empty array selects `Everyone`. Check `rolesAdded`, `rolesRemoved` and the desired access mode. Server-level dry-run previews without writing. A live update requires System Administrator. The tool preserves the form's fallback and order, blocks existing unpublished FormXML changes, and returns `backupPath` after saving the original FormXML. It publishes the selected table and verifies the published role configuration. Table publishing can include other pending customizations on that table.
 
-## `set_order` — Set the Main Form order
+## `set_order` — Set the Form order (Main, Quick View, Quick Create, Card)
 
 ```json
-{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"]}}
+{"resource":"form","action":"set_order","entity_name":"account","payload":{"form_type":2,"form_ids":["11111111-1111-1111-1111-111111111111","22222222-2222-2222-2222-222222222222"]}}
 ```
 
-Use the table logical name. Omit `form_ids` to discover `currentOrder`, including inactive Main Forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Main Form GUID on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount`. Server-level dry-run previews without writing.
+Use the table logical name and optional `payload.form_type` (`2` Main [default], `6` Quick View, `7` Quick Create, `11` Card). `Preview (4)`, `Mobile Express (5)`, and `MainInteractive (12)` are read-only and blocked on write actions. Model-driven form footers are deprecated (since Oct 2021): legacy `<footer>` XML is preserved when editing other parts of a form, while footer-authoring operations are blocked. Omit `form_ids` to discover `currentOrder`, including inactive forms. A missing stored order is shown as `null`. Ties and missing orders are listed by GUID within their group. Pass every Form GUID of that type on that table once in the desired sequence. Positions start at 1. Check `currentOrder`, `desiredOrder`, and `changedCount`. Server-level dry-run previews without writing.
 
-A live update requires System Administrator. It blocks pre-existing unpublished Main Form XML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks. It publishes and verifies the table. Table publishing can include other pending customizations on that table.
+A live update requires System Administrator. It blocks pre-existing unpublished FormXML or state changes and changes to protected forms. It preserves security roles and fallback, backs up each changed FormXML in `backups[].backupPath`, and saves the order in one transaction with row-version checks (never using private `GetFormsOrderInfo`/`SetFormsOrderInfo` messages). It publishes and verifies the table. Table publishing can include other pending customizations on that table.
 
 ## `set_state` — Activate or deactivate a Main Form
 
@@ -36,13 +36,13 @@ Use the Main Form GUID. To find an inactive form, call `set_order` with the tabl
 
 A live change requires System Administrator. The tool blocks protected forms and pre-existing unpublished Main Form XML or state changes on the table. It updates only `formactivationstate` with a row-version check, publishes the table, and verifies the published state and FormXML. Table publishing can include other pending customizations on that table.
 
-## `delete_form` — Delete an unmanaged Main Form
+## `delete_form` — Delete an unmanaged Form (Main, Quick View, Quick Create, Card)
 
 ```json
 {"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Use the Main Form GUID as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last Main Forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Main Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
+Use the Form GUID (`type` 2, 6, 7, or 11; read-only types 4, 5, 12 are blocked) as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
 
 Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML and form metadata to `backupPath` (Envelope v2), deletes with a row-version check, emits MCP progress notifications, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. Pass `backupPath` to `action='undo'` (`payload.backup_path`) to recreate the deleted form (original GUID preserved when supported) and republish.
 
@@ -607,6 +607,22 @@ The tool accepts casing like `OnLoad` but writes the normalized lowercase value 
 
 Accepted aliases: `library`, `libraryName`; `function`, `functionName`; `event`, `eventName`;
 `passExecutionContext`.
+
+### Update Event Handler In-Place
+```json
+{
+  "action": "manage_event",
+  "manage_action": "update",
+  "event_name": "onload",
+  "function_name": "Namespace.onLoad",
+  "library_name": "new_/js/account.js",
+  "enabled": false,
+  "pass_execution_context": true,
+  "target": "form"
+}
+```
+
+Updates the matching handler in-place (preserving handler position, untouched flags, and sibling handlers). Also accepts `event_action: "update"` or top-level operation `action: "update_event"` / `"update_handler"`, optional `control_name` for `onchange`, `new_function_name`, `new_library`, and `parameters`. When multiple libraries define the same function name on the same event, `library_name` is required (ambiguous calls fail with 0 writes).
 
 ### Remove Event Handler
 ```json

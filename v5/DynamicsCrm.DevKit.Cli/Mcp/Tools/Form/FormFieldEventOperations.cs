@@ -848,6 +848,275 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return $"add_event: \"{eventName}\" -> \"{functionName}\" from \"{libraryName}\" ({targetDescription})";
         }
 
+        public static string ExecuteUpdateEvent(XDocument formDoc, JsonElement op)
+        {
+            var eventName = GetRequiredStringProp(op, "update_event", "event_name", "event", "eventName");
+            eventName = NormalizeEventName(eventName);
+            var functionName = GetRequiredStringProp(op, "update_event", "function_name", "function", "functionName");
+            var libraryName = GetStringProp(op, "library_name", "library", "libraryName");
+            var controlName = GetStringProp(op, "control_name", "control", "controlName", "control_id", "controlId");
+            var target = FormXmlHelpers.GetStringProp(op, "target") ?? "form";
+
+            var newFunctionName = GetStringProp(op, "new_function_name", "newFunctionName");
+            var newLibrary = GetStringProp(op, "new_library", "new_library_name", "newLibrary", "newLibraryName");
+            var enabled = GetOptionalBoolStrict(op, "update_event", "enabled");
+            var passExecutionContext = GetOptionalBoolStrict(op, "update_event", "pass_execution_context", "passExecutionContext");
+
+            var hasParameters = op.TryGetProperty("parameters", out var parametersProp);
+            string parametersValue = null;
+            if (hasParameters)
+            {
+                if (parametersProp.ValueKind == JsonValueKind.String)
+                    parametersValue = parametersProp.GetString();
+                else if (parametersProp.ValueKind == JsonValueKind.Null)
+                    parametersValue = "";
+                else
+                    throw new InvalidOperationException("update_event: 'parameters' must be a string or null.");
+            }
+
+            if (newFunctionName == null && newLibrary == null && !enabled.HasValue && !passExecutionContext.HasValue && !hasParameters)
+                throw new InvalidOperationException(
+                    "update_event requires at least one property to update: new_function_name, new_library, enabled, pass_execution_context, or parameters.");
+
+            var candidateEvents = FindMatchingEventsForUpdate(formDoc, eventName, target, controlName);
+            if (candidateEvents.Count == 0)
+            {
+                var scopeDesc = !string.IsNullOrEmpty(controlName)
+                    ? $"control '{controlName}'"
+                    : (target == "form" ? "form" : target);
+                throw new InvalidOperationException(
+                    $"update_event: event \"{eventName}\" not found on {scopeDesc}.");
+            }
+
+            var allHandlers = new List<XElement>();
+            var matchingHandlers = new List<XElement>();
+            foreach (var eventElement in candidateEvents)
+            {
+                var handlersElement = eventElement.Element("Handlers");
+                if (handlersElement == null) continue;
+
+                foreach (var h in handlersElement.Elements("Handler"))
+                {
+                    allHandlers.Add(h);
+                    var fnMatch = string.Equals(h.Attribute("functionName")?.Value, functionName, StringComparison.OrdinalIgnoreCase);
+                    if (!fnMatch) continue;
+                    if (!string.IsNullOrEmpty(libraryName) &&
+                        !string.Equals(h.Attribute("libraryName")?.Value, libraryName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    matchingHandlers.Add(h);
+                }
+            }
+
+            if (matchingHandlers.Count == 0)
+            {
+                var available = allHandlers
+                    .Select(h => $"{h.Attribute("functionName")?.Value} ({h.Attribute("libraryName")?.Value})")
+                    .ToList();
+                var availableStr = available.Count > 0 ? string.Join(", ", available) : "(none)";
+                var libSuffix = !string.IsNullOrEmpty(libraryName) ? $" in library \"{libraryName}\"" : "";
+                throw new InvalidOperationException(
+                    $"update_event: handler \"{functionName}\"{libSuffix} not found on \"{eventName}\". Available: {availableStr}");
+            }
+
+            if (matchingHandlers.Count > 1)
+            {
+                var matchedDesc = matchingHandlers
+                    .Select(h => $"{h.Attribute("functionName")?.Value} ({h.Attribute("libraryName")?.Value})")
+                    .ToList();
+                throw new InvalidOperationException(
+                    $"update_event: ambiguous handler \"{functionName}\" on \"{eventName}\" — matched {matchingHandlers.Count} handlers: {string.Join(", ", matchedDesc)}. " +
+                    "Specify 'library' (and 'control_name' for onchange events) to disambiguate.");
+            }
+
+            var handler = matchingHandlers[0];
+            var currentFunctionName = handler.Attribute("functionName")?.Value ?? functionName;
+            var currentLibraryName = handler.Attribute("libraryName")?.Value ?? "";
+            var effectiveFunctionName = newFunctionName ?? currentFunctionName;
+            var effectiveLibraryName = newLibrary ?? currentLibraryName;
+
+            if (newFunctionName != null || newLibrary != null)
+            {
+                var duplicateSibling = handler.Parent?.Elements("Handler")
+                    .FirstOrDefault(h => !ReferenceEquals(h, handler) &&
+                        string.Equals(h.Attribute("functionName")?.Value, effectiveFunctionName, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(h.Attribute("libraryName")?.Value, effectiveLibraryName, StringComparison.OrdinalIgnoreCase));
+                if (duplicateSibling != null)
+                    throw new InvalidOperationException(
+                        $"update_event: a handler \"{effectiveFunctionName}\" from \"{effectiveLibraryName}\" already exists on \"{eventName}\".");
+            }
+
+            // Mutate in-place to preserve exact handler order in <Handlers> and untouched sibling handlers/attributes.
+            if (newFunctionName != null)
+                handler.SetAttributeValue("functionName", newFunctionName);
+
+            if (newLibrary != null)
+            {
+                var oldLibraryUniqueId = formDoc.Root?.Element("formLibraries")?.Elements("Library")
+                    .FirstOrDefault(lib => string.Equals(lib.Attribute("name")?.Value, currentLibraryName, StringComparison.OrdinalIgnoreCase))
+                    ?.Attribute("libraryUniqueId")?.Value;
+                var (_, newLibraryUniqueId) = EnsureLibrary(formDoc, newLibrary);
+                handler.SetAttributeValue("libraryName", newLibrary);
+                UpdateHandlerLibraryDependency(handler, oldLibraryUniqueId, newLibraryUniqueId);
+            }
+
+            if (enabled.HasValue)
+                handler.SetAttributeValue("enabled", enabled.Value ? "true" : "false");
+
+            if (passExecutionContext.HasValue)
+                handler.SetAttributeValue("passExecutionContext", passExecutionContext.Value ? "true" : "false");
+
+            if (hasParameters)
+            {
+                if (string.IsNullOrEmpty(parametersValue))
+                    handler.Attribute("parameters")?.Remove();
+                else
+                    handler.SetAttributeValue("parameters", parametersValue);
+            }
+
+            var scope = !string.IsNullOrEmpty(controlName)
+                ? $"control:{controlName}"
+                : (target == "form" ? "form" : target);
+            return $"update_event: \"{eventName}\" -> \"{effectiveFunctionName}\" from \"{effectiveLibraryName}\" ({scope})";
+        }
+
+        private static List<XElement> FindMatchingEventsForUpdate(XDocument formDoc, string eventName, string target, string controlName)
+        {
+            var results = new List<XElement>();
+            var seen = new HashSet<XElement>();
+            void AddIfNew(XElement ev)
+            {
+                if (ev != null && seen.Add(ev))
+                    results.Add(ev);
+            }
+
+            var attributeName = target.StartsWith("field:", StringComparison.OrdinalIgnoreCase)
+                ? target.Substring(6).Trim()
+                : null;
+            var targetElement = formDoc.Root;
+            if (target.StartsWith("tab:", StringComparison.OrdinalIgnoreCase))
+            {
+                var tabName = target.Substring(4).Trim();
+                targetElement = FormXmlHelpers.FindTab(formDoc, tabName)
+                    ?? throw new InvalidOperationException(
+                        $"Tab '{tabName}' not found. Available tabs: {string.Join(", ", FormXmlHelpers.GetTabNames(formDoc))}");
+            }
+
+            if (!string.IsNullOrEmpty(controlName))
+            {
+                var matchedControls = formDoc.Descendants("control")
+                    .Where(c =>
+                        string.Equals(c.Attribute("id")?.Value, controlName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(c.Attribute("datafieldname")?.Value, controlName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                var matchedDataFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var control in matchedControls)
+                {
+                    var dfn = control.Attribute("datafieldname")?.Value;
+                    if (!string.IsNullOrEmpty(dfn))
+                        matchedDataFields.Add(dfn);
+
+                    var cell = control.Parent?.Name == "cell" ? control.Parent : null;
+                    foreach (var eventsEl in control.Elements("events").Concat(cell?.Elements("events") ?? []))
+                    {
+                        foreach (var ev in eventsEl.Elements("event"))
+                        {
+                            if (!string.Equals(ev.Attribute("name")?.Value, eventName, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                            if (attributeName != null &&
+                                !string.Equals(ev.Attribute("attribute")?.Value, attributeName, StringComparison.OrdinalIgnoreCase) &&
+                                !string.IsNullOrEmpty(ev.Attribute("attribute")?.Value))
+                                continue;
+                            AddIfNew(ev);
+                        }
+                    }
+                }
+
+                var rootEvents = targetElement?.Element("events");
+                if (rootEvents != null)
+                {
+                    foreach (var ev in rootEvents.Elements("event"))
+                    {
+                        if (!string.Equals(ev.Attribute("name")?.Value, eventName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        var evControl = ev.Attribute("control")?.Value;
+                        var evAttr = ev.Attribute("attribute")?.Value;
+                        var matchesControl =
+                            string.Equals(evControl, controlName, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(evAttr, controlName, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(evAttr) && matchedDataFields.Contains(evAttr));
+                        if (!matchesControl) continue;
+                        if (attributeName != null &&
+                            !string.Equals(evAttr, attributeName, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        AddIfNew(ev);
+                    }
+                }
+
+                return results;
+            }
+
+            var eventsElement = targetElement?.Element("events");
+            if (eventsElement != null)
+                AddIfNew(FormXmlHelpers.FindEvent(eventsElement, eventName, attributeName));
+
+            if (attributeName != null)
+                AddIfNew(FindNestedFieldEvent(formDoc, eventName, attributeName));
+
+            if (results.Count == 0 && string.Equals(eventName, "onchange", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(target, "form", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var ev in formDoc.Descendants("event"))
+                {
+                    if (string.Equals(ev.Attribute("name")?.Value, eventName, StringComparison.OrdinalIgnoreCase))
+                        AddIfNew(ev);
+                }
+            }
+
+            return results;
+        }
+
+        private static bool? GetOptionalBoolStrict(JsonElement op, string actionName, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (!op.TryGetProperty(name, out var prop))
+                    continue;
+                if (prop.ValueKind == JsonValueKind.True) return true;
+                if (prop.ValueKind == JsonValueKind.False) return false;
+                if (prop.ValueKind == JsonValueKind.Null) return null;
+                throw new InvalidOperationException($"{actionName}: '{name}' must be a boolean.");
+            }
+            return null;
+        }
+
+        private static void UpdateHandlerLibraryDependency(XElement handler, string oldLibraryUniqueId, string newLibraryUniqueId)
+        {
+            var dependencies = handler.Element("dependencies");
+            if (dependencies == null)
+            {
+                handler.Add(new XElement("dependencies",
+                    new XElement("dependency", new XAttribute("id", newLibraryUniqueId))));
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(oldLibraryUniqueId) &&
+                !string.Equals(oldLibraryUniqueId, newLibraryUniqueId, StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var oldDep in dependencies.Elements("dependency")
+                    .Where(d => string.Equals(d.Attribute("id")?.Value, oldLibraryUniqueId, StringComparison.OrdinalIgnoreCase))
+                    .ToList())
+                {
+                    oldDep.Remove();
+                }
+            }
+
+            var hasNewDep = dependencies.Elements("dependency")
+                .Any(d => string.Equals(d.Attribute("id")?.Value, newLibraryUniqueId, StringComparison.OrdinalIgnoreCase));
+            if (!hasNewDep)
+                dependencies.Add(new XElement("dependency", new XAttribute("id", newLibraryUniqueId)));
+        }
+
         public static string ExecuteRemoveEvent(XDocument formDoc, JsonElement op)
         {
             var eventName = GetRequiredStringProp(op, "remove_event", "event_name", "event", "eventName");

@@ -973,4 +973,18 @@ public sealed class McpInputSchemaEnricherTests
             Assert.IsTrue(dataPayload.ContainsKey(expectedProp), $"manage_data.payload must declare '{expectedProp}'.");
         Assert.IsFalse(dataPayload.ContainsKey("job_id"));
     }
+
+    [TestMethod]
+    public void Step6A_ManageUiFormsDialogsViewsCharts_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+        var manageUi = ParseSchema(tools["manage_ui"])["properties"]!.AsObject();
+        var actions = GetStringArray(manageUi["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "copy", "delete", "list_shares", "share_batch" })
+            CollectionAssert.Contains(actions, act, $"manage_ui.action must include '{act}'.");
+
+        var payload = manageUi["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[] { "query_type", "status_code", "recipients", "user_ids", "team_ids", "access_rights", "replace", "page", "datadescription", "owner_id", "scope" })
+            Assert.IsTrue(payload.ContainsKey(prop), $"manage_ui.payload must declare '{prop}'.");
+    }
 }

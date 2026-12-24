@@ -40,9 +40,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var formType = source.GetAttributeValue<OptionSetValue>("type")?.Value ?? -1;
                 var formXml = source.GetAttributeValue<string>("formxml");
 
-                if (formType is not (2 or 6 or 7 or 11))
+                if (!MainFormRecords.IsWritableEntityFormType(formType))
+                {
+                    var readOnlyNote = MainFormRecords.IsReadOnlyEntityFormType(formType)
+                        ? $" (type {formType} - {MainFormRecords.GetFormTypeName(formType)}) is read-only and"
+                        : $" (type {formType})";
                     return McpToolResults.Error(
-                        $"Form '{sourceFormId:D}' (type {formType}) is not a copyable table form. Supported types: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card).");
+                        $"Form '{sourceFormId:D}'{readOnlyNote} is not a copyable table form. Supported types: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card).");
+                }
                 if (string.IsNullOrWhiteSpace(entity))
                     return McpToolResults.Error($"Source form '{sourceFormId:D}' has no table logical name.");
                 if (string.IsNullOrWhiteSpace(formXml))

@@ -491,6 +491,8 @@ Optional:
 - `measures` (multi-series: `column:aggregate_type[:label]; ...`, e.g. `estimatedvalue:sum:Revenue; importsequencenumber:count`. Mutually exclusive with `aggregate_column`/`aggregate_type`. Optional label becomes the series legend name. Pie/Doughnut/Funnel reject 2+ measures.)
 - `filter` (structured datadescription filter: `field op value; ...`; ops `=`, `!=`, `>`, `>=`, `<`, `<=`, `like`, `in` (comma list), `null`, `not-null`; e.g. `statecode=0; estimatedvalue>1000000`)
 - `solution_name` (optional; null-check before add)
+- `payload.scope`: `'system'` (`savedqueryvisualization`, default) or `'personal'` (`userqueryvisualization`, with optional `payload.owner_id`). Personal charts never fall back to system charts and reject `set_default` and `solution_name`.
+- `payload.datadescription`: raw `<datadescription>` XML for `create` or `update` (both system and personal charts; DTD/XXE blocked; mutually exclusive with XML-generating spec params such as `group_by_column`, `aggregate_column`, `aggregate_type`, `measures`, `filter`).
 - `payload.presentationdescription` (custom presentation XML string for create/update).
 - Boolean `payload.validate` (create/update XML validation) and `payload.publish` (publish after writes) default to true. For deferred publishing, set `publish=false` and publish the affected table separately.
 

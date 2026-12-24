@@ -16,6 +16,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Chart;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata;
@@ -153,16 +154,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Optional DateTime grouping granularity: day, week, month, quarter, year.")] string date_grouping = "",
             [Description("Optional Top N count (> 0) ordered descending by the primary aggregate.")] int? top_count = null,
             [Description("Optional Bottom N count (> 0) ordered ascending by the primary aggregate.")] int? bottom_count = null,
-            [Description("Optional custom series colors as semicolon-separated #RRGGBB hex values.")] string series_colors = "")
+            [Description("Optional custom series colors as semicolon-separated #RRGGBB hex values.")] string series_colors = "",
+            [Description("Chart scope: 'system' (default, savedqueryvisualization) or 'personal' (userqueryvisualization).")] string scope = "system",
+            [Description("Optional owner GUID (systemuser or team) for personal charts (scope='personal'). Filters list and validates ownership on detail/create/update/rename/delete/undo.")] string owner_id = "",
+            [Description("Raw datadescription XML (or file path) for create/update. Mutually exclusive with group_by_column, aggregate_column, aggregate_type, measures, filter, secondary_group_by_column, date_grouping, top_count, bottom_count.")] string datadescription = "")
         {
             try
             {
                 if (string.IsNullOrWhiteSpace(action))
                     return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.");
 
+                var normalizedScope = string.IsNullOrWhiteSpace(scope) ? "system" : scope.Trim().ToLowerInvariant();
+                if (normalizedScope is not ("system" or "personal"))
+                    return Error($"Invalid scope '{scope}'.", "Valid values for scope: 'system' (default, savedqueryvisualization) or 'personal' (userqueryvisualization).");
+                var isPersonal = normalizedScope == "personal";
+
+                Guid? ownerGuid = null;
+                if (!string.IsNullOrWhiteSpace(owner_id))
+                {
+                    if (!isPersonal)
+                        return Error("owner_id is only supported when scope='personal'.",
+                            "Pass scope='personal' to filter or validate personal chart ownership, or omit owner_id for system charts.");
+                    if (!Guid.TryParse(owner_id.Trim(), out var parsedOwner) || parsedOwner == Guid.Empty)
+                        return Error($"'{owner_id}' is not a valid owner_id GUID.",
+                            "Pass a valid non-empty systemuser or team GUID for owner_id.");
+                    ownerGuid = parsedOwner;
+                }
+
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (isPersonal && normalizedAction == "set_default")
+                    return Error("Action 'set_default' is not supported for personal charts (scope='personal').",
+                        "Personal charts (userqueryvisualization) do not support isdefault. Use scope='system' to set a default system chart.");
+
+                if (isPersonal && !string.IsNullOrWhiteSpace(solution_name))
+                    return Error("solution_name is not supported for personal charts (userqueryvisualization).",
+                        "Omit solution_name when managing personal charts (scope='personal').");
+
                 if (normalizedAction == "delete")
-                    return await HandleDeleteAsync(server, entity_name, chart_id, publish).ConfigureAwait(false);
+                    return await HandleDeleteAsync(server, entity_name, chart_id, publish, isPersonal, ownerGuid).ConfigureAwait(false);
 
                 if (!string.IsNullOrWhiteSpace(chart_id) && !Guid.TryParse(chart_id.Trim(), out _))
                     return Error($"'{chart_id}' is not a valid GUID.", "Pass a chart GUID (e.g. from manage_ui(resource='chart', action='list')), or use chart_name instead.");
@@ -172,13 +201,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 return normalizedAction switch
                 {
-                    "list" => HandleList(entity_name),
-                    "detail" => HandleDetail(entity_name, chart_id, chart_name),
-                    "create" => HandleCreate(entity_name, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, confirmed, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors),
-                    "update" => HandleUpdate(entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors),
-                    "rename" => HandleRename(entity_name, chart_id, chart_name, solution_name, publish),
+                    "list" => HandleList(entity_name, isPersonal, ownerGuid),
+                    "detail" => HandleDetail(entity_name, chart_id, chart_name, isPersonal, ownerGuid),
+                    "create" => HandleCreate(entity_name, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, confirmed, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors, isPersonal, ownerGuid, datadescription),
+                    "update" => HandleUpdate(entity_name, chart_id, chart_name, chart_type, group_by_column, aggregate_column, aggregate_type, measures, filter, presentationdescription, description, solution_name, validate, publish, secondary_group_by_column, date_grouping, top_count, bottom_count, series_colors, isPersonal, ownerGuid, datadescription),
+                    "rename" => HandleRename(entity_name, chart_id, chart_name, solution_name, publish, isPersonal, ownerGuid),
                     "set_default" => HandleSetDefault(entity_name, chart_id, chart_name, publish),
-                    "undo" => HandleUndo(chart_id, backup_path, solution_name, publish),
+                    "undo" => HandleUndo(chart_id, backup_path, solution_name, publish, isPersonal, ownerGuid),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'set_default', 'delete', 'undo'.")
                 };
             }
@@ -188,65 +217,89 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
-        private CallToolResult HandleList(string entityNameInput)
+        private CallToolResult HandleList(string entityNameInput, bool isPersonal = false, Guid? ownerGuid = null)
         {
             var entityName = ResolveEntityLogicalName(entityNameInput);
-            const string table = "savedqueryvisualization";
-            const string idCol = "savedqueryvisualizationid";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
 
             var query = new QueryExpression(table)
             {
-                ColumnSet = new ColumnSet(idCol, "name", "description", "isdefault", "primaryentitytypecode")
+                ColumnSet = isPersonal
+                    ? new ColumnSet(idCol, "name", "description", "primaryentitytypecode", "ownerid")
+                    : new ColumnSet(idCol, "name", "description", "isdefault", "primaryentitytypecode")
             };
 
             if (!string.IsNullOrWhiteSpace(entityName))
                 query.Criteria.AddCondition("primaryentitytypecode", ConditionOperator.Equal, entityName);
+            if (isPersonal && ownerGuid.HasValue)
+                query.Criteria.AddCondition("ownerid", ConditionOperator.Equal, ownerGuid.Value);
 
             var result = _orgService.RetrieveMultiple(query);
-
-            var charts = result.Entities.Select(entity => new ChartListEntry
+            IEnumerable<Entity> entities = result.Entities;
+            if (isPersonal && ownerGuid.HasValue)
             {
-                ChartId = entity.GetAttributeValue<Guid>(idCol).ToString(),
+                entities = entities.Where(e =>
+                {
+                    var rowOwner = e.GetAttributeValue<EntityReference>("ownerid");
+                    return rowOwner == null || rowOwner.Id == ownerGuid.Value;
+                });
+            }
+
+            var charts = entities.Select(entity => new ChartListEntry
+            {
+                ChartId = (entity.GetAttributeValue<Guid>(idCol) != Guid.Empty ? entity.GetAttributeValue<Guid>(idCol) : entity.Id).ToString(),
                 ChartName = entity.GetAttributeValue<string>("name"),
                 Entity = entity.GetAttributeValue<string>("primaryentitytypecode"),
-                IsDefault = entity.GetAttributeValue<bool?>("isdefault") ?? false,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = isPersonal ? entity.GetAttributeValue<EntityReference>("ownerid")?.Id.ToString() : null,
+                IsDefault = isPersonal ? false : (entity.GetAttributeValue<bool?>("isdefault") ?? false),
                 Description = entity.GetAttributeValue<string>("description")
             }).ToList();
 
+            var scopeLabel = isPersonal ? "personal" : "system";
             var text = string.IsNullOrEmpty(entityName)
-                ? $"Found {charts.Count} system chart(s) across all entities."
-                : $"Found {charts.Count} system chart(s) for '{entityName}'.";
+                ? $"Found {charts.Count} {scopeLabel} chart(s) across all entities."
+                : $"Found {charts.Count} {scopeLabel} chart(s) for '{entityName}'.";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "list",
                 Entity = string.IsNullOrEmpty(entityName) ? null : entityName,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = ownerGuid?.ToString(),
                 TotalCount = charts.Count,
                 Charts = charts.Count > 0 ? charts : null,
                 Status = "success"
             });
         }
 
-        private CallToolResult HandleDetail(string entityNameInput, string chartIdInput, string chartNameInput)
+        private CallToolResult HandleDetail(string entityNameInput, string chartIdInput, string chartNameInput, bool isPersonal = false, Guid? ownerGuid = null)
         {
-            var entity = FindChart(entityNameInput, chartIdInput, chartNameInput, out var error, out var errorHint);
+            var entity = FindChart(entityNameInput, chartIdInput, chartNameInput, isPersonal, ownerGuid, out var error, out var errorHint);
             if (error != null) return Error(error, errorHint);
 
-            const string idCol = "savedqueryvisualizationid";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
             var id = entity.GetAttributeValue<Guid>(idCol);
+            if (id == Guid.Empty) id = entity.Id;
             var name = entity.GetAttributeValue<string>("name");
             var desc = entity.GetAttributeValue<string>("description");
             var primaryEntity = entity.GetAttributeValue<string>("primaryentitytypecode");
             var dataXml = entity.GetAttributeValue<string>("datadescription");
             var presXml = entity.GetAttributeValue<string>("presentationdescription");
-            var isDefault = entity.GetAttributeValue<bool?>("isdefault") ?? false;
+            var isDefault = isPersonal ? (bool?)null : (entity.GetAttributeValue<bool?>("isdefault") ?? false);
+            var ownerId = isPersonal ? (entity.GetAttributeValue<EntityReference>("ownerid")?.Id.ToString() ?? ownerGuid?.ToString()) : null;
 
-            var text = $"'{name}' ({id}) on '{primaryEntity}'{(isDefault ? " — default" : "")}. datadescription/presentationdescription in structuredContent.";
+            var text = isPersonal
+                ? $"Personal chart '{name}' ({id}) on '{primaryEntity}'. datadescription/presentationdescription in structuredContent."
+                : $"'{name}' ({id}) on '{primaryEntity}'{(isDefault == true ? " — default" : "")}. datadescription/presentationdescription in structuredContent.";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "detail",
                 Entity = primaryEntity,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = ownerId,
                 ChartId = id.ToString(),
                 ChartName = name,
                 Description = string.IsNullOrWhiteSpace(desc) ? null : desc,
@@ -263,7 +316,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string measuresInput, string filterInput,
             string presXmlInput, string description, string solutionName, bool validate, bool publish, bool confirmed,
             string secondaryGroupByColInput = "", string dateGroupingInput = "",
-            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "")
+            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "",
+            bool isPersonal = false, Guid? ownerGuid = null, string dataXmlInput = "")
         {
             if (string.IsNullOrWhiteSpace(entityNameInput))
                 return Error("entity_name is required when action='create'.", "Pass entity_name (Display Name or logical name, e.g. 'Account' or 'account').");
@@ -271,28 +325,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (string.IsNullOrWhiteSpace(chartName))
                 return Error("chart_name is required when action='create'.", "Pass chart_name for the new chart.");
 
+            var hasRawDataDescription = !string.IsNullOrWhiteSpace(dataXmlInput);
+            if (hasRawDataDescription)
+            {
+                var (conflictErr, conflictHint) = ChartDataDescriptionValidator.CheckConflictWithSpecParameters(
+                    dataXmlInput, groupByColInput, aggregateColInput, aggregateTypeInput, measuresInput, filterInput,
+                    secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount);
+                if (conflictErr != null) return Error(conflictErr, conflictHint);
+            }
+
             var entityResolve = DisplayNameFirstResolver.ResolveEntity(_orgService, entityNameInput.Trim(), "manage_ui(resource='chart')");
             if (!entityResolve.IsSuccess)
                 return Error(entityResolve.Error.Split("\r\n")[0], "Use inspect_metadata(resource='tables') to list entities before calling manage_ui(resource='chart').");
 
             var entityName = entityResolve.Value.LogicalName;
 
-            var measuresResult = ParseMeasuresInput(measuresInput, aggregateColInput, aggregateTypeInput);
-            if (measuresResult.Error != null) return Error(measuresResult.Error, measuresResult.Hint);
-            var measures = measuresResult.Measures;
-
-            var filterResult = ParseFilter(filterInput);
-            if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
-            var conditions = filterResult.Conditions;
-
             var optionsResult = ParseChartOptions(secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount, seriesColorsInput);
             if (optionsResult.Error != null) return Error(optionsResult.Error, optionsResult.Hint);
             var chartOptions = optionsResult.Options;
 
+            List<ChartMeasure> measures = null;
+            List<ChartFilterCondition> conditions = null;
+            ValidatedDataDescription validatedRawData = null;
+
+            if (hasRawDataDescription)
+            {
+                var resolvedRawDataXml = ResolveXmlInput(dataXmlInput);
+                var (validatedData, rawDataErr, rawDataHint) = ChartDataDescriptionValidator.Validate(_orgService, resolvedRawDataXml, entityName);
+                if (rawDataErr != null) return Error(rawDataErr, rawDataHint);
+                validatedRawData = validatedData;
+            }
+            else
+            {
+                var measuresResult = ParseMeasuresInput(measuresInput, aggregateColInput, aggregateTypeInput);
+                if (measuresResult.Error != null) return Error(measuresResult.Error, measuresResult.Hint);
+                measures = measuresResult.Measures;
+
+                var filterResult = ParseFilter(filterInput);
+                if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
+                conditions = filterResult.Conditions;
+            }
+
+            var effectiveMeasureCount = validatedRawData != null
+                ? validatedRawData.MeasureAliases.Count
+                : (measures?.Count ?? 1);
+
             // Multi-measure charts default to Column — Pie/Doughnut/Funnel are single-measure.
             string chartType;
             bool chartTypeDefaulted;
-            if (measures != null && measures.Count > 1 && string.IsNullOrWhiteSpace(chartTypeInput))
+            if (effectiveMeasureCount > 1 && string.IsNullOrWhiteSpace(chartTypeInput))
             {
                 chartType = MultiMeasureDefaultChartType;
                 chartTypeDefaulted = true;
@@ -302,19 +383,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 chartType = ResolveChartType(chartTypeInput, out chartTypeDefaulted);
             }
 
-            if (measures != null && measures.Count > 1 && SingleMeasureChartTypes.Contains(chartType))
+            if (effectiveMeasureCount > 1 && SingleMeasureChartTypes.Contains(chartType))
                 return Error(
-                    $"Chart type '{chartType}' supports a single measure; measures has {measures.Count} entries.",
+                    $"Chart type '{chartType}' supports a single measure; chart data has {effectiveMeasureCount} measure entries.",
                     "Use Column, Bar, Line, Area, Bubble or Radar for multi-series charts.");
 
             var isPie = chartType.Equals("Pie", StringComparison.OrdinalIgnoreCase);
 
-            string groupByCol;
+            string groupByCol = null;
             string aggregateCol = null;
             string aggregateType = null;
             var defaultsApplied = new List<string>();
 
-            if (measures != null)
+            if (hasRawDataDescription)
+            {
+                if (chartTypeDefaulted)
+                    defaultsApplied.Add($"chart_type={chartType}");
+            }
+            else if (measures != null)
             {
                 if (chartTypeDefaulted)
                     defaultsApplied.Add($"chart_type={chartType}");
@@ -372,7 +458,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (requiresConfirmation && !confirmed)
             {
                 string confirmText;
-                if (isPie && measures == null && conditions == null)
+                if (hasRawDataDescription)
+                {
+                    confirmText = $"Chart '{chartName.Trim()}' not created — confirmation required. " +
+                        $"Plan: type={chartType}{(chartTypeDefaulted ? " (default)" : "")}, entity={entityName}, custom datadescription ({validatedRawData.MeasureAliases.Count} measure(s))" +
+                        (isPersonal ? ", scope=personal" : "") +
+                        (string.IsNullOrWhiteSpace(solutionName) ? "" : $", solution={solutionName.Trim()}") +
+                        ". Show the plan to the user; after approval re-call with confirmed=true and the same values.";
+                }
+                else if (isPie && measures == null && conditions == null)
                 {
                     confirmText = $"Pie chart '{chartName.Trim()}' not created — confirmation required. " +
                         $"Plan: type={chartType}{(chartTypeDefaulted ? " (default)" : "")}, entity={entityName}, " +
@@ -397,6 +491,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     Action = "create",
                     Entity = entityName,
+                    Scope = isPersonal ? "personal" : null,
+                    OwnerId = ownerGuid?.ToString(),
                     ChartName = chartName.Trim(),
                     ChartType = chartType,
                     Category = groupByCol,
@@ -413,7 +509,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             string dataXml;
             List<string> measureAliases;
-            if (measures != null)
+            if (hasRawDataDescription)
+            {
+                dataXml = validatedRawData.Xml;
+                measureAliases = validatedRawData.MeasureAliases;
+            }
+            else if (measures != null)
             {
                 var (multiXml, aliases, multiError, multiHint) = BuildDataDescriptionMultiWithOptions(entityName, groupByCol, measures, conditions, chartOptions);
                 if (multiError != null) return Error(multiError, multiHint);
@@ -438,6 +539,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 presXml = BuildPresentationDescriptionMultiWithOptions(chartType, measures, chartOptions.PaletteCustomColors);
             }
+            else if (hasRawDataDescription && measureAliases.Count > 1)
+            {
+                var syntheticMeasures = measureAliases.Select(a => new ChartMeasure { Alias = a }).ToList();
+                presXml = BuildPresentationDescriptionMultiWithOptions(chartType, syntheticMeasures, chartOptions.PaletteCustomColors);
+            }
             else
             {
                 presXml = BuildPresentationDescriptionWithOptions(chartType, chartName, measureAliases[0], chartOptions.PaletteCustomColors);
@@ -454,7 +560,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     details: new { validationErrors = valErrors });
 
             string resolvedSolutionUniqueName = null;
-            if (!string.IsNullOrWhiteSpace(solutionName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(solutionName))
             {
                 var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim());
                 if (!solResult.IsSuccess)
@@ -466,18 +572,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (_options.DryRun)
             {
-                var dryMsg = $"Would CREATE system chart '{chartName}' ({chartType}) for entity '{entityName}' " +
-                             $"(category={groupByCol}" +
-                             (measures != null
-                                 ? $", measures=[{FormatMeasures(measures)}]"
-                                 : $", legend={aggregateCol}/{aggregateType}") +
+                var scopeLabel = isPersonal ? "personal" : "system";
+                var dryMsg = $"Would CREATE {scopeLabel} chart '{chartName}' ({chartType}) for entity '{entityName}' " +
+                             (hasRawDataDescription
+                                 ? $"(custom datadescription, {measureAliases.Count} measure(s)"
+                                 : $"(category={groupByCol}" +
+                                   (measures != null
+                                       ? $", measures=[{FormatMeasures(measures)}]"
+                                       : $", legend={aggregateCol}/{aggregateType}")) +
                              (conditions != null ? $", filter=[{FormatConditions(conditions)}]" : "") +
+                             (ownerGuid.HasValue ? $", owner_id={ownerGuid.Value:D}" : "") +
                              (resolvedSolutionUniqueName != null ? $", solution={resolvedSolutionUniqueName}" : "") +
                              ").";
                 return DryRun(dryMsg, new UpsertChartResult
                 {
                     Action = "create",
                     Entity = entityName,
+                    Scope = isPersonal ? "personal" : null,
+                    OwnerId = ownerGuid?.ToString(),
                     ChartName = chartName,
                     ChartType = chartType,
                     Category = groupByCol,
@@ -485,6 +597,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     AggregateType = measures == null ? aggregateType : null,
                     Measures = measures?.Select(m => m.ToResult()).ToList(),
                     Filter = conditions != null ? filterInput.Trim() : null,
+                    DataDescription = hasRawDataDescription ? dataXml : null,
                     SolutionName = resolvedSolutionUniqueName,
                     Status = "not_executed",
                     NeedsConfirmation = false,
@@ -493,7 +606,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
             }
 
-            const string table = "savedqueryvisualization";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
             var chartRecord = new Entity(table)
             {
                 ["name"] = chartName.Trim(),
@@ -502,31 +616,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ["presentationdescription"] = presXml
             };
             if (!string.IsNullOrWhiteSpace(description)) chartRecord["description"] = description;
+            if (isPersonal && ownerGuid.HasValue) chartRecord["ownerid"] = new EntityReference("systemuser", ownerGuid.Value);
 
             var newId = DataverseMutationExecutor.Create(_context, _orgService, chartRecord);
 
+            string readBackDataXml = null;
+            if (hasRawDataDescription)
+                readBackDataXml = VerifyDataDescriptionReadBack(table, idCol, newId, dataXml, valWarnings);
+
             string solutionWarning = null;
-            if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
                 solutionWarning = AddToSolution(newId, resolvedSolutionUniqueName);
 
-            var published = publish && PublishHelper.PublishEntity(_context, _orgService, entityName);
+            var published = !isPersonal && publish && PublishHelper.PublishEntity(_context, _orgService, entityName);
 
-            var text = $"Created chart '{chartName.Trim()}' ({newId}) on '{entityName}': type={chartType}, category={groupByCol}" +
-                (measures != null
-                    ? $", measures=[{FormatMeasures(measures)}]"
-                    : $", legend={aggregateCol}/{aggregateType}") +
+            var createdLabel = isPersonal ? "personal chart" : "chart";
+            var text = $"Created {createdLabel} '{chartName.Trim()}' ({newId}) on '{entityName}': type={chartType}" +
+                (hasRawDataDescription
+                    ? $", custom datadescription ({measureAliases.Count} measure(s))"
+                    : $", category={groupByCol}" +
+                      (measures != null
+                          ? $", measures=[{FormatMeasures(measures)}]"
+                          : $", legend={aggregateCol}/{aggregateType}")) +
                 (conditions != null ? $", filter=[{FormatConditions(conditions)}]" : "") +
                 ".";
-            if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
                 text += solutionWarning == null
                     ? $" Added to solution '{resolvedSolutionUniqueName}'."
                     : $" Not added to solution '{resolvedSolutionUniqueName}' (see solutionWarning).";
-            if (!published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += " Not published (publish=false).";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "create",
                 Entity = entityName,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = ownerGuid?.ToString(),
                 ChartId = newId.ToString(),
                 ChartName = chartName.Trim(),
                 ChartType = chartType,
@@ -535,6 +660,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AggregateType = measures == null ? aggregateType : null,
                 Measures = measures?.Select(m => m.ToResult()).ToList(),
                 Filter = conditions != null ? filterInput.Trim() : null,
+                DataDescription = hasRawDataDescription ? readBackDataXml : null,
                 SolutionName = resolvedSolutionUniqueName,
                 SolutionWarning = solutionWarning,
                 Status = "created",
@@ -553,48 +679,79 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string presXmlInput, string description, string solutionName,
             bool validate, bool publish,
             string secondaryGroupByColInput = "", string dateGroupingInput = "",
-            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "")
+            int? topCount = null, int? bottomCount = null, string seriesColorsInput = "",
+            bool isPersonal = false, Guid? ownerGuid = null, string dataXmlInput = "")
         {
-            var chartRecord = FindChart(entityNameInput, chartIdInput, chartNameInput, out var error, out var errorHint);
+            var hasRawDataDescription = !string.IsNullOrWhiteSpace(dataXmlInput);
+            if (hasRawDataDescription)
+            {
+                var (conflictErr, conflictHint) = ChartDataDescriptionValidator.CheckConflictWithSpecParameters(
+                    dataXmlInput, groupByColInput, aggregateColInput, aggregateTypeInput, measuresInput, filterInput,
+                    secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount);
+                if (conflictErr != null) return Error(conflictErr, conflictHint);
+            }
+
+            var chartRecord = FindChart(entityNameInput, chartIdInput, chartNameInput, isPersonal, ownerGuid, out var error, out var errorHint);
             if (error != null) return Error(error, errorHint);
 
-            const string table = "savedqueryvisualization";
-            const string idCol = "savedqueryvisualizationid";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
             var chartId = chartRecord.GetAttributeValue<Guid>(idCol);
+            if (chartId == Guid.Empty) chartId = chartRecord.Id;
             var chartName = chartRecord.GetAttributeValue<string>("name");
             var primaryEntity = chartRecord.GetAttributeValue<string>("primaryentitytypecode");
-
-            var measuresResult = ParseMeasuresInput(measuresInput, aggregateColInput, aggregateTypeInput);
-            if (measuresResult.Error != null) return Error(measuresResult.Error, measuresResult.Hint);
-            var measures = measuresResult.Measures;
-
-            var filterResult = ParseFilter(filterInput);
-            if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
-            var conditions = filterResult.Conditions;
+            var ownerId = isPersonal ? (chartRecord.GetAttributeValue<EntityReference>("ownerid")?.Id.ToString() ?? ownerGuid?.ToString()) : null;
 
             var optionsResult = ParseChartOptions(secondaryGroupByColInput, dateGroupingInput, topCount, bottomCount, seriesColorsInput);
             if (optionsResult.Error != null) return Error(optionsResult.Error, optionsResult.Hint);
             var chartOptions = optionsResult.Options;
 
+            List<ChartMeasure> measures = null;
+            List<ChartFilterCondition> conditions = null;
+            ValidatedDataDescription validatedRawData = null;
+
+            if (hasRawDataDescription)
+            {
+                var resolvedRawDataXml = ResolveXmlInput(dataXmlInput);
+                var (validatedData, rawDataErr, rawDataHint) = ChartDataDescriptionValidator.Validate(_orgService, resolvedRawDataXml, primaryEntity);
+                if (rawDataErr != null) return Error(rawDataErr, rawDataHint);
+                validatedRawData = validatedData;
+            }
+            else
+            {
+                var measuresResult = ParseMeasuresInput(measuresInput, aggregateColInput, aggregateTypeInput);
+                if (measuresResult.Error != null) return Error(measuresResult.Error, measuresResult.Hint);
+                measures = measuresResult.Measures;
+
+                var filterResult = ParseFilter(filterInput);
+                if (filterResult.Error != null) return Error(filterResult.Error, filterResult.Hint);
+                conditions = filterResult.Conditions;
+            }
+
             var currentDataXml = chartRecord.GetAttributeValue<string>("datadescription");
             var currentPresXml = chartRecord.GetAttributeValue<string>("presentationdescription");
             var currentDescription = chartRecord.GetAttributeValue<string>("description");
 
+            var effectiveMeasureCount = validatedRawData != null
+                ? validatedRawData.MeasureAliases.Count
+                : (measures?.Count ?? 1);
+
             // Guard single-measure chart types: explicit chart_type wins; otherwise use the chart's current type.
-            if (measures != null && measures.Count > 1)
+            if (effectiveMeasureCount > 1)
             {
                 var effectiveChartType = !string.IsNullOrWhiteSpace(chartTypeInput)
                     ? chartTypeInput.Trim()
                     : GetCurrentChartType(currentPresXml);
                 if (effectiveChartType != null && SingleMeasureChartTypes.Contains(effectiveChartType))
                     return Error(
-                        $"Chart type '{effectiveChartType}' supports a single measure; measures has {measures.Count} entries.",
+                        $"Chart type '{effectiveChartType}' supports a single measure; chart data has {effectiveMeasureCount} measure entries.",
                         "Use Column, Bar, Line, Area, Bubble, Radar or a Stacked* type for multi-series charts.");
             }
 
             var newDataXml = currentDataXml;
             string aggregateAlias = null;
             var shouldRebuildData =
+                hasRawDataDescription ||
                 !string.IsNullOrWhiteSpace(groupByColInput) ||
                 !string.IsNullOrWhiteSpace(secondaryGroupByColInput) ||
                 !string.IsNullOrWhiteSpace(dateGroupingInput) ||
@@ -605,7 +762,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 measures != null ||
                 conditions != null;
 
-            if (shouldRebuildData)
+            if (hasRawDataDescription)
+            {
+                newDataXml = validatedRawData.Xml;
+                aggregateAlias = validatedRawData.MeasureAliases[0];
+            }
+            else if (shouldRebuildData)
             {
                 var groupByCol = string.IsNullOrWhiteSpace(groupByColInput)
                     ? DefaultPieCategoryColumn
@@ -644,9 +806,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             else if (!string.IsNullOrWhiteSpace(chartTypeInput))
             {
-                newPresXml = measures != null
-                    ? BuildPresentationDescriptionMultiWithOptions(chartTypeInput.Trim(), measures, chartOptions.PaletteCustomColors)
-                    : BuildPresentationDescriptionWithOptions(chartTypeInput.Trim(), chartName, aggregateAlias, chartOptions.PaletteCustomColors);
+                if (measures != null)
+                {
+                    newPresXml = BuildPresentationDescriptionMultiWithOptions(chartTypeInput.Trim(), measures, chartOptions.PaletteCustomColors);
+                }
+                else if (validatedRawData != null && validatedRawData.MeasureAliases.Count > 1)
+                {
+                    var syntheticMeasures = validatedRawData.MeasureAliases.Select(a => new ChartMeasure { Alias = a }).ToList();
+                    newPresXml = BuildPresentationDescriptionMultiWithOptions(chartTypeInput.Trim(), syntheticMeasures, chartOptions.PaletteCustomColors);
+                }
+                else
+                {
+                    newPresXml = BuildPresentationDescriptionWithOptions(chartTypeInput.Trim(), chartName, aggregateAlias, chartOptions.PaletteCustomColors);
+                }
             }
             else if (measures != null)
             {
@@ -673,7 +845,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     details: new { validationErrors = valErrors });
 
             string resolvedSolutionUniqueName = null;
-            if (!string.IsNullOrWhiteSpace(solutionName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(solutionName))
             {
                 var solResult = SolutionResolverHelper.Resolve(_orgService, solutionName.Trim());
                 if (!solResult.IsSuccess)
@@ -684,14 +856,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             if (_options.DryRun)
-                return DryRun($"Would UPDATE chart '{chartName}' ({chartId}).", new UpsertChartResult
+                return DryRun($"Would UPDATE {(isPersonal ? "personal " : "")}chart '{chartName}' ({chartId}).", new UpsertChartResult
                 {
                     Action = "update",
                     Entity = primaryEntity,
+                    Scope = isPersonal ? "personal" : null,
+                    OwnerId = ownerId,
                     ChartId = chartId.ToString(),
                     ChartName = chartName,
                     Measures = measures?.Select(m => m.ToResult()).ToList(),
                     Filter = conditions != null ? filterInput.Trim() : null,
+                    DataDescription = hasRawDataDescription ? newDataXml : null,
                     SolutionName = resolvedSolutionUniqueName,
                     Status = "not_executed",
                     Validated = validateXml,
@@ -699,7 +874,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
 
             // Backup only when actually mutating
-            var backupPath = SaveBackup(primaryEntity, chartId, chartName, currentDataXml, currentPresXml, currentDescription, action: "update");
+            var backupPath = SaveBackup(primaryEntity, chartId, chartName, currentDataXml, currentPresXml, currentDescription,
+                action: "update", scope: isPersonal ? "personal" : null, ownerId: ownerId);
 
             var updateRecord = new Entity(table, chartId);
             if (shouldRebuildData) updateRecord["datadescription"] = newDataXml;
@@ -709,27 +885,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (updateRecord.Attributes.Count > 0)
                 DataverseMutationExecutor.Update(_context, _orgService, updateRecord);
 
+            string readBackDataXml = null;
+            if (hasRawDataDescription)
+                readBackDataXml = VerifyDataDescriptionReadBack(table, idCol, chartId, newDataXml, valWarnings);
+
             string solutionWarning = null;
-            if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
                 solutionWarning = AddToSolution(chartId, resolvedSolutionUniqueName);
 
-            bool published = publish && PublishHelper.PublishEntity(_context, _orgService, primaryEntity);
+            bool published = !isPersonal && publish && PublishHelper.PublishEntity(_context, _orgService, primaryEntity);
 
-            var text = $"Updated chart '{chartName}' ({chartId}) on '{primaryEntity}'. Backup saved.";
-            if (!string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
+            var text = $"Updated {(isPersonal ? "personal " : "")}chart '{chartName}' ({chartId}) on '{primaryEntity}'. Backup saved.";
+            if (!isPersonal && !string.IsNullOrWhiteSpace(resolvedSolutionUniqueName))
                 text += solutionWarning == null
                     ? $" Added to solution '{resolvedSolutionUniqueName}'."
                     : $" Not added to solution '{resolvedSolutionUniqueName}' (see solutionWarning).";
-            if (!published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += " Not published (publish=false).";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "update",
                 Entity = primaryEntity,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = ownerId,
                 ChartId = chartId.ToString(),
                 ChartName = chartName,
                 Measures = measures?.Select(m => m.ToResult()).ToList(),
                 Filter = conditions != null ? filterInput.Trim() : null,
+                DataDescription = hasRawDataDescription ? readBackDataXml : null,
                 SolutionName = resolvedSolutionUniqueName,
                 SolutionWarning = solutionWarning,
                 Status = "updated",
@@ -740,25 +923,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private CallToolResult HandleRename(string entityNameInput, string chartIdInput, string chartNameInput, string solutionName, bool publish)
+        private CallToolResult HandleRename(string entityNameInput, string chartIdInput, string chartNameInput, string solutionName, bool publish, bool isPersonal = false, Guid? ownerGuid = null)
         {
             if (string.IsNullOrWhiteSpace(chartNameInput))
                 return Error("chart_name is required when action='rename'.", "Pass chart_name with the new name to set.");
 
-            var chartRecord = FindChart(entityNameInput, chartIdInput, null, out var error, out var errorHint);
+            var chartRecord = FindChart(entityNameInput, chartIdInput, null, isPersonal, ownerGuid, out var error, out var errorHint);
             if (error != null) return Error(error, errorHint);
 
-            const string table = "savedqueryvisualization";
-            const string idCol = "savedqueryvisualizationid";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
             var chartId = chartRecord.GetAttributeValue<Guid>(idCol);
+            if (chartId == Guid.Empty) chartId = chartRecord.Id;
             var primaryEntity = chartRecord.GetAttributeValue<string>("primaryentitytypecode");
             var oldName = chartRecord.GetAttributeValue<string>("name") ?? "";
+            var ownerId = isPersonal ? (chartRecord.GetAttributeValue<EntityReference>("ownerid")?.Id.ToString() ?? ownerGuid?.ToString()) : null;
 
             if (_options.DryRun)
-                return DryRun($"Would RENAME chart {chartId} to '{chartNameInput}'.", new UpsertChartResult
+                return DryRun($"Would RENAME {(isPersonal ? "personal " : "")}chart {chartId} to '{chartNameInput}'.", new UpsertChartResult
                 {
                     Action = "rename",
                     Entity = primaryEntity,
+                    Scope = isPersonal ? "personal" : null,
+                    OwnerId = ownerId,
                     ChartId = chartId.ToString(),
                     ChartName = chartNameInput.Trim(),
                     Status = "not_executed",
@@ -772,7 +959,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 chartRecord.GetAttributeValue<string>("datadescription"),
                 chartRecord.GetAttributeValue<string>("presentationdescription"),
                 chartRecord.GetAttributeValue<string>("description"),
-                action: "rename");
+                action: "rename",
+                scope: isPersonal ? "personal" : null,
+                ownerId: ownerId);
 
             var updateRecord = new Entity(table, chartId)
             {
@@ -781,23 +970,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             DataverseMutationExecutor.Update(_context, _orgService, updateRecord);
 
             string solutionWarning = null;
-            if (!string.IsNullOrWhiteSpace(solutionName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(solutionName))
                 solutionWarning = AddToSolution(chartId, solutionName.Trim());
 
-            bool published = publish && PublishHelper.PublishEntity(_context, _orgService, primaryEntity);
+            bool published = !isPersonal && publish && PublishHelper.PublishEntity(_context, _orgService, primaryEntity);
 
-            var text = $"Renamed chart {chartId} to '{chartNameInput.Trim()}'. Backup saved.";
-            if (solutionWarning != null)
+            var text = $"Renamed {(isPersonal ? "personal " : "")}chart {chartId} to '{chartNameInput.Trim()}'. Backup saved.";
+            if (!isPersonal && solutionWarning != null)
                 text += $" Not added to solution '{solutionName.Trim()}' (see solutionWarning).";
-            if (!published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += " Not published (publish=false).";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "rename",
                 Entity = primaryEntity,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = ownerId,
                 ChartId = chartId.ToString(),
                 ChartName = chartNameInput.Trim(),
-                SolutionName = string.IsNullOrWhiteSpace(solutionName) ? null : solutionName.Trim(),
+                SolutionName = !isPersonal && !string.IsNullOrWhiteSpace(solutionName) ? solutionName.Trim() : null,
                 SolutionWarning = solutionWarning,
                 Status = "renamed",
                 BackupPath = backupPath,
@@ -807,7 +998,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleSetDefault(string entityNameInput, string chartIdInput, string chartNameInput, bool publish)
         {
-            var chartRecord = FindChart(entityNameInput, chartIdInput, chartNameInput, out var error, out var errorHint);
+            var chartRecord = FindChart(entityNameInput, chartIdInput, chartNameInput, isPersonal: false, ownerGuid: null, out var error, out var errorHint);
             if (error != null) return Error(error, errorHint);
 
             var chartId = chartRecord.GetAttributeValue<Guid>("savedqueryvisualizationid");
@@ -857,8 +1048,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             });
         }
 
-        private async Task<CallToolResult> HandleDeleteAsync(McpServer server, string entityNameInput, string chartIdInput, bool publish)
+        private async Task<CallToolResult> HandleDeleteAsync(McpServer server, string entityNameInput, string chartIdInput, bool publish, bool isPersonal = false, Guid? ownerGuid = null)
         {
+            if (isPersonal)
+                return await HandlePersonalDeleteAsync(server, entityNameInput, chartIdInput, ownerGuid).ConfigureAwait(false);
+
             if (!Guid.TryParse(chartIdInput, out var chartId) || chartId == Guid.Empty)
                 return Error("A valid System Chart GUID is required for action='delete'.",
                     "Use manage_ui(resource='chart', action='list') to find the chart, then pass its GUID as id.");
@@ -965,7 +1159,97 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return Success(result.Published ? $"{message} Published table '{entityName}'." : message, result);
         }
 
-        private CallToolResult HandleUndo(string chartIdInput, string backupPathInput, string solutionName, bool publish)
+        private async Task<CallToolResult> HandlePersonalDeleteAsync(McpServer server, string entityNameInput, string chartIdInput, Guid? ownerGuid)
+        {
+            if (!Guid.TryParse(chartIdInput, out var chartId) || chartId == Guid.Empty)
+                return Error("A valid Personal Chart GUID is required for action='delete' with scope='personal'.",
+                    "Use manage_ui(resource='chart', action='list', payload={'scope':'personal'}) to find the chart, then pass its GUID as id.");
+
+            const string table = "userqueryvisualization";
+            var chart = _orgService.Retrieve(table, chartId, new ColumnSet(
+                "userqueryvisualizationid", "name", "primaryentitytypecode", "description", "datadescription", "presentationdescription", "ownerid"));
+            if (chart == null)
+                return Error($"Personal Chart '{chartId:D}' was not found in userqueryvisualization.",
+                    "Verify the chart GUID with manage_ui(resource='chart', action='list', payload={'scope':'personal'}).");
+
+            var actualOwnerRef = chart.GetAttributeValue<EntityReference>("ownerid");
+            if (ownerGuid.HasValue && (actualOwnerRef == null || actualOwnerRef.Id != ownerGuid.Value))
+                return Error($"Personal Chart '{chartId:D}' is owned by '{actualOwnerRef?.Id.ToString("D") ?? "unknown"}', which does not match owner_id '{ownerGuid.Value:D}'.",
+                    "Pass the matching owner_id or omit owner_id.");
+
+            var entityName = chart.GetAttributeValue<string>("primaryentitytypecode");
+            if (string.IsNullOrWhiteSpace(entityName) || !Regex.IsMatch(entityName, @"\A[a-zA-Z0-9_]+\z"))
+                return Error($"Could not verify the table for Personal Chart '{chartId:D}'. Deletion blocked.");
+            if (!string.IsNullOrWhiteSpace(entityNameInput) &&
+                !string.Equals(ResolveEntityLogicalName(entityNameInput), entityName, StringComparison.OrdinalIgnoreCase))
+                return Error($"Personal Chart '{chartId:D}' belongs to table '{entityName}'.",
+                    "Pass the chart's table in entity_name or omit it to select by GUID.");
+
+            var ownerIdStr = actualOwnerRef?.Id.ToString() ?? ownerGuid?.ToString();
+            var result = new UpsertChartResult
+            {
+                Action = "delete",
+                Entity = entityName,
+                Scope = "personal",
+                OwnerId = ownerIdStr,
+                ChartId = chartId.ToString(),
+                ChartName = chart.GetAttributeValue<string>("name")
+            };
+            var label = $"Personal Chart '{result.ChartName ?? result.ChartId}' ({chartId:D})";
+            if (_options.DryRun)
+            {
+                result.Status = "not_executed";
+                return DryRun($"Would back up and delete {label} from userqueryvisualization.", result);
+            }
+
+            _context.AssertMutationAllowed($"Delete {table} {chartId:D}");
+            var askUser = AskUser ?? InteractiveConfirmation.FormHandler(server);
+            var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
+            result.Status = "not_confirmed";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser, _context.BypassElicitation,
+                $"Delete Personal Chart \"{result.ChartName ?? result.ChartId}\" on \"{entityName}\" in {envName}?\n" +
+                "Backup saved automatically.",
+                "confirmDeletePersonalChart",
+                "Yes, delete Personal Chart",
+                $"Deleting {label}",
+                cancelledResult: result).ConfigureAwait(false);
+            if (blocked != null) return blocked;
+
+            var reporter = McpProgressContext.Current;
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 25, $"Backing up {label}...").ConfigureAwait(false);
+            _workspaceFolder = await WorkspaceFolderHelper.GetAsync(server).ConfigureAwait(false);
+            result.BackupPath = SaveBackup(entityName, chartId, result.ChartName,
+                chart.GetAttributeValue<string>("datadescription"),
+                chart.GetAttributeValue<string>("presentationdescription"),
+                chart.GetAttributeValue<string>("description"),
+                chartForDeletion: null,
+                action: "delete",
+                scope: "personal",
+                ownerId: ownerIdStr);
+
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 60, $"Deleting {label}...").ConfigureAwait(false);
+            try
+            {
+                using (reporter.StartHeartbeat($"Deleting {label}", 65, 100))
+                {
+                    DataverseMutationExecutor.Delete(_context, _orgService, table, chartId);
+                }
+            }
+            catch (Exception)
+            {
+                result.Status = "delete_unconfirmed";
+                return Error($"Dataverse did not confirm deletion of {label}.",
+                    "The backup was saved. Check whether the personal chart still exists before retrying.", result);
+            }
+
+            result.Published = false;
+            result.Status = "deleted";
+            await DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete.McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted {label}.").ConfigureAwait(false);
+            return Success($"Deleted {label}. Backup saved to '{result.BackupPath}'.", result);
+        }
+
+        private CallToolResult HandleUndo(string chartIdInput, string backupPathInput, string solutionName, bool publish, bool isPersonal = false, Guid? ownerGuid = null)
         {
             if (string.IsNullOrWhiteSpace(backupPathInput))
                 return Error("payload.backup_path is required when action='undo'.", "Pass the .chart.json backup path via payload.backup_path.");
@@ -986,6 +1270,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (backupData == null || !Guid.TryParse(backupData.ChartId, out var chartId) || chartId == Guid.Empty)
                 return Error("Backup file does not contain valid chart data.", "Use a .chart.json backup file written by manage_ui(resource='chart').");
 
+            var backupIsPersonal = string.Equals(backupData.Scope, "personal", StringComparison.OrdinalIgnoreCase);
+            if (isPersonal && !backupIsPersonal)
+                return Error("Backup file is for a system chart (savedqueryvisualization), not a personal chart (userqueryvisualization).",
+                    "Omit scope or pass scope='system' to restore a system chart backup.");
+            if (!isPersonal && backupIsPersonal)
+                return Error("Backup file is for a personal chart (userqueryvisualization). Pass scope='personal' to restore it.",
+                    "Call undo with scope='personal' to restore a personal chart backup.");
+
+            if (isPersonal && ownerGuid.HasValue && !string.IsNullOrWhiteSpace(backupData.OwnerId))
+            {
+                if (!Guid.TryParse(backupData.OwnerId, out var backupOwnerGuid) || backupOwnerGuid != ownerGuid.Value)
+                    return Error($"Backup owner '{backupData.OwnerId}' does not match owner_id '{ownerGuid.Value:D}'.",
+                        "Pass the matching owner_id or omit owner_id.");
+            }
+
             if (!string.IsNullOrWhiteSpace(chartIdInput))
             {
                 if (!Guid.TryParse(chartIdInput.Trim(), out var parsedChartId) || parsedChartId != chartId)
@@ -996,21 +1295,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (backupData.Description.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.String))
                 return Error("Backup file does not contain valid chart data.", "Use a .chart.json backup file written by manage_ui(resource='chart').");
 
-            const string table = "savedqueryvisualization";
-            const string idCol = "savedqueryvisualizationid";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
             var existingQuery = new QueryExpression(table)
             {
-                ColumnSet = new ColumnSet(idCol, "name", "primaryentitytypecode", "datadescription", "presentationdescription", "description"),
+                ColumnSet = isPersonal
+                    ? new ColumnSet(idCol, "name", "primaryentitytypecode", "datadescription", "presentationdescription", "description", "ownerid")
+                    : new ColumnSet(idCol, "name", "primaryentitytypecode", "datadescription", "presentationdescription", "description"),
                 TopCount = 1
             };
             existingQuery.Criteria.AddCondition(idCol, ConditionOperator.Equal, chartId);
             var existingChart = _orgService.RetrieveMultiple(existingQuery).Entities.FirstOrDefault();
 
+            if (isPersonal && existingChart != null && ownerGuid.HasValue)
+            {
+                var existingOwner = existingChart.GetAttributeValue<EntityReference>("ownerid");
+                if (existingOwner == null || existingOwner.Id != ownerGuid.Value)
+                    return Error($"Personal chart '{chartId:D}' is owned by '{existingOwner?.Id.ToString("D") ?? "unknown"}', which does not match owner_id '{ownerGuid.Value:D}'.",
+                        "Pass the matching owner_id or omit owner_id.");
+            }
+
+            var resolvedOwnerId = isPersonal
+                ? (existingChart?.GetAttributeValue<EntityReference>("ownerid")?.Id.ToString()
+                   ?? (!string.IsNullOrWhiteSpace(backupData.OwnerId) ? backupData.OwnerId : ownerGuid?.ToString()))
+                : null;
+
             if (_options.DryRun)
-                return DryRun($"Would UNDO chart {chartId} using backup from '{resolvedBackupPath}'.", new UpsertChartResult
+                return DryRun($"Would UNDO {(isPersonal ? "personal " : "")}chart {chartId} using backup from '{resolvedBackupPath}'.", new UpsertChartResult
                 {
                     Action = "undo",
                     Entity = backupData.Entity,
+                    Scope = isPersonal ? "personal" : null,
+                    OwnerId = resolvedOwnerId,
                     ChartId = chartId.ToString(),
                     ChartName = backupData.ChartName,
                     Status = "not_executed",
@@ -1032,7 +1348,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     existingChart.GetAttributeValue<string>("datadescription"),
                     existingChart.GetAttributeValue<string>("presentationdescription"),
                     existingChart.GetAttributeValue<string>("description"),
-                    action: "pre_undo");
+                    action: "pre_undo",
+                    scope: isPersonal ? "personal" : null,
+                    ownerId: resolvedOwnerId);
 
                 var updateRecord = new Entity(table, chartId);
                 if (!string.IsNullOrWhiteSpace(backupData.ChartName)) updateRecord["name"] = backupData.ChartName;
@@ -1052,11 +1370,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (backupData.DataDescription != null) createRecord["datadescription"] = backupData.DataDescription;
                 if (backupData.PresentationDescription != null) createRecord["presentationdescription"] = backupData.PresentationDescription;
                 if (backupData.Description.ValueKind != JsonValueKind.Undefined) createRecord["description"] = backupData.Description.GetString();
-                if (backupData.ChartTypeCode.HasValue) createRecord["charttype"] = new OptionSetValue(backupData.ChartTypeCode.Value);
-                if (backupData.VisualizationTypeCode.HasValue) createRecord["type"] = new OptionSetValue(backupData.VisualizationTypeCode.Value);
-                if (backupData.WebResourceId.HasValue) createRecord["webresourceid"] = new EntityReference("webresource", backupData.WebResourceId.Value);
-                if (backupData.EnableCrossPartition.HasValue) createRecord["enablecrosspartition"] = backupData.EnableCrossPartition.Value;
-                if (!string.IsNullOrWhiteSpace(backupData.IntroducedVersion)) createRecord["introducedversion"] = backupData.IntroducedVersion;
+
+                if (isPersonal)
+                {
+                    if (Guid.TryParse(resolvedOwnerId, out var ownerToRestore) && ownerToRestore != Guid.Empty)
+                        createRecord["ownerid"] = new EntityReference("systemuser", ownerToRestore);
+                }
+                else
+                {
+                    if (backupData.ChartTypeCode.HasValue) createRecord["charttype"] = new OptionSetValue(backupData.ChartTypeCode.Value);
+                    if (backupData.VisualizationTypeCode.HasValue) createRecord["type"] = new OptionSetValue(backupData.VisualizationTypeCode.Value);
+                    if (backupData.WebResourceId.HasValue) createRecord["webresourceid"] = new EntityReference("webresource", backupData.WebResourceId.Value);
+                    if (backupData.EnableCrossPartition.HasValue) createRecord["enablecrosspartition"] = backupData.EnableCrossPartition.Value;
+                    if (!string.IsNullOrWhiteSpace(backupData.IntroducedVersion)) createRecord["introducedversion"] = backupData.IntroducedVersion;
+                }
 
                 effectiveChartId = DevKitWorkspaceHelper.TryCreateWithOriginalGuid(
                     _context, _orgService, createRecord, chartId, out _, out var fallbackWarning);
@@ -1065,26 +1392,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             string solutionWarning = null;
-            if (!string.IsNullOrWhiteSpace(solutionName))
+            if (!isPersonal && !string.IsNullOrWhiteSpace(solutionName))
                 solutionWarning = AddToSolution(effectiveChartId, solutionName.Trim());
 
-            bool published = publish && !string.IsNullOrEmpty(backupData.Entity)
+            bool published = !isPersonal && publish && !string.IsNullOrEmpty(backupData.Entity)
                 && PublishHelper.PublishEntity(_context, _orgService, backupData.Entity);
 
+            var chartKindLabel = isPersonal ? "personal chart" : "chart";
             var text = existingChart != null
-                ? $"Restored chart {effectiveChartId} from backup '{resolvedBackupPath}'."
-                : $"Restored chart {effectiveChartId} (re-created deleted chart) from backup '{resolvedBackupPath}'.";
-            if (solutionWarning != null)
+                ? $"Restored {chartKindLabel} {effectiveChartId} from backup '{resolvedBackupPath}'."
+                : $"Restored {chartKindLabel} {effectiveChartId} (re-created deleted {chartKindLabel}) from backup '{resolvedBackupPath}'.";
+            if (!isPersonal && solutionWarning != null)
                 text += $" Not added to solution '{solutionName.Trim()}' (see solutionWarning).";
-            if (!published) text += " Not published.";
+            if (!isPersonal && !published) text += " Not published.";
 
             return Success(text, new UpsertChartResult
             {
                 Action = "undo",
                 Entity = string.IsNullOrWhiteSpace(backupData.Entity) ? null : backupData.Entity,
+                Scope = isPersonal ? "personal" : null,
+                OwnerId = resolvedOwnerId,
                 ChartId = effectiveChartId.ToString(),
                 ChartName = backupData.ChartName,
-                SolutionName = string.IsNullOrWhiteSpace(solutionName) ? null : solutionName.Trim(),
+                SolutionName = !isPersonal && !string.IsNullOrWhiteSpace(solutionName) ? solutionName.Trim() : null,
                 SolutionWarning = solutionWarning,
                 Status = "restored",
                 BackupPath = preUndoBackupPath,
@@ -1786,12 +2116,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Shared Helpers ──────────────────────────────────────────────────
 
-        private Entity FindChart(string entityNameInput, string chartIdInput, string chartNameInput, out string error, out string hint)
+        private Entity FindChart(string entityNameInput, string chartIdInput, string chartNameInput, bool isPersonal, Guid? ownerGuid, out string error, out string hint)
         {
             error = null;
             hint = null;
-            const string table = "savedqueryvisualization";
-            const string idCol = "savedqueryvisualizationid";
+            var table = isPersonal ? "userqueryvisualization" : "savedqueryvisualization";
+            var idCol = isPersonal ? "userqueryvisualizationid" : "savedqueryvisualizationid";
+            var columns = isPersonal
+                ? new ColumnSet(idCol, "name", "description", "datadescription", "presentationdescription", "primaryentitytypecode", "ownerid")
+                : new ColumnSet(idCol, "name", "description", "datadescription", "presentationdescription", "isdefault", "primaryentitytypecode");
 
             if (!string.IsNullOrWhiteSpace(chartIdInput))
             {
@@ -1801,11 +2134,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     hint = "Pass a chart GUID (e.g. from manage_ui(resource='chart', action='list')), or use chart_name instead.";
                     return null;
                 }
-                var entity = _orgService.Retrieve(table, guid, new ColumnSet(idCol, "name", "description", "datadescription", "presentationdescription", "isdefault", "primaryentitytypecode"));
+                var entity = _orgService.Retrieve(table, guid, columns);
                 if (entity == null)
                 {
-                    error = $"Chart with ID '{chartIdInput}' not found.";
-                    hint = "Use manage_ui(resource='chart', action='list') to find existing chart ids.";
+                    error = isPersonal
+                        ? $"Personal chart with ID '{chartIdInput}' not found in userqueryvisualization."
+                        : $"Chart with ID '{chartIdInput}' not found.";
+                    hint = isPersonal
+                        ? "Use manage_ui(resource='chart', action='list', payload={'scope':'personal'}) to find existing personal chart ids."
+                        : "Use manage_ui(resource='chart', action='list') to find existing chart ids.";
+                    return null;
+                }
+                if (isPersonal && ownerGuid.HasValue)
+                {
+                    var actualOwner = entity.GetAttributeValue<EntityReference>("ownerid");
+                    if (actualOwner == null || actualOwner.Id != ownerGuid.Value)
+                    {
+                        error = $"Personal chart '{guid:D}' is owned by '{actualOwner?.Id.ToString("D") ?? "unknown"}', which does not match owner_id '{ownerGuid.Value:D}'.";
+                        hint = "Pass the matching owner_id or omit owner_id.";
+                        return null;
+                    }
                 }
                 return entity;
             }
@@ -1814,7 +2162,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var query = new QueryExpression(table)
                 {
-                    ColumnSet = new ColumnSet(idCol, "name", "description", "datadescription", "presentationdescription", "isdefault", "primaryentitytypecode"),
+                    ColumnSet = columns,
                     TopCount = 2
                 };
                 query.Criteria.AddCondition("name", ConditionOperator.Equal, chartNameInput.Trim());
@@ -1826,25 +2174,62 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         query.Criteria.AddCondition("primaryentitytypecode", ConditionOperator.Equal, logicalName);
                 }
 
+                if (isPersonal && ownerGuid.HasValue)
+                    query.Criteria.AddCondition("ownerid", ConditionOperator.Equal, ownerGuid.Value);
+
                 var res = _orgService.RetrieveMultiple(query);
-                if (res.Entities.Count == 0)
+                var matches = res.Entities.ToList();
+                if (isPersonal && ownerGuid.HasValue)
                 {
-                    error = $"No chart found matching name '{chartNameInput}'.";
-                    hint = "Use manage_ui(resource='chart', action='list', entity_name=...) to find existing chart names.";
+                    matches = matches.Where(e =>
+                    {
+                        var actualOwner = e.GetAttributeValue<EntityReference>("ownerid");
+                        return actualOwner != null && actualOwner.Id == ownerGuid.Value;
+                    }).ToList();
+                }
+
+                if (matches.Count == 0)
+                {
+                    error = isPersonal
+                        ? $"No personal chart found matching name '{chartNameInput}' in userqueryvisualization."
+                        : $"No chart found matching name '{chartNameInput}'.";
+                    hint = isPersonal
+                        ? "Use manage_ui(resource='chart', action='list', entity_name=..., payload={'scope':'personal'}) to find existing personal chart names."
+                        : "Use manage_ui(resource='chart', action='list', entity_name=...) to find existing chart names.";
                     return null;
                 }
-                if (res.Entities.Count > 1)
+                if (matches.Count > 1)
                 {
                     error = $"Chart name '{chartNameInput.Trim()}' is ambiguous.";
                     hint = "Use manage_ui(resource='chart', action='list', entity_name=...) to find the correct chart, then pass chart_id.";
                     return null;
                 }
-                return res.Entities[0];
+                return matches[0];
             }
 
             error = "Either chart_id or chart_name must be provided.";
             hint = "Pass chart_id (GUID) or chart_name to identify the chart.";
             return null;
+        }
+
+        private string VerifyDataDescriptionReadBack(string table, string idCol, Guid chartId, string writtenDataXml, List<string> warnings)
+        {
+            try
+            {
+                var readBack = _orgService.Retrieve(table, chartId, new ColumnSet(idCol, "datadescription"));
+                var storedXml = readBack?.GetAttributeValue<string>("datadescription");
+                if (string.IsNullOrWhiteSpace(storedXml))
+                    return writtenDataXml;
+
+                if (!ChartDataDescriptionValidator.AreXmlEquivalent(writtenDataXml, storedXml))
+                    warnings?.Add("Read-back datadescription XML differs from the submitted XML; inspect dataDescription in structuredContent.");
+
+                return storedXml;
+            }
+            catch
+            {
+                return writtenDataXml;
+            }
         }
 
         private string ResolveEntityLogicalName(string entityNameInput)
@@ -1855,7 +2240,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private string SaveBackup(string entityName, Guid chartId, string chartName, string dataXml, string presXml, string description,
-            Entity chartForDeletion = null, string action = "update")
+            Entity chartForDeletion = null, string action = "update", string scope = null, string ownerId = null)
         {
             var backupDir = DevKitWorkspaceHelper.GetResourceDirectory(_workspaceFolder, _envFolder, "chart", entityName);
             var safeAction = string.IsNullOrWhiteSpace(action)
@@ -1865,6 +2250,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var backupData = new ChartBackup
             {
                 Entity = entityName,
+                Scope = scope,
+                OwnerId = ownerId,
                 ChartId = chartId.ToString(),
                 ChartName = chartName,
                 Timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
@@ -1903,7 +2290,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
-                    var dataDoc = XDocument.Parse(dataXml);
+                    var dataDoc = ChartDataDescriptionValidator.ParseXmlSafe(dataXml);
                     var groupByCount = dataDoc.Descendants("attribute")
                         .Count(a => string.Equals(a.Attribute("groupby")?.Value, "true", StringComparison.OrdinalIgnoreCase));
                     if (groupByCount > 2)
@@ -1919,7 +2306,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 try
                 {
-                    var doc = XDocument.Parse(presXml);
+                    var doc = ChartDataDescriptionValidator.ParseXmlSafe(presXml);
                     var seriesElements = doc.Descendants("Series");
                     foreach (var series in seriesElements)
                     {
@@ -1948,6 +2335,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             [JsonPropertyName("entity")]
             public string Entity { get; set; }
+
+            [JsonPropertyName("scope")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string Scope { get; set; }
+
+            [JsonPropertyName("ownerId")]
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string OwnerId { get; set; }
 
             [JsonPropertyName("chartId")]
             public string ChartId { get; set; }

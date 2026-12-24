@@ -196,16 +196,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 ? version : null;
         }
 
-        internal static FormConfiguration ReadConfiguration(Entity? form, Guid formId)
+        internal static FormConfiguration ReadConfiguration(Entity? form, Guid formId) =>
+            ReadConfiguration(form, formId, MainFormRecords.FormTypeMain);
+
+        internal static FormConfiguration ReadConfiguration(Entity? form, Guid formId, int expectedFormType)
         {
             if (form == null)
                 throw new InvalidDataException($"No system form found with ID '{formId:D}'.");
-            if (form.GetAttributeValue<OptionSetValue>("type")?.Value != (int)DynamicsCrm.DevKit.Shared.FormType.Main)
-                throw new InvalidDataException($"Form '{formId:D}' is not a Main Form (type 2).");
+            var actualType = form.GetAttributeValue<OptionSetValue>("type")?.Value ?? -1;
+            if (actualType != expectedFormType)
+            {
+                if (expectedFormType == MainFormRecords.FormTypeMain)
+                    throw new InvalidDataException(
+                        $"Form '{formId:D}' (type {actualType} - {MainFormRecords.GetFormTypeName(actualType)}) is not a Main Form (type 2). Only Main Forms (type 2) support security roles (get_roles/set_roles).");
+                throw new InvalidDataException(
+                    $"Form '{formId:D}' (type {actualType} - {MainFormRecords.GetFormTypeName(actualType)}) does not match expected form type {expectedFormType} ({MainFormRecords.GetFormTypeName(expectedFormType)}).");
+            }
 
+            var kindLabel = MainFormRecords.GetFormKindLabel(expectedFormType);
             var xml = form.GetAttributeValue<string>("formxml");
             if (string.IsNullOrWhiteSpace(xml))
-                throw new InvalidDataException($"Dataverse returned no FormXML for Main Form '{formId:D}'.");
+                throw new InvalidDataException($"Dataverse returned no FormXML for {kindLabel} '{formId:D}'.");
 
             XElement? root;
             try
@@ -216,32 +227,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             }
             catch (XmlException ex)
             {
-                throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' is invalid.", ex);
+                throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' is invalid.", ex);
             }
             if (root?.Name.LocalName != "form")
-                throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' has an unexpected root element.");
+                throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' has an unexpected root element.");
 
             var ns = root.Name.Namespace;
             var conditions = root.Elements(ns + "DisplayConditions").ToArray();
             if (conditions.Length > 1)
-                throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' contains multiple DisplayConditions elements.");
+                throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' contains multiple DisplayConditions elements.");
 
             var displayConditions = conditions.FirstOrDefault();
             var fallback = displayConditions?.Attribute("FallbackForm")?.Value.Trim();
             bool? isFallback = fallback switch { "true" or "1" => true, "false" or "0" => false, _ => null };
             if (fallback != null && isFallback == null)
-                throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' specifies an invalid FallbackForm Boolean.");
+                throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' specifies an invalid FallbackForm Boolean.");
 
             var everyone = displayConditions?.Element(ns + "Everyone") != null;
             var roleIds = new HashSet<Guid>();
             foreach (var role in displayConditions?.Elements(ns + "Role") ?? [])
             {
                 if (!Guid.TryParse(role.Attribute("Id")?.Value, out var roleId) || roleId == Guid.Empty)
-                    throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' contains an invalid security role GUID.");
+                    throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' contains an invalid security role GUID.");
                 roleIds.Add(roleId);
             }
             if (everyone && roleIds.Count > 0)
-                throw new InvalidDataException($"The FormXML for Main Form '{formId:D}' specifies both Everyone and security roles.");
+                throw new InvalidDataException($"The FormXML for {kindLabel} '{formId:D}' specifies both Everyone and security roles.");
 
             var accessMode = everyone ? "everyone" : roleIds.Count > 0 ? "specific_roles" : "unspecified";
             return new(root, roleIds, accessMode, isFallback, displayConditions?.Attribute("Order")?.Value);

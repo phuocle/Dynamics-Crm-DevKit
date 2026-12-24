@@ -3,6 +3,7 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
@@ -305,6 +306,161 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 return McpToolResults.Success(
                     $"Copied {kind} '{sourceName}' ({sourceViewId:D}) to '{trimmedName}' ({createdId:D}) on '{entity}'{(!isPersonalView && published ? " and published" : "")}.",
                     new { action = "copy", isPersonalView, status = published ? "created" : "created_publish_failed", sourceViewId, sourceName, viewId = createdId, name = trimmedName, entity, published, isAddToSolution = addedToSolution });
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        internal static CallToolResult SetPersonalViewState(
+            ConnectionBundle connection,
+            Guid viewId,
+            string? entityName,
+            McpPayload payload,
+            string? solutionName,
+            CancellationToken cancellationToken = default)
+        {
+            var orgService = connection.OrgService;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (!string.IsNullOrWhiteSpace(solutionName))
+                    return McpToolResults.Error("solution_name is not supported for Personal Views (userquery).");
+
+                if (viewId == Guid.Empty)
+                    return McpToolResults.Error(
+                        "A valid Personal View (userquery) GUID is required for action='set_state'.",
+                        "Use manage_ui(resource='view', action='list') with payload.is_personal_view=true, then pass its GUID as id.");
+
+                var requestedState = payload.GetNullableString("state")?.Trim().ToLowerInvariant();
+                if (requestedState is not ("active" or "inactive"))
+                    return McpToolResults.Error("payload.state must be 'active' or 'inactive' for action='set_state'.");
+
+                var activate = requestedState == "active";
+                var targetState = activate ? 0 : 1;
+
+                int targetStatus;
+                if (payload.HasKey("status_code") || payload.HasKey("statuscode"))
+                {
+                    var key = payload.HasKey("status_code") ? "status_code" : "statuscode";
+                    var rawStatus = payload.GetNullableLong(key);
+                    if (!rawStatus.HasValue || rawStatus.Value is not (1 or 2 or 3))
+                        return McpToolResults.Error($"payload.{key} must be 1 (Active), 2 (Inactive), or 3 (All) for Personal View (userquery) set_state.");
+                    targetStatus = checked((int)rawStatus.Value);
+                    if (activate && targetStatus == 2)
+                        return McpToolResults.Error($"payload.{key}=2 (Inactive) is not compatible with payload.state='active'. Use 1 (Active) or 3 (All).");
+                    if (!activate && targetStatus != 2)
+                        return McpToolResults.Error($"payload.{key}={targetStatus} is not compatible with payload.state='inactive'. Use 2 (Inactive).");
+                }
+                else
+                {
+                    targetStatus = activate ? 1 : 2;
+                }
+
+                var query = new QueryExpression("userquery")
+                {
+                    ColumnSet = new ColumnSet("userqueryid", "name", "returnedtypecode", "statecode", "statuscode", "querytype"),
+                    TopCount = 1
+                };
+                query.Criteria.AddCondition("userqueryid", ConditionOperator.Equal, viewId);
+                var view = orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
+                if (view == null)
+                {
+                    var sysCheck = new QueryExpression("savedquery")
+                    {
+                        ColumnSet = new ColumnSet("savedqueryid"),
+                        TopCount = 1
+                    };
+                    sysCheck.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId);
+                    if (orgService.RetrieveMultiple(sysCheck)?.Entities?.Count > 0)
+                        return McpToolResults.Error(
+                            $"View '{viewId:D}' is a System View (savedquery), not a Personal View (userquery).",
+                            "Omit is_personal_view / scope='personal' to change state of a Public System View.");
+
+                    return McpToolResults.Error(
+                        $"Personal View '{viewId:D}' was not found.",
+                        "Use manage_ui(resource='view', action='list') with payload.is_personal_view=true to find valid Personal View IDs.");
+                }
+
+                var actualEntity = view.GetAttributeValue<string>("returnedtypecode") ?? "";
+                if (!string.IsNullOrWhiteSpace(entityName))
+                {
+                    var resolvedEntity = DisplayNameFirstResolver.ResolveEntity(orgService, entityName.Trim(), "manage_ui(resource='view')");
+                    if (!resolvedEntity.IsSuccess || !string.Equals(resolvedEntity.Value.LogicalName, actualEntity, StringComparison.OrdinalIgnoreCase))
+                        return McpToolResults.Error(
+                            $"Personal View '{viewId:D}' belongs to table '{actualEntity}', not '{entityName.Trim()}'.",
+                            "Pass the view's table in entity_name or omit it to select by GUID.");
+                }
+
+                var viewName = view.GetAttributeValue<string>("name") ?? viewId.ToString("D");
+                var currentState = view.GetAttributeValue<OptionSetValue>("statecode")?.Value;
+                var currentStatus = view.GetAttributeValue<OptionSetValue>("statuscode")?.Value;
+                var queryType = view.GetAttributeValue<int?>("querytype") ?? 0;
+                var label = $"Personal View '{viewName}' ({viewId:D})";
+
+                object BuildDetails(string status, int? stateVal, int? statusVal, bool? isActiveVal) => new
+                {
+                    action = "set_state",
+                    status,
+                    entity = actualEntity,
+                    viewId = viewId.ToString("D"),
+                    viewName,
+                    queryType,
+                    source = "personal",
+                    isPersonalView = true,
+                    requestedState,
+                    stateCode = stateVal,
+                    statusCode = statusVal,
+                    isActive = isActiveVal,
+                    published = false
+                };
+
+                if (currentState == targetState && (!currentStatus.HasValue || currentStatus.Value == targetStatus))
+                {
+                    var unchanged = $"{label} is already {requestedState} (statecode={targetState}, statuscode={targetStatus}).";
+                    var details = BuildDetails("no_changes", currentState, currentStatus ?? targetStatus, currentState == 0);
+                    return (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                        ? McpToolResults.DryRun(unchanged, details)
+                        : McpToolResults.Success(unchanged, details);
+                }
+
+                if (connection.Options.DryRun || connection.Context.MutationsBlocked)
+                {
+                    return McpToolResults.DryRun(
+                        $"Would set {label} to {requestedState} (statecode={targetState}, statuscode={targetStatus}) on userquery.",
+                        BuildDetails("not_executed", currentState, currentStatus, currentState.HasValue ? currentState == 0 : null));
+                }
+
+                var updateRequest = new UpdateRequest
+                {
+                    Target = new Entity("userquery", viewId)
+                    {
+                        ["statecode"] = new OptionSetValue(targetState),
+                        ["statuscode"] = new OptionSetValue(targetStatus)
+                    }
+                };
+                DataverseMutationExecutor.Execute(connection.Context, orgService, updateRequest);
+
+                // Read back updated state from userquery to confirm persisted values
+                var verifyQuery = new QueryExpression("userquery")
+                {
+                    ColumnSet = new ColumnSet("userqueryid", "statecode", "statuscode"),
+                    TopCount = 1
+                };
+                verifyQuery.Criteria.AddCondition("userqueryid", ConditionOperator.Equal, viewId);
+                var updated = orgService.RetrieveMultiple(verifyQuery)?.Entities?.FirstOrDefault();
+                var persistedState = updated?.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? targetState;
+                var persistedStatus = updated?.GetAttributeValue<OptionSetValue>("statuscode")?.Value ?? targetStatus;
+
+                return McpToolResults.Success(
+                    $"Set {label} to {requestedState} (statecode={persistedState}, statuscode={persistedStatus}).",
+                    BuildDetails("state_changed", persistedState, persistedStatus, persistedState == 0));
+            }
+            catch (ArgumentException ex)
+            {
+                return McpToolResults.Error(ex.Message);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -116,6 +116,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error("action is required.", "Valid values: 'list', 'detail', 'create', 'update', 'rename', 'undo', 'navigation_list'.");
 
                 var normalizedAction = action.Trim().ToLowerInvariant();
+                if (normalizedAction.Contains("footer", StringComparison.Ordinal))
+                    return Error(
+                        "Model-driven form footers are deprecated (since October 2021) and cannot be created or edited. Existing legacy <footer> XML is preserved unchanged when modifying other parts of FormXML.",
+                        "Dialog type 8 button footers are managed via manage_ui(resource='dialog').");
                 _explicitIncludeFormXml = include_formxml;
                 var includeFormXml = include_formxml ?? (normalizedAction == "detail");
                 if (string.IsNullOrWhiteSpace(entity_name) &&
@@ -193,7 +197,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(entityName, form_id, form_name, form_type, includeFormXml),
                     "navigation_list" => HandleNavigationList(entityName, form_id, entityCatalog),
                     "create" => HandleCreate(entity, form_id, form_name, form_type, formxml, operations, solution, dry_run),
-                    "update" => HandleUpdate(entityName, form_id, formxml, operations, solution, entityCatalog),
+                    "update" => HandleUpdate(entityName, form_id, formxml, operations, solution, entityCatalog, dry_run),
                     "rename" => HandleRename(entityName, form_id, form_name, solution),
                     "undo" => HandleUndo(entityName, form_id, backup_path, solution),
                     _ => Error($"'{action}' is not a valid action.", "Valid actions: list, detail, create, update, rename, undo, navigation_list.")
@@ -480,6 +484,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var dashboard = entity == null;
             var verifyPublished = formType is MainFormType or QuickViewFormType or CardFormType;
+            if (!dashboard && MainFormRecords.IsReadOnlyEntityFormType(formType))
+                return Error($"Form type {formType} ({MapFormType(formType)}) is read-only and does not support 'create'. action='create' requires form_type=2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card) for entity forms.");
             if (!dashboard && !verifyPublished && formType != QuickCreateFormType)
                 return Error("action='create' requires form_type=2 (Main), 6 (Quick View), 7 (Quick Create), or 11 (Card) for entity forms. For a system dashboard, use form_type=0 and omit entity_name.");
             var kind = formType switch
@@ -535,7 +541,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Fix the FormXML errors and retry. Call read_instruction(name='docs://instructions_for_formxml', section='structure_reference') first (or schema://formxml via resources/read for full XSD).", result);
             }
 
-            if (_options.DryRun || _context.MutationsBlocked)
+            if (dryRun == true || _options.DryRun || _context.MutationsBlocked)
             {
                 result.Status = "not_executed";
                 return DryRun($"Would CREATE {kind} '{formName}'{scope}.", result);
@@ -591,7 +597,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         // ── Action: update ────────────────────────────────────────────────
 
         private CallToolResult HandleUpdate(string entityName, string formId,
-            string formxml, string operations, string solution, EntityMetadata[] entityCatalog)
+            string formxml, string operations, string solution, EntityMetadata[] entityCatalog, bool? dryRun = null)
         {
             if (string.IsNullOrWhiteSpace(formId))
                 return Error("form_id is required when action='update'.",
@@ -618,13 +624,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use 'operations' for the recommended inline build+import flow; 'formxml' for advanced/undo scenarios only.");
 
             if (hasOperations)
-                return HandleUpdateWithOperations(entityName, id, operations, solution, entityCatalog);
+                return HandleUpdateWithOperations(entityName, id, operations, solution, entityCatalog, dryRun);
 
-            return HandleUpdateWithFormXml(entityName, id, formxml, solution);
+            return HandleUpdateWithFormXml(entityName, id, formxml, solution, dryRun);
         }
 
         private CallToolResult HandleUpdateWithOperations(string entityName, Guid id,
-            string operations, string solution, EntityMetadata[] entityCatalog)
+            string operations, string solution, EntityMetadata[] entityCatalog, bool? dryRun = null)
         {
             // 1. Parse operations JSON (JsonException bubbles to entry catch)
             var ops = JsonSerializer.Deserialize<List<JsonElement>>(operations);
@@ -646,6 +652,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Form '{id}' belongs to '{objectTypeCode}', not '{entityName}'.",
                     $"Use action='list' entity_name='{entityName}' to find forms for that entity.");
+
+            var currentFormType = currentForm.GetAttributeValue<OptionSetValue>("type")?.Value;
+            if (currentFormType.HasValue && MainFormRecords.IsReadOnlyEntityFormType(currentFormType.Value))
+                return Error(
+                    $"Form '{id}' (type {currentFormType.Value} - {MapFormType(currentFormType.Value)}) is read-only and cannot be updated.",
+                    "Supported writable entity form types: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card).");
 
             if (string.IsNullOrWhiteSpace(currentFormXml))
                 return Error($"Form '{id}' has empty FormXML.",
@@ -683,7 +695,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // 6. Update + Publish
             var updateEntity = new Entity("systemform", id);
             updateEntity["formxml"] = modifiedFormXml;
-            if (_options.DryRun)
+            if (dryRun == true || _options.DryRun || _context.MutationsBlocked)
                 return DryRun($"Would UPDATE FormXML (operations) for form '{formName}' ({id}) on entity '{entityName}'.", new UpsertFormResult
                 {
                     Action = "update",
@@ -723,7 +735,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleUpdateWithFormXml(string entityName, Guid id,
-            string formxml, string solution)
+            string formxml, string solution, bool? dryRun = null)
         {
             var dashboard = entityName == null;
             // Resolve formxml: if it's a file path, read content from file.
@@ -755,6 +767,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Form '{id}' belongs to '{objectTypeCode}', not '{entityName}'.",
                     $"Use action='list' entity_name='{entityName}' to find forms for that entity.");
+
+            var currentFormType = currentForm.GetAttributeValue<OptionSetValue>("type")?.Value;
+            if (!dashboard && currentFormType.HasValue && MainFormRecords.IsReadOnlyEntityFormType(currentFormType.Value))
+                return Error(
+                    $"Form '{id}' (type {currentFormType.Value} - {MapFormType(currentFormType.Value)}) is read-only and cannot be updated.",
+                    "Supported writable entity form types: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card).");
 
             // Strip XML declaration from input
             var newFormXml = StripXmlDeclaration(resolvedFormXml);
@@ -800,7 +818,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 SolutionName = solution
             };
             var target = dashboard ? $"dashboard '{formName}' ({id})" : $"form '{formName}' ({id}) on '{entityName}'";
-            if (_options.DryRun)
+            if (dryRun == true || _options.DryRun || _context.MutationsBlocked)
                 return DryRun(dashboard ? $"Would UPDATE FormXML for {target}." :
                     $"Would UPDATE FormXML for form '{formName}' ({id}) on entity '{entityName}'.", result);
 
@@ -855,6 +873,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error(
                     $"Form '{id}' belongs to '{objectTypeCode}', not '{entityName}'.",
                     $"Use action='list' entity_name='{entityName}' to find forms for that entity.");
+
+            if (formType.HasValue && MainFormRecords.IsReadOnlyEntityFormType(formType.Value))
+                return Error(
+                    $"Form '{id}' (type {formType.Value} - {MapFormType(formType.Value)}) is read-only and cannot be renamed.",
+                    "Supported writable entity form types: 2 (Main), 6 (Quick View), 7 (Quick Create), 11 (Card).");
 
             // Step 2: Check for duplicate name (same entity + same form type, excluding current form)
             var duplicate = FindFormByName(objectTypeCode, formName, formType, excludeFormId: id);

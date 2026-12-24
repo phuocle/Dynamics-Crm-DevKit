@@ -54,7 +54,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     null => McpToolResults.Error($"Could not verify that form '{formId:D}' is unmanaged. Deletion blocked.",
                         details: Details("managed_status_unknown")),
                     _ when candidate.GetAttributeValue<OptionSetValue>("type")?.Value is not (2 or 6 or 7 or 11) =>
-                        McpToolResults.Error($"Form '{formId:D}' is not a deletable table form (supported types: 2 Main, 6 Quick View, 7 Quick Create, 11 Card).", details: Details("blocked_form_type")),
+                        McpToolResults.Error(
+                            candidate.GetAttributeValue<OptionSetValue>("type")?.Value is int candidateType && MainFormRecords.IsReadOnlyEntityFormType(candidateType)
+                                ? $"Form '{formId:D}' (type {candidateType} - {MainFormRecords.GetFormTypeName(candidateType)}) is read-only and is not a deletable table form (supported types: 2 Main, 6 Quick View, 7 Quick Create, 11 Card)."
+                                : $"Form '{formId:D}' is not a deletable table form (supported types: 2 Main, 6 Quick View, 7 Quick Create, 11 Card).",
+                            details: Details("blocked_form_type")),
                     _ when candidate.GetAttributeValue<bool?>("isdefault") == true =>
                         McpToolResults.Error($"The system default {label} cannot be deleted.", details: Details("blocked_default")),
                     _ when candidate.GetAttributeValue<bool?>("isdefault") == null ||

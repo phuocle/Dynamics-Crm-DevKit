@@ -18,6 +18,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal const int Active = 1;
         internal const int ComponentStatePublished = 0;
 
+        internal const int FormTypeMain = 2;
+        internal const int FormTypePreview = 4;
+        internal const int FormTypeMobile = 5;
+        internal const int FormTypeQuickView = 6;
+        internal const int FormTypeQuickCreate = 7;
+        internal const int FormTypeDialog = 8;
+        internal const int FormTypeCard = 11;
+        internal const int FormTypeMainInteractive = 12;
+
+        internal static bool IsWritableEntityFormType(int formType) =>
+            formType is FormTypeMain or FormTypeQuickView or FormTypeQuickCreate or FormTypeCard;
+
+        internal static bool IsReadOnlyEntityFormType(int formType) =>
+            formType is FormTypePreview or FormTypeMobile or FormTypeMainInteractive;
+
+        internal static string GetFormTypeName(int formType) => formType switch
+        {
+            0 => "Dashboard",
+            FormTypeMain => "Main",
+            FormTypePreview => "Preview",
+            FormTypeMobile => "Mobile",
+            FormTypeQuickView => "QuickView",
+            FormTypeQuickCreate => "QuickCreate",
+            FormTypeDialog => "Dialog",
+            FormTypeCard => "Card",
+            FormTypeMainInteractive => "MainInteractive",
+            _ => $"Other({formType})"
+        };
+
+        internal static string GetFormKindLabel(int formType) => formType switch
+        {
+            FormTypeMain => "Main Form",
+            FormTypeQuickView => "Quick View Form",
+            FormTypeQuickCreate => "Quick Create Form",
+            FormTypeCard => "Card Form",
+            FormTypePreview => "Preview Form",
+            FormTypeMobile => "Mobile Express Form",
+            FormTypeMainInteractive => "Main Interactive Form",
+            FormTypeDialog => "Dialog Form",
+            _ => "System Form"
+        };
+
         internal sealed record UnpublishedFormInfo(Guid formId, string name, string reason);
 
         internal static int? GetState(Entity form) => form.GetAttributeValue<OptionSetValue>(ActivationState)?.Value;
