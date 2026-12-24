@@ -134,6 +134,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> Warnings { get; set; }
 
+        [JsonPropertyName("icons")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TableIconsEntry Icons { get; set; }
+
+        [JsonPropertyName("isValidForQueue")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsValidForQueue { get; set; }
+
+        [JsonPropertyName("autoRouteToOwnerQueue")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AutoRouteToOwnerQueue { get; set; }
+
+        [JsonPropertyName("isMsTeamsIntegrationEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsMsTeamsIntegrationEnabled { get; set; }
+
+        [JsonPropertyName("isEnabledForExternalChannels")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsEnabledForExternalChannels { get; set; }
+
+        [JsonPropertyName("isArchivalEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsArchivalEnabled { get; set; }
+
+        [JsonPropertyName("isRetentionEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsRetentionEnabled { get; set; }
+
+        [JsonPropertyName("managedProperties")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, ManagedPropertyEntry> ManagedProperties { get; set; }
+
         [JsonPropertyName("status")]
         public string Status { get; set; }
     }

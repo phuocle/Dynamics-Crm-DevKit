@@ -382,6 +382,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["primary_attribute_external_name"] = Str("Virtual create: external primary name"),
                     ["schema_name"] = Str("Table/column/key. Key create: exact prefixed snake_case to skip derivation"),
                     ["icon_vector_name"] = Str("table. SVG web resource name."),
+                    ["icon_small_name"] = Str("table. Legacy 16x16 raster web resource name (not GUID/binary)."),
+                    ["icon_medium_name"] = Str("table. Legacy 32x32 raster web resource name (not GUID/binary)."),
+                    ["icon_large_name"] = Str("table. Legacy 64x64 raster web resource name (not GUID/binary)."),
                     ["is_quick_create_enabled"] = Bool(),
                     ["is_audit_enabled"] = Bool("create only; existing: manage_admin audit"),
                     ["is_duplicate_detection_enabled"] = Bool(),
@@ -397,6 +400,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["is_visible_in_mobile_client"] = Bool(),
                     ["is_read_only_in_mobile_client"] = Bool(),
                     ["is_retention_enabled"] = Bool("enable after creation"),
+                    ["is_archival_enabled"] = Bool("table update: archival flag distinct from is_retention_enabled"),
+                    ["auto_route_to_owner_queue"] = Bool("table update: requires IsValidForQueue=true"),
+                    ["is_ms_teams_integration_enabled"] = Bool("table update: Teams integration flag"),
+                    ["is_enabled_for_external_channels"] = Bool("table update: external channels flag (independent of Teams)"),
+                    ["managed_properties"] = ObjectWith("table update: allowlisted BooleanManagedProperty values (requires CanBeChanged=true)", new JsonObject
+                    {
+                        ["is_customizable"] = Bool(),
+                        ["can_create_attributes"] = Bool(),
+                        ["can_create_views"] = Bool(),
+                        ["can_create_forms"] = Bool()
+                    }),
                     ["is_interaction_centric_enabled"] = Bool("interactive dashboards"),
                     ["enforce_state_transitions"] = Bool("table/statuscode via temporary solution import"),
                     ["status_transitions"] = ArrayOf(
@@ -481,11 +495,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["cascade_reparent"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
                     ["cascade_share"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
                     ["cascade_unshare"] = StrEnum("rel/lookup", ["Cascade", "NoCascade", "RemoveLink", "Restrict", "Active", "UserOwned"]),
+                    ["cascade_rollup_view"] = StrEnum("relationship: Activity Associated View rollup", ["NoCascade", "Cascade"]),
                     ["menu_behavior"] = StrEnum("relationship", ["UseCollectionName", "UseLabel", "DoNotDisplay"]),
                     ["menu_group"] = StrEnum("relationship", ["Details", "Sales", "Service", "Marketing"]),
                     ["menu_order"] = Int("relationship", 10000),
+                    ["menu_label"] = Str("relationship: required when menu_behavior='UseLabel'"),
+                    ["menu_label_lcid"] = Int("relationship: menu_label LCID", 1033),
+                    ["entity1_menu"] = ObjectWith("relationship N:N: Entity1AssociatedMenuConfiguration", new JsonObject
+                    {
+                        ["behavior"] = StrEnum(null, ["UseCollectionName", "UseLabel", "DoNotDisplay"]),
+                        ["group"] = StrEnum(null, ["Details", "Sales", "Service", "Marketing"]),
+                        ["order"] = Int(),
+                        ["label"] = Str(),
+                        ["lcid"] = Int()
+                    }, acceptString: true),
+                    ["entity2_menu"] = ObjectWith("relationship N:N: Entity2AssociatedMenuConfiguration", new JsonObject
+                    {
+                        ["behavior"] = StrEnum(null, ["UseCollectionName", "UseLabel", "DoNotDisplay"]),
+                        ["group"] = StrEnum(null, ["Details", "Sales", "Service", "Marketing"]),
+                        ["order"] = Int(),
+                        ["label"] = Str(),
+                        ["lcid"] = Int()
+                    }, acceptString: true),
+                    ["menu_side"] = Str("relationship N:N: 'entity1' or 'entity2' (explicit side for self-referencing N:N)"),
                     ["lookup_display_name"] = Str("lookup label"),
-                    ["is_hierarchical"] = Bool("relationship", false),
+                    ["is_hierarchical"] = Bool("relationship: explicit true/false on update; omit to preserve"),
                     ["filter"] = Str("choice list"),
                     ["remove_options"] = Str("choice CSV"),
                     ["option_colors"] = Str("choice only: label/value:#RRGGBB;... (column: item color)"),

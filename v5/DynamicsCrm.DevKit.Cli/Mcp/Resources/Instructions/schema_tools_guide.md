@@ -114,7 +114,15 @@ Optional booleans accept `true` or `false`. On update, omit an option or pass `n
 | `is_visible_in_mobile_client` | Visibility in the mobile client (`IsVisibleInMobileClient`) |
 | `is_read_only_in_mobile_client` | Read-only mode in the mobile client (`IsReadOnlyInMobileClient`) |
 | `is_retention_enabled` | Table eligibility for long-term retention (`IsRetentionEnabled`). Enable it using `update` after table creation. Retention policies run separately. Data already retained cannot be made active by switching this setting off. |
+| `is_archival_enabled` | Table archival flag (`IsArchivalEnabled`), independent of `is_retention_enabled`. Update reads back both flags and warns if the server mutates the companion flag. |
+| `auto_route_to_owner_queue` | Auto-route created/assigned records to owner queue (`AutoRouteToOwnerQueue`). Enabling requires `IsValidForQueue.Value=true` and never modifies `IsValidForQueue`. |
+| `is_ms_teams_integration_enabled` | Teams integration (`IsMSTeamsIntegrationEnabled`) on customizable tables; independent of `is_enabled_for_external_channels`. |
+| `is_enabled_for_external_channels` | External channels (`IsEnabledForExternalChannels`); independent of Teams and preserves `TaskDataSource` default `false`. |
+| `icon_small_name`, `icon_medium_name`, `icon_large_name` | Legacy raster web resource names (not GUIDs or binary/base64); preserves `icon_vector_name` when omitted. Modern Unified Interface clients may not render all three legacy raster icons. |
+| `managed_properties` | Object map of allowlisted writable `BooleanManagedProperty` values (e.g. `is_customizable`, `can_create_attributes`, `can_create_views`). Blocked if `CanBeChanged=false` (even when `Value=true`); `CanBeChanged` is never mutated. |
 | `is_interaction_centric_enabled` | Legacy Interactive Experience metadata (`EntityMetadata.IsInteractionCentricEnabled`). Both Boolean values are accepted. Unified Interface no longer exposes this option. |
+
+**Read-only / blocked table properties:** `inspect_metadata(resource='tables', detail_level='full')` exposes symmetric readback (`tableOptions`, `draftTableOptions`, `pendingOptionChanges`, `managedProperties` with `value` and `canBeChanged`), distinguishing `false`, `true`, `null`, and `""` vs `null` for icon names (`compact` and `standard` stay unchanged). Table-level writes to `is_reading_pane_enabled` (internal), `is_valid_for_advanced_find` (getter-only on `EntityMetadata` — use `resource='column'` for column Advanced Find), `is_knowledge_management_enabled` (legacy Parature), and `has_email_addresses` (read-only; distinct from `IsActivityParty`) are blocked with zero writes.
 | `enforce_state_transitions` | Enforce status reason transitions (`EntityMetadata.EnforceStateTransitions`). Applied synchronously on update via an in-memory minimal unmanaged solution ZIP (`devkit_temp` / `DEVKIT_TEMP`, reusing the existing `devkit` publisher or creating it if absent) + `ImportSolutionRequest` + auto-delete of `devkit_temp` + publish (preserving all existing `statuscode` options, colors, labels, descriptions, and `solution_name` membership), followed by live readback verification. When `true`, every Active (`state=0`) status must have at least one transition path to an Inactive (`state=1`) status (validated before import). |
 | `status_transitions` | Use `action='update'` for existing tables. The batch rejects `create`. One `devkit_temp` import and publish covers all entries. See `column_status`. Each item: `{"entity_name":"...","enforce_state_transitions":true,"update_options":[{"value":1,"allowed_transitions":[2]}]}`. |
 
@@ -513,7 +521,8 @@ Live `delete` and `remove_target` fast-fail on system/managed relationships and 
 | create_1n | solution_name, referenced_entity, referencing_entity | Create 1:N + lookup column |
 | create_nn | solution_name, entity1, entity2 | Create N:N + intersect entity |
 | update | name | Update cascade/menu config |
-| delete | name | Delete relationship |
+| delete | name | Delete relationship (saves Envelope v2 snapshot with lookup/link metadata) |
+| undo | backup_path | Recreate deleted relationship and restore links where both endpoints still exist (`partial` when links are missing/skipped; `metadataIdChanged=true`) |
 | add_target | solution_name, entity_name, attribute_name, referenced_entity | Add target to polymorphic lookup |
 | remove_target | entity_name, attribute_name, referenced_entity | Remove target (2FA typed target name; metadata removed, existing records may retain orphaned refs) |
 
@@ -557,15 +566,17 @@ Set `payload.cascade_preset` on `create_1n`, 1:N `update`, or `add_target`. You 
 | ReferentialRestrictDelete | NoCascade | Restrict | NoCascade | NoCascade | NoCascade | NoCascade |
 
 ### Cascade Types (Individual Overrides)
-Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `cascade_share`, and `cascade_unshare` in `payload`. Supported values depend on the operation and include `Cascade`, `Active`, `UserOwned`, `NoCascade`, `RemoveLink`, and `Restrict`.
+Use `cascade_assign`, `cascade_delete`, `cascade_merge`, `cascade_reparent`, `cascade_share`, `cascade_unshare`, and `cascade_rollup_view` in `payload`. Supported values depend on the operation (`Cascade`, `Active`, `UserOwned`, `NoCascade`, `RemoveLink`, `Restrict`); `cascade_rollup_view` allows only `NoCascade` or `Cascade` (Activity Associated View). `CascadeConfiguration.Archive` is internal — writing `cascade_archive` is blocked on both create and update, and existing `Archive` values are preserved on round-trip update.
 
 ### Menu Configuration
-- menu_behavior: 'UseCollectionName' (default), 'UseLabel', 'DoNotDisplay'
-- menu_group: 'Details' (default), 'Sales', 'Service', 'Marketing'
-- menu_order: integer (default 10000)
+- `menu_behavior`: `'UseCollectionName'` (default), `'UseLabel'`, `'DoNotDisplay'`
+- `menu_label` + `menu_label_lcid` (default `1033`): required when `menu_behavior='UseLabel'` (missing label is blocked with 0 writes).
+- `menu_group`: `'Details'` (default), `'Sales'`, `'Service'`, `'Marketing'`
+- `menu_order`: integer (default `10000`)
+- **N:N menus (`entity1_menu`, `entity2_menu`, `menu_side`)**: configure or update `Entity1AssociatedMenuConfiguration` and `Entity2AssociatedMenuConfiguration` independently without swapping entity roles. For self-referencing N:N (`entity1 == entity2`), specify the side explicitly (`entity1_menu`/`entity2_menu` or `menu_side='entity1'|'entity2'`); ambiguous table names are rejected.
 
 ### Hierarchy Relationship
-- is_hierarchical: bool (default false). Only valid for self-referential 1:N (referenced_entity == referencing_entity).
+- `is_hierarchical`: nullable bool. Only valid for self-referential 1:N (`referenced_entity == referencing_entity`). On `update`, pass explicit `false` to disable (`true -> false`), or omit (`null`) to preserve the current value.
 - Only ONE hierarchy relationship per entity is allowed at a time.
 - Enabling hierarchy unlocks OOB features: Hierarchy visualization chart, rollup columns (Sum/Count/Min/Max/Avg over children), position hierarchy security.
 - Works with create_1n (set at creation time) and update (enable on existing self-referential relationship).

@@ -344,7 +344,8 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     {
         var result = NewTool().manage_relationship("create_1n", referenced_entity: "account",
             referencing_entity: "contact", solution_name: "TestSolution",
-            menu_behavior: "UseLabel", menu_group: "Sales", menu_order: 42);
+            menu_behavior: "UseLabel", menu_group: "Sales", menu_order: 42,
+            menu_label: "Contacts");
         Assert.IsFalse(result.IsError == true);
         StringAssert.Contains(Text(result), "Created 1:N relationship");
     }

@@ -37,6 +37,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string ExternalCollectionName { get; init; } = "";
         internal string PrimaryIdExternalName { get; init; } = "";
         internal string PrimaryAttributeExternalName { get; init; } = "";
+        internal string IconSmallName { get; init; }
+        internal string IconMediumName { get; init; }
+        internal string IconLargeName { get; init; }
+        internal bool? IsReadingPaneEnabled { get; init; }
+        internal bool? IsValidForAdvancedFind { get; init; }
+        internal bool? IsKnowledgeManagementEnabled { get; init; }
+        internal bool? AutoRouteToOwnerQueue { get; init; }
+        internal bool? IsMsTeamsIntegrationEnabled { get; init; }
+        internal bool? IsEnabledForExternalChannels { get; init; }
+        internal bool? HasEmailAddresses { get; init; }
+        internal bool? IsArchivalEnabled { get; init; }
+        internal JsonNode ManagedPropertiesNode { get; init; }
 
         private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
 
@@ -199,6 +211,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "is_search_enabled is no longer supported on manage_schema(resource='table'). Use manage_admin(resource='search_index', action='set_table') instead.",
                         "Call manage_admin(resource='search_index', action='set_table', target='<table_logical_name>', payload={\"enabled\": true|false}).");
 
+                if (IsReadingPaneEnabled.HasValue)
+                    return Error(
+                        "is_reading_pane_enabled cannot be modified: IsReadingPaneEnabled is an internal Dataverse property and is not exposed for write operations.",
+                        "Omit is_reading_pane_enabled from the payload.");
+
+                if (IsValidForAdvancedFind.HasValue)
+                    return Error(
+                        "is_valid_for_advanced_find is read-only at the table level (EntityMetadata.IsValidForAdvancedFind has no public setter in the Dataverse SDK).",
+                        "Omit is_valid_for_advanced_find from table requests. To configure Advanced Find visibility on a column, use manage_schema(resource='column', action='update') with is_valid_for_advanced_find.");
+
+                if (IsKnowledgeManagementEnabled.HasValue)
+                    return Error(
+                        "is_knowledge_management_enabled cannot be modified: IsKnowledgeManagementEnabled is a legacy Parature integration flag and does not configure modern KnowledgeArticle management.",
+                        "Omit is_knowledge_management_enabled from the payload. Use inspect_metadata(resource='tables', detail_level='full') to read its current value.");
+
+                if (HasEmailAddresses.HasValue)
+                    return Error(
+                        "has_email_addresses is read-only and cannot be modified via manage_schema(resource='table'). It is distinct from IsActivityParty (is_sending_email_enabled).",
+                        "Omit has_email_addresses from the payload. Use inspect_metadata(resource='tables', detail_level='full') to read HasEmailAddresses and IsActivityParty separately.");
+
                 var tableOptions = new EntityMetadata
                 {
                     AutoCreateAccessTeams = is_access_teams_enabled,
@@ -287,6 +319,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (icon_vector_name.Length > 0)
                     return Error("icon_vector_name can only be set on an existing table.",
                         "Use inspect_metadata(resource='tables') to find the table's logical_name, then call manage_schema(resource='table') to update it.");
+
+                if (!string.IsNullOrWhiteSpace(IconSmallName) || !string.IsNullOrWhiteSpace(IconMediumName) || !string.IsNullOrWhiteSpace(IconLargeName))
+                    return Error("icon_small_name, icon_medium_name, and icon_large_name can only be set on an existing table.",
+                        "Create the table first, then call manage_schema(resource='table', action='update') with web resource names.");
+
+                if (ManagedPropertiesNode != null)
+                    return Error("managed_properties can only be updated on an existing table.",
+                        "Create the table first, then call manage_schema(resource='table', action='update') with managed_properties.");
+
+                if (AutoRouteToOwnerQueue == true)
+                    return Error("Enabling auto_route_to_owner_queue requires an existing table with IsValidForQueue=true.",
+                        "Create the table first, enable queues via action='enable_capabilities', then set auto_route_to_owner_queue using action='update'.");
+
+                if (IsArchivalEnabled == true)
+                    return Error("Enabling archival (is_archival_enabled) requires an existing table.",
+                        "Omit is_archival_enabled on create, then set it to true using action='update'.");
 
                 return await CreateNewEntityAsync(
                     display_name, display_collection_name, description,
@@ -836,6 +884,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (settingsError != null)
                 return settingsError;
 
+            var iconSmallName = IconSmallName?.Trim() ?? "";
+            var iconMediumName = IconMediumName?.Trim() ?? "";
+            var iconLargeName = IconLargeName?.Trim() ?? "";
+            if (iconSmallName.Length > 0 && TableOptionsHelper.ValidateLegacyIconName(_orgService, "icon_small_name", iconSmallName) is { } smallIconError)
+                return smallIconError;
+            if (iconMediumName.Length > 0 && TableOptionsHelper.ValidateLegacyIconName(_orgService, "icon_medium_name", iconMediumName) is { } mediumIconError)
+                return mediumIconError;
+            if (iconLargeName.Length > 0 && TableOptionsHelper.ValidateLegacyIconName(_orgService, "icon_large_name", iconLargeName) is { } largeIconError)
+                return largeIconError;
+
+            if (AutoRouteToOwnerQueue == true && existingMetadata.IsValidForQueue?.Value != true)
+                return Error(
+                    $"Cannot enable auto_route_to_owner_queue on table '{entityName}' because IsValidForQueue is {(existingMetadata.IsValidForQueue?.Value == false ? "false" : "not enabled")}.",
+                    "Enable queues first via manage_schema(resource='table', action='enable_capabilities', payload={\"is_queues_enabled\": true}). IsValidForQueue is never modified implicitly.");
+
+            if (IsMsTeamsIntegrationEnabled.HasValue && existingMetadata.IsCustomizable?.Value == false)
+                return Error(
+                    $"Cannot update is_ms_teams_integration_enabled on table '{entityName}' because IsCustomizable is false.",
+                    "Only customizable tables support updating IsMSTeamsIntegrationEnabled.");
+
+            if (IsArchivalEnabled.HasValue && existingMetadata.IsCustomizable?.Value == false)
+                return Error(
+                    $"Cannot update is_archival_enabled on table '{entityName}' because IsCustomizable is false.",
+                    "Only customizable tables support updating IsArchivalEnabled.");
+
             var enablingOffline = tableOptions.IsOfflineInMobileClient?.Value == true ||
                 (tableOptions.IsAvailableOffline == true && existingMetadata.IsAvailableOffline != true);
             if (isSearchEnabled == true || enablingOffline)
@@ -862,6 +935,85 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var warnings = new List<string>();
             var updatedMetadata = new EntityMetadata { LogicalName = entityName, MetadataId = existingMetadata.MetadataId };
             ApplyTableOptions(tableOptions, existingMetadata, updatedMetadata, structuredChanges, changes);
+
+            var managedPropsBefore = changes.Count;
+            if (TableOptionsHelper.ValidateAndApplyManagedProperties(
+                ManagedPropertiesNode, existingMetadata, updatedMetadata, entityName, structuredChanges, changes) is { } managedPropsError)
+                return managedPropsError;
+            var managedPropsChanged = changes.Count > managedPropsBefore;
+
+            var retentionChanged = structuredChanges.ContainsKey("isRetentionEnabled");
+
+            var autoRouteChanged = false;
+            if (AutoRouteToOwnerQueue is bool requestedAutoRoute && existingMetadata.AutoRouteToOwnerQueue != requestedAutoRoute)
+            {
+                var oldVal = existingMetadata.AutoRouteToOwnerQueue?.ToString().ToLowerInvariant();
+                var newVal = requestedAutoRoute.ToString().ToLowerInvariant();
+                updatedMetadata.AutoRouteToOwnerQueue = requestedAutoRoute;
+                autoRouteChanged = true;
+                changes.Add($"autoRouteToOwnerQueue: {oldVal ?? "unknown"} -> {newVal}");
+                structuredChanges["autoRouteToOwnerQueue"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+
+            var teamsChanged = false;
+            if (IsMsTeamsIntegrationEnabled is bool requestedTeams && existingMetadata.IsMSTeamsIntegrationEnabled != requestedTeams)
+            {
+                var oldVal = existingMetadata.IsMSTeamsIntegrationEnabled?.ToString().ToLowerInvariant();
+                var newVal = requestedTeams.ToString().ToLowerInvariant();
+                updatedMetadata.IsMSTeamsIntegrationEnabled = requestedTeams;
+                teamsChanged = true;
+                changes.Add($"isMsTeamsIntegrationEnabled: {oldVal ?? "unknown"} -> {newVal}");
+                structuredChanges["isMsTeamsIntegrationEnabled"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+
+            var externalChannelsChanged = false;
+            if (IsEnabledForExternalChannels is bool requestedExtChannels && existingMetadata.IsEnabledForExternalChannels != requestedExtChannels)
+            {
+                var oldVal = existingMetadata.IsEnabledForExternalChannels?.ToString().ToLowerInvariant();
+                var newVal = requestedExtChannels.ToString().ToLowerInvariant();
+                updatedMetadata.IsEnabledForExternalChannels = requestedExtChannels;
+                externalChannelsChanged = true;
+                changes.Add($"isEnabledForExternalChannels: {oldVal ?? "unknown"} -> {newVal}");
+                structuredChanges["isEnabledForExternalChannels"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+
+            var priorRetentionEnabled = existingMetadata.IsRetentionEnabled;
+            var priorArchivalEnabled = existingMetadata.IsArchivalEnabled;
+            var archivalChanged = false;
+            if (IsArchivalEnabled is bool requestedArchival && existingMetadata.IsArchivalEnabled != requestedArchival)
+            {
+                var oldVal = existingMetadata.IsArchivalEnabled?.ToString().ToLowerInvariant();
+                var newVal = requestedArchival.ToString().ToLowerInvariant();
+                updatedMetadata.IsArchivalEnabled = requestedArchival;
+                archivalChanged = true;
+                changes.Add($"isArchivalEnabled: {oldVal ?? "unknown"} -> {newVal}");
+                structuredChanges["isArchivalEnabled"] = new UpdateAttributeChange { OldValue = oldVal, NewValue = newVal };
+            }
+
+            var legacyIconChanged = false;
+            if (iconSmallName.Length > 0 && !string.Equals(existingMetadata.IconSmallName, iconSmallName, StringComparison.Ordinal))
+            {
+                updatedMetadata.IconSmallName = iconSmallName;
+                legacyIconChanged = true;
+                changes.Add($"IconSmallName: \"{existingMetadata.IconSmallName ?? ""}\" -> \"{iconSmallName}\"");
+                structuredChanges["iconSmallName"] = new UpdateAttributeChange { OldValue = existingMetadata.IconSmallName, NewValue = iconSmallName };
+            }
+            if (iconMediumName.Length > 0 && !string.Equals(existingMetadata.IconMediumName, iconMediumName, StringComparison.Ordinal))
+            {
+                updatedMetadata.IconMediumName = iconMediumName;
+                legacyIconChanged = true;
+                changes.Add($"IconMediumName: \"{existingMetadata.IconMediumName ?? ""}\" -> \"{iconMediumName}\"");
+                structuredChanges["iconMediumName"] = new UpdateAttributeChange { OldValue = existingMetadata.IconMediumName, NewValue = iconMediumName };
+            }
+            if (iconLargeName.Length > 0 && !string.Equals(existingMetadata.IconLargeName, iconLargeName, StringComparison.Ordinal))
+            {
+                updatedMetadata.IconLargeName = iconLargeName;
+                legacyIconChanged = true;
+                changes.Add($"IconLargeName: \"{existingMetadata.IconLargeName ?? ""}\" -> \"{iconLargeName}\"");
+                structuredChanges["iconLargeName"] = new UpdateAttributeChange { OldValue = existingMetadata.IconLargeName, NewValue = iconLargeName };
+            }
+            if (legacyIconChanged)
+                warnings.Add("Modern Unified Interface / model-driven apps primarily use IconVectorName (SVG) and may not display all three legacy icon sizes (IconSmallName, IconMediumName, IconLargeName).");
 
             var effectiveDisplayName = existingMetadata.DisplayName?.UserLocalizedLabel?.Label ?? "";
             var effectiveDisplayCollectionName = existingMetadata.DisplayCollectionName?.UserLocalizedLabel?.Label ?? "";
@@ -1054,7 +1206,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(valError, valHint);
             }
 
-            if (_options.DryRun)
+            if (_options.DryRun || _context.MutationsBlocked)
                 return DryRun(
                     $"Would UPDATE table '{entityName}' ({existingMetadata.MetadataId}) — {changes.Count} change(s): {string.Join(", ", changes)}.",
                     new ManageTableResult
@@ -1133,6 +1285,67 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!published && !PublishHelper.IsPublishSuppressed)
                 warnings.Add("Publish withheld or failed. Inspect draft capabilities before explicitly publishing this table.");
 
+            var needsReadback = legacyIconChanged || autoRouteChanged || teamsChanged ||
+                externalChannelsChanged || archivalChanged || retentionChanged || managedPropsChanged;
+            EntityMetadata readbackMetadata = null;
+            if (needsReadback)
+            {
+                try
+                {
+                    readbackMetadata = ((RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
+                    {
+                        LogicalName = entityName,
+                        EntityFilters = EntityFilters.Entity,
+                        RetrieveAsIfPublished = !published
+                    }))?.EntityMetadata;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    warnings.Add($"Post-update readback failed: {ex.Message}");
+                }
+            }
+
+            if (readbackMetadata != null)
+            {
+                if (teamsChanged && IsMsTeamsIntegrationEnabled is bool expectedTeams &&
+                    readbackMetadata.IsMSTeamsIntegrationEnabled != expectedTeams)
+                {
+                    warnings.Add(
+                        $"Dataverse did not persist IsMSTeamsIntegrationEnabled={expectedTeams.ToString().ToLowerInvariant()} on table '{entityName}' " +
+                        $"(readback={FormatNullableBool(readbackMetadata.IsMSTeamsIntegrationEnabled)}). Teams integration also depends on environment/tenant Teams settings and permissions.");
+                }
+
+                if (externalChannelsChanged && IsEnabledForExternalChannels is bool expectedExtChannels &&
+                    readbackMetadata.IsEnabledForExternalChannels != expectedExtChannels)
+                {
+                    warnings.Add(
+                        $"Dataverse did not persist IsEnabledForExternalChannels={expectedExtChannels.ToString().ToLowerInvariant()} on table '{entityName}' " +
+                        $"(readback={FormatNullableBool(readbackMetadata.IsEnabledForExternalChannels)}).");
+                }
+
+                if (archivalChanged && IsArchivalEnabled is bool expectedArchival &&
+                    readbackMetadata.IsArchivalEnabled != expectedArchival)
+                {
+                    warnings.Add(
+                        $"Dataverse did not persist IsArchivalEnabled={expectedArchival.ToString().ToLowerInvariant()} on table '{entityName}' " +
+                        $"(readback={FormatNullableBool(readbackMetadata.IsArchivalEnabled)}). This setting does not create an archival policy.");
+                }
+
+                if (archivalChanged && !retentionChanged &&
+                    readbackMetadata.IsRetentionEnabled != priorRetentionEnabled)
+                {
+                    warnings.Add(
+                        $"Server changed IsRetentionEnabled from {FormatNullableBool(priorRetentionEnabled)} to {FormatNullableBool(readbackMetadata.IsRetentionEnabled)} while updating IsArchivalEnabled.");
+                }
+
+                if (retentionChanged && !archivalChanged &&
+                    readbackMetadata.IsArchivalEnabled != priorArchivalEnabled)
+                {
+                    warnings.Add(
+                        $"Server changed IsArchivalEnabled from {FormatNullableBool(priorArchivalEnabled)} to {FormatNullableBool(readbackMetadata.IsArchivalEnabled)} while updating IsRetentionEnabled.");
+                }
+            }
+
             bool? effectiveEnforceStateTransitions = existingMetadata.EnforceStateTransitions;
             if (enforceStateTransitionsChanged && tableOptions.EnforceStateTransitions is bool requestedEnforceStateTransitions)
             {
@@ -1210,11 +1423,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Description = string.IsNullOrWhiteSpace(effectiveDescription) ? null : effectiveDescription,
                 Changes = structuredChanges.Count > 0 ? structuredChanges : null,
                 Warnings = warnings.Count > 0 ? warnings : null,
+                Icons = (legacyIconChanged || iconChanged)
+                    ? (readbackMetadata != null
+                        ? TableOptionsHelper.BuildIcons(readbackMetadata)
+                        : new TableIconsEntry
+                        {
+                            IconVectorName = iconChanged ? updatedMetadata.IconVectorName : existingMetadata.IconVectorName,
+                            IconSmallName = iconSmallName.Length > 0 ? updatedMetadata.IconSmallName : existingMetadata.IconSmallName,
+                            IconMediumName = iconMediumName.Length > 0 ? updatedMetadata.IconMediumName : existingMetadata.IconMediumName,
+                            IconLargeName = iconLargeName.Length > 0 ? updatedMetadata.IconLargeName : existingMetadata.IconLargeName
+                        })
+                    : null,
+                IsValidForQueue = autoRouteChanged ? (readbackMetadata ?? existingMetadata).IsValidForQueue?.Value : null,
+                AutoRouteToOwnerQueue = autoRouteChanged ? (readbackMetadata != null ? readbackMetadata.AutoRouteToOwnerQueue : updatedMetadata.AutoRouteToOwnerQueue) : null,
+                IsMsTeamsIntegrationEnabled = (teamsChanged || externalChannelsChanged) ? (readbackMetadata != null ? readbackMetadata.IsMSTeamsIntegrationEnabled : (updatedMetadata.IsMSTeamsIntegrationEnabled ?? existingMetadata.IsMSTeamsIntegrationEnabled)) : null,
+                IsEnabledForExternalChannels = (teamsChanged || externalChannelsChanged) ? (readbackMetadata != null ? readbackMetadata.IsEnabledForExternalChannels : (updatedMetadata.IsEnabledForExternalChannels ?? existingMetadata.IsEnabledForExternalChannels)) : null,
+                IsArchivalEnabled = (archivalChanged || retentionChanged) ? (readbackMetadata != null ? readbackMetadata.IsArchivalEnabled : (updatedMetadata.IsArchivalEnabled ?? existingMetadata.IsArchivalEnabled)) : null,
+                IsRetentionEnabled = (archivalChanged || retentionChanged) ? (readbackMetadata != null ? readbackMetadata.IsRetentionEnabled : (updatedMetadata.IsRetentionEnabled ?? existingMetadata.IsRetentionEnabled)) : null,
+                ManagedProperties = managedPropsChanged ? TableOptionsHelper.BuildManagedProperties(readbackMetadata ?? updatedMetadata) : null,
                 Status = "updated"
             };
 
             return Success(summary, structured);
         }
+
+        private static string FormatNullableBool(bool? value) =>
+            value.HasValue ? value.Value.ToString().ToLowerInvariant() : "null";
 
         private static BooleanManagedProperty ToManagedProperty(bool? value) =>
             value.HasValue ? new BooleanManagedProperty(value.Value) : null;

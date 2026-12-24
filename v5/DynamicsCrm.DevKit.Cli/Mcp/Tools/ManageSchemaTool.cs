@@ -27,6 +27,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "custom_help_url", "is_mobile_offline_enabled", "is_available_offline",
             "is_visible_in_mobile", "is_visible_in_mobile_client", "is_read_only_in_mobile_client",
             "is_retention_enabled", "is_interaction_centric_enabled", "enforce_state_transitions", "status_transitions",
+            "icon_small_name", "icon_medium_name", "icon_large_name",
+            "is_reading_pane_enabled", "is_valid_for_advanced_find", "is_knowledge_management_enabled",
+            "auto_route_to_owner_queue", "is_ms_teams_integration_enabled", "is_enabled_for_external_channels",
+            "has_email_addresses", "is_archival_enabled", "managed_properties",
             "data_provider_id", "data_source_id", "external_name", "external_collection_name",
             "primary_id_external_name", "primary_attribute_external_name", "publish"
         ];
@@ -51,7 +55,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "referenced_entity", "referencing_entity", "entity1", "entity2",
             "intersect_entity_name", "attribute_name", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent", "cascade_share",
-            "cascade_unshare", "menu_behavior", "menu_group", "menu_order",
+            "cascade_unshare", "cascade_rollup_view", "cascade_archive",
+            "menu_behavior", "menu_group", "menu_order", "menu_label", "menu_label_lcid",
+            "entity1_menu", "entity2_menu", "menu_side", "backup_path",
             "lookup_display_name", "is_hierarchical", "publish"
         ];
 
@@ -87,7 +93,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, alternate keys and global choices.\n" +
             "- table: upsert (default) | create | update | delete (two-factor MCP Elicitation) | enable_capabilities (one-way) | virtual_events\n" +
             "- column: upsert (default) | create | update | delete | undo\n" +
-            "- relationship: create_1n | create_nn | update | delete | add_target | remove_target\n" +
+            "- relationship: create_1n | create_nn | update | delete | undo | add_target | remove_target\n" +
             "- key: list (default) | detail | create | delete | undo | reactivate\n" +
             "- choice: list | detail | create | update | delete | undo\n" +
             "Optional read_instruction (name | sections):\n" +
@@ -240,6 +246,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             }
 
                             var logicalName = !string.IsNullOrWhiteSpace(name) ? name : (entity_name ?? "");
+                            p.TryGetNode("managed_properties", out var managedPropertiesNode);
 
                             return await new ManageTableTool(conn.OrgService, conn.Options, conn.Context)
                             {
@@ -252,7 +259,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 ExternalName = p.GetString("external_name"),
                                 ExternalCollectionName = p.GetString("external_collection_name"),
                                 PrimaryIdExternalName = p.GetString("primary_id_external_name"),
-                                PrimaryAttributeExternalName = p.GetString("primary_attribute_external_name")
+                                PrimaryAttributeExternalName = p.GetString("primary_attribute_external_name"),
+                                IconSmallName = p.GetNullableString("icon_small_name"),
+                                IconMediumName = p.GetNullableString("icon_medium_name"),
+                                IconLargeName = p.GetNullableString("icon_large_name"),
+                                IsReadingPaneEnabled = p.GetNullableBool("is_reading_pane_enabled"),
+                                IsValidForAdvancedFind = p.GetNullableBool("is_valid_for_advanced_find"),
+                                IsKnowledgeManagementEnabled = p.GetNullableBool("is_knowledge_management_enabled"),
+                                AutoRouteToOwnerQueue = p.GetNullableBool("auto_route_to_owner_queue"),
+                                IsMsTeamsIntegrationEnabled = p.GetNullableBool("is_ms_teams_integration_enabled"),
+                                IsEnabledForExternalChannels = p.GetNullableBool("is_enabled_for_external_channels"),
+                                HasEmailAddresses = p.GetNullableBool("has_email_addresses"),
+                                IsArchivalEnabled = p.GetNullableBool("is_archival_enabled"),
+                                ManagedPropertiesNode = managedPropertiesNode
                             }.ManageTableAsync(
                                 p.GetString("display_name"),
                                 p.GetString("display_collection_name"),
@@ -359,9 +378,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var relWorker = new ManageRelationshipTool(conn.OrgService, conn.Options, conn.Context)
                             {
                                 AskUser = InteractiveConfirmation.FormHandler(server),
-                                EnvironmentLabel = conn.EnvFolderName
+                                EnvironmentLabel = conn.EnvFolderName,
+                                EnvironmentHost = conn.EnvironmentHost
                             };
-                            if (normalizedAction is "delete" or "remove_target")
+                            if (normalizedAction is "delete" or "remove_target" or "undo")
                                 relWorker.WorkspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
                             return await relWorker.manage_relationship_async(
                                 action ?? "",
@@ -385,8 +405,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 p.GetInt("menu_order", 10000),
                                 p.GetString("lookup_display_name"),
                                 solution_name ?? "",
-                                p.GetBool("is_hierarchical", false),
-                                cancellationToken).ConfigureAwait(false);
+                                p.GetNullableBool("is_hierarchical"),
+                                cancellationToken,
+                                cascade_rollup_view: p.GetString("cascade_rollup_view"),
+                                cascade_archive: p.GetString("cascade_archive"),
+                                menu_label: p.GetString("menu_label"),
+                                menu_label_lcid: p.HasKey("menu_label_lcid") ? p.GetInt("menu_label_lcid", 1033) : null,
+                                entity1_menu: p.GetJsonString("entity1_menu"),
+                                entity2_menu: p.GetJsonString("entity2_menu"),
+                                menu_side: p.GetString("menu_side"),
+                                backup_path: p.GetString("backup_path")).ConfigureAwait(false);
                         }
 
                         default:

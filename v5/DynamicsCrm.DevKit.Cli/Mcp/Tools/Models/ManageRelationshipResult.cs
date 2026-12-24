@@ -67,9 +67,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string CascadeUnshare { get; set; }
 
+        [JsonPropertyName("cascadeRollupView")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string CascadeRollupView { get; set; }
+
         [JsonPropertyName("metadataId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string MetadataId { get; set; }
+
+        [JsonPropertyName("originalMetadataId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string OriginalMetadataId { get; set; }
+
+        [JsonPropertyName("metadataIdChanged")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? MetadataIdChanged { get; set; }
 
         [JsonPropertyName("solutionName")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -97,6 +109,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("backupPath")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
+
+        [JsonPropertyName("restoredFromBackup")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RestoredFromBackup { get; set; }
+
+        [JsonPropertyName("linksCaptured")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? LinksCaptured { get; set; }
+
+        [JsonPropertyName("linksTruncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LinksTruncated { get; set; }
+
+        [JsonPropertyName("linksMissingReason")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string LinksMissingReason { get; set; }
+
+        [JsonPropertyName("restoredLinks")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? RestoredLinks { get; set; }
+
+        [JsonPropertyName("skippedMissingEndpointLinks")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? SkippedMissingEndpointLinks { get; set; }
+
+        [JsonPropertyName("failedLinks")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? FailedLinks { get; set; }
 
         [JsonPropertyName("remainingTargets")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
