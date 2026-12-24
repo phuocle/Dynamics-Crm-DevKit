@@ -248,7 +248,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: [],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["resource"] = ["tables", "solution_components", "component_layers", "custom_controls", "dependencies", "pages", "impact", "env_diff"],
+                    ["resource"] = ["tables", "solution_components", "component_layers", "custom_controls", "dependencies", "pages", "impact", "env_diff", "virtual_providers"],
                     ["detail_level"] = ["compact", "standard", "full"]
                 },
                 ObjectParamName: "options",
@@ -259,12 +259,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["names"] = Str("tables: CSV logical names"),
                     ["table_type"] = StrEnum("tables", ["standard", "virtual", "elastic", "activity"]),
                     ["include_relationships"] = Bool("tables detail: false omits relationships", true),
-                    ["action"] = StrEnum("tables: omit for list/detail; 'get_auto_number_seed' reads an autonumber column's environment seed via GetAutoNumberSeed.", ["get_auto_number_seed"]),
+                    ["action"] = StrEnum("tables: 'get_auto_number_seed'; virtual_providers: 'list_providers'|'list_sources'|'detail'", ["get_auto_number_seed", "list_providers", "list_sources", "detail"]),
                     ["attribute_name"] = Str("tables (action='get_auto_number_seed'): autonumber column logical name"),
+                    ["provider_id"] = Str("virtual_providers: EntityDataProvider GUID"),
+                    ["data_source_id"] = Str("virtual_providers: EntityDataSource / datasource record GUID"),
+                    ["include_sources"] = Bool("virtual_providers: include datasource records (no secrets)", true),
+                    ["include_virtual_tables"] = Bool("virtual_providers: include linked virtual tables", true),
                     ["include_active_layers"] = Bool("solution_components/env_diff: unmanaged layers", false),
                     ["active_layers_only"] = Bool("solution_components", false),
                     ["component_type"] = ComponentTypeFilter(),
                     ["object_id"] = Str("component_layers/dependencies: component GUID"),
+                    ["include_changes"] = Bool("component_layers: opt-in read msdyn_changes per layer", false),
+                    ["include_component_json"] = Bool("component_layers: opt-in read msdyn_componentjson per layer", false),
+                    ["max_json_chars"] = Int("component_layers: max chars per JSON field before truncation", 8000, minimum: 1),
                     ["mode"] = StrEnum("dependencies", ["for_delete", "dependent", "required"], "for_delete"),
                     ["name_match"] = StrEnum("custom_controls", ["contains", "prefix", "exact"], "contains"),
                     ["kind"] = StrEnum("custom_controls: field/dataset. Other values: pages", ["field", "dataset", "all", "custom_page", "generative_page", "canvas_app"]),
@@ -843,7 +850,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["webresource", "report", "document_template"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "inspect", "generate", "validate", "list_datasets", "validate_dataset", "add_dataset", "update_dataset", "delete_dataset"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "download", "inspect", "generate", "validate", "list_datasets", "validate_dataset", "add_dataset", "update_dataset", "delete_dataset", "activate", "deactivate", "share", "unshare"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()
@@ -867,6 +874,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["visibility"] = StrArray("report update: reports_area|form|list or 1|2|3"),
                     ["related_entities"] = StrArray("report update: table logical names"),
                     ["parent_report"] = Str("report update: parent report GUID, name, or filename ('' or 'none' to clear)"),
+                    ["categories"] = ArrayOf("report update: category codes 1-4 or standard names (omit/null keeps existing; [] clears)", new JsonObject { ["type"] = new JsonArray("integer", "string") }),
+                    ["category_codes"] = ArrayOf("report update: alias for categories (1-4)", new JsonObject { ["type"] = new JsonArray("integer", "string") }),
+                    ["user_id"] = Str("document_template share/unshare (personal): systemuser GUID"),
+                    ["team_id"] = Str("document_template share/unshare (personal): team GUID"),
+                    ["access_rights"] = StrEnumArray("document_template share (personal): default ['Read']", ["Read", "Write", "Delete", "Append", "AppendTo", "Assign", "Share"]),
+                    ["replace"] = Bool("document_template share (personal): true replaces direct rights instead of merging", false),
                     ["backup_path"] = Str("undo: v2 .meta.json (document_template requires .meta.json only; webresource/report also accept companion)"),
                     ["publish"] = Bool("webresource batch: false then manage_admin publish once", true),
                     ["scope"] = StrEnum("document_template: required scope", ["organization", "personal"]),

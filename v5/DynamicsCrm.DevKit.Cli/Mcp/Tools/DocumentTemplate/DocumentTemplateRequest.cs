@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
@@ -49,8 +50,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
         private static readonly string[] ValidActions =
         [
             "list", "detail", "download", "inspect", "generate", "validate",
-            "create", "update", "delete", "undo"
+            "create", "update", "delete", "undo",
+            "activate", "deactivate", "share", "unshare"
         ];
+
+        private static readonly Dictionary<string, AccessRights> ShareAccessRightsMap = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Read"] = AccessRights.ReadAccess,
+            ["Write"] = AccessRights.WriteAccess,
+            ["Delete"] = AccessRights.DeleteAccess,
+            ["Append"] = AccessRights.AppendAccess,
+            ["AppendTo"] = AccessRights.AppendToAccess,
+            ["Assign"] = AccessRights.AssignAccess,
+            ["Share"] = AccessRights.ShareAccess
+        };
 
         private static readonly Dictionary<string, string[]> AllowedPayloadKeysByAction = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -68,7 +81,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             ["create"] = ["scope", "document_type", "entity_name", "language_code", "file_path", "description", "source_host", "source_path"],
             ["update"] = ["scope", "file_path", "description", "source_host", "source_path"],
             ["delete"] = ["scope"],
-            ["undo"] = ["scope", "backup_path"]
+            ["undo"] = ["scope", "backup_path"],
+            ["activate"] = ["scope"],
+            ["deactivate"] = ["scope"],
+            ["share"] = ["scope", "user_id", "team_id", "access_rights", "replace"],
+            ["unshare"] = ["scope", "user_id", "team_id"]
         };
 
         private static readonly HashSet<string> AllowedMappingKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -108,6 +125,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
         internal string[]? Columns { get; init; }
         internal string[]? Relationships { get; init; }
         internal DocumentTemplateMapping[]? Mappings { get; init; }
+        internal Guid? UserId { get; init; }
+        internal Guid? TeamId { get; init; }
+        internal AccessRights? RequestedAccessRights { get; init; }
+        internal bool ReplaceAccessRights { get; init; }
 
         internal static DocumentTemplateScopeDescriptor GetScopeDescriptor(DocumentTemplateScope scope) =>
             scope == DocumentTemplateScope.Personal ? PersonalDescriptor : OrganizationDescriptor;
@@ -134,10 +155,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
         {
             if (!string.IsNullOrWhiteSpace(solutionName))
             {
-                return (null, McpToolResults.Error(
-                    "solution_name is not supported for manage_assets(resource='document_template').",
-                    "Document templates are not added to solutions through this resource. Omit solution_name.",
-                    new { code = "solution_name_not_supported" }));
+                return (null, BuildSolutionNameBlockedError(action, solutionName, payloadObj));
             }
 
             if (string.IsNullOrWhiteSpace(action))
@@ -217,7 +235,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             }
 
             // Validate top-level id and name rules per action.
-            var requiresId = normalizedAction is "detail" or "download" or "update" or "delete";
+            var requiresId = normalizedAction is "detail" or "download" or "update" or "delete" or "activate" or "deactivate" or "share" or "unshare";
             var allowsName = normalizedAction is "list" or "create" or "update";
             var requiresName = normalizedAction == "create";
 
@@ -391,11 +409,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             var (mappings, mapErr) = ReadOptionalMappings(p);
             if (mapErr != null) return (null, mapErr);
 
+            var (userId, userIdErr) = ReadOptionalGuid(p, "user_id");
+            if (userIdErr != null) return (null, userIdErr);
+
+            var (teamId, teamIdErr) = ReadOptionalGuid(p, "team_id");
+            if (teamIdErr != null) return (null, teamIdErr);
+
+            var (accessRights, accessRightsErr) = ReadOptionalAccessRights(p);
+            if (accessRightsErr != null) return (null, accessRightsErr);
+
+            var (replaceAccessRights, replaceErr) = ReadOptionalStrictBool(p, "replace", false);
+            if (replaceErr != null) return (null, replaceErr);
+
             // Action-specific contract validation.
             var actionValidationError = ValidateActionContract(
-                normalizedAction, parsedName, hasDescription, docType, entityName, langCode,
+                normalizedAction, scope, parsedName, hasDescription, docType, entityName, langCode,
                 filePath, seedPath, sourcePath, sourceHost, backupPath, mode, inputSha,
-                viewId, columns, relationships, mappings);
+                viewId, columns, relationships, mappings, userId, teamId);
             if (actionValidationError != null)
                 return (null, actionValidationError);
 
@@ -422,12 +452,71 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                 IsPersonalView = isPersonalView,
                 Columns = columns,
                 Relationships = relationships,
-                Mappings = mappings
+                Mappings = mappings,
+                UserId = userId,
+                TeamId = teamId,
+                RequestedAccessRights = accessRights,
+                ReplaceAccessRights = replaceAccessRights
             }, null);
+        }
+
+        private static CallToolResult BuildSolutionNameBlockedError(string? action, string solutionName, JsonObject? payloadObj)
+        {
+            string? rawScope = null;
+            if (payloadObj != null)
+            {
+                var p = McpPayload.From(payloadObj);
+                if (p.TryGetNode("scope", out var scopeNode) && scopeNode != null && scopeNode.GetValueKind() == JsonValueKind.String)
+                    rawScope = scopeNode.GetValue<string>()?.Trim().ToLowerInvariant();
+            }
+
+            var normalizedAction = string.IsNullOrWhiteSpace(action) ? null : action.Trim().ToLowerInvariant();
+            var trimmedSolution = solutionName.Trim();
+
+            if (rawScope == "personal")
+            {
+                return McpToolResults.Error(
+                    "solution_name is not supported for personal Word/Excel document templates (personaldocumenttemplate): personal templates are user-owned records and have no public Dataverse solution component type code (do not substitute Email Template component codes or ObjectTypeCode).",
+                    "Omit solution_name when managing personal document templates.",
+                    new
+                    {
+                        code = "solution_name_not_supported",
+                        scope = "personal",
+                        logicalName = PersonalDescriptor.LogicalName,
+                        action = normalizedAction,
+                        solutionName = trimmedSolution
+                    });
+            }
+
+            if (rawScope == "organization")
+            {
+                return McpToolResults.Error(
+                    "solution_name is not supported for organization Word/Excel document templates (documenttemplate): Dataverse does not define a public solution component type code for Word/Excel document templates (do not substitute Email Template component codes or ObjectTypeCode).",
+                    "Omit solution_name when managing organization document templates.",
+                    new
+                    {
+                        code = "solution_name_not_supported",
+                        scope = "organization",
+                        logicalName = OrganizationDescriptor.LogicalName,
+                        action = normalizedAction,
+                        solutionName = trimmedSolution
+                    });
+            }
+
+            return McpToolResults.Error(
+                "solution_name is not supported for manage_assets(resource='document_template'): neither organization (documenttemplate) nor personal (personaldocumenttemplate) Word/Excel document templates have a public Dataverse solution component type code (do not substitute Email Template component codes or ObjectTypeCode).",
+                "Word/Excel document templates are not added to solutions through this resource. Omit solution_name.",
+                new
+                {
+                    code = "solution_name_not_supported",
+                    action = normalizedAction,
+                    solutionName = trimmedSolution
+                });
         }
 
         private static CallToolResult? ValidateActionContract(
             string action,
+            DocumentTemplateScopeDescriptor scope,
             string? name,
             bool hasDescription,
             DocumentTemplateType? docType,
@@ -443,7 +532,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             Guid? viewId,
             string[]? columns,
             string[]? relationships,
-            DocumentTemplateMapping[]? mappings)
+            DocumentTemplateMapping[]? mappings,
+            Guid? userId,
+            Guid? teamId)
         {
             switch (action)
             {
@@ -577,9 +668,85 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                     if (backupPath == null)
                         return RequiredError("payload.backup_path", "Pass the .meta.json backupPath returned by a previous update or delete.");
                     break;
+
+                case "share":
+                case "unshare":
+                    if (!scope.IsPersonal)
+                    {
+                        return McpToolResults.Error(
+                            $"document_template action '{action}' is only supported for scope='personal' (personaldocumenttemplate). Organization templates (documenttemplate) do not support principal-level sharing.",
+                            "Pass payload.scope='personal' with a personaldocumenttemplate GUID.",
+                            new { code = "organization_template_share_not_supported", action, scope = scope.ScopeName });
+                    }
+                    if (userId.HasValue == teamId.HasValue)
+                    {
+                        return McpToolResults.Error(
+                            $"document_template action '{action}' requires exactly one of payload.user_id or payload.team_id.",
+                            "Provide either payload.user_id (systemuser GUID) or payload.team_id (team GUID), not both.",
+                            new { code = "invalid_principal", action });
+                    }
+                    break;
             }
 
             return null;
+        }
+
+        private static (Guid? Value, CallToolResult? Error) ReadOptionalGuid(McpPayload p, string key)
+        {
+            var (raw, err) = ReadOptionalNonEmptyString(p, key);
+            if (err != null) return (null, err);
+            if (raw == null) return (null, null);
+            if (!Guid.TryParse(raw, out var g) || g == Guid.Empty)
+            {
+                return (null, McpToolResults.Error(
+                    $"payload.{key} '{raw}' must be a non-empty GUID.",
+                    $"Pass a valid non-empty GUID for payload.{key}.",
+                    new { code = "invalid_principal_id", key }));
+            }
+            return (g, null);
+        }
+
+        private static (AccessRights? Value, CallToolResult? Error) ReadOptionalAccessRights(McpPayload p)
+        {
+            if (!p.TryGetNode("access_rights", out var node)) return (null, null);
+            if (node is not JsonArray arr)
+            {
+                return (null, McpToolResults.Error(
+                    "payload.access_rights must be a JSON array of access right names.",
+                    "Pass an array containing one or more of: Read, Write, Delete, Append, AppendTo, Assign, Share.",
+                    new { code = "invalid_argument_type", key = "access_rights", expectedType = "array" }));
+            }
+            if (arr.Count == 0)
+            {
+                return (null, McpToolResults.Error(
+                    "payload.access_rights must contain at least one right when supplied.",
+                    "Pass one or more of: Read, Write, Delete, Append, AppendTo, Assign, Share (or use action='unshare' to revoke).",
+                    new { code = "empty_access_rights" }));
+            }
+
+            var mask = AccessRights.None;
+            for (var i = 0; i < arr.Count; i++)
+            {
+                var item = arr[i];
+                if (item == null || item.GetValueKind() != JsonValueKind.String)
+                {
+                    return (null, McpToolResults.Error(
+                        $"payload.access_rights[{i}] must be a non-empty string.",
+                        "Use Read, Write, Delete, Append, AppendTo, Assign, or Share.",
+                        new { code = "invalid_access_right", index = i }));
+                }
+                var raw = item.GetValue<string>().Trim();
+                if (!ShareAccessRightsMap.TryGetValue(raw, out var flag))
+                {
+                    return (null, McpToolResults.Error(
+                        $"Unsupported access right '{raw}' in payload.access_rights[{i}].",
+                        "Use Read, Write, Delete, Append, AppendTo, Assign, or Share.",
+                        new { code = "invalid_access_right", index = i, value = raw }));
+                }
+                mask |= flag;
+            }
+
+            return (mask, null);
         }
 
         private static CallToolResult RequiredError(string param, string hint) =>

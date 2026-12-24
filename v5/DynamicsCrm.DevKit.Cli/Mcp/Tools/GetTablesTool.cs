@@ -428,6 +428,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ManagedProperties = full ? TableOptionsHelper.BuildManagedProperties(metadata) : null,
                 PrimaryIdAttribute = metadata.PrimaryIdAttribute,
                 PrimaryNameAttribute = metadata.PrimaryNameAttribute,
+                MetadataId = NormalizeGuid(metadata.MetadataId),
+                EntitySetName = Norm(metadata.EntitySetName),
                 Attributes = attributes.Count > 0 ? attributes : null,
                 OneToManyRelationships = oneToMany.Count > 0 ? oneToMany : null,
                 ManyToOneRelationships = manyToOne.Count > 0 ? manyToOne : null,

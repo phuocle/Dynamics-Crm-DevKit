@@ -70,6 +70,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> RelatedEntities { get; set; }
 
+        [JsonPropertyName("categories")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> Categories { get; set; }
+
+        [JsonPropertyName("categoryCodes")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<int> CategoryCodes { get; set; }
+
         [JsonPropertyName("parentReportId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ParentReportId { get; set; }

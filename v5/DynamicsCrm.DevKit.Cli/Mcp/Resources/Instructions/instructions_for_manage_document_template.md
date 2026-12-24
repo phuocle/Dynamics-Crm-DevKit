@@ -6,8 +6,8 @@ Use `manage_assets(resource='document_template')` to inspect, generate, validate
 
 - `payload.scope` is **required** on every call: `'organization'` (`documenttemplate`) or `'personal'` (`personaldocumenttemplate`). Never fall back across scopes.
 - `payload.document_type` is `'word'` (choice `2`, `.docx`) or `'excel'` (choice `1`, `.xlsx`).
-- Do **not** pass `solution_name`, `publish`, `force`, `include_content`, `type`, `language`, `fetchxml`, `dry_run`, `ownerid`, `content`, or `clientdata`.
-- Top-level `id` must be a non-empty GUID (`detail`, `download`, `update`, `delete`). Top-level `name` is used for `list` substring filter, `create` required name, or `update` rename.
+- Do **not** pass `solution_name` (blocked with 0 writes for both `organization` and `personal` templates because Word/Excel document templates have no standard public Dataverse solution component type code — never substitute Email Template or ObjectTypeCode), `publish`, `force`, `include_content`, `type`, `language`, `fetchxml`, `dry_run`, `ownerid`, `content`, or `clientdata`.
+- Top-level `id` must be a non-empty GUID (`detail`, `download`, `update`, `delete`, `activate`, `deactivate`, `share`, `unshare`). Top-level `name` is used for `list` substring filter, `create` required name, or `update` rename.
 - Actions:
   - `list`: optional top-level `name`; optional `document_type`, `entity_name`, `language_code`, `max_records` (1–200, default 50).
   - `detail` / `download`: requires `id` + `payload.scope`. `download` saves to `.devkit/{env}/document_template/{scope}/downloads/` with a `.source.json` manifest.
@@ -18,6 +18,8 @@ Use `manage_assets(resource='document_template')` to inspect, generate, validate
   - `update`: requires `id` + at least one of `name`, `description`, `file_path`; optional `source_host`, `source_path`. Creates an Envelope v2 backup before writing.
   - `delete`: requires `id`. Saves an Envelope v2 backup (metadata + binary file) before deleting.
   - `undo`: requires `backup_path` (`.meta.json` only) matching the active host and `scope`. Restores `update` or re-creates `delete` (reusing original GUID when allowed).
+  - `activate` / `deactivate`: requires `id` + `payload.scope` (`organization` or `personal`). Patches only the Boolean `status` column via `UpdateRequest` (`false`=Activated, `true`=Draft; never `SetState`), preserving the binary content hash (`contentUnchanged=true`) and supporting dry-run and idempotent `no_changes`.
+  - `share` / `unshare`: requires `id` + `payload.scope='personal'` (blocked for `organization` with 0 writes) + exactly one of `payload.user_id` or `payload.team_id`; `share` accepts `payload.access_rights` (default `["Read"]`) and `payload.replace` (default `false`). Uses `GrantAccessRequest` / `ModifyAccessRequest` / `RevokeAccessRequest`, reads back `directAccessRights` and `effectiveAccessRights` (noting role/team access may remain), and supports dry-run.
 
 ```json
 {
