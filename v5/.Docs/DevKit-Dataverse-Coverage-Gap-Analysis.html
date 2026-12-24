@@ -430,12 +430,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>86</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>6</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>93</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>2</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>2</span></button>
-    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>9</span></button>
+    <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>6</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>58</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>65</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -1234,12 +1234,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="publisher" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Publisher<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>publisher</code> có list, detail, create, update, delete, undo. Cấu hình tên, mô tả, prefix và tiền tố số của option.</td>
+        <tr id="publisher" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Publisher<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>publisher</code> hỗ trợ <code>list</code>, <code>detail</code>, <code>create</code>, <code>update</code>, <code>delete</code>, <code>undo</code>: tên, mô tả, prefix, tiền tố option, <code>website_url</code> (<code>supportingwebsiteurl</code>), <code>email</code>, <code>phone</code> và các trường địa chỉ liên hệ (phân biệt bỏ qua với xóa tường minh bằng <code>null</code>/<code>""</code>, kiểm tra URL/email/độ dài và bảo toàn prefix).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa có trường riêng cho website hoặc thông tin liên hệ.
+          <td data-label="Phạm vi">Đã hoàn thiện <code>L488.4</code> trong <code>PublisherManagement.cs</code>: đọc, tạo, cập nhật và xóa tường minh website + 8 trường liên hệ, đọc lại giá trị sau ghi, hỗ trợ dry-run và giữ nguyên prefix/trường không truyền.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -1250,11 +1250,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-488">488</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="publisher" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P3" data-for="publisher" data-mode="W" data-test-filter="FullyQualifiedName~Phase1PublisherSolutionTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-PUBLISHER-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PUBLISHER-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PUBLISHER-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / publisher</dd>
@@ -2672,15 +2672,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="pcf" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">PCF và custom control<span class="tag part">Một phần</span></th>
+        <tr id="pcf" class="task-done" data-status="ok" data-via="mcp cli" data-vsix="">
+          <th scope="row">PCF và custom control<span class="tag ok">Hỗ trợ</span></th>
           <td data-label="MCP"><code>custom_controls</code> tra cứu. Có thao tác gắn, sửa và tháo control ở table_grid, view và form.</td>
-          <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
+          <td data-label="CLI"><code>devkit pcf</code> hỗ trợ <code>build</code>, <code>package</code>, <code>deploy</code> (chặn deploy khi build lỗi, hỗ trợ <code>--dry-run</code> và <code>--push-dev</code> tường minh) và <code>remove</code> kiểm tra phụ thuộc component 66, form/view/grid và chặn xóa trực tiếp control managed.</td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy lệnh build, upload hoặc xóa trực tiếp control PCF. Import solution chứa PCF không được tính là công cụ phát triển control.
+          <td data-label="Phạm vi">Đã bổ sung lệnh <code>devkit pcf</code> (<code>PcfCommand.cs</code>, <code>TaskPcf.cs</code>) hoàn thiện <code>L308.1–2</code>: kiểm tra manifest/version/toolchain, xử lý đường dẫn có khoảng trắng bằng <code>ArgumentList</code>, che secret trong log lỗi, kiểm tra <code>RetrieveDependenciesForDeleteRequest</code> + <code>customcontrolresource</code> trước khi xóa control unmanaged.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
+                <a href="../DynamicsCrm.DevKit.Cli/Commands/PcfCommand.cs" target="_blank" rel="noopener">PcfCommand.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Tasks/TaskPcf.cs" target="_blank" rel="noopener">TaskPcf.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/GetCustomControlsTool.cs" target="_blank" rel="noopener">GetCustomControlsTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ui/TableGridControlOperations.cs" target="_blank" rel="noopener">TableGridControlOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
@@ -2689,11 +2691,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-308">308</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="pcf" data-mode="L" data-test-filter="FullyQualifiedName~TaskPacSolutionPackagerOfflineTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="pcf" data-mode="L" data-test-filter="FullyQualifiedName~TaskPacSolutionPackagerOfflineTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-PCF-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-PCF-001</span> <span class="priority">P2</span> <span class="target">CLI</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-PCF-001</span> <span class="priority">P2</span> <span class="target">CLI</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>devkit pcf</dd>
@@ -2783,27 +2785,29 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="theme" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Theme<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>theme</code> hỗ trợ clone, update, publish, delete, undo cho Classic. Modern dùng <code>apply_modern</code> với XML web resource.</td>
+        <tr id="theme" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Theme<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>theme</code> hỗ trợ <code>create_classic</code> (tạo từ đầu không cần clone, kiểm tra mã màu hex &amp; logo web resource, không đặt default/publish ngầm), <code>clone</code>, <code>update</code>, <code>publish</code>, <code>delete</code>, <code>undo</code> cho Classic; và <code>get_modern</code>, <code>reset_modern</code>, <code>apply_modern</code> cho Modern.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chưa thấy tạo Classic từ đầu hoặc lệnh đọc và reset riêng cho override Modern.
+          <td data-label="Phạm vi">Đã hoàn thiện <code>L320.1–2</code> trong <code>ThemeExtendedOperations.cs</code> và <code>ManageThemeTool.cs</code>: tạo Classic độc lập, đọc override Modern theo app/môi trường, và <code>reset_modern</code> an toàn (idempotent khi chưa override, chặn fail-closed với 0 ghi nếu org thiếu <code>DeleteSettingValue</code> công khai, không xóa web resource XML/SVG chia sẻ hay làm ảnh hưởng app khác).
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs" target="_blank" rel="noopener">ManageUiTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Theme/ManageThemeTool.cs" target="_blank" rel="noopener">ManageThemeTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Theme/ThemeExtendedOperations.cs" target="_blank" rel="noopener">ThemeExtendedOperations.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_manage_app.md" target="_blank" rel="noopener">instructions_for_manage_app.md</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-320">320</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="theme" data-mode="V" data-test-filter="FullyQualifiedName~ManageThemeToolBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P3" data-for="theme" data-mode="V" data-test-filter="FullyQualifiedName~ManageThemeToolBoostTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-THEME-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-THEME-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-THEME-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_ui / theme</dd>
@@ -4097,27 +4101,31 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="queue" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Queue và access team<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>record</code> có remove_from_queue và remove_from_access_team. Schema có cờ bật queue và access team.</td>
+        <tr id="queue" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Queue và access team<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>record</code> hỗ trợ <code>add_to_queue</code>, <code>pick_from_queue</code> (<code>pick</code>), <code>release_to_queue</code> (<code>release</code>), <code>route_to_queue</code> (<code>route</code>), <code>remove_from_queue</code>, <code>add_to_access_team</code> và <code>remove_from_access_team</code>. <code>manage_admin / queue</code> hỗ trợ CRUD và thành viên; <code>manage_schema / team_template</code> hỗ trợ CRUD <code>teamtemplate</code>.</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
           <td data-label="VSIX"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Còn thiếu quản lý <code>queue</code>, thành viên, add/pick/release/route, CRUD <code>teamtemplate</code> và thêm người vào record team qua thao tác chuyên biệt. Tách thao tác <code>add_user_to_record_team</code> khỏi thành viên queue và bản ghi <code>queueitem</code>.
+          <td data-label="Phạm vi">Đã hoàn thiện đủ 4 tiêu chí <code>L435.5/L549.1</code>, <code>L435.6/L550.1</code>, <code>L549.2</code>, <code>L550.2</code> trong <code>RecordQueueAndAccessTeamOperations.cs</code>, <code>QueueOperations.cs</code> và <code>TeamTemplateOperations.cs</code>: chống xung đột pick đồng thời, kiểm tra queue riêng tư/còn item trước xóa, kiểm tra <code>AutoCreateAccessTeams</code> &amp; <code>teamtemplate</code> đang dùng trước xóa.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageDataTool.cs" target="_blank" rel="noopener">ManageDataTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAdminTool.cs" target="_blank" rel="noopener">ManageAdminTool.cs</a>
                 <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageSchemaTool.cs" target="_blank" rel="noopener">ManageSchemaTool.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Data/RecordQueueAndAccessTeamOperations.cs" target="_blank" rel="noopener">RecordQueueAndAccessTeamOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Admin/QueueOperations.cs" target="_blank" rel="noopener">QueueOperations.cs</a>
+                <a href="../DynamicsCrm.DevKit.Cli/Mcp/Tools/Schema/TeamTemplateOperations.cs" target="_blank" rel="noopener">TeamTemplateOperations.cs</a>
               </div>
             </details>
             <span class="origin-links">Dòng gốc <a href="#old-435">435</a> · <a href="#old-549">549</a> · <a href="#old-550">550</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="queue" data-mode="V" data-test-filter="FullyQualifiedName~RecordMembershipRemovalCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="queue" data-mode="V" data-test-filter="FullyQualifiedName~RecordMembershipRemovalCoverageTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="5">
             <div class="brief">
               <details id="DEVKIT-QUEUE-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-QUEUE-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-QUEUE-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / record + manage_admin / queue + manage_schema / team_template</dd>
@@ -4606,17 +4614,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="hierarchy" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Bảo mật phân cấp<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quản lý <code>position</code> và mô hình bảo mật theo manager hoặc position. Quan hệ phân cấp của bảng là một thiết lập khác.
+        <tr id="hierarchy" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Bảo mật phân cấp<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX">Đã bổ sung <code>manage_admin(resource='hierarchy')</code> (<code>HierarchyOperations.cs</code>, <code>L551.1</code>): CRUD <code>position</code> kèm phát hiện chu trình (<code>cycle_detected</code>) và chặn xóa khi còn user/position con, <code>assign_position</code> cập nhật <code>systemuser.positionid</code> không đổi manager ngầm, <code>inspect_model</code> và <code>configure_model</code> đọc/cấu hình mô hình Manager/Position trên <code>organization</code> bảo toàn độ sâu và xem trước tác động truy cập toàn org (tách biệt hoàn toàn quan hệ phân cấp metadata của bảng).
             <span class="origin-links">Dòng gốc <a href="#old-551">551</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P3" data-for="hierarchy" data-mode="V" data-test-filter="FullyQualifiedName~ManageRoleToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P3" data-for="hierarchy" data-mode="V" data-test-filter="FullyQualifiedName~ManageRoleToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-HIERARCHY-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-HIERARCHY-001</span> <span class="priority">P3</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-HIERARCHY-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_admin / hierarchy</dd>
@@ -4647,17 +4655,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="relationships" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Connection và Connection Role<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Chưa thấy quy trình riêng quản lý <code>connection</code> và <code>connectionrole</code>. Không nhầm với <code>connection_ref</code> của Power Platform hay danh sách kết nối MCP.
+        <tr id="relationships" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Connection và Connection Role<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX">Đã bổ sung <code>manage_admin(resource='connection_role')</code> (<code>ConnectionRoleOperations.cs</code>: CRUD role, <code>object_types</code>, <code>associate_roles</code>/<code>disassociate_roles</code>, chặn xóa khi còn dùng) và <code>manage_data(resource='connection')</code> (<code>ConnectionOperations.cs</code>: CRUD connection hai đầu, kiểm tra <code>IsConnectionsEnabled</code>/role/ngày hiệu lực, chặn trùng đảo chiều, liệt kê hai chiều chống lặp — tách biệt hoàn toàn <code>connection_ref</code>, <code>L552.1</code>).
             <span class="origin-links">Dòng gốc <a href="#old-552">552</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="relationships" data-mode="W" data-test-filter="FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="relationships" data-mode="W" data-test-filter="FullyQualifiedName~ManageRecordToolTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-RELATIONSHIPS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-RELATIONSHIPS-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-RELATIONSHIPS-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / connection + manage_admin / connection_role</dd>
@@ -4924,17 +4932,17 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="import" data-status="miss" data-via="none" data-vsix="">
-          <th scope="row">Import map, log và dataflow<span class="tag miss">Chưa có lệnh riêng</span></th>
-          <td colspan="1" data-label="MCP, CLI và VSIX">Upsert CSV có sẵn. Chưa có quy trình điều phối <code>importmap</code>, <code>import</code>, <code>importfile</code>, <code>importlog</code> hoặc quản trị dataflow riêng.
+        <tr id="import" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Import map, log và dataflow<span class="tag ok">Hỗ trợ</span></th>
+          <td colspan="1" data-label="MCP, CLI và VSIX">Đã bổ sung <code>manage_data(resource='import')</code> (<code>ImportOperations.cs</code>: CRUD <code>importmap</code>, <code>replace_mappings</code> bằng Delete+Create không PATCH <code>columnmapping</code>, <code>validate</code>, <code>submit</code> điều phối <code>ParseImport</code>→<code>TransformImport</code>→<code>ImportRecordsImport</code>, <code>status</code> chỉ đọc, <code>list_dataflows</code>/<code>detail_dataflow</code> chỉ đọc trên <code>msdyn_dataflow</code> và chặn ghi <code>create_dataflow</code>/<code>refresh_dataflow</code> do <code>isprivate=true</code>, <code>L579.1–2 [P]</code>) và <code>inspect_diagnostics(resource='import_log')</code> (<code>ImportLogInspector.cs</code> phân trang chỉ đọc có che PII).
             <span class="origin-links">Dòng gốc <a href="#old-579">579</a></span>
           </td>
         </tr>
-        <tr class="ai-row" data-priority="P2" data-for="import" data-mode="V" data-test-filter="FullyQualifiedName~UpsertRecordsDryRunTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P2" data-for="import" data-mode="V" data-test-filter="FullyQualifiedName~UpsertRecordsDryRunTests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="2">
             <div class="brief">
               <details id="DEVKIT-IMPORT-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-IMPORT-001</span> <span class="priority">P2</span> <span class="target">MCP</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-IMPORT-001</span> <span class="priority">P2</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_data / import + inspect_diagnostics / import_log</dd>
