@@ -190,7 +190,9 @@ Pass top-level `name` (Custom API unique name, Display Name, or GUID), optional 
 | `list` | Optional top-level `solution_name`, integer `payload.max_records` (default 50, max 500), boolean `payload.include_managed` (default false). |
 | `detail` | Top-level `name` (display name, unique name, or GUID). |
 | `validate` | Top-level `name` and optional `payload.definition_json` object. Checks structure and metadata. It does not compile the formula. |
-| `invoke` | Top-level `name` and `payload.arguments_json` object keyed by input name when passing arguments. For an entity-bound function, also pass `payload.record_id` as a GUID string. |
+| `invoke` | Top-level `name` and `payload.arguments_json` object keyed by input name when passing arguments. Supports scalars (`Boolean`, `DateTime`, `Decimal`, `Float`, `Integer`, `String`) plus `Entity`, `EntityReference` (validated against declared `logicalentityname`), `Money` (number or `{"value": ...}`), and `Picklist` (int or `{"value": ...}`). Rejects mismatches before Execute and never auto-retries on timeout. For an entity-bound function, also pass `payload.record_id` as a GUID string. |
+| `list_automated` | Read-only inspection of `sdkmessageprocessingstep` rows linked to `fxexpression` (automated low-code plug-ins: message, table, stage, mode, filtering attributes, expression). Optional top-level `entity_name`, `payload.max_records` (default 50, max 500), `payload.include_managed` (default false). |
+| `capabilities` | Read-only probe of public (`isprivate=false`) `sdkmessage` authoring capabilities (`Generate/Update/DeleteInstantPlugin`, `Generate/Update/DeleteAutomatedPlugin`). Never executes or mutates; authoring stays gated to the maker portal or solution ALM. |
 
 ```json
 {"resource":"function","action":"validate","name":"prefix_Total",

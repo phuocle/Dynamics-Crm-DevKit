@@ -267,7 +267,7 @@
         <p>Đối chiếu lịch sử chạy cloud flow với FlowRun và kiểm tra <a href="#field">quyền đọc dữ liệu chưa che</a> sau khi khôi phục profile.</p>
       </div>
     </div>
-    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.<br><strong>Tiến độ chốt phạm vi:</strong> 66 / 75 Đã xử lý (tô xanh — 100% P1, 100% P2 và 4 P3 lõi CDS) · 9 / 75 Bỏ qua có chủ đích (tô vàng — module first-party / ngoài Dataverse / giới hạn API).</div>
+    <div class="ai-guide"><strong>AI Implementation · 75 prompt · 196 tiêu chí</strong> &nbsp; Mở phần dưới mỗi dòng để xem đặc tả hoặc dùng <b>Copy prompt</b> rồi dán vào AI đang làm việc trong thư mục <code>v5</code>. Ba dòng xanh đánh dấu phần đã làm ở bước 1. Prompt tương ứng dùng để kiểm tra hồi quy. Riêng lịch sử chạy cloud flow vẫn cần đối chiếu nguồn dữ liệu. Nút này chỉ sao chép văn bản. Kênh, thao tác và ưu tiên P1–P3 là đề xuất, P1 cao nhất. “Cần xác minh” ở dòng lịch sử flow chỉ việc đối chiếu hành vi thực tế của DevKit. Kết luận API và quan sát live được tách theo từng tiêu chí.<br><strong>Tiến độ chốt phạm vi:</strong> 67 / 75 Đã xử lý (tô xanh — 100% P1, 100% P2 và 5 P3 lõi CDS) · 8 / 75 Bỏ qua có chủ đích (tô vàng — module first-party / ngoài Dataverse / giới hạn API).</div>
     <div class="api-summary" id="api-review">
       <div class="api-line"><strong>Đối chiếu API · 132 tiêu chí trong 61 prompt</strong><span data-api="A">41 có API</span><span data-api="C">44 có điều kiện</span><span data-api="P">42 một phần</span><span data-api="B">5 chặn ghi</span></div>
       <p>Đã so với 224 trang Microsoft Learn và hai DLL Microsoft.Xrm.Sdk, Microsoft.Crm.Sdk.Proxy trong Microsoft.PowerPlatform.Dataverse.Client 1.2.27 (net10.0). Các nhãn trên mô tả hợp đồng API theo tài liệu và SDK. Các thao tác quản trị ngoài SDK ghi rõ kênh riêng.</p>
@@ -434,12 +434,12 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
   </div>
   <div class="filters" role="group" aria-label="Mức hỗ trợ của DevKit">
     <button type="button" data-filter="all" aria-pressed="true">Tất cả <span>103</span></button>
-    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>94</span></button>
-    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>1</span></button>
+    <button type="button" data-filter="ok" aria-pressed="false">Hỗ trợ <span>95</span></button>
+    <button type="button" data-filter="part" aria-pressed="false">Một phần <span>0</span></button>
     <button type="button" data-filter="ro" aria-pressed="false">Chỉ đọc <span>2</span></button>
     <button type="button" data-filter="miss" aria-pressed="false">Chưa có lệnh riêng <span>6</span></button>
     <button type="button" data-filter="check" aria-pressed="false">Cần xác minh <span>0</span></button>
-    <button type="button" data-filter="done" aria-pressed="false">DONE <span>66</span></button>
+    <button type="button" data-filter="done" aria-pressed="false">DONE <span>67</span></button>
   </div>
   <div class="tools">
     <input type="search" id="search" aria-label="Tìm công việc, lệnh hoặc mã task" placeholder="Tìm công việc, lệnh hoặc DEVKIT-TEAM-001…">
@@ -3104,11 +3104,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             </div>
           </td>
         </tr>
-        <tr id="functions" class="task-ignored" data-status="part" data-via="mcp" data-vsix="">
-          <th scope="row">Dataverse Function<span class="tag part">Một phần</span></th>
-          <td data-label="MCP"><code>function</code> có list, detail, validate và invoke với boolean, datetime, decimal, float, integer, string. Invoke có thể làm thay đổi dữ liệu.</td>
+        <tr id="functions" class="task-done" data-status="ok" data-via="mcp" data-vsix="">
+          <th scope="row">Dataverse Function<span class="tag ok">Hỗ trợ</span></th>
+          <td data-label="MCP"><code>function</code> có <code>list</code>, <code>detail</code>, <code>validate</code>, <code>list_automated</code> (đọc chỉ đọc step gắn <code>fxexpression</code>), <code>capabilities</code> (dò chỉ đọc <code>sdkmessage</code> công khai) và <code>invoke</code> hỗ trợ 6 kiểu vô hướng cùng <code>Entity</code>, <code>EntityReference</code>, <code>Money</code>, <code>Picklist</code> (kiểm tra <code>logicalentityname</code> trước <code>Execute</code>, không tự retry khi timeout).</td>
           <td data-label="CLI"><span class="empty" aria-label="Chưa có thao tác riêng">—</span></td>
-          <td data-label="Phạm vi">Chặn create, update, delete. Validate kiểm tra cấu trúc và metadata, không biên dịch công thức. Chưa thấy thao tác riêng cho automated low-code plug-in. <code>invoke</code> từ chối kiểu không vô hướng như Entity, EntityReference, Money và Picklist. <strong>Bỏ qua — Low-Code Plug-ins authoring bị giới hạn API.</strong>
+          <td data-label="Phạm vi">Đã hoàn thiện L369.1, L369.2 và L369.3 theo giới hạn API công khai và DEVKITV4: giữ chặn authoring <code>create</code>/<code>update</code>/<code>delete</code> và <code>create_automated</code>/<code>update_automated</code>/<code>delete_automated</code> (0 request ghi, quản trị vòng đời qua maker portal / solution ALM); bổ sung <code>capabilities</code> và <code>list_automated</code> chỉ đọc; mở rộng <code>invoke</code> cho <code>Entity</code>, <code>EntityReference</code>, <code>Money</code>, <code>Picklist</code> với kiểm tra chữ ký + <code>logicalentityname</code> trước khi gọi và không tự retry khi timeout. Validate phân biệt rõ kiểm tra cấu trúc/metadata với biên dịch phía server và không invoke thử.
             <details>
               <summary>Nguồn trong repo</summary>
               <div class="links">
@@ -3119,11 +3119,11 @@ devkit tool doc --solutions MySolution,SharedCore --out ./docs-dataverse --code-
             <span class="origin-links">Dòng gốc <a href="#old-369">369</a></span>
           </td>
         </tr>
-        <tr class="ai-row task-ignored" data-priority="P3" data-for="functions" data-mode="V" data-test-filter="FullyQualifiedName~FormulaAndRuleGoldenDslProofTests|FullyQualifiedName~McpInputSchemaEnricherTests">
+        <tr class="ai-row task-done" data-priority="P3" data-for="functions" data-mode="V" data-test-filter="FullyQualifiedName~FormulaAndRuleGoldenDslProofTests|FullyQualifiedName~ManageFunctionContractTests|FullyQualifiedName~ManageFunctionFakeXrmEasyTests|FullyQualifiedName~ManageFunctionStep12Tests|FullyQualifiedName~McpInputSchemaEnricherTests">
           <td colspan="4">
             <div class="brief">
               <details id="DEVKIT-FUNCTIONS-001">
-                <summary>AI Implementation <span class="task-id">DEVKIT-FUNCTIONS-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="ignored-badge">Bỏ qua · Ngoài phạm vi CDS lõi</span></summary>
+                <summary>AI Implementation <span class="task-id">DEVKIT-FUNCTIONS-001</span> <span class="priority">P3</span> <span class="target">MCP</span> <span class="done-badge">Đã làm</span></summary>
                 <div class="spec">
                   <dl>
                     <dt>Đích đề xuất</dt><dd>manage_logic / function</dd>

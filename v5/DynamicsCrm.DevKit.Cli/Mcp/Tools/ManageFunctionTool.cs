@@ -35,7 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         
         [Description(
-            "Manage Dataverse Power Fx functions — Custom APIs linked to an FxExpression. Actions: 'list', 'detail', 'validate' (read-only) | 'invoke' (executes the function; may change data; never retried automatically after timeout). Authoring actions ('create', 'update', 'delete') are gated: the public API cannot yet bind input parameters to the formula (the fxexpression.parameters serialization format is not a published contract), and deleting the Custom API orphans the expression — use the maker portal Functions area or solution ALM for authoring. 'invoke' passes arguments converted per the declared signature; unknown names, missing required inputs, and non-scalar types are rejected.\n\n" +
+            "Manage Dataverse Power Fx functions — Custom APIs linked to an FxExpression. Actions: 'list', 'detail', 'validate', 'list_automated', 'capabilities' (read-only) | 'invoke' (executes the function; may change data; never retried automatically after timeout). Authoring actions ('create', 'update', 'delete') are gated (as are automated low-code plug-in actions 'create_automated', 'update_automated', 'delete_automated'): the public API cannot yet bind input parameters to the formula (the fxexpression.parameters serialization format is not a published contract), automated trigger authoring is unconfirmed, and deleting the Custom API orphans the expression — use the maker portal Functions/Low-Code Plug-ins area or solution ALM for authoring. 'invoke' converts arguments per the declared signature and LogicalEntityName (scalars plus Entity, EntityReference, Money, Picklist); unknown names, missing required inputs, type/entity mismatches, and unsupported types (e.g. EntityCollection) are rejected before Execute.\n\n" +
             "WHEN TO USE:\n" +
             "- Discover Power Fx functions and inspect formula, signature, binding, and compile state\n" +
             "- Invoke a resolved function with typed arguments and read the real outputs\n\n" +
@@ -69,7 +69,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("'invoke' only: JSON object of {\"inputName\": value} per the declared signature.")] string arguments_json = "",
             [Description("'invoke' only: record GUID for entity-bound functions (bindingtype=Entity).")] string record_id = "",
             [Description("'list' only. ≤0 → 50, >500 → 500.")] int max_records = 50,
-            [Description("'list' only. Include managed (solution-imported) functions.")] bool include_managed = false)
+            [Description("'list' or 'list_automated' only. Include managed (solution-imported) rows.")] bool include_managed = false,
+            [Description("'list_automated' only. Optional target table logical name filter.")] string entity_name = "")
         {
             try
             {
@@ -84,7 +85,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "detail" => HandleDetail(function_name),
                     "validate" => HandleValidate(function_name, definition_json),
                     "invoke" => HandleInvoke(function_name, arguments_json, record_id),
-                    "create" or "update" or "delete" => HandleAuthoringGate(normalizedAction),
+                    "list_automated" or "automated" => HandleListAutomated(entity_name, max_records, include_managed),
+                    "capabilities" or "inspect_capabilities" => HandleCapabilities(),
+                    "create" or "update" or "delete" or "create_automated" or "update_automated" or "delete_automated" => HandleAuthoringGate(normalizedAction),
                     _ => Error($"Invalid action '{action}'.", $"Valid values: {FunctionMetadataReader.SupportedActions}.")
                 };
             }
@@ -100,11 +103,126 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 "create" => "the public API cannot yet bind input parameters to the formula (the fxexpression.parameters serialization format is not a published contract)",
                 "update" => "a formula patch cannot guarantee the parameter binding stays consistent with the declared signature",
-                _ => "deleting the Custom API leaves the linked FxExpression orphaned (RemoveLink), and the full cleanup contract is not verified"
+                "delete" => "deleting the Custom API leaves the linked FxExpression orphaned (RemoveLink), and the full cleanup contract is not verified",
+                _ => "automated low-code plug-in trigger and expression authoring contract (GenerateAutomatedPlugin/UpdateAutomatedPlugin/DeleteAutomatedPlugin) is not publicly confirmed; never convert to a manual Custom API or write piecemeal tables"
             };
             return Error(
                 $"action='{action}' is not available yet: {reason}.",
-                $"Author functions in the maker portal (solution → New → Automation → Function) or through solution ALM. Available actions: {FunctionMetadataReader.SupportedActions}.");
+                $"Author functions and automated low-code plug-ins in the maker portal (solution → New → Automation → Function / Automated plug-in) or through solution ALM. Use action='capabilities' or action='list_automated' for read-only inspection. Available actions: {FunctionMetadataReader.SupportedActions}.");
+        }
+
+        private CallToolResult HandleListAutomated(string entityName, int maxRecords, bool includeManaged)
+        {
+            if (maxRecords <= 0) maxRecords = 50;
+            if (maxRecords > 500) maxRecords = 500;
+
+            var entityFilter = string.IsNullOrWhiteSpace(entityName) ? null : entityName.Trim().ToLowerInvariant();
+            var candidates = FunctionMetadataReader.QueryAutomatedPluginSteps(_orgService, maxRecords, includeManaged, entityFilter);
+            var rows = candidates.Entities.ToList();
+
+            var hasMore = rows.Count > maxRecords;
+            if (hasMore)
+                rows = rows.Take(maxRecords).ToList();
+
+            var items = rows.Select(MapAutomatedEntry).ToList();
+            var structured = new ManageFunctionResult
+            {
+                Action = "list_automated",
+                Status = "ok",
+                Count = items.Count,
+                HasMore = hasMore,
+                BoundEntity = entityFilter,
+                AutomatedPlugins = items.Count > 0 ? items : null,
+                AuthoringSupported = false,
+                WritesPerformed = 0
+            };
+
+            var summary = items.Count == 0
+                ? (entityFilter == null
+                    ? "No FxExpression-linked sdkmessageprocessingstep rows found (automated low-code plug-ins)."
+                    : $"No FxExpression-linked sdkmessageprocessingstep rows found for table '{entityFilter}'.")
+                : $"{items.Count} FxExpression-linked processing step(s)" + (entityFilter == null ? "" : $" on '{entityFilter}'") +
+                  " (read-only; author automated low-code plug-ins in the maker portal)." +
+                  (hasMore ? " More available — raise max_records." : "");
+            return Success(summary, structured);
+        }
+
+        private static AutomatedLowCodePluginEntry MapAutomatedEntry(Entity step)
+        {
+            var stage = step.GetAttributeValue<OptionSetValue>("stage")?.Value ?? 0;
+            var mode = step.GetAttributeValue<OptionSetValue>("mode")?.Value ?? 0;
+            var messageName = GetAliasedString(step, "msg.name");
+            var primaryEntity = GetAliasedString(step, "flt.primaryobjecttypecode");
+            var isAutomatedEvent = !string.IsNullOrWhiteSpace(messageName) &&
+                                   (string.Equals(messageName, "Create", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(messageName, "Update", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(messageName, "Delete", StringComparison.OrdinalIgnoreCase));
+            var fxRef = step.GetAttributeValue<EntityReference>("fxexpressionid");
+            var compiled = GetAliasedString(step, "fx.compiledexpression");
+
+            return new AutomatedLowCodePluginEntry
+            {
+                StepId = step.Id.ToString(),
+                Name = step.GetAttributeValue<string>("name") ?? "",
+                Kind = isAutomatedEvent ? "automated" : "fx_step",
+                Message = NullIfEmpty(messageName),
+                EntityLogicalName = NullIfEmpty(primaryEntity),
+                Stage = stage,
+                StageName = FunctionMetadataReader.MapStage(stage),
+                Mode = FunctionMetadataReader.MapMode(mode),
+                FilteringAttributes = NullIfEmpty(step.GetAttributeValue<string>("filteringattributes")),
+                Status = step.GetAttributeValue<OptionSetValue>("statecode")?.Value == 1 ? "Disabled" : "Enabled",
+                IsManaged = step.GetAttributeValue<bool>("ismanaged"),
+                FxExpressionId = fxRef?.Id.ToString(),
+                FxExpressionUniqueName = NullIfEmpty(GetAliasedString(step, "fx.uniquename")),
+                Expression = NullIfEmpty(GetAliasedString(step, "fx.expression")),
+                CompiledPresent = compiled != null ? !string.IsNullOrWhiteSpace(compiled) : null
+            };
+        }
+
+        private static string GetAliasedString(Entity row, string alias)
+        {
+            if (row.TryGetAttributeValue<AliasedValue>(alias, out var aliased) && aliased?.Value != null)
+                return aliased.Value.ToString();
+            return null;
+        }
+
+        private CallToolResult HandleCapabilities()
+        {
+            var detected = FunctionMetadataReader.ProbePublicAuthoringMessages(_orgService);
+            var instant = FunctionMetadataReader.InstantCapabilityMessages
+                .Where(m => detected.Contains(m))
+                .ToList();
+            var automated = FunctionMetadataReader.AutomatedCapabilityMessages
+                .Where(m => detected.Contains(m))
+                .ToList();
+
+            var caps = new FunctionAuthoringCapabilities
+            {
+                InstantAuthoringMessages = instant,
+                AutomatedAuthoringMessages = automated,
+                InstantAuthoringEnabled = false,
+                AutomatedAuthoringEnabled = false,
+                InvokableParameterTypes = FunctionMetadataReader.InvokableTypes.OrderBy(t => t, StringComparer.Ordinal).ToList(),
+                Note = "Public sdkmessages (isprivate=false) are detected read-only for capability visibility. " +
+                       "Instant Function and Automated Low-Code Plug-in authoring remain gated in MCP because Parameters/Context and trigger authoring contracts are not publicly confirmed; use the maker portal or solution ALM."
+            };
+
+            var structured = new ManageFunctionResult
+            {
+                Action = "capabilities",
+                Status = "ok",
+                Capabilities = caps,
+                AuthoringSupported = false,
+                WritesPerformed = 0
+            };
+
+            var summary = $"Capabilities detected (read-only, 0 writes): {instant.Count} instant message(s) " +
+                          $"({(instant.Count == 0 ? "none" : string.Join(", ", instant))}), " +
+                          $"{automated.Count} automated message(s) " +
+                          $"({(automated.Count == 0 ? "none" : string.Join(", ", automated))}). " +
+                          "Authoring remains gated to maker portal / solution ALM.";
+            return Success(summary, structured);
         }
 
         private CallToolResult HandleList(string solutionName, int maxRecords, bool includeManaged)
@@ -469,7 +587,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                        ?? row.GetAttributeValue<string>("name") ?? "",
                 Type = FunctionMetadataReader.MapParameterType(typeValue),
                 IsOptional = row.Contains("isoptional") ? row.GetAttributeValue<bool>("isoptional") : null,
-                Description = NullIfEmpty(row.GetAttributeValue<string>("description"))
+                Description = NullIfEmpty(row.GetAttributeValue<string>("description")),
+                LogicalEntityName = NullIfEmpty(row.GetAttributeValue<string>("logicalentityname"))
             };
         }
 

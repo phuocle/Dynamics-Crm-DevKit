@@ -1115,5 +1115,10 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var act in new[] { "create_classic", "get_modern", "reset_modern" })
             CollectionAssert.Contains(uiActions, act, $"manage_ui.action must include '{act}'.");
         Assert.IsTrue(ui["payload"]!["properties"]!.AsObject().ContainsKey("logo_id"));
+
+        var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
+        var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "list_automated", "capabilities" })
+            CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
     }
 }

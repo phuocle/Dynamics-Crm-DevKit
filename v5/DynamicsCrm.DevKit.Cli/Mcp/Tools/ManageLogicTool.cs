@@ -47,7 +47,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "Manage Custom API definitions, Classic Custom Actions, Dataverse Power Fx functions, duplicate detection rules, and automation lifecycle.\n" +
             "- 'custom_api': list | detail | create | update | delete | undo | invoke\n" +
             "- 'classic_action': list | detail | validate | create | update | activate | deactivate | delete (category=3; XAML authoring blocked with Designer/Solution guidance)\n" +
-            "- 'function': list | detail | validate | invoke (create/update/delete gated)\n" +
+            "- 'function': list | detail | validate | invoke | list_automated | capabilities (create/update/delete & automated authoring gated; invoke supports scalars + Entity/EntityReference/Money/Picklist)\n" +
             "- 'business_rule': validate | create | update | activate | deactivate | delete | undo (flat IF/ELSE IF/ELSE only; blocks nested IF, BPF stage, and related-entity conditions)\n" +
             "- 'workflow': validate | create | update | execute_workflow | activate | deactivate | delete | undo (Draft-only authoring from template/exported XAML; Active on-demand execute_workflow)\n" +
             "- 'flow': validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo (Draft-state authoring; run/resubmit/cancel require Power Automate Management external channel)\n" +
@@ -392,7 +392,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         p.GetJsonString("arguments_json"),
                         p.GetString("record_id"),
                         p.GetInt("max_records", 50),
-                        p.GetBool("include_managed", false));
+                        p.GetBool("include_managed", false),
+                        entity_name ?? "");
                 }
                 catch (ArgumentException ex)
                 {

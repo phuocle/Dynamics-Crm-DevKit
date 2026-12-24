@@ -269,6 +269,6 @@ public class ManageFunctionContractTests
     [TestMethod]
     public void ConvertValue_UnknownType_IsRejected()
     {
-        Assert.ThrowsExactly<ArgumentException>(() => Convert("Money", Json("1")));
+        Assert.ThrowsExactly<ArgumentException>(() => Convert("EntityCollection", Json("1")));
     }
 }

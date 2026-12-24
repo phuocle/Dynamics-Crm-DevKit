@@ -911,7 +911,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Enums: new(StringComparer.Ordinal)
                 {
                     ["resource"] = ["custom_api", "classic_action", "function", "flow", "workflow", "business_rule", "bpf", "duplicate_rule"],
-                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "activate", "deactivate", "execute_workflow", "publish", "unpublish", "validate_definition", "create_definition", "update_definition", "run", "resubmit", "cancel"]
+                    ["action"] = ["list", "detail", "create", "update", "delete", "undo", "validate", "invoke", "list_automated", "capabilities", "activate", "deactivate", "execute_workflow", "publish", "unpublish", "validate_definition", "create_definition", "update_definition", "run", "resubmit", "cancel"]
                 },
                 ObjectParamName: "payload",
                 ObjectProperties: new()

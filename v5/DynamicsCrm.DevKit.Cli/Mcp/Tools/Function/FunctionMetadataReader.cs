@@ -19,7 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
     /// </summary>
     internal static class FunctionMetadataReader
     {
-        internal const string SupportedActions = "list, detail, validate, invoke";
+        internal const string SupportedActions = "list, detail, validate, invoke, list_automated, capabilities";
 
         // Dataverse Custom API parameter type codes.
         internal static readonly Dictionary<int, string> ParameterTypeMap = new()
@@ -39,13 +39,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
             [12] = "Guid"
         };
 
-        // Types manage_function invoke can convert from JSON. Everything else
-        // (Entity, EntityCollection, Money, Picklist, StringArray, ...) is
-        // rejected at invoke time instead of guessed.
+        // Types manage_function invoke can convert from JSON (6 scalars + 4 SDK
+        // complex types validated strictly against parameter signature and
+        // LogicalEntityName). Everything else (EntityCollection, StringArray,
+        // ...) is rejected before Execute.
         internal static readonly HashSet<string> InvokableTypes = new(StringComparer.Ordinal)
         {
-            "Boolean", "DateTime", "Decimal", "Float", "Integer", "String"
+            "Boolean", "DateTime", "Decimal", "Entity", "EntityReference", "Float", "Integer", "Money", "Picklist", "String"
         };
+
+        internal static readonly string[] InstantCapabilityMessages =
+        [
+            "GenerateInstantPlugin", "UpdateInstantPlugin", "DeleteInstantPlugin"
+        ];
+
+        internal static readonly string[] AutomatedCapabilityMessages =
+        [
+            "GenerateAutomatedPlugin", "UpdateAutomatedPlugin", "DeleteAutomatedPlugin"
+        ];
 
         /// <summary>
         /// Query the function graph: Custom APIs that have a linked FxExpression.
@@ -139,6 +150,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
     <attribute name='type'/>
     <attribute name='isoptional'/>
     <attribute name='description'/>
+    <attribute name='logicalentityname'/>
     <filter>
       <condition attribute='customapiid' operator='eq' value='{customApiId}'/>
     </filter>
@@ -152,6 +164,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
     <attribute name='name'/>
     <attribute name='type'/>
     <attribute name='description'/>
+    <attribute name='logicalentityname'/>
     <filter>
       <condition attribute='customapiid' operator='eq' value='{customApiId}'/>
     </filter>
@@ -184,6 +197,104 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
             var aliased = result.Entities[0].GetAttributeValue<AliasedValue>("count");
             return aliased?.Value is int i ? i : 0;
         }
+
+        /// <summary>
+        /// Read-only query of sdkmessageprocessingstep rows linked to an
+        /// FxExpression (automated low-code plug-ins vs instant invocation steps).
+        /// </summary>
+        internal static EntityCollection QueryAutomatedPluginSteps(
+            IOrganizationService orgService,
+            int limit,
+            bool includeManaged,
+            string entityLogicalName = null)
+        {
+            var filters = new StringBuilder();
+            if (!includeManaged)
+                filters.AppendLine("      <condition attribute='ismanaged' operator='eq' value='0'/>");
+
+            var entityFilter = string.IsNullOrWhiteSpace(entityLogicalName)
+                ? ""
+                : $@"
+      <filter>
+        <condition attribute='primaryobjecttypecode' operator='eq' value='{EscapeXml(entityLogicalName.Trim().ToLowerInvariant())}'/>
+      </filter>";
+
+            var fetchXml = $@"<fetch top='{limit + 1}'>
+  <entity name='sdkmessageprocessingstep'>
+    <attribute name='sdkmessageprocessingstepid'/>
+    <attribute name='name'/>
+    <attribute name='stage'/>
+    <attribute name='mode'/>
+    <attribute name='filteringattributes'/>
+    <attribute name='statecode'/>
+    <attribute name='statuscode'/>
+    <attribute name='ismanaged'/>
+    <attribute name='fxexpressionid'/>
+    <filter type='and'>
+      <condition attribute='fxexpressionid' operator='not-null'/>
+{filters}    </filter>
+    <order attribute='name'/>
+    <link-entity name='fxexpression' from='fxexpressionid' to='fxexpressionid' alias='fx'>
+      <attribute name='fxexpressionid'/>
+      <attribute name='uniquename'/>
+      <attribute name='expression'/>
+      <attribute name='compiledexpression'/>
+    </link-entity>
+    <link-entity name='sdkmessage' from='sdkmessageid' to='sdkmessageid' link-type='outer' alias='msg'>
+      <attribute name='name'/>
+    </link-entity>
+    <link-entity name='sdkmessagefilter' from='sdkmessagefilterid' to='sdkmessagefilterid' link-type='outer' alias='flt'>
+      <attribute name='primaryobjecttypecode'/>{entityFilter}
+    </link-entity>
+  </entity>
+</fetch>";
+
+            return orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+        }
+
+        /// <summary>
+        /// Read-only probe of public (isprivate=false) sdkmessage rows for
+        /// low-code plug-in capability detection. Never executes or mutates.
+        /// </summary>
+        internal static HashSet<string> ProbePublicAuthoringMessages(IOrganizationService orgService)
+        {
+            var allNames = InstantCapabilityMessages.Concat(AutomatedCapabilityMessages).ToArray();
+            var valuesXml = string.Join("\n", allNames.Select(n => $"        <value>{EscapeXml(n)}</value>"));
+            var fetchXml = $@"<fetch>
+  <entity name='sdkmessage'>
+    <attribute name='name'/>
+    <attribute name='isprivate'/>
+    <filter type='and'>
+      <condition attribute='isprivate' operator='eq' value='0'/>
+      <condition attribute='name' operator='in'>
+{valuesXml}
+      </condition>
+    </filter>
+  </entity>
+</fetch>";
+
+            var rows = orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            return rows.Entities
+                .Select(e => e.GetAttributeValue<string>("name"))
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        internal static string MapStage(int stage) => stage switch
+        {
+            10 => "PreValidation",
+            20 => "PreOperation",
+            30 => "MainOperation",
+            40 => "PostOperation",
+            _ => stage.ToString()
+        };
+
+        internal static string MapMode(int mode) => mode switch
+        {
+            0 => "Synchronous",
+            1 => "Asynchronous",
+            _ => mode.ToString()
+        };
 
         internal static string MapBindingType(int value) => value switch
         {

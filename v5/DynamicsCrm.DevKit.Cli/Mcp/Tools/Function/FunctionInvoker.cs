@@ -75,7 +75,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
                     throw new ArgumentException(
                         $"Argument '{parameter.Name}' has type '{parameter.Type}', which manage_logic(resource='function') cannot convert. Invokable types: {string.Join(", ", FunctionMetadataReader.InvokableTypes.OrderBy(t => t, StringComparer.Ordinal))}.");
 
-                plan.ConvertedArguments[parameter.Name] = ConvertValue(parameter.Name, parameter.Type, args[parameter.Name]);
+                plan.ConvertedArguments[parameter.Name] = ConvertValue(
+                    parameter.Name, parameter.Type, args[parameter.Name], parameter.LogicalEntityName);
                 supplied.Remove(parameter.Name);
             }
 
@@ -139,6 +140,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
             public string Name { get; init; }
             public string Type { get; init; }
             public bool IsOptional { get; init; }
+            public string LogicalEntityName { get; init; }
         }
 
         internal static ParameterInfo ToParameter(Entity row) => new()
@@ -148,7 +150,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
                    ?? "",
             Type = FunctionMetadataReader.MapParameterType(
                 row.GetAttributeValue<OptionSetValue>("type")?.Value ?? -1),
-            IsOptional = row.GetAttributeValue<bool?>("isoptional") ?? false
+            IsOptional = row.GetAttributeValue<bool?>("isoptional") ?? false,
+            LogicalEntityName = string.IsNullOrWhiteSpace(row.GetAttributeValue<string>("logicalentityname"))
+                ? null
+                : row.GetAttributeValue<string>("logicalentityname").Trim()
         };
 
         private static Dictionary<string, JsonElement> ParseArguments(string argumentsJson)
@@ -183,7 +188,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
         /// declares. Conversions are strict — the doc forbids coercing arbitrary
         /// strings into primitives or losing decimal precision through double.
         /// </summary>
-        internal static object ConvertValue(string name, string type, JsonElement value)
+        internal static object ConvertValue(string name, string type, JsonElement value, string expectedLogicalEntity = null)
         {
             switch (type)
             {
@@ -216,10 +221,201 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Function
                         throw new ArgumentException(
                             $"Argument '{name}' expects an ISO 8601 date-time string with offset (e.g. 2026-01-31T12:00:00Z).");
                     return offset.UtcDateTime;
+                case "Money":
+                    return ConvertMoney(name, value);
+                case "Picklist":
+                    return ConvertPicklist(name, value);
+                case "EntityReference":
+                    return ConvertEntityReference(name, value, expectedLogicalEntity);
+                case "Entity":
+                    return ConvertEntity(name, value, expectedLogicalEntity);
                 default:
                     throw new ArgumentException(
                         $"Argument '{name}' has unsupported type '{type}'. Invokable types: {string.Join(", ", FunctionMetadataReader.InvokableTypes.OrderBy(t => t, StringComparer.Ordinal))}.");
             }
+        }
+
+        private static Money ConvertMoney(string name, JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Number)
+                return new Money(value.GetDecimal());
+
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                JsonElement? amount = null;
+                foreach (var prop in value.EnumerateObject())
+                {
+                    if (!string.Equals(prop.Name, "value", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Argument '{name}' (Money) contains unknown key '{prop.Name}'. Pass a JSON number or {{\"value\": <number>}}.");
+                    amount = prop.Value;
+                }
+                if (amount.HasValue && amount.Value.ValueKind == JsonValueKind.Number)
+                    return new Money(amount.Value.GetDecimal());
+            }
+
+            throw new ArgumentException($"Argument '{name}' (Money) expects a JSON number or {{\"value\": <number>}}.");
+        }
+
+        private static OptionSetValue ConvertPicklist(string name, JsonElement value)
+        {
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var rawInt))
+            {
+                if (rawInt < int.MinValue || rawInt > int.MaxValue)
+                    throw new ArgumentException($"Argument '{name}' (Picklist) is outside the Int32 range.");
+                return new OptionSetValue((int)rawInt);
+            }
+
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                JsonElement? val = null;
+                foreach (var prop in value.EnumerateObject())
+                {
+                    if (!string.Equals(prop.Name, "value", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Argument '{name}' (Picklist) contains unknown key '{prop.Name}'. Pass a whole integer or {{\"value\": <integer>}}.");
+                    val = prop.Value;
+                }
+                if (val.HasValue && val.Value.ValueKind == JsonValueKind.Number && val.Value.TryGetInt64(out var objInt))
+                {
+                    if (objInt < int.MinValue || objInt > int.MaxValue)
+                        throw new ArgumentException($"Argument '{name}' (Picklist) is outside the Int32 range.");
+                    return new OptionSetValue((int)objInt);
+                }
+            }
+
+            throw new ArgumentException($"Argument '{name}' (Picklist) expects a whole integer or {{\"value\": <integer>}}.");
+        }
+
+        private static EntityReference ConvertEntityReference(string name, JsonElement value, string expectedLogicalEntity)
+        {
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException($"Argument '{name}' (EntityReference) expects a JSON object with 'logicalName' and 'id'.");
+
+            string logicalName = null;
+            string idRaw = null;
+            string displayName = null;
+            foreach (var prop in value.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "logicalName", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(prop.Name, "logical_name", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                        throw new ArgumentException($"Argument '{name}' (EntityReference) 'logicalName' must be a string.");
+                    logicalName = prop.Value.GetString()?.Trim();
+                }
+                else if (string.Equals(prop.Name, "id", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                        throw new ArgumentException($"Argument '{name}' (EntityReference) 'id' must be a GUID string.");
+                    idRaw = prop.Value.GetString()?.Trim();
+                }
+                else if (string.Equals(prop.Name, "name", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String && prop.Value.ValueKind != JsonValueKind.Null)
+                        throw new ArgumentException($"Argument '{name}' (EntityReference) 'name' must be a string.");
+                    displayName = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : null;
+                }
+                else
+                {
+                    throw new ArgumentException($"Argument '{name}' (EntityReference) contains unknown key '{prop.Name}'. Allowed keys: logicalName, id, name.");
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(idRaw) || !Guid.TryParse(idRaw, out var id) || id == Guid.Empty)
+                throw new ArgumentException($"Argument '{name}' (EntityReference) requires a non-empty valid GUID 'id'.");
+
+            var resolvedLogical = string.IsNullOrWhiteSpace(logicalName) ? expectedLogicalEntity : logicalName;
+            if (string.IsNullOrWhiteSpace(resolvedLogical))
+                throw new ArgumentException($"Argument '{name}' (EntityReference) requires 'logicalName'.");
+
+            if (!string.IsNullOrWhiteSpace(expectedLogicalEntity) &&
+                !string.Equals(resolvedLogical, expectedLogicalEntity, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"Argument '{name}' expects EntityReference for logical entity '{expectedLogicalEntity}', but got '{resolvedLogical}'.");
+
+            var entityRef = new EntityReference(resolvedLogical.ToLowerInvariant(), id);
+            if (!string.IsNullOrWhiteSpace(displayName))
+                entityRef.Name = displayName;
+            return entityRef;
+        }
+
+        private static Entity ConvertEntity(string name, JsonElement value, string expectedLogicalEntity)
+        {
+            if (value.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException($"Argument '{name}' (Entity) expects a JSON object with 'logicalName', optional 'id', and optional 'attributes'.");
+
+            string logicalName = null;
+            string idRaw = null;
+            JsonElement? attributesEl = null;
+
+            foreach (var prop in value.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "logicalName", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(prop.Name, "logical_name", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                        throw new ArgumentException($"Argument '{name}' (Entity) 'logicalName' must be a string.");
+                    logicalName = prop.Value.GetString()?.Trim();
+                }
+                else if (string.Equals(prop.Name, "id", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String && prop.Value.ValueKind != JsonValueKind.Null)
+                        throw new ArgumentException($"Argument '{name}' (Entity) 'id' must be a GUID string.");
+                    idRaw = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString()?.Trim() : null;
+                }
+                else if (string.Equals(prop.Name, "attributes", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                        throw new ArgumentException($"Argument '{name}' (Entity) 'attributes' must be a JSON object.");
+                    attributesEl = prop.Value;
+                }
+                else
+                {
+                    throw new ArgumentException($"Argument '{name}' (Entity) contains unknown key '{prop.Name}'. Allowed keys: logicalName, id, attributes.");
+                }
+            }
+
+            var resolvedLogical = string.IsNullOrWhiteSpace(logicalName) ? expectedLogicalEntity : logicalName;
+            if (string.IsNullOrWhiteSpace(resolvedLogical))
+                throw new ArgumentException($"Argument '{name}' (Entity) requires 'logicalName'.");
+
+            if (!string.IsNullOrWhiteSpace(expectedLogicalEntity) &&
+                !string.Equals(resolvedLogical, expectedLogicalEntity, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"Argument '{name}' expects Entity for logical entity '{expectedLogicalEntity}', but got '{resolvedLogical}'.");
+
+            var entity = new Entity(resolvedLogical.ToLowerInvariant());
+            if (!string.IsNullOrWhiteSpace(idRaw))
+            {
+                if (!Guid.TryParse(idRaw, out var id) || id == Guid.Empty)
+                    throw new ArgumentException($"Argument '{name}' (Entity) 'id' '{idRaw}' is not a valid non-empty GUID.");
+                entity.Id = id;
+            }
+
+            if (attributesEl.HasValue)
+            {
+                foreach (var attr in attributesEl.Value.EnumerateObject())
+                    entity[attr.Name] = ConvertEntityAttributeValue($"{name}.attributes.{attr.Name}", attr.Value);
+            }
+
+            return entity;
+        }
+
+        private static object ConvertEntityAttributeValue(string path, JsonElement value) => value.ValueKind switch
+        {
+            JsonValueKind.Null => null,
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.TryGetInt32(out var i) ? (object)i : value.GetDecimal(),
+            JsonValueKind.Object => ConvertNestedEntityAttributeObject(path, value),
+            _ => throw new ArgumentException($"Attribute '{path}' has unsupported JSON value kind '{value.ValueKind}'.")
+        };
+
+        private static object ConvertNestedEntityAttributeObject(string path, JsonElement obj)
+        {
+            if (obj.TryGetProperty("logicalName", out _) || obj.TryGetProperty("logical_name", out _))
+                return ConvertEntityReference(path, obj, null);
+            throw new ArgumentException($"Attribute '{path}' object must be a valid EntityReference ({{\"logicalName\", \"id\"}}) or a scalar value.");
         }
     }
 }
