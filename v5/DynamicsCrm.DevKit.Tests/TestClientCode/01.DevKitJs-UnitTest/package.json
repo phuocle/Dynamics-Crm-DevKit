@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "jest": "^30.2.0",
-    "xrm-mock": "^3.6.2"
+    "xrm-mock": "3.6.2"
   },
   "jest": {
     "testEnvironment": "node",

@@ -720,6 +720,32 @@ describe('loadWebApi Tests', () => {
             const result = await form.WebApi.Execute({});
             expect(result.online).toBe(true);
         });
+
+        test('isClientOffline should return false when getGlobalContext or isOffline throws', async () => {
+            const mockWebApi = {
+                online: {
+                    execute: (request: any) => Promise.resolve({ online: true }),
+                    executeMultiple: (requests: any[]) => Promise.resolve([{ online: true }])
+                }
+            };
+            (global as any).Xrm = {
+                WebApi: mockWebApi,
+                Utility: {
+                    getGlobalContext: () => ({
+                        client: {
+                            isOffline: () => {
+                                throw new Error('isOffline unavailable');
+                            }
+                        }
+                    })
+                }
+            };
+            (global as any).window.Xrm = (global as any).Xrm;
+
+            const form = getForm();
+            const result = await form.WebApi.Execute({});
+            expect(result.online).toBe(true);
+        });
     });
 
     // ========================================================================
