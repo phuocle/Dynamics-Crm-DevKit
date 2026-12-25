@@ -67,6 +67,8 @@ internal static partial class DialogCompiler
                 var meta = definition.Properties.SingleOrDefault(p => string.Equals(p.Name, prop.Name, StringComparison.OrdinalIgnoreCase));
                 if (binding == null || binding.Static || meta == null || meta.Usage is not ("bound" or "input") || !ManifestAcceptsType(meta, prop.Type))
                     throw Fault("Manifest mismatch for " + prop.Name);
+                if (!string.IsNullOrWhiteSpace(binding.Type) && !string.Equals(binding.Type, prop.Type, StringComparison.OrdinalIgnoreCase))
+                    throw Fault("Incompatible property type for " + prop.Name);
                 var expected = prop.Type switch { "Whole.None" => "Integer", "Boolean" => "Boolean", _ => "SafeString" };
                 if (prop.Self ? binding.Target != control.Id : !(spec.Parameters ?? []).Any(p => p.Name == binding.Target && p.Type == expected))
                     throw Fault("Invalid parameter or control reference for " + prop.Name);
@@ -132,7 +134,7 @@ internal static partial class DialogCompiler
     {
         string[] allowed = control.Kind switch
         {
-            "text" => ["SingleLine.Text"],
+            "text" => ["SingleLine.Text", "SingleLine.Phone"],
             "textarea" => ["SingleLine.TextArea", "Multiple"],
             "email" => ["SingleLine.Email"],
             "url" => ["SingleLine.URL"],

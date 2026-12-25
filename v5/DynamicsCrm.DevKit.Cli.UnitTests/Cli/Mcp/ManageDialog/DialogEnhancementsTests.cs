@@ -543,4 +543,93 @@ public sealed class DialogEnhancementsTests
         var ex = Assert.ThrowsExactly<DialogException>(() => DialogCompiler.ResolveAndBuild(DialogCompiler.Parse(s), records));
         Assert.AreEqual("D8_PCF", ex.Issue.Code);
     }
+
+    [TestMethod]
+    public void BuiltInAdapter_ValidatesExplicitBindingType_AcceptsOmittedOrMatchingAndRejectsMismatch()
+    {
+        const string pcfName = "MscrmControls.FieldControls.PhoneNumberControl";
+        var manifest = """
+            <manifest>
+              <control namespace="MscrmControls.FieldControls" constructor="PhoneNumberControl" version="1.0.0">
+                <property name="value" usage="bound" required="true" of-type="SingleLine.Phone" />
+              </control>
+            </manifest>
+            """;
+        var records = MakeMetadataRecords(pcfName: pcfName, pcfManifest: manifest);
+
+        // Omitted binding.Type -> valid
+        var sOmitted = Spec;
+        var fOmitted = Field(sOmitted);
+        fOmitted["kind"] = "text";
+        fOmitted["pcf"] = JsonNode.Parse("""{"name":"MscrmControls.FieldControls.PhoneNumberControl","factors":[0],"bindings":[{"property":"value","target":"all_reason"}]}""");
+        var xmlOmitted = DialogCompiler.ResolveAndBuild(DialogCompiler.Parse(sOmitted), records);
+        Assert.IsEmpty(DialogSchema.Validate(xmlOmitted));
+
+        // Matching binding.Type -> valid
+        var sMatch = Spec;
+        var fMatch = Field(sMatch);
+        fMatch["kind"] = "text";
+        fMatch["pcf"] = JsonNode.Parse("""{"name":"MscrmControls.FieldControls.PhoneNumberControl","factors":[0],"bindings":[{"property":"value","target":"all_reason","type":"SingleLine.Phone"}]}""");
+        var xmlMatch = DialogCompiler.ResolveAndBuild(DialogCompiler.Parse(sMatch), records);
+        Assert.IsEmpty(DialogSchema.Validate(xmlMatch));
+
+        // Mismatched explicit binding.Type -> rejected with D8_PCF
+        var sMismatch = Spec;
+        var fMismatch = Field(sMismatch);
+        fMismatch["kind"] = "text";
+        fMismatch["pcf"] = JsonNode.Parse("""{"name":"MscrmControls.FieldControls.PhoneNumberControl","factors":[0],"bindings":[{"property":"value","target":"all_reason","type":"Whole.None"}]}""");
+        var ex = Assert.ThrowsExactly<DialogException>(() => DialogCompiler.ResolveAndBuild(DialogCompiler.Parse(sMismatch), records));
+        Assert.AreEqual("D8_PCF", ex.Issue.Code);
+        StringAssert.Contains(ex.Message, "Incompatible property type");
+    }
+
+    [TestMethod]
+    public void CustomPcf_SingleLinePhoneOnTextControl_RoundTripsLosslessly()
+    {
+        const string pcfName = "Contoso.Controls.InternationalPhoneInput";
+        var manifest = """
+            <manifest>
+              <control namespace="Contoso.Controls" constructor="InternationalPhoneInput" version="1.0.0">
+                <property name="phoneNumber" usage="bound" required="true" of-type="SingleLine.Phone" />
+                <property name="defaultCountry" usage="input" required="false" of-type="SingleLine.Text" />
+              </control>
+            </manifest>
+            """;
+        var records = MakeMetadataRecords(pcfName: pcfName, pcfManifest: manifest);
+
+        var s = Spec;
+        var f = Field(s);
+        f["kind"] = "text";
+        f["pcf"] = JsonNode.Parse("""
+            {
+              "name": "Contoso.Controls.InternationalPhoneInput",
+              "factors": [0, 1],
+              "bindings": [
+                { "property": "phoneNumber", "target": "all_reason" },
+                { "property": "defaultCountry", "target": "VN", "static": true }
+              ]
+            }
+            """);
+
+        var model = DialogCompiler.Parse(s);
+        var xml = DialogCompiler.ResolveAndBuild(model, records);
+        Assert.IsEmpty(DialogSchema.Validate(xml));
+        Assert.IsEmpty(DialogSchema.Semantics(xml));
+
+        var ccParams = xml.Descendants("customControl").First().Element("parameters")!;
+        Assert.AreEqual("all_reason", ccParams.Element("phoneNumber")!.Value);
+        Assert.AreEqual("SingleLine.Phone", (string?)ccParams.Element("phoneNumber")!.Attribute("type"));
+        Assert.AreEqual("VN", ccParams.Element("defaultCountry")!.Value);
+        Assert.AreEqual("true", (string?)ccParams.Element("defaultCountry")!.Attribute("static"));
+
+        var row = Probe.Row(model.UniqueName);
+        row["formxml"] = xml.ToString(SaveOptions.DisableFormatting);
+        var projected = DialogXmlReader.Project(row, xml, records);
+        var rebuilt = DialogCompiler.ResolveAndBuild(projected, records);
+        Assert.IsTrue(DialogCompiler.Equivalent(xml, rebuilt), DialogCompiler.FindFirstDiff(xml, rebuilt)?.Message);
+
+        var describeOut = new JsonObject();
+        DialogXmlReader.Describe(row, describeOut, includeXml: false, includeSpec: true, records);
+        Assert.IsTrue(describeOut["roundTripSafe"]!.GetValue<bool>(), describeOut.ToJsonString());
+    }
 }

@@ -82,7 +82,11 @@ public class DialogPcfTests
     [DataRow("unknown")]
     public void InvalidBindings(string fault)
     {
-        var e = Assert.ThrowsExactly<DialogException>(() => Adapter(fault == "unknown" ? "Arbitrary.Code" : "FieldControls.PhoneNumberControl", "text", "value:SingleLine.Phone", fault));
+        var e = Assert.ThrowsExactly<DialogException>(() => Adapter(
+            fault == "unknown" ? "Arbitrary.Code" : "FieldControls.PhoneNumberControl",
+            "text",
+            fault == "unknown" ? "value:Whole.None" : "value:SingleLine.Phone",
+            fault));
         Assert.AreEqual("D8_PCF", e.Issue.Code);
     }
 
