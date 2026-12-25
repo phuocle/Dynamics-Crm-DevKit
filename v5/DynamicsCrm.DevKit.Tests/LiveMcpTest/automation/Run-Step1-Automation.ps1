@@ -98,9 +98,10 @@ if (Test-Path $measureScript) {
     & $measureScript -RunId $RunId
 }
 
-# Update LiveTestReport.md & compute final CatalogChecklist.checked.md counts
+# Update LiveTestReport.md, bugs-to-fix.txt & compute final CatalogChecklist.checked.md counts
 . (Join-Path $PSScriptRoot "TestHarness.ps1")
 Update-LiveTestReport -RunId $RunId -ResultsDirPath $resultsDir
+$bugInfo = Write-BugsPromptFile -RunId $RunId -ResultsDirPath $resultsDir
 $ck = Get-CatalogChecklistStats -ResultsDirPath $resultsDir
 
 # Build consolidated Step 1 summary Markdown
@@ -127,6 +128,7 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("- **Duration:** $([Math]::Round($overallSw.Elapsed.TotalSeconds, 1))s")
 [void]$sb.AppendLine("- **Totals:** **$sumPass PASS / $sumFail FAIL / $sumExp EXPECTED_LIMIT** (Total $sumTotal cases, $sumCalls MCP calls, $sumElicits Elicitations)")
 [void]$sb.AppendLine("- **CatalogChecklist:** ``[x]=$($ck.Checked)`` · ``[~]=$($ck.ExpectedLimit)`` · ``[ ]=$($ck.Unchecked)`` / $($ck.Total) (**$($ck.Percent)%**)")
+if ($bugInfo.Count -gt 0) { [void]$sb.AppendLine("- **Bugs Prompt File:** [bugs-to-fix.txt](./bugs-to-fix.txt) (**$($bugInfo.Count) bug(s) ready to copy-paste**)") }
 if ($appUrl) { [void]$sb.AppendLine("- **Live Model-Driven App:** $appUrl") }
 [void]$sb.AppendLine("- **LiveTestReport:** [LiveTestReport.md](./LiveTestReport.md)")
 [void]$sb.AppendLine("- **Token Audit:** [token-summary.txt](./token-summary.txt)")
@@ -145,6 +147,9 @@ Write-Host ("STEP 1 COMPLETE: {0} PASS / {1} FAIL / {2} EXPECTED_LIMIT ({3} call
 Write-Host ("Checklist      : [x]={0} | [~]={1} | [ ]={2} / {3} ({4}%)" -f $ck.Checked, $ck.ExpectedLimit, $ck.Unchecked, $ck.Total, $ck.Percent) -ForegroundColor Cyan
 Write-Host "Report         : $(Join-Path $resultsDir 'LiveTestReport.md')" -ForegroundColor Cyan
 Write-Host "Checklist File : $(Join-Path $resultsDir 'CatalogChecklist.checked.md')" -ForegroundColor Cyan
+if ($bugInfo.Count -gt 0) {
+    Write-Host ("Bugs Prompt    : {0} ({1} bug(s) ready to review & copy-paste)" -f $bugInfo.Path, $bugInfo.Count) -ForegroundColor Red
+}
 if ($appUrl) { Write-Host "Mini App       : $appUrl" -ForegroundColor Green }
 Write-Host "Next           : Open Antigravity on LiveMcpTest and run Step 2 (~10% real MCP checklist in Step2-RealMcp-Checklist.md)" -ForegroundColor Yellow
 if (-not $IncludeTeardown) {

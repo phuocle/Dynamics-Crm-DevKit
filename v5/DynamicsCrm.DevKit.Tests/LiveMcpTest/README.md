@@ -68,10 +68,11 @@ LiveMcpTest/
 ```
 
 Kết quả tự động lưu tại `results/<RUN_ID>/`:
-- `step1-summary.md` — bảng tổng hợp PASS / FAIL / EXPECTED_LIMIT + link mở Model-Driven App
+- `LiveTestReport.md` & `step1-summary.md` — bảng tổng hợp PASS / FAIL / EXPECTED_LIMIT, Checkpoints + link mở Model-Driven App
+- `bugs-to-fix.txt` — tự động sinh khi có `FAIL`, chứa sẵn từng block `[MCP BUG / MISSING FEATURE — PROMPT TO FIX]` để copy-paste sang cửa sổ `v5`
 - `00.preflight.md` … `06.assets-cleanup.md` — log verbatim tương thích `Measure-LiveTestTokens.ps1`
 - `token-summary.txt` — thống kê token ước lượng & cảnh báo `BLOAT`
-- `CatalogChecklist.checked.md` — tự động đánh dấu `[x]` các keys đã chạy qua
+- `CatalogChecklist.checked.md` — tự động đánh dấu `[x]` / `[~]` đúng theo từng tool đã chạy
 - `run-state.json` — toàn bộ ID/tên của Mini App để chạy tiếp hoặc dọn dẹp
 
 ### Bước 2 — Kết nối Real MCP trên Antigravity (~10% còn lại)

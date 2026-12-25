@@ -525,6 +525,102 @@ function Update-LiveTestReport {
     [System.IO.File]::WriteAllText($reportPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 }
 
+function Write-BugsPromptFile {
+    param(
+        [string]$RunId = $script:RunId,
+        [string]$ResultsDirPath = $script:ResultsDir
+    )
+    if ([string]::IsNullOrWhiteSpace($ResultsDirPath) -or -not (Test-Path $ResultsDirPath)) {
+        return [pscustomobject]@{ Count = 0; Path = $null }
+    }
+
+    $bugsPath = Join-Path $ResultsDirPath "bugs-to-fix.txt"
+    $stateFile = Join-Path $ResultsDirPath "run-state.json"
+    $st = if (Test-Path $stateFile) { Get-Content -Path $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+
+    $cliVer = "(unknown)"
+    try {
+        $vOut = (& devkit --version 2>$null) -join " "
+        if (-not [string]::IsNullOrWhiteSpace($vOut)) { $cliVer = $vOut.Trim() }
+    } catch { }
+    $dvVer = if ($st -and $st.orgVersion) { [string]$st.orgVersion } else { "unknown" }
+    $orgUrl = if ($st -and $st.environmentUrl) { [string]$st.environmentUrl } else { "(unknown)" }
+
+    $bugs = [System.Collections.Generic.List[object]]::new()
+    foreach ($jf in (Get-ChildItem -Path $ResultsDirPath -Filter "suite-*.summary.json" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $s = Get-Content -Path $jf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($c in @($s.cases)) {
+            if ($c.Status -eq "FAIL") {
+                $bugs.Add([pscustomobject]@{
+                    SuiteCode   = [string]$s.code
+                    CaptureFile = [string]$s.captureFile
+                    CaseId      = [string]$c.Id
+                    CaseName    = [string]$c.Name
+                    Detail      = [string]$c.Detail
+                    Tool        = [string]$c.LastCallTool
+                    Arguments   = [string]$c.LastCallArgs
+                    Response    = [string]$c.LastCallResponse
+                })
+            }
+        }
+    }
+
+    if ($bugs.Count -eq 0) {
+        if (Test-Path $bugsPath) { Remove-Item $bugsPath -Force -ErrorAction SilentlyContinue }
+        return [pscustomobject]@{ Count = 0; Path = $null }
+    }
+
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine("# DevKit MCP Live Test — Ready-to-Paste Bug Prompts (Step 1 Automation)")
+    [void]$sb.AppendLine("# Run ID     : $RunId")
+    [void]$sb.AppendLine("# Generated  : $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))")
+    [void]$sb.AppendLine("# Org URL    : $orgUrl")
+    [void]$sb.AppendLine("# Total Bugs : $($bugs.Count)")
+    [void]$sb.AppendLine("")
+
+    $idx = 1
+    foreach ($b in $bugs) {
+        $toolLabel = if (-not [string]::IsNullOrWhiteSpace($b.Tool)) { $b.Tool } else { "(no tool call captured — script/setup error)" }
+        $argsText = if (-not [string]::IsNullOrWhiteSpace($b.Arguments)) { $b.Arguments } else { "{}" }
+        $respText = if (-not [string]::IsNullOrWhiteSpace($b.Response)) { $b.Response } else { $b.Detail }
+        if ($respText.Length -gt 4000) {
+            $respText = $respText.Substring(0, 4000) + "`n... [truncated; see full output in results/$RunId/$($b.CaptureFile)]"
+        }
+
+        [void]$sb.AppendLine("======================================================================")
+        [void]$sb.AppendLine("BUG #$idx — Suite $($b.SuiteCode) / $($b.CaseId)")
+        [void]$sb.AppendLine("======================================================================")
+        [void]$sb.AppendLine("[MCP BUG / MISSING FEATURE — PROMPT TO FIX]")
+        [void]$sb.AppendLine("- Suite / Case ID: Suite $($b.SuiteCode) / $($b.CaseId) — $($b.CaseName)")
+        [void]$sb.AppendLine("- Run ID / Env: $RunId / live-test (Dataverse $dvVer, DevKit CLI $cliVer)")
+        [void]$sb.AppendLine("- Tool & Exact Arguments:")
+        [void]$sb.AppendLine("  $toolLabel")
+        [void]$sb.AppendLine('  ```json')
+        foreach ($line in ($argsText -split "`r?`n")) {
+            [void]$sb.AppendLine("  $line")
+        }
+        [void]$sb.AppendLine('  ```')
+        [void]$sb.AppendLine("- Exact Response / Error:")
+        [void]$sb.AppendLine('  ```text')
+        foreach ($line in ($respText -split "`r?`n")) {
+            [void]$sb.AppendLine("  $line")
+        }
+        [void]$sb.AppendLine('  ```')
+        [void]$sb.AppendLine("- Expected Behavior (Spec / Readback):")
+        [void]$sb.AppendLine("  Case $($b.CaseId) ($($b.CaseName)) should pass. Assertion/error: $($b.Detail)")
+        [void]$sb.AppendLine("  Full capture: results/$RunId/$($b.CaptureFile)")
+        [void]$sb.AppendLine("- Action for AI Fixer (in v5):")
+        [void]$sb.AppendLine("  1. Reproduce with an offline MSTest unit test.")
+        [void]$sb.AppendLine("  2. Fix the bug, run focused tests (+ McpInputSchemaEnricherTests if schema changed).")
+        [void]$sb.AppendLine("  3. Run devkit-skill-build-release-cli (Release) and verify SHA-256 + Const.cs placeholder.")
+        [void]$sb.AppendLine("")
+        $idx++
+    }
+
+    [System.IO.File]::WriteAllText($bugsPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
+    return [pscustomobject]@{ Count = $bugs.Count; Path = $bugsPath }
+}
+
 function Complete-LiveSuite {
     if ($null -ne $script:SuiteSw) { $script:SuiteSw.Stop() }
     $pass = @($script:LiveResults | Where-Object Status -eq "PASS").Count
@@ -567,18 +663,39 @@ function Complete-LiveSuite {
         captureFile    = $script:SuiteFileName
         timestamp      = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
         cases          = @($script:LiveResults | ForEach-Object {
-            [ordered]@{ Id = $_.Id; Name = $_.Name; Status = $_.Status; Ms = $_.Ms; Detail = $_.Detail }
+            $lastTool = ""; $lastArgs = ""; $lastResp = ""
+            if ($_.Status -eq "FAIL" -and $_.Calls -and $_.Calls.Count -gt 0) {
+                $errCall = @($_.Calls | Where-Object { $_.IsError -eq $true }) | Select-Object -Last 1
+                $pick = if ($null -ne $errCall) { $errCall } else { $_.Calls[$_.Calls.Count - 1] }
+                $lastTool = [string]$pick.Tool
+                $lastArgs = [string]$pick.Arguments
+                $lastResp = [string]$pick.Response
+            }
+            [ordered]@{
+                Id               = $_.Id
+                Name             = $_.Name
+                Status           = $_.Status
+                Ms               = $_.Ms
+                Detail           = $_.Detail
+                LastCallTool     = $lastTool
+                LastCallArgs     = $lastArgs
+                LastCallResponse = $lastResp
+            }
         })
     }
     $jsonPath = Join-Path $script:ResultsDir "suite-$($script:SuiteCode).summary.json"
     $summaryObj | ConvertTo-Json -Depth 6 | Set-Content -Path $jsonPath -Encoding UTF8
 
     Update-LiveTestReport -RunId $script:RunId -ResultsDirPath $script:ResultsDir
+    $bugInfo = Write-BugsPromptFile -RunId $script:RunId -ResultsDirPath $script:ResultsDir
     $ck = Get-CatalogChecklistStats -ResultsDirPath $script:ResultsDir
 
     $color = if ($fail -eq 0) { "Green" } else { "Red" }
     Write-Host ("=== [Suite {0}] RESULT: {1} PASS / {2} FAIL / {3} EXPECTED_LIMIT (Total {4}, {5}s) ===" -f $script:SuiteCode, $pass, $fail, $expLim, $total, $elapsed) -ForegroundColor $color
     Write-Host ("    Checklist: [x]={0} | [~]={1} | [ ]={2} ({3}%)" -f $ck.Checked, $ck.ExpectedLimit, $ck.Unchecked, $ck.Percent) -ForegroundColor Cyan
+    if ($bugInfo.Count -gt 0) {
+        Write-Host ("    Bugs Txt : {0} ({1} bug prompt(s) ready to copy-paste)" -f $bugInfo.Path, $bugInfo.Count) -ForegroundColor Red
+    }
     Write-Host ("    Capture  : {0}" -f $capturePath) -ForegroundColor DarkGray
     if ($fail -gt 0) { exit 1 } else { exit 0 }
 }
