@@ -17,8 +17,8 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 
 - One command-line surface for project and item scaffolding, server deployments, web resources, reports, generated code, modelbuilder output, and solution packaging.
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
-- Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
-- MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, and 6 built-in prompt playbooks for Dataverse data, metadata, customization, and administration.
+- Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
+- MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, 14 embedded `docs://` instruction guides, and 8 built-in prompt playbooks for Dataverse data, metadata, customization, and administration.
 - Single-file web resource deployment using `--file` and `--webresource`, including TypeScript release output deployment when project build scripts are present.
 
 ## 📦 Install
@@ -38,10 +38,11 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | Command | Status | Purpose |
 |---|---|---|
 | `generator` | Active | Generate JavaScript, TypeScript, and C# code from Dataverse metadata. |
-| `server` | Active | Deploy server assemblies, plugin packages, workflows, custom APIs, custom actions, and data providers; create data source entities (`--type datasources`). |
+| `server` | Active | Deploy server assemblies, plugin packages, workflows, custom APIs, custom actions, and data providers; create data source entities (`--type datasources`); unregister components (`--type unregister`); manage plugin managed identities (`--type managedidentity`). |
 | `webresource` | Active | Deploy web resources (default `--type upload`) or download them from a solution (`--type download`). |
 | `modelbuilder` | Active | Generate early-bound classes using PAC ModelBuilder. |
 | `solution` | Active | Extract and pack Dataverse solutions using Power Platform CLI. |
+| `pcf` | Active | Build, package, deploy, or safely remove PCF custom controls (`build` \| `package` \| `deploy` \| `remove`; supports `--dry-run`). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-pcf) |
 | `report` | Active | Report operations selected by `--type`: `dataset` (manage FetchXML datasets in a .rdl), `upload`, `download`. |
 | `new-project` | Active | Create a DevKit project in an existing solution. [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-new-project) |
 | `new-item` | Active | Create a DevKit item in an existing project. [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-new-item) |
@@ -65,10 +66,11 @@ Normal commands use explicit CLI connection options and fill missing values from
 | Option | Project `.env` key | Purpose |
 |---|---|---|
 | `--conn` | `DEVKIT_CONNECTION` | Raw Dataverse SDK connection string (passed through to `ServiceClient`, with DevKit secret decryption and log masking). |
-| `--auth` | `DEVKIT_AUTH_TYPE` | `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate` (alias `ClientCertificate`), `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `OAuth`, or `AD`. |
+| `--auth` | `DEVKIT_AUTH_TYPE` | `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate` (alias `ClientCertificate`), `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `OAuth`, or `AD`. |
 | `--url` | `DEVKIT_URL` | Dataverse environment URL (Sovereign Clouds `.crm.microsoftdynamics.us`, `.crm.appsplatform.us`, `.crm.dynamics.cn` are auto-detected). |
 | `--clientid` | `DEVKIT_CLIENT_ID` | Microsoft Entra ID application (client) ID (or User-Assigned Managed Identity client ID). |
 | `--clientsecret` | `DEVKIT_CLIENT_SECRET` | Microsoft Entra ID client secret. |
+| `--accesstoken` | `DEVKIT_ACCESS_TOKEN` | Pre-acquired Dataverse OAuth2 bearer access token (for `--auth AccessToken`). |
 | `--tenantid` | `DEVKIT_TENANT_ID` | Optional Microsoft Entra ID tenant ID (useful for single-tenant apps, B2B guests, and `DefaultAzure`/`WorkloadIdentity`). |
 | `--certthumbprint` | `DEVKIT_CERT_THUMBPRINT` | X.509 certificate thumbprint in the OS certificate store (for `--auth Certificate`). |
 | `--certpath` | `DEVKIT_CERT_PATH` | Path to a `.pfx`/`.p12` or `.pem` certificate file (cross-platform, for `--auth Certificate`). |
@@ -207,6 +209,7 @@ An instance name with optional `--env <id|alias|default>` selects the startup gr
 | `DefaultAzure` | `DEVKIT_AUTH_TYPE=DefaultAzure`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID` | Seamless credential discovery across local `az login` / Visual Studio and Azure-hosted environments. |
 | `ManagedIdentity` | `DEVKIT_AUTH_TYPE=ManagedIdentity`, `DEVKIT_URL`, optional `DEVKIT_CLIENT_ID` | Azure VM, Dev Box, container, and self-hosted build agents with System- or User-Assigned Managed Identity (CLI/MCP only). |
 | `WorkloadIdentity` | `DEVKIT_AUTH_TYPE=WorkloadIdentity`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID`, `DEVKIT_CLIENT_ID` | Secretless CI/CD via GitHub Actions or Azure DevOps OIDC federated credentials (CLI/MCP only). |
+| `AccessToken` | `DEVKIT_AUTH_TYPE=AccessToken`, `DEVKIT_URL`, `DEVKIT_ACCESS_TOKEN` | External or custom OAuth2 token acquisition pipelines where a bearer token is already obtained. |
 | `Interactive` | `DEVKIT_AUTH_TYPE=Interactive`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | One-off local sessions where a browser login is acceptable. |
 | `DeviceCode` | `DEVKIT_AUTH_TYPE=DeviceCode`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | Headless local sessions (SSH, WSL, Docker) where the user can complete device-code login. |
 | `ClientSecret` | `DEVKIT_AUTH_TYPE=ClientSecret`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, `DEVKIT_CLIENT_SECRET`, optional `DEVKIT_TENANT_ID` | CI, shared AI agents, service accounts, and unattended hosts. |
@@ -239,9 +242,9 @@ XML schemas are MCP resources. Read them with `resources/read`:
 | `schema://fetchxml` | FetchXML schema reference for `query_data(mode='fetchxml')` and view FetchXML. |
 | `schema://formxml` | FormXML schema reference for `manage_ui(resource='form')`. |
 | `schema://layoutxml` | LayoutXML schema reference for `manage_ui(resource='view')`. |
-| `schema://sitemapxml` | Sitemap XML reference for model-driven app navigation work. |
+| `schema://dialogxml` | Native dialog structural schema reference for `manage_ui(resource='dialog')`. |
 
-The 12 `docs://` instruction guides are not resources. Each tool's description ends with an index of the guide sections relevant to that tool. Read those sections with `read_instruction`, which requires both arguments:
+The 14 `docs://` instruction guides are not resources. Each tool's description ends with an index of the guide sections relevant to that tool. Read those sections with `read_instruction`, which requires both arguments:
 
 - `name`: the guide from the tool's description, for example `docs://schema_tools_guide` or `schema_tools_guide`.
 - `section`: one or more exact section keys from the same index, separated by space, comma, or semicolon, for example `column` or `table, column`.

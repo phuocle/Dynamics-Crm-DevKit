@@ -7,7 +7,6 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 [![Visual Studio Marketplace Rating](https://img.shields.io/visual-studio-marketplace/r/PhuocLe.DynamicsCrmDevKit)](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
 [![NuGet CLI](https://img.shields.io/nuget/v/DynamicsCrm.DevKit.Cli?label=CLI)](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 [![NuGet Analyzers](https://img.shields.io/nuget/v/DynamicsCrm.DevKit.Analyzers?label=Analyzers)](https://www.nuget.org/packages/DynamicsCrm.DevKit.Analyzers)
-[![NuGet Tool](https://img.shields.io/nuget/v/DynamicsCrm.DevKit.Tool?label=Tool)](https://www.nuget.org/packages/DynamicsCrm.DevKit.Tool)
 
 ## 📌 Current Release
 
@@ -31,18 +30,16 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 | Visual Studio extension               | [Download from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit) |
 | Visual Studio 2019 report upload VSIX | [Download from GitHub Releases](https://github.com/phuocle/Dynamics-Crm-DevKit/releases) and install manually            |
 | CLI global tool                       | `dotnet tool install -g DynamicsCrm.DevKit.Cli`                                                                     |
-| Companion global tool                 | `dotnet tool install -g DynamicsCrm.DevKit.Tool`                                                                    |
 | Roslyn analyzers                      | `<PackageReference Include="DynamicsCrm.DevKit.Analyzers" Version="*" PrivateAssets="all" />`                       |
 
 ## 📚 Component README
 
 | Component                             | README                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
-| Visual Studio extension               | [Visual Studio extension README](v5/DynamicsCrm.DevKit/README.md)      |
-| Visual Studio 2019 report upload VSIX | [DynamicsCrm.DevKit.2019 README](v5/DynamicsCrm.DevKit.2019/README.md) |
+| Visual Studio extension               | [Visual Studio extension README](v5/DynamicsCrm.DevKit.Vsix/README.md) |
+| Visual Studio 2019 report upload VSIX | [DynamicsCrm.DevKit.2019 README](v5/DynamicsCrm.DevKit.Vsix.2019/README.md) |
 | CLI and MCP server                    | [CLI README](v5/DynamicsCrm.DevKit.Cli/README.md)                      |
 | Roslyn analyzers                      | [Analyzers README](v5/DynamicsCrm.DevKit.Analyzers/README.md)          |
-| Companion tool                        | [Tool README](v5/DynamicsCrm.DevKit.Tool/README.md)                    |
 
 ## 🧩 What Is Included
 
@@ -50,8 +47,8 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Visual Studio extension        | Project templates, item templates, wizards, context-menu commands, and editor commands for Dataverse development.                                                                                                    |
 | Visual Studio 2019 report VSIX | Lightweight`DynamicsCrm.DevKit.2019` extension for uploading SSRS reports from Visual Studio 2019.                                                                                                                 |
-| CLI                            | `generator`, `server`, `webresource`, `modelbuilder`, `solution`, `downloadreport`, `uploadreport`, `downloadwebresource`, `datasource`, `mcp`, and compatibility commands for older task names. |
-| MCP server                     | Stdio MCP host with 14 tools, multi-environment routing, built-in prompts, and startup dry-run policies.                                                                                              |
+| CLI                            | `generator`, `server`, `webresource`, `modelbuilder`, `solution`, `pcf`, `report`, `new-project`, `new-item`, `auth`, `tool`, `mcp`, and compatibility commands for older task names. |
+| MCP server                     | Stdio MCP host with 14 consolidated tools, 4 XML schema resources, 14 embedded instruction guides, 8 built-in prompt playbooks, multi-environment routing, and startup dry-run/elicitation policies. |
 | Code generation                | JavaScript form, TypeScript form, JavaScript Web API, TypeScript Web API, C# late-bound classes, and PAC modelbuilder-backed early-bound classes.                                                                    |
 | Deployment                     | Server assemblies, plugin packages, managed identity metadata, web resources, compiled TypeScript web resources, reports, and solution pack/unpack automation.                                                       |
 | Analyzers                      | Compile-time diagnostics for filtering attributes, plugin images, stateless plugins, parallel execution, HTTP calls, tracing, file IO, data providers, and common Dataverse runtime risks.                           |
@@ -132,7 +129,7 @@ The item template names below match the display names shown by Visual Studio.
 | 05. C# Custom Action Class | Custom action handler scaffold.                                                              | [CSharp Custom Action Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Custom-Action-Item-Template)       |
 | 06. C# Custom Api Class    | Custom API handler scaffold.                                                                 | [CSharp Custom Api Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Custom-Api-Item-Template)             |
 | 07. C# Workflow Class      | Custom workflow activity scaffold.                                                           | [CSharp Workflow Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Workflow-Item-Template)                 |
-| 08. C# Data Provider Class | Virtual table data provider operations: retrieve, retrieve multiple, create, update, delete. | [CSharp Data Provider Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Data-Provider-Item-Template)       |
+| 08. C# Data Provider Class | Virtual table data provider operations: Retrieve, RetrieveMultiple, Create, Update, Delete, CreateMultiple, UpdateMultiple, DeleteMultiple, Upsert, and UpsertMultiple. | [CSharp Data Provider Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Data-Provider-Item-Template)       |
 | 09. C# Test Class          | Server-side unit test scaffold.                                                              | [CSharp Test Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Test-Item-Template)                         |
 | 10. C# Ui Test Class       | UI automation test scaffold.                                                                 | [CSharp Ui Test Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Ui-Test-Item-Template)                   |
 | 11. Resource String        | Dataverse localization resource file.                                                        | [Resource String Item Template](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Resource-String-Item-Template)                 |
@@ -200,7 +197,6 @@ Copy/paste prompts to try with the MCP server:
 - [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
 - [NuGet: DynamicsCrm.DevKit.Cli](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 - [NuGet: DynamicsCrm.DevKit.Analyzers](https://www.nuget.org/packages/DynamicsCrm.DevKit.Analyzers)
-- [NuGet: DynamicsCrm.DevKit.Tool](https://www.nuget.org/packages/DynamicsCrm.DevKit.Tool)
 
 ## 📄 License
 

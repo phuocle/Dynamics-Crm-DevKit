@@ -59,6 +59,11 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 | `webresource` | `TaskWebResource` |
 | `modelbuilder` | `TaskModelBuilder` |
 | `solution` | `TaskPacSolutionPackager` |
+| `pcf` | `PcfCommand` / `TaskPcf` |
+| `report` | `ReportCommand` |
+| `new-project` | `NewProjectCommand` |
+| `new-item` | `NewItemCommand` |
+| `auth` | `AuthCertCommand` |
 | `tool` | `ToolDocCommand`, `ToolDocCodeCommand`, `ToolNUglifyCommand`, `ToolCoverageToXmlCommand`, `ToolSolutionLayerCommand` |
 | `mcp` | `McpServerHost` |
 
