@@ -69,6 +69,29 @@ internal sealed class DialogRecords(ConnectionBundle connection, CancellationTok
             (!solution.HasValue || SolutionId(e) == solution.Value));
     }
 
+    internal string[] UnmanagedSolutionUniqueNames(Guid id)
+    {
+        var q = new QueryExpression("solutioncomponent") { ColumnSet = new("objectid", "solutionid") };
+        q.Criteria.AddCondition("componenttype", ConditionOperator.Equal, Component);
+        q.Criteria.AddCondition("objectid", ConditionOperator.Equal, id);
+        var link = q.AddLink("solution", "solutionid", "solutionid");
+        link.EntityAlias = "sol";
+        link.Columns = new ColumnSet("uniquename");
+        link.LinkCriteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+        link.LinkCriteria.AddCondition("uniquename", ConditionOperator.NotIn, "Default", "Active");
+        return Read(q).Entities
+            .Where(e => e.GetAttributeValue<Guid>("objectid") == id)
+            .Select(e => e.GetAttributeValue<AliasedValue>("sol.uniquename")?.Value as string
+                ?? e.GetAttributeValue<string>("uniquename"))
+            .Where(n => !string.IsNullOrWhiteSpace(n)
+                && !string.Equals(n, "Default", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(n, "Active", StringComparison.OrdinalIgnoreCase))
+            .Select(n => n!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
     private static Guid SolutionId(Entity e) =>
         e.Contains("solutionid") ? e["solutionid"] switch
         {

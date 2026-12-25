@@ -27,20 +27,31 @@ internal sealed record DialogSpec(int Version, string UniqueName, int Lcid, Dial
     DialogEvent[]? Events = null, string[]? Includes = null);
 
 internal sealed record DialogParameter(string Name, string Type, string? Direction = null);
-internal sealed record DialogTab(string Name, DialogSection[] Sections, string? Label = null, DialogControl[]? Header = null, DialogControl[]? Footer = null);
-internal sealed record DialogSection(string Name, DialogControl[] Controls, string? Label = null, bool? ShowLabel = null);
+internal sealed record DialogTab(string Name, DialogSection[] Sections, string? Label = null, DialogControl[]? Header = null, DialogControl[]? Footer = null,
+    bool? Visible = null);
+internal sealed record DialogSection(string Name, DialogControl[] Controls, string? Label = null, bool? ShowLabel = null,
+    string? Width = null, int? Column = null, string? CellLabelPosition = null, string? CellLabelAlignment = null,
+    int? LabelWidth = null, bool? Visible = null);
 internal sealed record DialogControl(string Kind, string Id, string Label, bool? Visible = null, bool? Disabled = null, bool? Required = null,
     bool? Title = null, int? MaxLength = null, decimal? Min = null, decimal? Max = null, int? Rows = null,
     int? Precision = null, string? Format = null, DialogSource? Source = null, JsonElement? DefaultValue = null,
     DialogTarget[]? Targets = null, bool? DisableViewPicker = null, bool? DisableQuickFind = null, bool? DisableMru = null,
     bool? AutoResolve = null, bool? UseMainFormDialogForCreate = null, bool? UseMainFormDialogForEdit = null,
-    DialogPcf? Pcf = null, DialogTarget? View = null, string? Visualization = null, string? Resource = null);
+    DialogPcf? Pcf = null, DialogTarget? View = null, string? Visualization = null, string? Resource = null,
+    int? RecordsPerPage = null, bool? EnableQuickFind = null, bool? EnableViewPicker = null, bool? EnableJumpBar = null,
+    bool? EnableChartPicker = null, string? RelationshipName = null, string? AutoExpand = null,
+    bool? PassParameters = null, bool? Security = null, bool? Border = null, string? Scrolling = null);
 internal sealed record DialogPcf(string Name, int[] Factors, DialogBinding[] Bindings, string? ConfigResource = null);
-internal sealed record DialogBinding(string Property, string Target);
+internal sealed record DialogBinding(
+    string Property,
+    string Target,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Static = false,
+    string? Type = null);
 internal sealed record DialogTarget(string Entity, string DefaultView, string[]? AvailableViews = null);
 internal sealed record DialogSource(string Mode, string? Entity = null, string? Column = null, string? Name = null, DialogOption[]? Options = null, string? Initializer = null);
 internal sealed record DialogOption(int Value, string Label);
-internal sealed record DialogEvent(string Name, string Library, string Function, string? Target = null, string[]? Args = null);
+internal sealed record DialogEvent(string Name, string Library, string Function, string? Target = null, string[]? Args = null,
+    bool? PassExecutionContext = null, string? Parameters = null, bool? Internal = null);
 
 internal static partial class DialogCompiler
 {
@@ -141,32 +152,80 @@ internal static partial class DialogCompiler
                     "placeholder" => c.MaxLength == null || c.MaxLength is > 0 and <= 10485760,
                     _ => c.MaxLength == null
                 }, cp + "/max_length", "Invalid max_length.");
-                Check(c.Rows == null || c.Kind == "textarea" && c.Rows is >= 1 and <= 100, cp + "/rows", "Invalid rows.");
+                Check(c.Rows == null || only == null && c.Kind is "textarea" or "grid" or "chart" or "iframe" or "placeholder" or "label" && c.Rows is >= 1 and <= 100, cp + "/rows", "Invalid rows.");
                 Check(c.Pcf == null || only == null, cp + "/pcf", "PCF requires a body field.");
                 CheckValue(s, c, cp);
                 Check(c.Kind is "grid" or "chart" ? c.View != null : c.View == null, cp + "/view", "Grid and chart require a view.");
                 Check(c.Kind == "chart" ? !string.IsNullOrWhiteSpace(c.Visualization) : c.Visualization == null, cp + "/visualization", "Chart requires a visualization.");
                 Check(c.Kind == "iframe" ? c.Resource != null : c.Resource == null, cp + "/resource", "Only iframe can use an HTML resource.");
+                Check(c.Kind == "grid"
+                    ? (c.RecordsPerPage == null || c.RecordsPerPage > 0) &&
+                      (c.RelationshipName == null || !string.IsNullOrWhiteSpace(c.RelationshipName)) &&
+                      (c.AutoExpand == null || c.AutoExpand is "Fixed" or "Auto")
+                    : c.RecordsPerPage == null && c.EnableQuickFind == null && c.EnableViewPicker == null &&
+                      c.EnableJumpBar == null && c.EnableChartPicker == null && c.RelationshipName == null && c.AutoExpand == null,
+                    cp, "Invalid grid parameters.");
+                Check(c.Kind == "iframe"
+                    ? c.Scrolling == null || c.Scrolling is "auto" or "yes" or "no"
+                    : c.PassParameters == null && c.Security == null && c.Border == null && c.Scrolling == null,
+                    cp, "Invalid iframe parameters.");
                 Check(c.Kind != "placeholder" || c.Pcf != null, cp + "/pcf", "A placeholder requires a supported PCF.");
             }
+        }
+        static bool TryParsePercent(string? value, out int pct)
+        {
+            pct = 0;
+            return value != null && Matches(value, @"\A[1-9][0-9]*%\z") && int.TryParse(value[..^1], out pct) && pct is >= 1 and <= 100;
         }
         Check(s.Header?.Length is not > 2, "/header", "At most two labels.");
         Group(s.Header, "/header", "label");
         foreach (var (tab, i) in s.Tabs.Select((item, i) => (item, i)))
         {
             var path = $"/tabs/{i}";
-            Check(Logical(tab.Name) && names.Add(tab.Name) && tab.Sections.Length is >= 1 and <= 3, path, "Use a unique tab with 1–3 sections.");
+            Check(Logical(tab.Name) && names.Add(tab.Name) && tab.Sections.Length is >= 1 and <= 12, path, "Use a unique tab with 1–12 sections.");
             Group(tab.Header, path + "/header", "label");
+            bool hasColumn = tab.Sections.Any(sec => sec.Column.HasValue);
+            bool hasWidth = tab.Sections.Any(sec => sec.Width != null);
             foreach (var (section, j) in tab.Sections.Select((item, j) => (item, j)))
             {
                 var sp = path + "/sections/" + j;
                 Check(Logical(section.Name) && names.Add(section.Name) && section.Controls.Length > 0, sp, "Use a unique nonempty section.");
+                Check(section.CellLabelPosition == null || section.CellLabelPosition is "Top" or "Left", sp + "/cell_label_position", "Use Top or Left.");
+                Check(section.CellLabelAlignment == null || section.CellLabelAlignment is "Left" or "Center" or "Right", sp + "/cell_label_alignment", "Use Left, Center or Right.");
+                Check(section.LabelWidth == null || section.LabelWidth > 0, sp + "/label_width", "Expected positive label_width.");
+                if (section.Width != null)
+                    Check(TryParsePercent(section.Width, out _), sp + "/width", "Expected percentage width 1%–100%.");
+                if (hasColumn)
+                    Check(section.Column is >= 0, sp + "/column", "Specify non-negative column index on all sections when using column layout.");
                 Group(section.Controls, sp + "/controls", null);
+            }
+            if (hasColumn)
+            {
+                var groups = tab.Sections.GroupBy(sec => sec.Column!.Value).OrderBy(g => g.Key).ToList();
+                Check(groups.Select(g => g.Key).SequenceEqual(Enumerable.Range(0, groups.Count)), path + "/sections", "Column indices must be contiguous starting at 0.");
+                int sum = 0;
+                foreach (var g in groups)
+                {
+                    var widths = g.Select(sec => sec.Width).Where(w => w != null).Distinct(StringComparer.Ordinal).ToList();
+                    int pct = 0;
+                    Check(widths.Count == 1 && TryParsePercent(widths[0], out pct), path + "/sections", "Each column must have a single consistent percentage width.");
+                    sum += pct;
+                }
+                Check(sum == 100, path + "/sections", "Column widths must sum to 100%.");
+            }
+            else if (hasWidth)
+            {
+                int sum = 0;
+                foreach (var (section, j) in tab.Sections.Select((item, j) => (item, j)))
+                {
+                    Check(TryParsePercent(section.Width, out var pct), $"{path}/sections/{j}/width", "Specify percentage width on all sections in a multi-column tab.");
+                    sum += pct;
+                }
+                Check(sum == 100, path + "/sections", "Column widths must sum to 100%.");
             }
             Group(tab.Footer, path + "/footer", "button");
         }
         Group(s.Footer, "/footer", "button");
-        var clicks = new HashSet<string>();
         index = 0;
         foreach (var e in s.Events ?? [])
         {
@@ -174,13 +233,11 @@ internal static partial class DialogCompiler
             Check(Library(e.Library), path + "/library", "Expected a JS web resource name without prefix $webresource:.");
             Check(Matches(e.Function, @"\A[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*\z")
                 && !e.Function.Split('.').Any(x => x is "constructor" or "__proto__" or "prototype"), path + "/function", "Invalid handler path.");
+            Check(e.Args == null || e.Parameters == null, path + "/parameters", "Cannot specify both args and parameters.");
             Check(e.Args == null || e.Name == "onclick" && e.Args.Length == 1 && s.Tabs.Length > 1 && s.Tabs.Any(t => t.Name == e.Args[0]), path + "/args", "Expected a single destination tab.");
             var kind = controls.GetValueOrDefault(e.Target ?? "");
             Check(e.Name switch { "onload" => e.Target == null, "onclick" => kind == "button", "onchange" => kind is not (null or "label" or "button"), _ => false }, path + "/target", "Event target does not match its kind.");
-            if (e.Name == "onclick") clicks.Add(e.Target!);
         }
-        foreach (var (id, kind) in controls)
-            Check(kind != "button" || clicks.Contains(id), "/events", "Missing onclick for " + id);
         if (s.Tabs.Length > 1) CheckWizard(s);
         Check((s.Includes ?? []).All(Library) && (s.Includes ?? []).Distinct().Count() == (s.Includes?.Length ?? 0), "/includes", "Invalid or duplicate JS include.");
     }

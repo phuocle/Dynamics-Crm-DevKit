@@ -59,7 +59,7 @@ internal static partial class DialogCompiler
         XElement Cell(DialogControl c)
         {
             var cell = new XElement("cell", A("id", New("cell/" + c.Id)), A("visible", c.Visible ?? true), Labels(c.Label));
-            if (c.Rows.HasValue) cell.SetAttributeValue("rowspan", c.Rows);
+            if (c.Rows.HasValue && (c.Kind == "textarea" || c.Rows.Value > 1)) cell.SetAttributeValue("rowspan", c.Rows);
             var node = new XElement("control", A("uniqueid", New("control/" + c.Id)), A("id", c.Id), A("classid", "{" + Classes[c.Kind] + "}"), A("isunbound", true));
             if (c.Kind != "label") node.SetAttributeValue("disabled", c.Disabled ?? false);
             if (c.Kind is not ("label" or "button")) node.SetAttributeValue("isrequired", c.Required ?? false);
@@ -70,7 +70,6 @@ internal static partial class DialogCompiler
                 case "label": parameters.Add(new XElement("IsTitle", c.Title ?? false)); break;
                 case "text": case "textarea": parameters.Add(new XElement("MaxLength", c.MaxLength), new XElement("Format", c.Kind == "text" ? "SingleLineOfText" : "TextArea")); break;
                 default: parameters.Add(resolved[c.Id].Parameters.Elements()); break;
-                case "integer": parameters.Add(new XElement("MinValue", c.Min), new XElement("MaxValue", c.Max)); break;
             }
             if (parameters.HasElements) node.Add(parameters);
             if (resolved.TryGetValue(c.Id, out var extras) && extras.Description is { } description)
@@ -91,6 +90,20 @@ internal static partial class DialogCompiler
             else foreach (var c in controls) rows.Add(new XElement("row", Cell(c)));
             return band;
         }
+        XElement RenderSection(DialogSection s)
+        {
+            var sectionId = New("section/" + s.Name);
+            var rows = new XElement("rows");
+            foreach (var c in s.Controls)
+            {
+                rows.Add(new XElement("row", Cell(c)));
+                for (int i = 1; i < (c.Rows ?? 1); i++) rows.Add(new XElement("row"));
+            }
+            return new XElement("section", A("id", sectionId), A("name", s.Name),
+                A("labelwidth", s.LabelWidth ?? 115), A("showlabel", s.ShowLabel ?? false),
+                A("visible", s.Visible ?? true), A("celllabelalignment", s.CellLabelAlignment ?? "Left"),
+                A("celllabelposition", s.CellLabelPosition ?? "Top"), Labels(s.Label), rows);
+        }
         var form = new XElement("form");
         if (spec.Parameters is { Length: > 0 }) form.Add(new XElement("formparameters",
             spec.Parameters.Select(p => new XElement("querystringparameter", A("name", p.Name), A("type", p.Type)))));
@@ -100,14 +113,19 @@ internal static partial class DialogCompiler
             var evt = new XElement("event", A("name", group.Key.Name), A("application", false), A("active", false));
             evt.SetAttributeValue("attribute", group.Key.Target);
             var handlers = new XElement("Handlers");
+            var internalHandlers = new XElement("InternalHandlers");
             foreach (var e in group)
             {
                 var lib = "$webresource:" + e.Library;
-                handlers.Add(new XElement("Handler", A("functionName", e.Function), A("libraryName", lib),
-                    A("handlerUniqueId", New($"handler/{e.Name}/{e.Target}/{lib}/{e.Function}/{handlers.Elements().Count()}")),
-                    A("enabled", true), A("parameters", e.Args == null ? "" : "'" + e.Args[0] + "'"), A("passExecutionContext", true)));
+                var container = e.Internal == true ? internalHandlers : handlers;
+                var prefix = e.Internal == true ? "internal" : "handler";
+                var eventParams = e.Parameters ?? (e.Args == null ? "" : "'" + e.Args[0] + "'");
+                container.Add(new XElement("Handler", A("functionName", e.Function), A("libraryName", lib),
+                    A("handlerUniqueId", New($"{prefix}/{e.Name}/{e.Target}/{lib}/{e.Function}/{container.Elements().Count()}")),
+                    A("enabled", true), A("parameters", eventParams), A("passExecutionContext", e.PassExecutionContext ?? true)));
             }
-            evt.Add(handlers);
+            if (handlers.HasElements) evt.Add(handlers);
+            if (internalHandlers.HasElements) evt.Add(internalHandlers);
             events.Add(evt);
         }
         if (events.HasElements) form.Add(events);
@@ -117,22 +135,27 @@ internal static partial class DialogCompiler
         var tabs = new XElement("tabs");
         foreach (var t in spec.Tabs)
         {
-            var tab = new XElement("tab", A("id", New("tab/" + t.Name)), A("name", t.Name), A("visible", t == spec.Tabs[0]), A("expanded", true),
+            var tab = new XElement("tab", A("id", New("tab/" + t.Name)), A("name", t.Name), A("visible", t.Visible ?? (t == spec.Tabs[0])), A("expanded", true),
                 A("verticallayout", true), A("locklevel", 0), Labels(t.Label));
-            var sections = new XElement("sections");
-            tab.Add(Band("tabheader", t.Header, t.Name + "/"), new XElement("columns", new XElement("column", A("width", "100%"), sections)));
-            foreach (var s in t.Sections)
+            var columns = new XElement("columns");
+            if (t.Sections.Any(sec => sec.Column.HasValue))
             {
-                var rows = new XElement("rows");
-                sections.Add(new XElement("section", A("id", New("section/" + s.Name)), A("name", s.Name), A("labelwidth", 115), A("showlabel", s.ShowLabel ?? false),
-                    A("visible", true), A("celllabelalignment", "Left"), A("celllabelposition", "Top"), Labels(s.Label), rows));
-                foreach (var c in s.Controls)
+                foreach (var colGroup in t.Sections.GroupBy(sec => sec.Column!.Value).OrderBy(g => g.Key))
                 {
-                    rows.Add(new XElement("row", Cell(c)));
-                    for (int i = 1; i < (c.Rows ?? 1); i++) rows.Add(new XElement("row"));
+                    var width = colGroup.Select(sec => sec.Width).First(w => w != null)!;
+                    columns.Add(new XElement("column", A("width", width), new XElement("sections", colGroup.Select(RenderSection))));
                 }
             }
-            tab.Add(Band("tabfooter", t.Footer, t.Name + "/"));
+            else if (t.Sections.Any(sec => sec.Width != null))
+            {
+                foreach (var s in t.Sections)
+                    columns.Add(new XElement("column", A("width", s.Width!), new XElement("sections", RenderSection(s))));
+            }
+            else
+            {
+                columns.Add(new XElement("column", A("width", "100%"), new XElement("sections", t.Sections.Select(RenderSection))));
+            }
+            tab.Add(Band("tabheader", t.Header, t.Name + "/"), columns, Band("tabfooter", t.Footer, t.Name + "/"));
             tabs.Add(tab);
         }
         form.Add(tabs, Band("footer", spec.Footer));
@@ -206,7 +229,7 @@ internal static partial class DialogCompiler
             if (n.Name == "event")
                 n.Elements("dependencies").Where(d => !d.HasElements && !d.HasAttributes).Remove();
             if (n.Name.LocalName is "form" or "tab" or "section" or "event" ||
-                (n.Name == "parameters" && n.Parent?.Name == "customControl"))
+                (n.Name == "parameters" && n.Parent?.Name.LocalName is "control" or "customControl"))
             {
                 var ordered = n.Elements().OrderBy(e => e.Name.LocalName, StringComparer.Ordinal).ToList();
                 if (ordered.Count > 1)
@@ -221,6 +244,13 @@ internal static partial class DialogCompiler
             // Ignore indentation between elements. Preserve whitespace in leaf values.
             if (n.HasElements && n.Attribute(XNamespace.Xml + "space") == null)
                 n.Nodes().OfType<XText>().Where(text => text is not XCData && string.IsNullOrWhiteSpace(text.Value)).Remove();
+            if (n.Name == "DefaultValue" && !n.HasElements && n.Parent?.Name == "parameters" &&
+                n.Parent.Parent is { Name.LocalName: "control" } ctrl &&
+                DialogSchema.Kind(ctrl) is "checkbox" or "boolean_select" &&
+                DialogXmlReader.TryParseBinaryDefault(n.Value, out var normalizedBinary))
+            {
+                n.Value = normalizedBinary ? "true" : "false";
+            }
             NormalizeDefaultAttributes(n);
             foreach (var attr in n.Attributes())
             {
@@ -281,6 +311,7 @@ internal static partial class DialogCompiler
             case "Handler":
                 RemoveIf(n, "parameters", "");
                 RemoveIf(n, "enabled", "true");
+                RemoveIf(n, "passExecutionContext", "true");
                 break;
         }
     }

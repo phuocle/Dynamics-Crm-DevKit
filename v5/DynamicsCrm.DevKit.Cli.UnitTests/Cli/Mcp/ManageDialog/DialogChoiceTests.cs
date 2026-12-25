@@ -77,7 +77,7 @@ public class DialogChoiceTests
         var xml = DialogCompiler.ResolveAndBuild(DialogCompiler.Parse(s), new DialogRecords(probe.Bundle, default));
         Assert.AreEqual(2, xml.Descendants("TargetEntity").Count());
         Assert.AreEqual("true", xml.Descendants("DisableMru").Single().Value);
-        Assert.AreEqual(string.Join(",", views.Values.Take(2).Select(x => x.ToString("B").ToUpperInvariant())), xml.Descendants("AvailableViewIds").Single().Value);
+        Assert.AreEqual(string.Join(",", views.Values.Select(x => x.ToString("B").ToUpperInvariant())), xml.Descendants("AvailableViewIds").Single().Value);
     }
 
     [TestMethod]

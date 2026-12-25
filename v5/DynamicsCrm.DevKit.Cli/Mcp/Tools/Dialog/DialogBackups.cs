@@ -26,7 +26,8 @@ internal sealed partial class DialogWriter
 
     internal sealed record DeleteSnapshot(string Organization, string EnvironmentId, Guid FormId,
         string? UniqueName, string Name, string? Description, string FormXml, string ObjectTypeCode,
-        int? ActivationState, string? Version, string Digest, int FormType = 8);
+        int? ActivationState, string? Version, string Digest, int FormType = 8,
+        string[]? SolutionUniqueNames = null);
 
     // A v2 envelope is user-editable. Bind verified receipts to the process that observed the postimage.
     private static readonly Dictionary<string, byte[]> VerifiedFiles = new(StringComparer.Ordinal);
@@ -49,6 +50,14 @@ internal sealed partial class DialogWriter
     {
         var directory = DirectoryFor(root);
         var name = row.GetAttributeValue<string>("name") ?? row.Id.ToString("D");
+        string[]? solutions = null;
+        try
+        {
+            var found = records.UnmanagedSolutionUniqueNames(row.Id);
+            if (found.Length > 0) solutions = found;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
         var data = new DeleteSnapshot(
             connection.ConnectionInfo.ConnectedOrgUniqueName,
             connection.ConnectionInfo.EnvironmentId,
@@ -61,7 +70,8 @@ internal sealed partial class DialogWriter
             row.GetAttributeValue<OptionSetValue>("formactivationstate")?.Value,
             DialogRecords.Version(row),
             DialogRecords.Digest(row),
-            DialogRecords.Type);
+            DialogRecords.Type,
+            solutions);
         var path = McpUndoPipeline.SaveEnvelopeBackup(root, connection.EnvFolderName, connection.EnvironmentHost,
             "manage_ui", "dialog", "delete", row.Id, name, true, "delete.json", data);
         if (Path.GetDirectoryName(path) != directory) throw new InvalidDataException("Unexpected backup location.");

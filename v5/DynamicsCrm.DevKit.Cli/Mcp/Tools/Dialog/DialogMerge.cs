@@ -27,11 +27,16 @@ internal static partial class DialogCompiler
                 case "header": case "footer": key = tag; break;
                 case "tabheader": case "tabfooter": key = Attr(n.Parent!, "name") + "/" + tag; break;
                 case "tab": case "section": key = tag + "/" + Attr(n, "name"); break;
-                case "cell": key = "cell/" + Attr(n.Element("control")!, "id"); break;
+                case "cell":
+                    key = n.Element("control") is { } ctrl
+                        ? "cell/" + Attr(ctrl, "id")
+                        : "spacer/" + Attr(n, "id");
+                    break;
                 case "control": key = "control/" + Attr(n, "id"); attribute = "uniqueid"; break;
                 case "Handler":
                     var evt = n.Ancestors("event").First();
-                    key = string.Join("/", "handler", Attr(evt, "name"), Attr(evt, "attribute"), Attr(n, "libraryName"), Attr(n, "functionName"), n.ElementsBeforeSelf().Count());
+                    var prefix = n.Parent?.Name.LocalName == "InternalHandlers" ? "internal" : "handler";
+                    key = string.Join("/", prefix, Attr(evt, "name"), Attr(evt, "attribute"), Attr(n, "libraryName"), Attr(n, "functionName"), n.ElementsBeforeSelf().Count());
                     attribute = "handlerUniqueId";
                     break;
                 default: continue;
@@ -46,7 +51,7 @@ internal static partial class DialogCompiler
     {
         DialogException Unsafe() => new("/form", "This dialog cannot be edited without losing information.", "D8_MERGE");
         if (DialogSchema.Validate(prior).Count != 0 || DialogSchema.Semantics(prior).Count != 0) throw Unsafe();
-        var projected = DialogXmlReader.Project(current, prior);
+        var projected = DialogXmlReader.Project(current, prior, records);
         var built = records != null ? ResolveAndBuild(projected, records) : Build(projected);
         if (!Equivalent(prior, built)) throw Unsafe();
         return projected;

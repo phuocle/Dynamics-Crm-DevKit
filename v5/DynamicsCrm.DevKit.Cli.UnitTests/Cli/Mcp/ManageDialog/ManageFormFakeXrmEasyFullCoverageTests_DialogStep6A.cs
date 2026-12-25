@@ -355,6 +355,7 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests_DialogStep6A
         row["canbedeleted"] = new BooleanManagedProperty(true);
 
         var deleted = false;
+        Entity? restoredRow = null;
         RetrieveDependenciesForDeleteRequest? depRequest = null;
         DeleteRequest? deleteRequest = null;
 
@@ -363,10 +364,29 @@ public sealed class ManageFormFakeXrmEasyFullCoverageTests_DialogStep6A
             Query = q =>
             {
                 if (q.EntityName == "systemform")
+                {
+                    var idCond = q.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "formid");
+                    if (idCond?.Values.FirstOrDefault() is Guid lookupId)
+                    {
+                        if (lookupId == restoredId && restoredRow != null)
+                            return new EntityCollection([restoredRow]);
+                        if (lookupId == dialogId && !deleted)
+                            return new EntityCollection([row]);
+                        return new EntityCollection();
+                    }
                     return deleted ? new EntityCollection() : new EntityCollection([row]);
+                }
                 return new EntityCollection();
             },
-            CreateHandler = e => restoredId
+            CreateHandler = e =>
+            {
+                restoredRow = new Entity("systemform", restoredId) { RowVersion = "18" };
+                restoredRow["formid"] = restoredId;
+                restoredRow["ismanaged"] = false;
+                restoredRow["iscustomizable"] = new BooleanManagedProperty(true);
+                foreach (var kv in e.Attributes) restoredRow[kv.Key] = kv.Value;
+                return restoredId;
+            }
         };
         probe.Message = req =>
         {

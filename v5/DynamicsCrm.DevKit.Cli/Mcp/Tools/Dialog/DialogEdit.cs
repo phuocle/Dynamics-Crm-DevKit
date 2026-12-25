@@ -44,6 +44,7 @@ internal sealed partial class DialogWriter
                 return WriteChange("update", current, target, plan.Solution, publish, root);
             }
             catch (OperationCanceledException) { throw; }
+            catch (DialogException ex) { return Block("update", ex.Message, new[] { ex.Issue }); }
             catch (Exception) { return Block("update", "Could not verify lossless replacement, dependencies or backup."); }
         }
     }
@@ -69,7 +70,7 @@ internal sealed partial class DialogWriter
                     return Block("undo", "Dialog has changed or no longer belongs to this solution.");
                 var prior = Content(id, data.UniqueName, data.Name, data.Description, data.FormXml);
                 if (DialogRecords.Digest(prior) != data.Digest) return Block("undo", "Invalid preimage.");
-                var spec = DialogCompiler.Lossless(prior, DialogXmlReader.Parse(data.FormXml));
+                var spec = DialogCompiler.Lossless(prior, DialogXmlReader.Parse(data.FormXml), records);
                 var plan = new DialogPlan(connection, ct);
                 plan.Check(spec, data.Name, data.Solution, id, version, permittedDraft: data.Published ? null : data.PostDigest);
                 if (plan.Issues.Count != 0 || plan.Solution?.Id != data.SolutionId)
@@ -80,6 +81,7 @@ internal sealed partial class DialogWriter
             }
         }
         catch (OperationCanceledException) { throw; }
+        catch (DialogException ex) { return Block("undo", ex.Message, new[] { ex.Issue }); }
         catch (Exception) { return Block("undo", "Backup or restore preconditions unavailable."); }
     }
 
@@ -90,11 +92,13 @@ internal sealed partial class DialogWriter
         {
             if (Single(id, false) != null || Single(id, true) != null)
                 return Block("undo", "Dialog already exists; cannot restore delete backup over an existing record.");
+            var objectTypeCode = string.IsNullOrWhiteSpace(deleted.ObjectTypeCode) ? "none" : deleted.ObjectTypeCode;
             var restored = new Entity("systemform")
             {
                 ["type"] = new OptionSetValue(DialogRecords.Type),
                 ["name"] = deleted.Name,
                 ["formxml"] = deleted.FormXml,
+                ["objecttypecode"] = objectTypeCode,
                 ["introducedversion"] = "1.0.0.0"
             };
             if (!string.IsNullOrWhiteSpace(deleted.UniqueName)) restored["uniquename"] = deleted.UniqueName;
@@ -102,7 +106,55 @@ internal sealed partial class DialogWriter
             ct.ThrowIfCancellationRequested();
             var newId = DataverseMutationExecutor.Create(connection.Context, orgService, restored);
             if (newId == Guid.Empty) return Block("undo", "Dataverse did not return an ID when restoring the deleted dialog.");
+
+            var recordedSolutions = deleted.SolutionUniqueNames ?? [];
+            var linkedSolutions = new List<string>();
+            var solutionWarnings = new List<string>();
+            foreach (var solUnique in recordedSolutions)
+            {
+                if (string.IsNullOrWhiteSpace(solUnique)) continue;
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var assoc = SolutionComponentCreateHelper.AddExistingComponent(
+                        connection.Context, orgService, newId, DialogRecords.Component, solUnique);
+                    if (assoc.IsAddToSolution && string.IsNullOrEmpty(assoc.AddToSolutionWarning))
+                        linkedSolutions.Add(solUnique);
+                    else
+                        solutionWarnings.Add($"{solUnique}: {assoc.AddToSolutionWarning ?? "failed to add component 60."}");
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    solutionWarnings.Add($"{solUnique}: {ex.Message}");
+                }
+            }
+
+            bool isAddToSolution = recordedSolutions.Length > 0 && linkedSolutions.Count == recordedSolutions.Length && solutionWarnings.Count == 0;
+            if (solutionWarnings.Count > 0)
+            {
+                lock (VerifiedFiles) VerifiedFiles.Remove(path);
+                return McpToolResults.Partial("Restored deleted dialog, but re-adding to solution failed.", new
+                {
+                    action = "undo",
+                    status = "restored_solution_failed",
+                    formType = DialogRecords.Type,
+                    originalFormId = id,
+                    formId = newId,
+                    name = deleted.Name,
+                    uniqueName = deleted.UniqueName,
+                    objectTypeCode,
+                    backupPath = path,
+                    published = false,
+                    isAddToSolution,
+                    linkedSolutions = linkedSolutions.ToArray(),
+                    solutionWarnings = solutionWarnings.ToArray()
+                });
+            }
+
             bool published = false;
+            string readback = "not_requested";
+            Entity? verified = null;
             if (publish && !PublishHelper.IsPublishSuppressed)
             {
                 var xml = new XElement("importexportxml", new XElement("dialogs", new XElement("dialog", newId.ToString("D"))));
@@ -112,7 +164,6 @@ internal sealed partial class DialogWriter
                     {
                         ParameterXml = xml.ToString(SaveOptions.DisableFormatting)
                     });
-                    published = true;
                 }
                 catch (Exception)
                 {
@@ -126,8 +177,47 @@ internal sealed partial class DialogWriter
                         formId = newId,
                         name = deleted.Name,
                         uniqueName = deleted.UniqueName,
+                        objectTypeCode,
                         backupPath = path,
-                        published = false
+                        published = false,
+                        isAddToSolution,
+                        linkedSolutions = linkedSolutions.ToArray(),
+                        solutionWarnings = solutionWarnings.ToArray()
+                    });
+                }
+
+                readback = "mismatch";
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    if (attempt > 0 && ct.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(10 * attempt * MetadataOperationWaitHelper.WaitScalePercent)))
+                        ct.ThrowIfCancellationRequested();
+                    var candidate = Single(newId, false);
+                    if (candidate == null || candidate.Id != newId || !DialogRecords.IsDialog(candidate)) continue;
+                    verified = candidate;
+                    readback = "published_match";
+                    published = true;
+                    break;
+                }
+
+                if (!published)
+                {
+                    lock (VerifiedFiles) VerifiedFiles.Remove(path);
+                    return McpToolResults.Partial("Restored deleted dialog, but published readback did not match.", new
+                    {
+                        action = "undo",
+                        status = "restored_readback_mismatch",
+                        formType = DialogRecords.Type,
+                        originalFormId = id,
+                        formId = newId,
+                        name = deleted.Name,
+                        uniqueName = deleted.UniqueName,
+                        objectTypeCode,
+                        backupPath = path,
+                        published = false,
+                        readback,
+                        isAddToSolution,
+                        linkedSolutions = linkedSolutions.ToArray(),
+                        solutionWarnings = solutionWarnings.ToArray()
                     });
                 }
             }
@@ -141,9 +231,15 @@ internal sealed partial class DialogWriter
                 formId = newId,
                 name = deleted.Name,
                 uniqueName = deleted.UniqueName,
-                objectTypeCode = deleted.ObjectTypeCode,
+                objectTypeCode,
                 backupPath = path,
-                published
+                published,
+                readback,
+                version = verified == null ? null : DialogRecords.Version(verified),
+                digest = verified == null ? null : DialogRecords.Digest(verified),
+                isAddToSolution,
+                linkedSolutions = linkedSolutions.ToArray(),
+                solutionWarnings = solutionWarnings.ToArray()
             });
         }
     }

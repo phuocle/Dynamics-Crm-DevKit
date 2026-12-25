@@ -26,7 +26,8 @@ internal static partial class DialogCompiler
             foreach (var button in tab.Footer ?? [])
             {
                 if (button.Disabled == true || button.Visible == false) continue;
-                var actions = spec.Events!.Where(e => e.Target == button.Id).ToArray();
+                var actions = (spec.Events ?? []).Where(e => e.Name == "onclick" && e.Target == button.Id).ToArray();
+                if (actions.Length == 0) continue;
                 var jumps = actions.Where(e => e.Args != null).ToList();
                 if (jumps.Count == 0) exits.Add(tab.Name);
                 else
@@ -63,9 +64,13 @@ internal static partial class DialogCompiler
             "placeholder" => c.Format == null || c.Format is "SingleLineOfText" or "TextArea",
             _ => c.Format == null
         }, path + "/format", "Invalid date format.");
-        Check(c.Kind == "lookup" ? c.Targets?.Length is >= 1 and <= 10 && c.Targets.DistinctBy(t => t.Entity).Count() == c.Targets.Length :
-            c.Targets == null && c.DisableViewPicker == null && c.DisableQuickFind == null && c.DisableMru == null && c.AutoResolve == null &&
-            c.UseMainFormDialogForCreate == null && c.UseMainFormDialogForEdit == null, path + "/targets", "Supply unique lookup targets only for a lookup.");
+        Check(c.Kind switch
+        {
+            "lookup" => c.Targets?.Length is >= 1 and <= 10 && c.Targets.DistinctBy(t => t.Entity).Count() == c.Targets.Length,
+            "regarding" => c.Targets == null || c.Targets.Length is >= 1 and <= 10 && c.Targets.DistinctBy(t => t.Entity).Count() == c.Targets.Length,
+            _ => c.Targets == null && c.DisableViewPicker == null && c.DisableQuickFind == null && c.DisableMru == null && c.AutoResolve == null &&
+                 c.UseMainFormDialogForCreate == null && c.UseMainFormDialogForEdit == null
+        }, path + "/targets", "Supply unique lookup targets only for lookup or regarding.");
         var choice = c.Kind is "choice" or "multi_choice" or "checkbox" or "boolean_select";
         Check(choice ? c.Source != null : c.Source == null && c.DefaultValue == null, path + "/source", "Only choice controls require an option source.");
         if (c.Source is not { } source) return;
@@ -145,21 +150,51 @@ internal static partial class DialogCompiler
     {
         if (c.MaxLength != null) p.Add(new XElement("MaxLength", c.MaxLength));
         if (c.Format != null) p.Add(new XElement("Format", c.Format));
-        if (c.Precision != null) p.Add(new XElement("MinValue", c.Min), new XElement("MaxValue", c.Max), new XElement("Precision", c.Precision));
-        if (c.Kind == "lookup")
+        if (c.Min != null) p.Add(new XElement("MinValue", c.Min));
+        if (c.Max != null) p.Add(new XElement("MaxValue", c.Max));
+        if (c.Precision != null) p.Add(new XElement("Precision", c.Precision));
+        if (c.Kind is "lookup" or "regarding")
         {
-            var targets = new XElement("TargetEntities");
-            string[]? picker = null;
-            foreach (var t in c.Targets!)
+            if (c.Targets is { Length: > 0 })
             {
-                var views = ResolveViews(records, t, path + "/targets");
-                picker ??= views;
-                targets.Add(new XElement("TargetEntity", new XElement("DefaultViewId", views[0]), new XElement("EntityLogicalName", t.Entity)));
+                var targets = new XElement("TargetEntities");
+                var picker = new List<string>();
+                var seenViews = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var t in c.Targets)
+                {
+                    var views = ResolveViews(records, t, path + "/targets");
+                    foreach (var viewId in views)
+                        if (seenViews.Add(viewId)) picker.Add(viewId);
+                    targets.Add(new XElement("TargetEntity", new XElement("DefaultViewId", views[0]), new XElement("EntityLogicalName", t.Entity)));
+                }
+                p.Add(targets);
+                if (c.Kind == "lookup")
+                {
+                    p.Add(new XElement("DisableViewPicker", c.DisableViewPicker ?? false), new XElement("DisableQuickFind", c.DisableQuickFind ?? false),
+                        new XElement("DisableMru", c.DisableMru ?? false), new XElement("AutoResolve", c.AutoResolve ?? false),
+                        new XElement("useMainFormDialogForCreate", c.UseMainFormDialogForCreate ?? false),
+                        new XElement("useMainFormDialogForEdit", c.UseMainFormDialogForEdit ?? false), new XElement("AvailableViewIds", string.Join(",", picker)));
+                }
+                else
+                {
+                    if (c.DisableViewPicker.HasValue) p.Add(new XElement("DisableViewPicker", c.DisableViewPicker.Value));
+                    if (c.DisableQuickFind.HasValue) p.Add(new XElement("DisableQuickFind", c.DisableQuickFind.Value));
+                    if (c.DisableMru.HasValue) p.Add(new XElement("DisableMru", c.DisableMru.Value));
+                    if (c.AutoResolve.HasValue) p.Add(new XElement("AutoResolve", c.AutoResolve.Value));
+                    if (c.UseMainFormDialogForCreate.HasValue) p.Add(new XElement("useMainFormDialogForCreate", c.UseMainFormDialogForCreate.Value));
+                    if (c.UseMainFormDialogForEdit.HasValue) p.Add(new XElement("useMainFormDialogForEdit", c.UseMainFormDialogForEdit.Value));
+                    p.Add(new XElement("AvailableViewIds", string.Join(",", picker)));
+                }
             }
-            p.Add(targets, new XElement("DisableViewPicker", c.DisableViewPicker ?? false), new XElement("DisableQuickFind", c.DisableQuickFind ?? false),
-                new XElement("DisableMru", c.DisableMru ?? false), new XElement("AutoResolve", c.AutoResolve ?? false),
-                new XElement("useMainFormDialogForCreate", c.UseMainFormDialogForCreate ?? false),
-                new XElement("useMainFormDialogForEdit", c.UseMainFormDialogForEdit ?? false), new XElement("AvailableViewIds", string.Join(",", picker!)));
+            else if (c.Kind == "regarding")
+            {
+                if (c.DisableViewPicker.HasValue) p.Add(new XElement("DisableViewPicker", c.DisableViewPicker.Value));
+                if (c.DisableQuickFind.HasValue) p.Add(new XElement("DisableQuickFind", c.DisableQuickFind.Value));
+                if (c.DisableMru.HasValue) p.Add(new XElement("DisableMru", c.DisableMru.Value));
+                if (c.AutoResolve.HasValue) p.Add(new XElement("AutoResolve", c.AutoResolve.Value));
+                if (c.UseMainFormDialogForCreate.HasValue) p.Add(new XElement("useMainFormDialogForCreate", c.UseMainFormDialogForCreate.Value));
+                if (c.UseMainFormDialogForEdit.HasValue) p.Add(new XElement("useMainFormDialogForEdit", c.UseMainFormDialogForEdit.Value));
+            }
         }
         if (c.Kind is "grid" or "chart" or "iframe") Specialized(c, p, records, path);
         if (c.Source != null) AddOptions(c, p, records, path + "/source");
@@ -207,7 +242,7 @@ internal static partial class DialogCompiler
         if (binary && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
             p.Add(new XElement("DefaultValue", value.GetBoolean()));
         else if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && allowed.Contains(n))
-            p.Add(new XElement("DefaultValue", n));
+            p.Add(new XElement("DefaultValue", binary ? n == 1 : n));
         else throw new DialogException(path, "Unknown option value.");
     }
 }

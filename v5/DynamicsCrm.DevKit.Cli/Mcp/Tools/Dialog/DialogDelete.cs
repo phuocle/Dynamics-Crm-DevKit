@@ -48,7 +48,8 @@ internal static class DialogDelete
                 uniqueName,
                 objectTypeCode,
                 backupPath,
-                dependencyCheck
+                dependencyCheck,
+                publishNotRequired = true
             };
 
             if (!DialogRecords.IsDialog(row))

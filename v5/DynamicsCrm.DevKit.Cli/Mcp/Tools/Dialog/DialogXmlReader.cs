@@ -33,14 +33,103 @@ internal static class DialogXmlReader
         return root;
     }
 
-    internal static DialogSpec Project(Entity row, XElement form)
+    internal static bool TryParseBinaryDefault(string? text, out bool value)
+    {
+        if (string.IsNullOrWhiteSpace(text)) { value = false; return false; }
+        var trimmed = text.Trim();
+        if (trimmed == "0") { value = false; return true; }
+        if (trimmed == "1") { value = true; return true; }
+        return bool.TryParse(trimmed, out value);
+    }
+
+    private static DialogSource ResolveOptionSetSource(DialogRecords? records, string optName, string kind)
+    {
+        if (records == null) return new DialogSource("global", Name: optName);
+        try
+        {
+            var meta = records.Metadata<Microsoft.Xrm.Sdk.Messages.RetrieveOptionSetResponse>(
+                new Microsoft.Xrm.Sdk.Messages.RetrieveOptionSetRequest { Name = optName }).OptionSetMetadata;
+            if (meta?.Name == optName && meta.IsGlobal == true)
+                return new DialogSource("global", Name: optName);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { }
+
+        bool binary = kind is "checkbox" or "boolean_select";
+        for (int idx = optName.IndexOf('_'); idx > 0 && idx < optName.Length - 1; idx = optName.IndexOf('_', idx + 1))
+        {
+            var entity = optName[..idx];
+            var column = optName[(idx + 1)..];
+            try
+            {
+                var attr = records.Metadata<Microsoft.Xrm.Sdk.Messages.RetrieveAttributeResponse>(
+                    new Microsoft.Xrm.Sdk.Messages.RetrieveAttributeRequest { EntityLogicalName = entity, LogicalName = column }).AttributeMetadata;
+                if (attr == null || attr.LogicalName != column) continue;
+                var typeMatch = binary
+                    ? attr is Microsoft.Xrm.Sdk.Metadata.BooleanAttributeMetadata
+                    : kind == "multi_choice"
+                        ? attr is Microsoft.Xrm.Sdk.Metadata.MultiSelectPicklistAttributeMetadata
+                        : attr is Microsoft.Xrm.Sdk.Metadata.PicklistAttributeMetadata;
+                if (!typeMatch) continue;
+                var optMeta = attr is Microsoft.Xrm.Sdk.Metadata.BooleanAttributeMetadata bit
+                    ? (Microsoft.Xrm.Sdk.Metadata.OptionSetMetadataBase?)bit.OptionSet
+                    : (attr as Microsoft.Xrm.Sdk.Metadata.EnumAttributeMetadata)?.OptionSet;
+                if (optMeta?.IsGlobal == false && string.Equals(optMeta.Name, optName, StringComparison.OrdinalIgnoreCase))
+                    return new DialogSource("local", Entity: entity, Column: column);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { }
+        }
+
+        return new DialogSource("global", Name: optName);
+    }
+
+    private static string? ResolveViewEntity(DialogRecords? records, string viewIdText)
+    {
+        if (records == null || !Guid.TryParse(viewIdText, out var viewId) || viewId == Guid.Empty) return null;
+        try
+        {
+            var q = new QueryExpression("savedquery") { ColumnSet = new("returnedtypecode"), TopCount = 2 };
+            q.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId);
+            var rows = records.Read(q);
+            return !rows.MoreRecords && rows.Entities.Count == 1
+                ? rows.Entities[0].GetAttributeValue<string>("returnedtypecode")
+                : null;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return null; }
+    }
+
+    internal static DialogSpec Project(Entity row, XElement form, DialogRecords? records = null)
     {
         string Text(XElement n, string key) => (string?)n.Attribute(key) ?? "";
         string Label(XElement n) => (string?)n.Element("labels")?.Element("label")?.Attribute("description") ?? "";
         string Lib(string value) => value.StartsWith("$webresource:", StringComparison.Ordinal) ? value[13..] : value;
-        var events = form.Elements("events").Elements("event").SelectMany(e => e.Elements("Handlers").Elements("Handler")
-            .Select(h => new DialogEvent(Text(e, "name"), Lib(Text(h, "libraryName")), Text(h, "functionName"), (string?)e.Attribute("attribute"),
-                Text(h, "parameters") is { Length: > 2 } arg && arg.StartsWith("'") && arg.EndsWith("'") ? [arg[1..^1]] : null))).ToArray();
+        var tabElements = form.Elements("tabs").Elements("tab").ToList();
+        var tabNames = new HashSet<string>(tabElements.Select(t => Text(t, "name")), StringComparer.Ordinal);
+        DialogEvent ProjectHandler(XElement e, XElement h, bool isInternal)
+        {
+            var eventName = Text(e, "name");
+            var rawParams = Text(h, "parameters");
+            string[]? args = null;
+            string? eventParameters = null;
+            if (eventName == "onclick" && tabElements.Count > 1 &&
+                rawParams is { Length: > 2 } && rawParams.StartsWith("'") && rawParams.EndsWith("'") &&
+                tabNames.Contains(rawParams[1..^1]))
+            {
+                args = [rawParams[1..^1]];
+            }
+            else if (!string.IsNullOrEmpty(rawParams))
+            {
+                eventParameters = rawParams;
+            }
+            var passCtx = (bool?)h.Attribute("passExecutionContext") == false ? false : (bool?)null;
+            return new DialogEvent(eventName, Lib(Text(h, "libraryName")), Text(h, "functionName"),
+                (string?)e.Attribute("attribute"), args, passCtx, eventParameters, isInternal ? true : null);
+        }
+        var events = form.Elements("events").Elements("event").SelectMany(e =>
+            e.Elements("Handlers").Elements("Handler").Select(h => ProjectHandler(e, h, false))
+                .Concat(e.Elements("InternalHandlers").Elements("Handler").Select(h => ProjectHandler(e, h, true)))).ToArray();
         var dynamicInitializer = events
             .Where(e => e.Name == "onload" && !string.IsNullOrWhiteSpace(e.Function))
             .GroupBy(e => e.Function)
@@ -76,14 +165,17 @@ internal static class DialogXmlReader
                         var bindings = new List<DialogBinding>();
                         foreach (var pe in customControls[0].Element("parameters")?.Elements() ?? [])
                         {
-                            if (pe.Name.LocalName == "configUrl" && (string?)pe.Attribute("static") == "true")
+                            var isStatic = string.Equals((string?)pe.Attribute("static"), "true", StringComparison.OrdinalIgnoreCase);
+                            var propType = (string?)pe.Attribute("type");
+                            if (pcfName == "MscrmControls.RichTextEditor.RichTextEditorControl" &&
+                                pe.Name.LocalName == "configUrl" && isStatic)
                             {
                                 var val = pe.Value;
                                 configResource = val.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase) ? val["/WebResources/".Length..] : val;
                             }
                             else
                             {
-                                bindings.Add(new DialogBinding(pe.Name.LocalName, pe.Value));
+                                bindings.Add(new DialogBinding(pe.Name.LocalName, pe.Value, isStatic, string.IsNullOrWhiteSpace(propType) ? null : propType));
                             }
                         }
                         pcf = new DialogPcf(pcfName, factors, bindings.ToArray(), configResource);
@@ -102,7 +194,7 @@ internal static class DialogXmlReader
                         if (binary)
                         {
                             options = [new DialogOption(0, "No"), new DialogOption(1, "Yes")];
-                            if (bool.TryParse(defaultText, out var bVal))
+                            if (TryParseBinaryDefault(defaultText, out var bVal))
                                 defaultValue = JsonSerializer.SerializeToElement(bVal);
                         }
                         else if (int.TryParse(defaultText, out var iVal))
@@ -118,8 +210,8 @@ internal static class DialogXmlReader
                     }
                     else if (p?.Element("OptionSetName")?.Value is { Length: > 0 } optName)
                     {
-                        source = new DialogSource("global", Name: optName);
-                        if (binary && bool.TryParse(defaultText, out var bVal))
+                        source = ResolveOptionSetSource(records, optName, kind);
+                        if (binary && TryParseBinaryDefault(defaultText, out var bVal))
                             defaultValue = JsonSerializer.SerializeToElement(bVal);
                         else if (!binary && int.TryParse(defaultText, out var iVal))
                             defaultValue = JsonSerializer.SerializeToElement(iVal);
@@ -129,7 +221,7 @@ internal static class DialogXmlReader
                 DialogTarget[]? targets = null;
                 bool? disableViewPicker = null, disableQuickFind = null, disableMru = null, autoResolve = null,
                     useMainFormDialogForCreate = null, useMainFormDialogForEdit = null;
-                if (kind == "lookup" && p != null)
+                if (kind is "lookup" or "regarding" && p != null)
                 {
                     var availableIds = ((string?)p.Element("AvailableViewIds") ?? "")
                         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -141,10 +233,49 @@ internal static class DialogXmlReader
                         .ToArray();
                     if (rawTargets is { Length: > 0 })
                     {
-                        if (availableIds.Length > 1 ||
-                            (availableIds.Length == 1 && !string.Equals(availableIds[0], rawTargets[0].DefaultView, StringComparison.OrdinalIgnoreCase)))
+                        if (rawTargets.Length == 1)
                         {
-                            rawTargets[0] = rawTargets[0] with { AvailableViews = availableIds };
+                            if (availableIds.Length > 1 ||
+                                (availableIds.Length == 1 && !string.Equals(availableIds[0], rawTargets[0].DefaultView, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                rawTargets[0] = rawTargets[0] with { AvailableViews = availableIds };
+                            }
+                        }
+                        else if (availableIds.Length > 0)
+                        {
+                            var perTarget = rawTargets.Select(_ => new List<string>()).ToArray();
+                            var defaultIndexByView = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                            var indexByEntity = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                            for (int i = 0; i < rawTargets.Length; i++)
+                            {
+                                defaultIndexByView.TryAdd(rawTargets[i].DefaultView, i);
+                                indexByEntity.TryAdd(rawTargets[i].Entity, i);
+                            }
+                            foreach (var vid in availableIds)
+                            {
+                                if (defaultIndexByView.TryGetValue(vid, out var idx))
+                                {
+                                    perTarget[idx].Add(vid);
+                                }
+                                else if (ResolveViewEntity(records, vid) is { } ownerEntity &&
+                                         indexByEntity.TryGetValue(ownerEntity, out var ownerIdx))
+                                {
+                                    perTarget[ownerIdx].Add(vid);
+                                }
+                                else
+                                {
+                                    perTarget[0].Add(vid);
+                                }
+                            }
+                            for (int i = 0; i < rawTargets.Length; i++)
+                            {
+                                var list = perTarget[i];
+                                if (list.Count > 1 ||
+                                    (list.Count == 1 && !string.Equals(list[0], rawTargets[i].DefaultView, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    rawTargets[i] = rawTargets[i] with { AvailableViews = list.ToArray() };
+                                }
+                            }
                         }
                         targets = rawTargets;
                     }
@@ -158,6 +289,9 @@ internal static class DialogXmlReader
 
                 DialogTarget? view = null;
                 string? visualization = null;
+                int? recordsPerPage = null;
+                bool? enableQuickFind = null, enableViewPicker = null, enableJumpBar = null, enableChartPicker = null;
+                string? relationshipName = null, autoExpand = null;
                 if (kind is "grid" or "chart" && p != null)
                 {
                     var targetEntity = (string?)p.Element("TargetEntityType");
@@ -174,14 +308,33 @@ internal static class DialogXmlReader
                     }
                     if (kind == "chart")
                         visualization = (string?)p.Element("VisualizationId");
+                    if (kind == "grid")
+                    {
+                        recordsPerPage = (int?)p.Element("RecordsPerPage");
+                        enableQuickFind = (bool?)p.Element("EnableQuickFind");
+                        enableViewPicker = (bool?)p.Element("EnableViewPicker");
+                        enableJumpBar = (bool?)p.Element("EnableJumpBar");
+                        enableChartPicker = (bool?)p.Element("EnableChartPicker");
+                        relationshipName = (string?)p.Element("RelationshipName") is { Length: > 0 } rel ? rel : null;
+                        autoExpand = (string?)p.Element("AutoExpand") is { Length: > 0 } ae && ae != "Fixed" ? ae : null;
+                    }
                 }
 
                 string? resource = null;
-                if (kind == "iframe" && p?.Element("Url")?.Value is { Length: > 0 } iframeUrl)
+                bool? passParameters = null, security = null, border = null;
+                string? scrolling = null;
+                if (kind == "iframe" && p != null)
                 {
-                    resource = iframeUrl.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase)
-                        ? iframeUrl["/WebResources/".Length..]
-                        : iframeUrl;
+                    if (p.Element("Url")?.Value is { Length: > 0 } iframeUrl)
+                    {
+                        resource = iframeUrl.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase)
+                            ? iframeUrl["/WebResources/".Length..]
+                            : iframeUrl;
+                    }
+                    passParameters = (bool?)p.Element("PassParameters") == true ? true : null;
+                    security = (bool?)p.Element("Security") == false ? false : null;
+                    border = (bool?)p.Element("Border");
+                    scrolling = (string?)p.Element("Scrolling") is { Length: > 0 } scr ? scr : null;
                 }
 
                 return new DialogControl(kind, Text(c, "id"), Label(cell), (bool?)cell.Attribute("visible"),
@@ -192,13 +345,45 @@ internal static class DialogXmlReader
                     DisableViewPicker: disableViewPicker, DisableQuickFind: disableQuickFind, DisableMru: disableMru,
                     AutoResolve: autoResolve, UseMainFormDialogForCreate: useMainFormDialogForCreate,
                     UseMainFormDialogForEdit: useMainFormDialogForEdit,
-                    Pcf: pcf, View: view, Visualization: visualization, Resource: resource);
+                    Pcf: pcf, View: view, Visualization: visualization, Resource: resource,
+                    RecordsPerPage: recordsPerPage, EnableQuickFind: enableQuickFind, EnableViewPicker: enableViewPicker,
+                    EnableJumpBar: enableJumpBar, EnableChartPicker: enableChartPicker, RelationshipName: relationshipName,
+                    AutoExpand: autoExpand, PassParameters: passParameters, Security: security, Border: border, Scrolling: scrolling);
             }).ToArray();
         }
-        var tabs = form.Elements("tabs").Elements("tab").Select(t => new DialogTab(Text(t, "name"),
-            t.Elements("columns").Elements("column").Elements("sections").Elements("section")
-                .Select(s => new DialogSection(Text(s, "name"), Controls(s)!, Label(s), (bool?)s.Attribute("showlabel") == true ? true : null)).ToArray(),
-            Label(t), Controls(t.Element("tabheader")), Controls(t.Element("tabfooter")))).ToArray();
+        var tabs = tabElements.Select((t, tabIdx) =>
+        {
+            var cols = t.Elements("columns").Elements("column").ToList();
+            var isDefaultSingleCol = cols.Count == 1 && ((string?)cols[0].Attribute("width") ?? "100%") == "100%";
+            var multiSectionCol = !isDefaultSingleCol && cols.Any(col => col.Elements("sections").Elements("section").Count() > 1);
+            var projectedSections = new List<DialogSection>();
+            for (int colIdx = 0; colIdx < cols.Count; colIdx++)
+            {
+                var colWidth = (string?)cols[colIdx].Attribute("width");
+                foreach (var s in cols[colIdx].Elements("sections").Elements("section"))
+                {
+                    var pos = (string?)s.Attribute("celllabelposition");
+                    var align = (string?)s.Attribute("celllabelalignment");
+                    var lw = (int?)s.Attribute("labelwidth");
+                    var secVis = (bool?)s.Attribute("visible");
+                    projectedSections.Add(new DialogSection(
+                        Text(s, "name"),
+                        Controls(s)!,
+                        Label(s),
+                        (bool?)s.Attribute("showlabel") == true ? true : null,
+                        Width: isDefaultSingleCol ? null : colWidth,
+                        Column: multiSectionCol ? colIdx : null,
+                        CellLabelPosition: pos is { Length: > 0 } && !string.Equals(pos, "Top", StringComparison.OrdinalIgnoreCase) ? pos : null,
+                        CellLabelAlignment: align is { Length: > 0 } && !string.Equals(align, "Left", StringComparison.OrdinalIgnoreCase) ? align : null,
+                        LabelWidth: lw is { } w && w != 115 ? w : null,
+                        Visible: secVis == false ? false : null));
+                }
+            }
+            var tabVis = (bool?)t.Attribute("visible");
+            return new DialogTab(Text(t, "name"), projectedSections.ToArray(), Label(t),
+                Controls(t.Element("tabheader")), Controls(t.Element("tabfooter")),
+                Visible: tabVis is { } tv && tv != (tabIdx == 0) ? tv : null);
+        }).ToArray();
         var parameters = form.Elements("formparameters").Elements("querystringparameter").Select(p => new DialogParameter(Text(p, "name"), Text(p, "type"))).ToArray();
         return new DialogSpec(1, row.GetAttributeValue<string>("uniquename") ?? "", (int?)form.Descendants("label").FirstOrDefault()?.Attribute("languagecode") ?? 0,
             tabs, row.GetAttributeValue<string>("description"), parameters, Controls(form.Element("header")), Controls(form.Element("footer")), events,
@@ -228,7 +413,7 @@ internal static class DialogXmlReader
             {
                 try
                 {
-                    var projected = JsonSerializer.SerializeToNode(Project(row, form), DialogCompiler.Json)!.AsObject();
+                    var projected = JsonSerializer.SerializeToNode(Project(row, form, records), DialogCompiler.Json)!.AsObject();
                     var model = DialogCompiler.Parse(projected);
                     var built = records != null ? DialogCompiler.ResolveAndBuild(model, records) : DialogCompiler.Build(model);
                     if (DialogCompiler.FindFirstDiff(form, built) is not { } diff)

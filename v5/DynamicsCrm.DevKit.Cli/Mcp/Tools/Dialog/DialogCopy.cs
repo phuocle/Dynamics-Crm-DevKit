@@ -148,11 +148,27 @@ internal static class DialogCopy
             string? solutionWarning = null;
             if (targetSolution != null)
             {
+                var targetSolutionUnique = targetSolution.GetAttributeValue<string>("uniquename");
                 var assoc = SolutionComponentCreateHelper.AddExistingComponent(
-                    connection.Context, orgService, copiedId, DialogRecords.Component,
-                    targetSolution.GetAttributeValue<string>("uniquename"));
+                    connection.Context, orgService, copiedId, DialogRecords.Component, targetSolutionUnique);
                 addedToSolution = assoc.IsAddToSolution;
                 solutionWarning = assoc.AddToSolutionWarning;
+                if (!addedToSolution || !string.IsNullOrEmpty(solutionWarning))
+                    return McpToolResults.Partial(
+                        $"Copied dialog '{sourceName}' ({sourceId:D}) to '{trimmedName}' ({copiedId:D}), but adding to solution '{targetSolutionUnique}' failed.",
+                        new
+                        {
+                            action = "copy",
+                            status = "copied_solution_failed",
+                            formType = DialogRecords.Type,
+                            sourceFormId = sourceId,
+                            sourceName,
+                            formId = copiedId,
+                            name = trimmedName,
+                            published = false,
+                            isAddToSolution = addedToSolution,
+                            solutionWarning
+                        });
             }
 
             // Read back target record (prefer unpublished draft, fallback to published).
@@ -224,6 +240,7 @@ internal static class DialogCopy
                     });
 
             var published = false;
+            var readback = "draft_match";
             if (publish && !PublishHelper.IsPublishSuppressed)
             {
                 var xml = new XElement("importexportxml", new XElement("dialogs", new XElement("dialog", copiedId.ToString("D"))));
@@ -234,7 +251,6 @@ internal static class DialogCopy
                     {
                         ParameterXml = xml.ToString(SaveOptions.DisableFormatting)
                     });
-                    published = true;
                 }
                 catch (Exception)
                 {
@@ -262,6 +278,48 @@ internal static class DialogCopy
                             solutionWarning
                         });
                 }
+
+                Entity? publishedRow = null;
+                for (int attempt = 0; attempt < 3; attempt++)
+                {
+                    if (attempt > 0 && ct.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(10 * attempt * MetadataOperationWaitHelper.WaitScalePercent)))
+                        ct.ThrowIfCancellationRequested();
+                    var candidate = ReadSingle(records, copiedId, draft: false);
+                    if (candidate == null || candidate.Id != copiedId || !DialogRecords.IsDialog(candidate)) continue;
+                    publishedRow = candidate;
+                    break;
+                }
+
+                if (publishedRow == null)
+                    return McpToolResults.Partial(
+                        $"Copied dialog '{sourceName}' ({sourceId:D}) to '{copiedName}' ({copiedId:D}), but published readback did not match.",
+                        new
+                        {
+                            action = "copy",
+                            status = "copied_readback_mismatch",
+                            formType = DialogRecords.Type,
+                            sourceFormId = sourceId,
+                            sourceName,
+                            formId = copiedId,
+                            name = copiedName,
+                            uniqueName = copiedUniqueName,
+                            objectTypeCode = copiedBinding,
+                            activationState = copiedActivationState,
+                            isManaged = copiedIsManaged,
+                            version = copiedVersion,
+                            digest = copiedDigest,
+                            xmlEquivalent = true,
+                            preserved,
+                            published = false,
+                            readback = "mismatch",
+                            isAddToSolution = addedToSolution,
+                            solutionWarning
+                        });
+
+                published = true;
+                readback = "published_match";
+                copiedVersion = DialogRecords.Version(publishedRow);
+                copiedDigest = DialogRecords.Digest(publishedRow);
             }
 
             var status = published ? "copied" : "copied_unpublished";
@@ -285,6 +343,7 @@ internal static class DialogCopy
                     xmlEquivalent = true,
                     preserved,
                     published,
+                    readback,
                     isAddToSolution = addedToSolution,
                     solutionWarning
                 });

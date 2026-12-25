@@ -124,10 +124,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             ["pcf"]=ObjectWith(null,new()
             {
                 ["name"]=Str(),["factors"]=ArrayOf(null,Int()),["config_resource"]=Str(),
-                ["bindings"]=ArrayOf(null,ObjectWith(null,new(){["property"]=Str(),["target"]=Str()}))
+                ["bindings"]=ArrayOf(null,ObjectWith(null,new(){["property"]=Str(),["target"]=Str(),["static"]=Bool(),["type"]=Str()}))
             }),
             ["view"]=ObjectWith(null,new(){["entity"]=Str(),["default_view"]=Str(),["available_views"]=StrArray()}),
             ["visualization"]=Str(),["resource"]=Str(),
+            ["records_per_page"]=Int(),["enable_quick_find"]=Bool(),["enable_view_picker"]=Bool(),["enable_jump_bar"]=Bool(),
+            ["enable_chart_picker"]=Bool(),["relationship_name"]=Str(),["auto_expand"]=Str(),
+            ["pass_parameters"]=Bool(),["security"]=Bool(),["border"]=Bool(),["scrolling"]=Str(),
             ["source"]=ObjectWith(null,new(){["mode"]=Str(),["name"]=Str(),["entity"]=Str(),["column"]=Str(),["initializer"]=Str(),
                 ["options"]=ArrayOf(null,ObjectWith(null,new(){["value"]=Int(),["label"]=Str()}))})
         }));
@@ -758,10 +761,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         ["header"]=DialogControls(),
                         ["tabs"]=ArrayOf(null,ObjectWith(null,new()
                         {
-                            ["name"]=Str(),["label"]=Str(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf(null,ObjectWith(null,new()
-                            { ["name"]=Str(),["label"]=Str(),["controls"]=DialogSectionControls() }))
+                            ["name"]=Str(),["label"]=Str(),["visible"]=Bool(),["header"]=DialogControls(),["footer"]=DialogControls(),["sections"]=ArrayOf(null,ObjectWith(null,new()
+                            {
+                                ["name"]=Str(),["label"]=Str(),["show_label"]=Bool(),["width"]=Str(),["column"]=Int(),
+                                ["cell_label_position"]=Str(),["cell_label_alignment"]=Str(),["label_width"]=Int(),["visible"]=Bool(),
+                                ["controls"]=DialogSectionControls()
+                            }))
                         })),
-                        ["footer"]=DialogControls(), ["events"]=ArrayOf(null,ObjectWith(null,new(){["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray()}))
+                        ["footer"]=DialogControls(), ["events"]=ArrayOf(null,ObjectWith(null,new()
+                        {
+                            ["name"]=Str(),["library"]=Str(),["function"]=Str(),["target"]=Str(),["args"]=StrArray(),
+                            ["pass_execution_context"]=Bool(),["parameters"]=Str(),["internal"]=Bool()
+                        }))
                     }),
                     ["expected_version"] = Str("dialog version guard"),
                     ["expected_digest"] = Str("dialog publish digest"),
