@@ -98,6 +98,11 @@ if (Test-Path $measureScript) {
     & $measureScript -RunId $RunId
 }
 
+# Update LiveTestReport.md & compute final CatalogChecklist.checked.md counts
+. (Join-Path $PSScriptRoot "TestHarness.ps1")
+Update-LiveTestReport -RunId $RunId -ResultsDirPath $resultsDir
+$ck = Get-CatalogChecklistStats -ResultsDirPath $resultsDir
+
 # Build consolidated Step 1 summary Markdown
 $sumPass = 0; $sumFail = 0; $sumExp = 0; $sumTotal = 0; $sumCalls = 0; $sumElicits = 0
 $rows = @()
@@ -121,7 +126,9 @@ $sb = [System.Text.StringBuilder]::new()
 [void]$sb.AppendLine("- **Generated:** $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))")
 [void]$sb.AppendLine("- **Duration:** $([Math]::Round($overallSw.Elapsed.TotalSeconds, 1))s")
 [void]$sb.AppendLine("- **Totals:** **$sumPass PASS / $sumFail FAIL / $sumExp EXPECTED_LIMIT** (Total $sumTotal cases, $sumCalls MCP calls, $sumElicits Elicitations)")
+[void]$sb.AppendLine("- **CatalogChecklist:** ``[x]=$($ck.Checked)`` · ``[~]=$($ck.ExpectedLimit)`` · ``[ ]=$($ck.Unchecked)`` / $($ck.Total) (**$($ck.Percent)%**)")
 if ($appUrl) { [void]$sb.AppendLine("- **Live Model-Driven App:** $appUrl") }
+[void]$sb.AppendLine("- **LiveTestReport:** [LiveTestReport.md](./LiveTestReport.md)")
 [void]$sb.AppendLine("- **Token Audit:** [token-summary.txt](./token-summary.txt)")
 [void]$sb.AppendLine("- **Checklist:** [CatalogChecklist.checked.md](./CatalogChecklist.checked.md)")
 [void]$sb.AppendLine("")
@@ -135,11 +142,13 @@ $summaryPath = Join-Path $resultsDir "step1-summary.md"
 
 Write-Host "`n======================================================================" -ForegroundColor Cyan
 Write-Host ("STEP 1 COMPLETE: {0} PASS / {1} FAIL / {2} EXPECTED_LIMIT ({3} calls, {4:N1}s)" -f $sumPass, $sumFail, $sumExp, $sumCalls, $overallSw.Elapsed.TotalSeconds) -ForegroundColor $(if ($sumFail -eq 0 -and $failedSuites -eq 0) { "Green" } else { "Red" })
-Write-Host "Summary : $summaryPath" -ForegroundColor Cyan
-if ($appUrl) { Write-Host "Mini App: $appUrl" -ForegroundColor Green }
-Write-Host "Next    : Open Antigravity on LiveMcpTest and run Step 2 (~10% real MCP checklist in Step2-RealMcp-Checklist.md)" -ForegroundColor Yellow
+Write-Host ("Checklist      : [x]={0} | [~]={1} | [ ]={2} / {3} ({4}%)" -f $ck.Checked, $ck.ExpectedLimit, $ck.Unchecked, $ck.Total, $ck.Percent) -ForegroundColor Cyan
+Write-Host "Report         : $(Join-Path $resultsDir 'LiveTestReport.md')" -ForegroundColor Cyan
+Write-Host "Checklist File : $(Join-Path $resultsDir 'CatalogChecklist.checked.md')" -ForegroundColor Cyan
+if ($appUrl) { Write-Host "Mini App       : $appUrl" -ForegroundColor Green }
+Write-Host "Next           : Open Antigravity on LiveMcpTest and run Step 2 (~10% real MCP checklist in Step2-RealMcp-Checklist.md)" -ForegroundColor Yellow
 if (-not $IncludeTeardown) {
-    Write-Host "Cleanup : When done reviewing, run: .\automation\Run-Step1-Automation.ps1 -RunId `"$RunId`" -Suites 6 -IncludeTeardown" -ForegroundColor DarkGray
+    Write-Host "Cleanup        : When done reviewing, run: .\automation\Run-Step1-Automation.ps1 -RunId `"$RunId`" -Suites 6 -IncludeTeardown" -ForegroundColor DarkGray
 }
 Write-Host "======================================================================" -ForegroundColor Cyan
 

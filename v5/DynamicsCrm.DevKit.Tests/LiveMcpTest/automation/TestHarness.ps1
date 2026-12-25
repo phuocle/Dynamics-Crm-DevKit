@@ -267,32 +267,262 @@ function Write-LiveSuiteCaptureMarkdown {
     return $outPath
 }
 
-function Update-CatalogChecklistFromSession {
-    param([McpStdioSession]$Session)
-    if ($null -eq $Session -or $Session.CallLog.Count -eq 0) { return }
-    $checkPath = Join-Path $script:ResultsDir "CatalogChecklist.checked.md"
-    if (-not (Test-Path $checkPath)) { return }
+function Get-EstTokens([int]$Chars) {
+    if ($Chars -le 0) { return 0 }
+    return [int][Math]::Ceiling($Chars / 4.0)
+}
 
-    # Collect actually exercised option/payload keys across successful calls
-    $keysUsed = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($call in $Session.CallLog) {
-        if ($call.IsError -or $null -eq $call.ArgumentsObj) { continue }
+function Add-ToolCallKeys {
+    param(
+        [hashtable]$Map,
+        [string]$ToolName,
+        [object]$ArgumentsObj
+    )
+    if ([string]::IsNullOrWhiteSpace($ToolName) -or $null -eq $ArgumentsObj) { return }
+    if (-not $Map.ContainsKey($ToolName)) {
+        $Map[$ToolName] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    }
+    $set = $Map[$ToolName]
+    if ($ArgumentsObj -is [System.Collections.IDictionary]) {
+        foreach ($topKey in $ArgumentsObj.Keys) {
+            $tk = [string]$topKey
+            if ($tk -in @("env", "options", "payload")) { continue }
+            $null = $set.Add($tk)
+        }
         foreach ($bucketName in @("options", "payload")) {
-            if ($call.ArgumentsObj.ContainsKey($bucketName) -and $call.ArgumentsObj[$bucketName] -is [System.Collections.IDictionary]) {
-                foreach ($k in $call.ArgumentsObj[$bucketName].Keys) {
-                    $null = $keysUsed.Add([string]$k)
+            if ($ArgumentsObj.ContainsKey($bucketName) -and $ArgumentsObj[$bucketName] -is [System.Collections.IDictionary]) {
+                foreach ($k in $ArgumentsObj[$bucketName].Keys) {
+                    $null = $set.Add([string]$k)
                 }
             }
         }
     }
-    if ($keysUsed.Count -eq 0) { return }
+}
+
+function Update-CatalogChecklistFromResults {
+    $checkPath = Join-Path $script:ResultsDir "CatalogChecklist.checked.md"
+    if (-not (Test-Path $checkPath)) { return }
+
+    # Group verified [x] and expected-limit [~] keys STRICTLY by tool name
+    # so shared keys (e.g. publish, max_records, description) never cross-tick other tools.
+    $verifiedByTool = @{}
+    $expectedLimitByTool = @{}
+
+    foreach ($case in $script:LiveResults) {
+        if (-not $case.Calls) { continue }
+        foreach ($call in $case.Calls) {
+            if ($null -eq $call.ArgumentsObj) { continue }
+            if ($case.Status -eq "EXPECTED_LIMIT") {
+                Add-ToolCallKeys -Map $expectedLimitByTool -ToolName $call.Tool -ArgumentsObj $call.ArgumentsObj
+            } elseif (-not $call.IsError) {
+                Add-ToolCallKeys -Map $verifiedByTool -ToolName $call.Tool -ArgumentsObj $call.ArgumentsObj
+            }
+        }
+    }
+
+    if ($verifiedByTool.Count -eq 0 -and $expectedLimitByTool.Count -eq 0) { return }
 
     $content = Get-Content -Path $checkPath -Raw -Encoding UTF8
-    foreach ($k in $keysUsed) {
-        $escaped = [regex]::Escape($k)
-        $content = [regex]::Replace($content, "\[\s\]\s+``$escaped``", "[x] ``$k``")
+    # Split into header + per-tool sections starting with "## N. `<tool>`"
+    $sections = [regex]::Split($content, '(?m)(?=^##\s+\d+\.\s+`[^`]+`)')
+    for ($i = 0; $i -lt $sections.Count; $i++) {
+        $sec = $sections[$i]
+        if ($sec -match '^##\s+\d+\.\s+`([^`]+)`') {
+            $toolName = $Matches[1]
+            if ($verifiedByTool.ContainsKey($toolName)) {
+                foreach ($k in $verifiedByTool[$toolName]) {
+                    $escaped = [regex]::Escape($k)
+                    $sec = [regex]::Replace($sec, "\[\s\]\s+``$escaped``", "[x] ``$k``")
+                    $sec = [regex]::Replace($sec, "\[~\]\s+``$escaped``", "[x] ``$k``")
+                }
+            }
+            if ($expectedLimitByTool.ContainsKey($toolName)) {
+                foreach ($k in $expectedLimitByTool[$toolName]) {
+                    $escaped = [regex]::Escape($k)
+                    $sec = [regex]::Replace($sec, "\[\s\]\s+``$escaped``", "[~] ``$k``")
+                }
+            }
+            $sections[$i] = $sec
+        }
     }
-    [System.IO.File]::WriteAllText($checkPath, $content, [System.Text.UTF8Encoding]::new($false))
+
+    $updated = $sections -join ""
+    [System.IO.File]::WriteAllText($checkPath, $updated, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Get-CatalogChecklistStats {
+    param([string]$ResultsDirPath = $script:ResultsDir)
+    $checkPath = Join-Path $ResultsDirPath "CatalogChecklist.checked.md"
+    if (-not (Test-Path $checkPath)) {
+        return [pscustomobject]@{ Checked = 0; ExpectedLimit = 0; Unchecked = 0; Total = 0; Percent = 0.0 }
+    }
+    $raw = Get-Content -Path $checkPath -Raw -Encoding UTF8
+    $checked = [regex]::Matches($raw, '\[x\]\s+`[^`]+`').Count
+    $expLim = [regex]::Matches($raw, '\[~\]\s+`[^`]+`').Count
+    $unchecked = [regex]::Matches($raw, '\[ \]\s+`[^`]+`').Count
+    $total = $checked + $expLim + $unchecked
+    $pct = if ($total -gt 0) { [Math]::Round((($checked + $expLim) * 100.0) / $total, 1) } else { 0.0 }
+    return [pscustomobject]@{
+        Checked       = $checked
+        ExpectedLimit = $expLim
+        Unchecked     = $unchecked
+        Total         = $total
+        Percent       = $pct
+    }
+}
+
+function Update-LiveTestReport {
+    param(
+        [string]$RunId = $script:RunId,
+        [string]$ResultsDirPath = $script:ResultsDir
+    )
+    if ([string]::IsNullOrWhiteSpace($ResultsDirPath) -or -not (Test-Path $ResultsDirPath)) { return }
+
+    $stateFile = Join-Path $ResultsDirPath "run-state.json"
+    $st = if (Test-Path $stateFile) { Get-Content -Path $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+
+    $summaries = @{}
+    $allCases = @{}
+    $failedCases = [System.Collections.Generic.List[object]]::new()
+    foreach ($jf in (Get-ChildItem -Path $ResultsDirPath -Filter "suite-*.summary.json" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $s = Get-Content -Path $jf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        $summaries[[string]$s.code] = $s
+        foreach ($c in @($s.cases)) {
+            $allCases[[string]$c.Id] = $c
+            if ($c.Status -eq "FAIL") {
+                $failedCases.Add([pscustomobject]@{ Suite = $s.code; Id = $c.Id; Name = $c.Name; Detail = $c.Detail })
+            }
+        }
+    }
+
+    $cliVer = "(unknown)"
+    try {
+        $vOut = (& devkit --version 2>$null) -join " "
+        if (-not [string]::IsNullOrWhiteSpace($vOut)) { $cliVer = $vOut.Trim() }
+    } catch { }
+
+    $orgUrl = if ($st -and $st.environmentUrl) { [string]$st.environmentUrl } else { "*(chưa chạy S0-01)*" }
+    $dvVer = if ($st -and $st.orgVersion) { [string]$st.orgVersion } else { "*(chưa chạy S0-01)*" }
+    $appUrl = if ($st -and $st.appUrl) { [string]$st.appUrl } else { "*(chưa chạy S2-07)*" }
+
+    $suiteMeta = @(
+        @{ code = "00"; label = "[Pre-flight & Read-Only](../../suites/suite-00-preflight-readonly.md)"; planned = 10; file = "00.preflight.md" },
+        @{ code = "01"; label = "[Mini App Schema & ALM](../../suites/suite-01-alm-schema.md)"; planned = 13; file = "01.schema.md" },
+        @{ code = "02"; label = "[Mini App UI & Commanding](../../suites/suite-02-ui-commanding.md)"; planned = 11; file = "02.ui-commanding.md" },
+        @{ code = "03"; label = "[Mini App Data, Bulk & Sharing](../../suites/suite-03-data-bulk-sharing.md)"; planned = 12; file = "03.data-sharing.md" },
+        @{ code = "04"; label = "[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)"; planned = 8; file = "04.logic.md" },
+        @{ code = "05"; label = "[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)"; planned = 14; file = "05.admin.md" },
+        @{ code = "06"; label = "[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)"; planned = 9; file = "06.assets-cleanup.md" }
+    )
+
+    $sb = [System.Text.StringBuilder]::new()
+    [void]$sb.AppendLine("# DynamicsCrm.DevKit MCP — End-to-End Live Test Report (Mini App)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("> **Template nguồn (Folder đọc):** ``suites/LiveTestReport.md``  ")
+    [void]$sb.AppendLine("> **Bản kết quả thực tế (Folder result):** ``results/$RunId/LiveTestReport.md``")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("- **Mini App:** ``DevKit Project & Expense Tracker`` (``DevKitMiniApp_$RunId``)")
+    [void]$sb.AppendLine("- **Run ID (``HHmmss``):** ``$RunId``")
+    [void]$sb.AppendLine("- **Generated / Updated:** $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))")
+    [void]$sb.AppendLine("- **Environments:** ``live-test`` *(Fresh Sandbox Live)*, ``dry-test`` *(Dry-Run)*")
+    [void]$sb.AppendLine("- **Target Org URL:** $orgUrl")
+    [void]$sb.AppendLine("- **Dataverse Version:** $dvVer")
+    [void]$sb.AppendLine("- **DevKit CLI Version:** ``$cliVer``")
+    [void]$sb.AppendLine("- **Model-Driven App URL (để anh Phước mở duyệt xem):** $appUrl")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("---")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("## Tổng quan 7 Suites")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("| # | Suite (Folder đọc) | PASS | FAIL | EXPECTED_LIMIT | Total | Calls | Est. Tokens (In/Out) | Max Call (tok) | Bloat (>6k) | Time (s) | Capture (Folder result) |")
+    [void]$sb.AppendLine("|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|")
+
+    $totPass = 0; $totFail = 0; $totExp = 0; $totCases = 0; $totCalls = 0
+    $totInTok = 0; $totOutTok = 0; $maxCallAll = 0; $totBloat = 0; $totSec = 0.0
+
+    foreach ($m in $suiteMeta) {
+        $code = $m.code
+        if ($summaries.ContainsKey($code)) {
+            $s = $summaries[$code]
+            $p = [int]$s.pass; $f = [int]$s.fail; $e = [int]$s.expectedLimit; $t = [int]$s.total
+            $calls = [int]$s.calls
+            $inT = if ($null -ne $s.inTokens) { [int]$s.inTokens } else { 0 }
+            $outT = if ($null -ne $s.outTokens) { [int]$s.outTokens } else { 0 }
+            $maxC = if ($null -ne $s.maxCallTokens) { [int]$s.maxCallTokens } else { 0 }
+            $bloat = if ($null -ne $s.bloatCount) { [int]$s.bloatCount } else { 0 }
+            $sec = [double]$s.seconds
+            $badge = if ($f -eq 0) { "PASS" } else { "FAIL" }
+
+            $totPass += $p; $totFail += $f; $totExp += $e; $totCases += $t; $totCalls += $calls
+            $totInTok += $inT; $totOutTok += $outT; $totBloat += $bloat; $totSec += $sec
+            if ($maxC -gt $maxCallAll) { $maxCallAll = $maxC }
+
+            [void]$sb.AppendLine("| $code | **$($m.label)** | $p | $f | $e | $t | $calls | $inT / $outT | $maxC | $bloat | $([Math]::Round($sec, 1)) | [$($m.file)]($($m.file)) *($badge)* |")
+        } else {
+            $totCases += $m.planned
+            [void]$sb.AppendLine("| $code | **$($m.label)** | 0 | 0 | 0 | $($m.planned) | 0 | 0 / 0 | 0 | 0 | 0.0 | [$($m.file)]($($m.file)) *(PENDING)* |")
+        }
+    }
+    [void]$sb.AppendLine("| **ALL** | **TOTAL** | **$totPass** | **$totFail** | **$totExp** | **$totCases** | **$totCalls** | **$totInTok / $totOutTok** | **$maxCallAll** | **$totBloat** | **$([Math]::Round($totSec, 1))** | [token-summary.txt](token-summary.txt) |")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("> **Ngưỡng Token / 1 MCP Call** *(chạy ``.\suites\Measure-LiveTestTokens.ps1 -RunId `"$RunId`"`)*:")
+    [void]$sb.AppendLine("> 🟢 **OK:** ``< 2,000`` tok (``< 8 KB``) · 🟡 **WATCH:** ``2,000 – 6,000`` tok (``8–24 KB``) · 🔴 **BLOAT:** ``>= 6,000`` tok (``>= 24 KB``).")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("---")
+    [void]$sb.AppendLine("")
+
+    $ck = Get-CatalogChecklistStats -ResultsDirPath $ResultsDirPath
+    [void]$sb.AppendLine("## Tiến độ CatalogChecklist (``CatalogChecklist.checked.md``)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("- **Đã xác minh ``[x]``:** $($ck.Checked) · **Giới hạn môi trường ``[~]``:** $($ck.ExpectedLimit) · **Chưa chạy ``[ ]``:** $($ck.Unchecked) · **Tổng keys:** $($ck.Total) (**$($ck.Percent)%**)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("---")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("## 7 Mốc Xác Minh Trọng Điểm (End-to-End Checkpoints)")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("| Checkpoint | Case ID | Trạng thái | Ghi chú kết quả live |")
+    [void]$sb.AppendLine("|---|---|---|---|")
+
+    $checkpoints = @(
+        @{ id = "S0-07"; desc = 'FetchXML `continuation_token` phân trang 2+ trang' },
+        @{ id = "S1-05"; desc = '`GetAutoNumberSeed` đọc đúng seed `1000` của `dkt_project.dkt_code`' },
+        @{ id = "S3-02"; desc = 'Rollup `dkt_totalspent` + Power Fx Formula tính đúng từ 10 khoản chi' },
+        @{ id = "S3-04"; desc = '`set_share` thu hẹp quyền trực tiếp (`ModifyAccessRequest`)' },
+        @{ id = "S4-06"; desc = '**`DEVKIT-RUNS-001` chốt live `flowrun` vs `flowsession` trên Cloud Flow thật**' },
+        @{ id = "S5-04"; desc = '**`field_security` delete + undo giữ nguyên `canReadUnmasked=3`**' },
+        @{ id = "S6-06"; desc = 'Anh Phước mở Model-Driven App `DevKit Project Tracker` kiểm tra thực tế (trước 6B Teardown)' }
+    )
+    foreach ($cp in $checkpoints) {
+        if ($allCases.ContainsKey($cp.id)) {
+            $c = $allCases[$cp.id]
+            $note = ([string]$c.Detail) -replace '\|', '\|' -replace "`r?`n", ' '
+            [void]$sb.AppendLine("| $($cp.desc) | ``$($cp.id)`` | **$($c.Status)** | $note |")
+        } else {
+            [void]$sb.AppendLine("| $($cp.desc) | ``$($cp.id)`` | PENDING | |")
+        }
+    }
+
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("---")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("## Danh sách Bug phát hiện & Trạng thái Fix")
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("| # | Case ID | Tool / Suite | Mô tả lỗi | Commit Fix | Re-test PASS? |")
+    [void]$sb.AppendLine("|---|---|---|---|---|---|")
+    if ($failedCases.Count -eq 0) {
+        [void]$sb.AppendLine("| — | — | — | *(chưa có)* | | |")
+    } else {
+        $idx = 1
+        foreach ($fc in $failedCases) {
+            $msg = ([string]$fc.Detail) -replace '\|', '\|' -replace "`r?`n", ' '
+            if ($msg.Length -gt 240) { $msg = $msg.Substring(0, 240) + "..." }
+            [void]$sb.AppendLine("| $idx | ``$($fc.Id)`` | Suite $($fc.Suite) | $msg | | |")
+            $idx++
+        }
+    }
+
+    $reportPath = Join-Path $ResultsDirPath "LiveTestReport.md"
+    [System.IO.File]::WriteAllText($reportPath, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
 }
 
 function Complete-LiveSuite {
@@ -304,8 +534,19 @@ function Complete-LiveSuite {
     $elapsed = if ($script:SuiteSw) { [Math]::Round($script:SuiteSw.Elapsed.TotalSeconds, 1) } else { 0 }
 
     $capturePath = Write-LiveSuiteCaptureMarkdown -Pass $pass -Fail $fail -ExpectedLimit $expLim -Total $total -Elapsed $elapsed
+    Update-CatalogChecklistFromResults
+
+    # Compute token metrics for this suite (same formula as Measure-LiveTestTokens.ps1)
+    $inTok = 0; $outTok = 0; $maxCallTok = 0; $bloatCnt = 0
     if ($null -ne $script:ActiveSession) {
-        Update-CatalogChecklistFromSession -Session $script:ActiveSession
+        foreach ($call in $script:ActiveSession.CallLog) {
+            $i = Get-EstTokens ([string]$call.Arguments).Length
+            $o = Get-EstTokens ([string]$call.Response).Length
+            $tot = $i + $o
+            $inTok += $i; $outTok += $o
+            if ($tot -gt $maxCallTok) { $maxCallTok = $tot }
+            if ($tot -ge 6000) { $bloatCnt++ }
+        }
     }
 
     $summaryObj = [ordered]@{
@@ -319,6 +560,10 @@ function Complete-LiveSuite {
         seconds        = $elapsed
         elicitations   = if ($null -ne $script:ActiveSession) { $script:ActiveSession.ElicitationCount } else { 0 }
         calls          = if ($null -ne $script:ActiveSession) { $script:ActiveSession.CallLog.Count } else { 0 }
+        inTokens       = $inTok
+        outTokens      = $outTok
+        maxCallTokens  = $maxCallTok
+        bloatCount     = $bloatCnt
         captureFile    = $script:SuiteFileName
         timestamp      = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
         cases          = @($script:LiveResults | ForEach-Object {
@@ -328,8 +573,12 @@ function Complete-LiveSuite {
     $jsonPath = Join-Path $script:ResultsDir "suite-$($script:SuiteCode).summary.json"
     $summaryObj | ConvertTo-Json -Depth 6 | Set-Content -Path $jsonPath -Encoding UTF8
 
+    Update-LiveTestReport -RunId $script:RunId -ResultsDirPath $script:ResultsDir
+    $ck = Get-CatalogChecklistStats -ResultsDirPath $script:ResultsDir
+
     $color = if ($fail -eq 0) { "Green" } else { "Red" }
     Write-Host ("=== [Suite {0}] RESULT: {1} PASS / {2} FAIL / {3} EXPECTED_LIMIT (Total {4}, {5}s) ===" -f $script:SuiteCode, $pass, $fail, $expLim, $total, $elapsed) -ForegroundColor $color
-    Write-Host ("    Capture: {0}" -f $capturePath) -ForegroundColor DarkGray
+    Write-Host ("    Checklist: [x]={0} | [~]={1} | [ ]={2} ({3}%)" -f $ck.Checked, $ck.ExpectedLimit, $ck.Unchecked, $ck.Percent) -ForegroundColor Cyan
+    Write-Host ("    Capture  : {0}" -f $capturePath) -ForegroundColor DarkGray
     if ($fail -gt 0) { exit 1 } else { exit 0 }
 }
