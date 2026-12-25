@@ -39,7 +39,7 @@ public class ReportBackupHelperCoverageTests
             File.WriteAllText(rdl, "x");
             var backup = ReportBackupHelper.SaveBackup(rdl, "My/BadName", tempDir);
             Assert.IsTrue(File.Exists(backup));
-            Assert.IsFalse(backup.Contains("/"));
+            Assert.IsFalse(Path.GetFileName(backup).Contains("/"));
         }
         finally { Directory.Delete(tempDir, true); }
     }

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class CodeSignerCoverageTests
 {
     private static readonly BindingFlags StaticPrivate = BindingFlags.NonPublic | BindingFlags.Static;
@@ -25,6 +26,8 @@ public sealed class CodeSignerCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
+        typeof(CodeSigner).GetField("_toolChecked", StaticPrivate)!.SetValue(null, false);
+        typeof(CodeSigner).GetField("_toolInstalled", StaticPrivate)!.SetValue(null, false);
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

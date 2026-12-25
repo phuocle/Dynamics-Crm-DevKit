@@ -642,7 +642,8 @@ public sealed class ManageChoiceFakeXrmEasyFullCoverageTests
         StringAssert.Contains(result.GetText(), "Display name was not updated");
         StringAssert.Contains(result.GetText(), "Description was not updated");
         StringAssert.Contains(result.GetText(), "'Extra' was not found");
-        StringAssert.Contains(result.GetText(), "'Open' was not found");
+        StringAssert.Contains(result.GetText(), "Renamed option 'Open'");
+        StringAssert.Contains(result.GetText(), "was not found after update");
         StringAssert.Contains(result.GetText(), "'Cancelled' still exists");
     }
 

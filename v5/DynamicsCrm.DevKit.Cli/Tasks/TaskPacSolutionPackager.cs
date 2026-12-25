@@ -27,7 +27,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
         private DeploymentService _deploymentService;
         private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
-        private string SolutionXmlFile => $"{CurrentDirectory}\\{Json.folder}\\{Json.solutiontype}\\Other\\Solution.xml";
+        private string SolutionXmlFile => Path.Combine(CurrentDirectory, Json.folder ?? string.Empty, Json.solutiontype ?? string.Empty, "Other", "Solution.xml");
 
         public async Task<bool> IsValidAsync()
         {
@@ -187,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var fileName = FormatSolutionVersionString(Json.solution, System.Version.Parse(crmVersion), Json.solutiontype);
             var solutionFile = Path.Combine(CurrentDirectory, Json.folder, "Solutions-Extract", fileName);
             if (solutionType.ToLower() == "Managed".ToLower())
-                solutionFile = $"{Path.GetDirectoryName(solutionFile)}\\{Path.GetFileNameWithoutExtension(solutionFile)}_managed.zip";
+                solutionFile = Path.Combine(Path.GetDirectoryName(solutionFile) ?? string.Empty, $"{Path.GetFileNameWithoutExtension(solutionFile)}_managed.zip");
 
             var tempFile = await FileHelper.WriteTempFileAsync(fileName, response.ExportSolutionFile);
             var dir = Path.GetDirectoryName(solutionFile);
@@ -270,7 +270,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     if (Json.solutiontype.ToLower().Trim() == "Both".ToLower())
                     {
                         SpectreLog.ActionWithLevel1("[OUTPUT] ", ".." + solutionZipFile.Substring(CurrentDirectory.Length));
-                        var solutionZipFileManaged = $"{Path.GetDirectoryName(solutionZipFile)}\\{Path.GetFileNameWithoutExtension(solutionZipFile)}_managed.zip";
+                        var solutionZipFileManaged = Path.Combine(Path.GetDirectoryName(solutionZipFile) ?? string.Empty, $"{Path.GetFileNameWithoutExtension(solutionZipFile)}_managed.zip");
                         SpectreLog.ActionWithLevel1("[OUTPUT] ", ".." + solutionZipFileManaged.Substring(CurrentDirectory.Length));
                     }
                     else
@@ -307,7 +307,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
             if (Json.mapfile != null)
             {
-                var map = $"{CurrentDirectory}\\{Json.mapfile}";
+                var map = Path.Combine(CurrentDirectory, Json.mapfile);
                 if (File.Exists(map))
                 {
                     args += $" --map \"{map}\"";

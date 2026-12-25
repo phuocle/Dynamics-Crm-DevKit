@@ -207,7 +207,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static string SanitizeFolderName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "_";
-            var invalid = Path.GetInvalidFileNameChars();
+            var invalid = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Concat(Path.GetInvalidFileNameChars(), ['<', '>', ':', '"', '/', '\\', '|', '?', '*'])));
             var sb = new StringBuilder(name.Trim().Length);
             foreach (var c in name.Trim())
                 sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);

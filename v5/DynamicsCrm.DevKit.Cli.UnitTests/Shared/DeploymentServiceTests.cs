@@ -231,7 +231,7 @@ public sealed class DeploymentServiceTests
             new("webresource", Guid.NewGuid()) { ["name"] = "dev_/js/b.js" }
         });
 
-        var resources = await CreateService().GetWebResourcesAsync(@"C:\src\js\a.js");
+        var resources = await CreateService().GetWebResourcesAsync(Path.Combine("src", "js", "a.js"));
 
         Assert.AreEqual(2, resources.Count);
         Assert.AreEqual("dev_/js/a.js", resources[0].WebResource);

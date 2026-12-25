@@ -228,7 +228,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
         /// </summary>
         private static string NormalizeFileName(string value)
         {
-            value = Path.GetFileName(string.IsNullOrWhiteSpace(value) ? "Report.rdl" : value.Trim());
+            value = Path.GetFileName(string.IsNullOrWhiteSpace(value) ? "Report.rdl" : value.Trim().Replace('\\', '/'));
             if (string.IsNullOrWhiteSpace(value) || value == "." || value == "..")
                 value = "Report.rdl";
             if (!value.EndsWith(".rdl", StringComparison.OrdinalIgnoreCase))

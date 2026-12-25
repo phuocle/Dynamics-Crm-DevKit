@@ -225,7 +225,7 @@ public sealed class ManageColumnFakeXrmEasyFullCoverageTests
     public void Create_MemoInvalidFormat_ReturnsError()
     {
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "memo",
-            display_name: "Dev Bad", format: "Email");
+            display_name: "Dev Bad", format: "InvalidFormat", solution_name: "DevKit");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(result.GetText(), "Valid values:");
     }

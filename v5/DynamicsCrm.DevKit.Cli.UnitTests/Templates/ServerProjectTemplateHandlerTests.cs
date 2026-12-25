@@ -323,7 +323,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // The deploy scripts embed the CLI connection args of the
             // connection (secrets encrypted by Helper.EncryptString — the
             // bat never carries the plain secret).
-            var deploy = File.ReadAllText(Path.Combine(_projectDirectory, "deploy.debug.bat"));
+            var isWindows = OperatingSystem.IsWindows();
+            var deploy = File.ReadAllText(Path.Combine(_projectDirectory, isWindows ? "deploy.debug.bat" : "deploy.debug.sh"));
             StringAssert.Contains(deploy, "devkit server --auth ClientSecret --url \"https://contoso.crm.dynamics.com\" --clientid \"00000000-0000-0000-0000-000000000000\" --clientsecret \"");
             StringAssert.Contains(deploy, "--json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\"");
             Assert.IsFalse(deploy.Contains("plain-secret"));
@@ -332,7 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // just @echo off + the devkit call.
             Assert.IsFalse(deploy.Contains("where devkit"));
 
-            var deployOnly = File.ReadAllText(Path.Combine(_projectDirectory, "deploy.debug.only.bat"));
+            var deployOnly = File.ReadAllText(Path.Combine(_projectDirectory, isWindows ? "deploy.debug.only.bat" : "deploy.debug.only.sh"));
             StringAssert.Contains(deployOnly, "--profile \"DEBUG\" --onlyupdateassembly");
         }
 
@@ -345,7 +346,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // UseProjectEnvironment connections build empty args (the deploy
             // falls back to the project .env) — ApplyCliConnectionArgs also
             // collapses the leading space, so no double space remains.
-            var deploy = File.ReadAllText(Path.Combine(_projectDirectory, "deploy.debug.bat"));
+            var deploy = File.ReadAllText(Path.Combine(_projectDirectory, OperatingSystem.IsWindows() ? "deploy.debug.bat" : "deploy.debug.sh"));
             StringAssert.Contains(deploy, "devkit server --json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\"");
             Assert.IsFalse(deploy.Contains("--auth"));
             Assert.IsFalse(deploy.Contains("  devkit"));

@@ -36,7 +36,7 @@ public class JsonHelperCoverageTests
     {
         var formatted = JsonHelper.FormatJson("""{"name":"A:B","items":[1,2],"text":"brace { comma, quote \" ok"}""");
 
-        StringAssert.Contains(formatted, "{\r\n");
+        StringAssert.Contains(formatted, "{" + Environment.NewLine);
         StringAssert.Contains(formatted, "    \"name\": \"A:B\"");
         StringAssert.Contains(formatted, "    \"items\": [");
         StringAssert.Contains(formatted, "\"brace { comma, quote \\\" ok\"");

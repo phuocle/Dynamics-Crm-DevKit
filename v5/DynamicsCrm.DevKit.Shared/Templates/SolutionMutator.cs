@@ -247,7 +247,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates
         public static bool AddReportItemToRptproj(string rptprojPath, string relativeFilePath)
         {
             if (string.IsNullOrEmpty(rptprojPath) || !File.Exists(rptprojPath)) return false;
-            var fileName = Path.GetFileName(relativeFilePath);
+            var fileName = Path.GetFileName((relativeFilePath ?? string.Empty).Replace('\\', '/'));
             if (string.IsNullOrEmpty(fileName)) return false;
 
             XDocument document;
@@ -265,7 +265,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates
             var ns = root.Name.Namespace;
 
             var alreadyPresent = document.Descendants(ns + "Report")
-                .Any(r => string.Equals(Path.GetFileName((string)r.Attribute("Include") ?? string.Empty), fileName, StringComparison.OrdinalIgnoreCase));
+                .Any(r => string.Equals(Path.GetFileName(((string)r.Attribute("Include") ?? string.Empty).Replace('\\', '/')), fileName, StringComparison.OrdinalIgnoreCase));
             if (alreadyPresent) return false;
 
             var itemGroup = root.Elements(ns + "ItemGroup").FirstOrDefault(g => g.Elements(ns + "Report").Any())

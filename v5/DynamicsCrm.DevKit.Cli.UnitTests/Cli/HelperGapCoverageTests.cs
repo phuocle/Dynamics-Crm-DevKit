@@ -144,10 +144,27 @@ public sealed class HelperGapCoverageTests
         var dir = Path.Combine(_tempDir, "locked");
         Directory.CreateDirectory(dir);
         var filePath = Path.Combine(dir, "held.txt");
-        using (var stream = new FileStream(filePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        if (OperatingSystem.IsWindows())
         {
-            Helper.TryDeleteDirectory(dir);
-            Assert.IsTrue(Directory.Exists(dir), "locked directory must survive the delete attempt.");
+            using (var stream = new FileStream(filePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Helper.TryDeleteDirectory(dir);
+                Assert.IsTrue(Directory.Exists(dir), "locked directory must survive the delete attempt.");
+            }
+        }
+        else
+        {
+            File.WriteAllText(filePath, "held");
+            File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                Helper.TryDeleteDirectory(dir);
+                Assert.IsTrue(Directory.Exists(dir), "locked directory must survive the delete attempt.");
+            }
+            finally
+            {
+                File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
         Helper.TryDeleteDirectory(dir);
         Assert.IsFalse(Directory.Exists(dir));
@@ -156,12 +173,30 @@ public sealed class HelperGapCoverageTests
     [TestMethod]
     public void TryDeleteFile_LockedFile_DoesNotThrow()
     {
-        var filePath = Path.Combine(_tempDir, "locked.txt");
+        var lockedParent = Path.Combine(_tempDir, "locked-parent");
+        Directory.CreateDirectory(lockedParent);
+        var filePath = Path.Combine(lockedParent, "locked.txt");
         File.WriteAllText(filePath, "content");
-        using (new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+        if (OperatingSystem.IsWindows())
         {
-            Helper.TryDeleteFile(filePath);
-            Assert.IsTrue(File.Exists(filePath));
+            using (new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Helper.TryDeleteFile(filePath);
+                Assert.IsTrue(File.Exists(filePath));
+            }
+        }
+        else
+        {
+            File.SetUnixFileMode(lockedParent, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                Helper.TryDeleteFile(filePath);
+                Assert.IsTrue(File.Exists(filePath));
+            }
+            finally
+            {
+                File.SetUnixFileMode(lockedParent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
         Helper.TryDeleteFile(filePath);
         Assert.IsFalse(File.Exists(filePath));
@@ -189,7 +224,7 @@ public sealed class HelperGapCoverageTests
     [TestMethod]
     public async Task SignAssemblyAsync_SuccessfulProcess_ReadsStdoutAndReturnsOk()
     {
-        var fakeTool = CompileSignToolExe("Console.WriteLine(\"Signed: dummy.dll\");", 0);
+        var fakeTool = CompileSignToolExe("Console.WriteLine(\"Signed: dummy.dll\");", 0, "echo 'Signed: dummy.dll'");
         var (ok, error) = await Helper.SignAssemblyAsync(fakeTool, "dummy.dll", "cert.pfx");
         Assert.IsTrue(ok, error);
     }
@@ -197,15 +232,22 @@ public sealed class HelperGapCoverageTests
     [TestMethod]
     public async Task SignAssemblyAsync_FailingProcess_WithPassword_ReportsStderr()
     {
-        var fakeTool = CompileSignToolExe("Console.Error.WriteLine(\"signtool: no certificate found\"); return 3;", 3);
+        var fakeTool = CompileSignToolExe("Console.Error.WriteLine(\"signtool: no certificate found\"); return 3;", 3, "echo 'signtool: no certificate found' >&2");
         var (ok, error) = await Helper.SignAssemblyAsync(fakeTool, "dummy.dll", "cert.pfx", "secret");
         Assert.IsFalse(ok);
         StringAssert.Contains(error, "no certificate found");
     }
 
-    /// <summary>Compiles a stand-in signtool.exe whose Main body is scripted.</summary>
-    private string CompileSignToolExe(string mainBody, int exitCode)
+    /// <summary>Compiles a stand-in signtool executable whose Main body is scripted.</summary>
+    private string CompileSignToolExe(string mainBody, int exitCode, string unixShellBody = "")
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            var shPath = Path.Combine(_tempDir, $"FakeSignTool_{Guid.NewGuid():N}.sh");
+            File.WriteAllText(shPath, $"#!/bin/sh\n{unixShellBody}\nexit {exitCode}\n");
+            File.SetUnixFileMode(shPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return shPath;
+        }
         var source = """
             using System;
             namespace FakeSignTool

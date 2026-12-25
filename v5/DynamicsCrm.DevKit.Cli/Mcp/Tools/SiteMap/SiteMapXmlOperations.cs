@@ -70,7 +70,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
         private static string SanitizeFileName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "unknown";
-            var invalid = Path.GetInvalidFileNameChars();
+            var invalid = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*']).Distinct().ToArray();
             var chars = name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray();
             return new string(chars).Replace(' ', '_').ToLowerInvariant();
         }

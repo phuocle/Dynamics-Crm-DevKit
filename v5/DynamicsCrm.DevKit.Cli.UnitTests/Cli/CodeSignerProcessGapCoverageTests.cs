@@ -51,19 +51,36 @@ public class CodeSignerProcessGapCoverageTests
 
     private string SystemExe(string name) => Path.Combine(Environment.SystemDirectory, name);
 
-    private string SignExe => Path.Combine(_fakeDirectory, "sign.exe");
+    private string SignExe => Path.Combine(_fakeDirectory, OperatingSystem.IsWindows() ? "sign.exe" : "sign");
 
-    private void UseFakeSigner(string sourceExe)
+    private void WriteUnixScript(string path, string body)
     {
-        File.Copy(sourceExe, SignExe, overwrite: true);
+        File.WriteAllText(path, $"#!/bin/sh\n{body}\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private void UseFakeSigner(string sourceExe, string? unixBody = null)
+    {
+        if (OperatingSystem.IsWindows())
+            File.Copy(sourceExe, SignExe, overwrite: true);
+        else
+            WriteUnixScript(SignExe, unixBody ?? "exit 0");
         PrependFakePath();
     }
 
     private void ShadowDotnetWithFakeSigner()
     {
-        // choice.exe rejects the install arguments immediately and exits
-        // nonzero without DNS or network access.
-        File.Copy(SystemExe("choice.exe"), Path.Combine(_fakeDirectory, "dotnet.exe"), overwrite: true);
+        if (OperatingSystem.IsWindows())
+        {
+            // choice.exe rejects the install arguments immediately and exits
+            // nonzero without DNS or network access.
+            File.Copy(SystemExe("choice.exe"), Path.Combine(_fakeDirectory, "dotnet.exe"), overwrite: true);
+        }
+        else
+        {
+            WriteUnixScript(Path.Combine(_fakeDirectory, "dotnet"), "exit 1");
+        }
         RestrictPath();
     }
 
@@ -71,12 +88,16 @@ public class CodeSignerProcessGapCoverageTests
         Environment.SetEnvironmentVariable("PATH", _fakeDirectory + Path.PathSeparator + _originalPath, EnvironmentVariableTarget.Process);
 
     /// <summary>
-    /// PATH with only the fake directory and System32: no user dotnet tools,
+    /// PATH with only the fake directory (and System32 on Windows): no user dotnet tools,
     /// so neither "sign" nor the real "dotnet" resolve — deterministic
     /// missing-tool behavior even on machines where sign is installed.
     /// </summary>
     private void RestrictPath() =>
-        Environment.SetEnvironmentVariable("PATH", _fakeDirectory + Path.PathSeparator + Environment.SystemDirectory, EnvironmentVariableTarget.Process);
+        Environment.SetEnvironmentVariable("PATH",
+            OperatingSystem.IsWindows()
+                ? _fakeDirectory + Path.PathSeparator + Environment.SystemDirectory
+                : _fakeDirectory,
+            EnvironmentVariableTarget.Process);
 
     private void TouchVersionMarker() => File.WriteAllText(Path.Combine(_fakeDirectory, "--version"), string.Empty);
 
@@ -119,9 +140,9 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task RunAsync_ProcessSucceeds_ReturnsOk()
     {
-        UseFakeSigner(SystemExe("cmd.exe"));
+        UseFakeSigner(SystemExe("cmd.exe"), "exit 0");
 
-        var (ok, error) = await InvokeRunAsync("/c exit /b 0");
+        var (ok, error) = await InvokeRunAsync(OperatingSystem.IsWindows() ? "/c exit /b 0" : "");
 
         Assert.IsTrue(ok);
         Assert.AreEqual(string.Empty, error);
@@ -130,9 +151,9 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task RunAsync_StdoutFailure_ReportsToolOutput()
     {
-        UseFakeSigner(SystemExe("cmd.exe"));
+        UseFakeSigner(SystemExe("cmd.exe"), "echo hello-from-signer; exit 4");
 
-        var (ok, error) = await InvokeRunAsync("/c echo hello-from-signer& exit /b 4");
+        var (ok, error) = await InvokeRunAsync(OperatingSystem.IsWindows() ? "/c echo hello-from-signer& exit /b 4" : "");
 
         Assert.IsFalse(ok);
         StringAssert.Contains(error, "hello-from-signer");
@@ -141,9 +162,9 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task RunAsync_StderrAlreadySigned_ReportsFriendlyMessage()
     {
-        UseFakeSigner(SystemExe("cmd.exe"));
+        UseFakeSigner(SystemExe("cmd.exe"), "echo 'File already signed NU3001' >&2; exit 2");
 
-        var (ok, error) = await InvokeRunAsync("/c echo File already signed NU3001 1>&2& exit /b 2");
+        var (ok, error) = await InvokeRunAsync(OperatingSystem.IsWindows() ? "/c echo File already signed NU3001 1>&2& exit /b 2" : "");
 
         Assert.IsFalse(ok);
         StringAssert.Contains(error, "File already signed. Please 'Clean' and 'Rebuild' before deploying.");
@@ -154,7 +175,7 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task IsToolInstalledAsync_FakeToolExitsZero_ReturnsTrue()
     {
-        UseFakeSigner(SystemExe("where.exe"));
+        UseFakeSigner(SystemExe("where.exe"), "exit 0");
         TouchVersionMarker(); // where.exe finds the marker file on PATH
 
         Assert.IsTrue(await InvokeIsToolInstalledAsync());
@@ -163,7 +184,7 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task IsToolInstalledAsync_FakeToolExitsNonZero_ReturnsFalse()
     {
-        UseFakeSigner(SystemExe("where.exe"));
+        UseFakeSigner(SystemExe("where.exe"), "exit 1");
 
         Assert.IsFalse(await InvokeIsToolInstalledAsync());
     }
@@ -186,7 +207,8 @@ public class CodeSignerProcessGapCoverageTests
         var method = typeof(CodeSigner).GetMethod("TryInstallToolAsync", StaticPrivate);
         Assert.IsNotNull(method);
 
-        Assert.IsTrue(await (Task<bool>)method!.Invoke(null, ["cmd /c exit /b 0"])!);
+        var cmd = OperatingSystem.IsWindows() ? "cmd /c exit /b 0" : "true";
+        Assert.IsTrue(await (Task<bool>)method!.Invoke(null, [cmd])!);
     }
 
     [TestMethod]
@@ -195,7 +217,8 @@ public class CodeSignerProcessGapCoverageTests
         var method = typeof(CodeSigner).GetMethod("TryInstallToolAsync", StaticPrivate);
         Assert.IsNotNull(method);
 
-        Assert.IsFalse(await (Task<bool>)method!.Invoke(null, ["cmd /c exit /b 3"])!);
+        var cmd = OperatingSystem.IsWindows() ? "cmd /c exit /b 3" : "false";
+        Assert.IsFalse(await (Task<bool>)method!.Invoke(null, [cmd])!);
     }
 
     // ── EnsureToolInstalledAsync (private) — install fallback flow ───────────
@@ -218,7 +241,7 @@ public class CodeSignerProcessGapCoverageTests
     [TestMethod]
     public async Task EnsureToolInstalledAsync_ToolResponds_CachedInstalled()
     {
-        UseFakeSigner(SystemExe("where.exe"));
+        UseFakeSigner(SystemExe("where.exe"), "exit 0");
         TouchVersionMarker();
 
         var (ok, error) = await InvokeEnsureToolInstalledAsync();
@@ -281,7 +304,7 @@ public class CodeSignerProcessGapCoverageTests
     {
         // Sanity check for the fake infrastructure: CreateProcess resolves
         // "sign" through the prepended PATH entry.
-        UseFakeSigner(SystemExe("where.exe"));
+        UseFakeSigner(SystemExe("where.exe"), "exit 0");
         TouchVersionMarker();
         var psi = new ProcessStartInfo
         {

@@ -1379,8 +1379,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var solutionMatch = Directory.GetFiles(directory.FullName, "*.csproj", SearchOption.AllDirectories)
                         .Concat(Directory.GetFiles(directory.FullName, "*.shproj", SearchOption.AllDirectories))
                         .Concat(Directory.GetFiles(directory.FullName, "*.rptproj", SearchOption.AllDirectories))
-                        .Where(path => path.IndexOf("\\bin\\", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                       path.IndexOf("\\obj\\", StringComparison.OrdinalIgnoreCase) < 0)
+                        .Where(path => path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                       path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0)
                         .FirstOrDefault(path => string.Equals(Path.GetFileNameWithoutExtension(path), projectName, StringComparison.OrdinalIgnoreCase));
                     return solutionMatch != null ? Path.GetDirectoryName(solutionMatch) : null;
                 }

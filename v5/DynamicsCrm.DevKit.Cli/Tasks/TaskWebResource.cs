@@ -712,10 +712,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
 
                 // 3. Fallback: match by filename without extension
-                var fileNameWithoutExt = Path.GetFileNameWithoutExtension(file);
+                var fileNameWithoutExt = Path.GetFileNameWithoutExtension(file.Replace('\\', '/'));
                 found = configJson.WebResources.FirstOrDefault(x =>
                     !string.IsNullOrEmpty(x?.File) &&
-                    Path.GetFileNameWithoutExtension(x.File).Equals(fileNameWithoutExt, StringComparison.OrdinalIgnoreCase));
+                    Path.GetFileNameWithoutExtension(x.File.Replace('\\', '/')).Equals(fileNameWithoutExt, StringComparison.OrdinalIgnoreCase));
                 if (found != null) return found;
 
                 // 4. Fallback: match if WebResource name contains fileNameWithoutExt
@@ -895,12 +895,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         }
                     }
 
+                    var sep = Path.DirectorySeparatorChar;
+                    var normalizedRootFolder = (Json?.rootfolder ?? string.Empty).TrimStart('\\', '/').Replace('\\', sep).Replace('/', sep);
+                    var rootPath = Path.Combine(CurrentDirectory, normalizedRootFolder).TrimEnd(sep) + sep;
                     if (string.IsNullOrEmpty(uniquename) && !Arg.WebResourceId.HasValue)
                     {
-                        var rootPath = $"{CurrentDirectory}\\{Json?.rootfolder}\\".Replace(@"\\", @"\");
-                        if (!string.IsNullOrEmpty(Json?.rootfolder) && file.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase))
+                        var normalizedFile = file.Replace('\\', sep).Replace('/', sep);
+                        if (!string.IsNullOrEmpty(Json?.rootfolder) && normalizedFile.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase))
                         {
-                            var name = file.Substring(rootPath.Length).Replace("\\", "/");
+                            var name = normalizedFile.Substring(rootPath.Length).Replace('\\', '/').Replace(sep, '/');
                             if (!string.IsNullOrEmpty(SolutionPrefix) && !name.StartsWith(SolutionPrefix))
                                 name = SolutionPrefix + "/" + name;
                             uniquename = name;
@@ -931,27 +934,30 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     return _webResourceFiles;
                 }
 
+                var dirSep = Path.DirectorySeparatorChar;
+                var rootBase = Path.Combine(CurrentDirectory, (Json.rootfolder ?? string.Empty).TrimStart('\\', '/').Replace('\\', dirSep).Replace('/', dirSep)).TrimEnd(dirSep) + dirSep;
                 var includeFiles = new List<string>();
                 foreach (var pattern in Json.includefiles)
                 {
-                    var filePattern = $"{CurrentDirectory}\\{Json.rootfolder}\\{pattern}";
-                    filePattern = filePattern.Replace(@"\\", @"\");
+                    var normPattern = (pattern ?? string.Empty).TrimStart('\\', '/').Replace('\\', dirSep).Replace('/', dirSep);
+                    var filePattern = Path.Combine(rootBase, normPattern);
                     includeFiles.AddRange(GetFiles(filePattern));
                 }
                 includeFiles = [.. includeFiles.Distinct()];
                 var excludeFiles = new List<string>();
                 foreach (var pattern in Json.excludefiles)
                 {
-                    var filePattern = $"{CurrentDirectory}\\{Json.rootfolder}\\{pattern}";
-                    filePattern = filePattern.Replace(@"\\", @"\");
+                    var normPattern = (pattern ?? string.Empty).TrimStart('\\', '/').Replace('\\', dirSep).Replace('/', dirSep);
+                    var filePattern = Path.Combine(rootBase, normPattern);
                     excludeFiles.AddRange(GetFiles(filePattern));
                 }
                 var files = includeFiles.Where(file => !excludeFiles.Contains(file)).ToList();
                 foreach (var file in files)
                 {
                     var name = file
-                        .Substring($"{CurrentDirectory}\\{Json.rootfolder}\\".Replace(@"\\", @"\").Length)
-                        .Replace("\\", "/");
+                        .Substring(rootBase.Length)
+                        .Replace('\\', '/')
+                        .Replace(dirSep, '/');
                     if (!name.StartsWith(SolutionPrefix))
                         name = SolutionPrefix + "/" + name;
                     var webResourceFile = new WebResourceFile
@@ -978,8 +984,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
         private IEnumerable<string> GetFiles(string filePattern)
         {
-            var folder = filePattern.Substring(0, filePattern.LastIndexOf("\\", StringComparison.Ordinal));
-            var pattern = filePattern.Substring(folder.Length + 1);
+            var sep = Path.DirectorySeparatorChar;
+            var normalized = filePattern.Replace('\\', sep).Replace('/', sep);
+            var lastSep = normalized.LastIndexOf(sep);
+            if (lastSep < 0) return [];
+            var folder = normalized.Substring(0, lastSep);
+            var pattern = normalized.Substring(lastSep + 1);
             if (!pattern.Contains("**")) return Directory.Exists(folder) ? [.. Directory.GetFiles(folder, pattern, SearchOption.TopDirectoryOnly)] : [];
             pattern = pattern.Replace("**", "*");
             if (!Directory.Exists(folder)) return [];

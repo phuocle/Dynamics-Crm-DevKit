@@ -488,7 +488,7 @@ public sealed class ManageColumnFakeXrmEasyRemainingCoverageTests
         var result = NewTool().manage_column(entity_name: "account", attribute_type: "picklist",
             display_name: "Mismatch Default", options: """[{"label":"Low","value":1},{"label":"High","value":2}]""",
             default_value: "3", solution_name: "DevKit");
-        AssertError(result, "default_value '3' does not match any option in the local option set");
+        AssertError(result, "default_value '3' does not match any existing option in the picklist");
     }
 
     [TestMethod]

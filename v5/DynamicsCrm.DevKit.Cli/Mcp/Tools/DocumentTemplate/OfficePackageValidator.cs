@@ -125,9 +125,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             string candidate;
             try
             {
-                candidate = Path.IsPathRooted(trimmed)
-                    ? Path.GetFullPath(trimmed)
-                    : Path.GetFullPath(Path.Combine(rootFull, trimmed));
+                var normalized = trimmed.Replace('\\', Path.DirectorySeparatorChar);
+                candidate = Path.IsPathRooted(normalized)
+                    ? Path.GetFullPath(normalized)
+                    : Path.GetFullPath(Path.Combine(rootFull, normalized));
             }
             catch (Exception)
             {

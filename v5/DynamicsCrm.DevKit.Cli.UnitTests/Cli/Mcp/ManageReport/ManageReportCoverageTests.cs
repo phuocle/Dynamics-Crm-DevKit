@@ -30,7 +30,8 @@ public sealed class ManageReportCoverageTests
         Assert.IsFalse((bool)InvokeStatic("IsValidRdlName", "1Dataset"));
         Assert.IsFalse((bool)InvokeStatic("IsValidRdlName", "Dataset-01"));
         StringAssert.Contains((string)InvokeStatic("ResolveFilePath", "relative.rdl", "C:\\workspace"), "workspace");
-        Assert.AreEqual("C:\\absolute.rdl", InvokeStatic("ResolveFilePath", "C:\\absolute.rdl", "C:\\workspace"));
+        var absPath = Path.Combine(Path.GetTempPath(), "absolute.rdl");
+        Assert.AreEqual(absPath, InvokeStatic("ResolveFilePath", absPath, Path.Combine(Path.GetTempPath(), "workspace")));
         Assert.IsNull(InvokeStatic("NullIfEmpty", "  "));
         Assert.AreEqual("report", InvokeStatic("NullIfEmpty", " report "));
         StringAssert.Contains((string)InvokeStatic("GetReportOutputFolder", "C:\\workspace", 1033), "1033");

@@ -584,8 +584,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 Path.Combine(_projectDirectory, "jsconfig.json"),
                 Path.Combine(_projectDirectory, "entities", "devkit.d.ts"),
                 Path.Combine(_projectDirectory, "lib", "devkit.js"),
-                Path.Combine(_projectDirectory, generatorForm.Replace('/', '\\')),
-                Path.Combine(_projectDirectory, generatorWebApi.Replace('/', '\\')),
+                Path.Combine(_projectDirectory, generatorForm.Replace('/', Path.DirectorySeparatorChar)),
+                Path.Combine(_projectDirectory, generatorWebApi.Replace('/', Path.DirectorySeparatorChar)),
             };
             foreach (var file in expectedFiles)
             {

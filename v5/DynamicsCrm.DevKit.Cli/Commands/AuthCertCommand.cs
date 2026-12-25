@@ -48,7 +48,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             if (string.IsNullOrWhiteSpace(settings.Name))
                 return "--name is required.";
 
-            var invalidChars = Path.GetInvalidFileNameChars();
+            var invalidChars = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Concat(Path.GetInvalidFileNameChars(), ['<', '>', ':', '"', '/', '\\', '|', '?', '*'])));
             if (settings.Name.IndexOfAny(invalidChars) >= 0)
                 return $"--name '{settings.Name}' contains invalid file name characters.";
 

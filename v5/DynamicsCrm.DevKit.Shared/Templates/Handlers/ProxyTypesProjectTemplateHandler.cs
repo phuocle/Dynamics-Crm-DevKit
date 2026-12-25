@@ -126,6 +126,13 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 
             Directory.CreateDirectory(projectDirectory);
             await ScaffoldingEngine.RenderManifestFilesAsync(CreateManifest(), request.Tokens, projectDirectory, input.Force, result);
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && File.Exists(csprojPath))
+            {
+                var csprojContent = File.ReadAllText(csprojPath);
+                var updated = csprojContent.Replace("<None Include=\"run.bat\" />", "<None Include=\"run.sh\" />");
+                if (!string.Equals(updated, csprojContent, StringComparison.Ordinal))
+                    File.WriteAllText(csprojPath, updated);
+            }
             ScaffoldingEngine.MarkExecutable(Path.Combine(projectDirectory, "run.sh"));
 
             // The scaffold only lays down the modelbuilder runner — the

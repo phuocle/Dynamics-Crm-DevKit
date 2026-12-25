@@ -24,12 +24,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Commands;
 [DoNotParallelize]
 public sealed class DevKitCommandBaseCoverageTests
 {
-    private static readonly string OrigCwd = Environment.CurrentDirectory;
+    private string _origCwd = null!;
     private string _tempDir = null!;
 
     [TestInitialize]
     public void Setup()
     {
+        _origCwd = Directory.Exists(Environment.CurrentDirectory) ? Environment.CurrentDirectory : AppContext.BaseDirectory;
         _tempDir = Path.Combine(Path.GetTempPath(), "devkit-cmd-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
         Environment.CurrentDirectory = _tempDir;
@@ -38,7 +39,7 @@ public sealed class DevKitCommandBaseCoverageTests
     [TestCleanup]
     public void Cleanup()
     {
-        Environment.CurrentDirectory = OrigCwd;
+        Environment.CurrentDirectory = Directory.Exists(_origCwd) ? _origCwd : AppContext.BaseDirectory;
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
     }
 

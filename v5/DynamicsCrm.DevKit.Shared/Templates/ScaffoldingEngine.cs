@@ -245,7 +245,9 @@ namespace DynamicsCrm.DevKit.Shared.Templates
                 }
                 var content = payload.Content;
 
-                var targetFileName = TokenEngine.ApplyReplacements(file.TargetFileName, tokens);
+                var targetFileName = TokenEngine.ApplyReplacements(file.TargetFileName, tokens)
+                    .Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
                 var fullPath = Path.Combine(outputDirectory ?? string.Empty, targetFileName);
                 Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 

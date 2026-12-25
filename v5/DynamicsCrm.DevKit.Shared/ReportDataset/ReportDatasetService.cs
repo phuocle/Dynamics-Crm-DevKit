@@ -463,7 +463,7 @@ namespace DynamicsCrm.DevKit.Lib
         private static string SanitizeSegment(string value, string fallback)
         {
             if (string.IsNullOrWhiteSpace(value)) return fallback;
-            var invalid = Path.GetInvalidFileNameChars();
+            var invalid = Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' }).Distinct().ToArray();
             var cleaned = new string(value.Trim().Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray());
             return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
         }

@@ -75,7 +75,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var i = 1;
                     foreach (var webResourceFile in webResourcesFiles)
                     {
-                        var fileName = Path.Combine(CurrentDirectory, Json.solution, webResourceFile.FileName);
+                        var relPath = (webResourceFile.FileName ?? string.Empty).TrimStart('\\', '/').Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+                        var fileName = Path.Combine(CurrentDirectory, Json.solution, relPath);
                         var directoryName = Path.GetDirectoryName(fileName);
                         if (!Directory.Exists(directoryName)) Directory.CreateDirectory(directoryName ?? throw new InvalidOperationException());
                         byte[] decode = Convert.FromBase64String(webResourceFile.Content);

@@ -221,7 +221,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.IsFalse(HasBom(Path.Combine(_projectDirectory, "Lib", "Date.cs")));
             Assert.IsFalse(HasBom(Path.Combine(_projectDirectory, "Contoso.Shared.shproj")));
             Assert.IsFalse(HasBom(Path.Combine(_projectDirectory, "Contoso.Shared.projitems")));
-            Assert.IsFalse(HasBom(Path.Combine(_projectDirectory, "Entities", "generator.bat")));
+            Assert.IsFalse(HasBom(Path.Combine(_projectDirectory, "Entities", OperatingSystem.IsWindows() ? "generator.bat" : "generator.sh")));
         }
 
         private static byte[] ReadHead(string file, int count)

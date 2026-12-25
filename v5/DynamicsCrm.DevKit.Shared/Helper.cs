@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Shared
 
         public static string GetSchemaNameFromFile(string file, string endsWith)
         {
-            var fileName = Path.GetFileName(file);
+            var fileName = Path.GetFileName((file ?? string.Empty).Replace('\\', '/'));
             if (fileName.EndsWith(endsWith)) return fileName.Substring(0, fileName.Length - endsWith.Length);
             return fileName;
         }

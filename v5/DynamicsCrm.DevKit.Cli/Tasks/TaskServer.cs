@@ -40,7 +40,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public IOrganizationServiceAsync2 OrgServiceAsync { get; set; }
         public CommandLineArgs Arg { get; set; }
         private JsonServer Json { get; }
-        private string CurrentFolder => $"{CurrentDirectory}\\{Json.folder}";
+        private string CurrentFolder => Path.Combine(CurrentDirectory, (Json.folder ?? string.Empty).TrimStart('\\', '/').Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
         public TaskServer(CommandLineArgs arg, Json json)
         {
             this.Arg = arg;

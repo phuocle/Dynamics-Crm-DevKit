@@ -74,7 +74,11 @@ public class SecureTokenCacheCoverageTests
         var connection = "Conn_" + Guid.NewGuid().ToString("N");
         File.WriteAllBytes(Path.Combine(_tempDir, $"{connection}.msalcache"), new byte[] { 0x01, 0x02, 0x03 });
 
-        Assert.IsNull(InvokeLoad(cache, connection));
+        var loaded = InvokeLoad(cache, connection);
+        if (OperatingSystem.IsWindows())
+            Assert.IsNull(loaded);
+        else
+            CollectionAssert.AreEqual(new byte[] { 0x01, 0x02, 0x03 }, (byte[])loaded);
     }
 
     // ──────────────────────────────────────────────

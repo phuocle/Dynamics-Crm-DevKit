@@ -2733,7 +2733,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static string SanitizeFileName(string value)
         {
-            var invalid = Path.GetInvalidFileNameChars();
+            var invalid = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*']).Distinct().ToArray();
             var chars = (value ?? "app")
                 .Select(ch => invalid.Contains(ch) ? '_' : ch)
                 .ToArray();

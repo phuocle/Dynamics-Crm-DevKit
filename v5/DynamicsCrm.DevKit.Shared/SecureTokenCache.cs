@@ -243,10 +243,14 @@ namespace DynamicsCrm.DevKit.Shared
             }
         }
 
+        private static readonly char[] CrossPlatformInvalidFileNameChars =
+            System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Distinct(
+                System.Linq.Enumerable.Concat(Path.GetInvalidFileNameChars(), new[] { '<', '>', ':', '"', '/', '\\', '|', '?', '*' })));
+
         private string GetCacheFileName(string connectionName)
         {
             var safeFileName = string.Join("_",
-                (connectionName ?? "default").Split(Path.GetInvalidFileNameChars()));
+                (connectionName ?? "default").Split(CrossPlatformInvalidFileNameChars));
             return $"{safeFileName}.msalcache";
         }
 

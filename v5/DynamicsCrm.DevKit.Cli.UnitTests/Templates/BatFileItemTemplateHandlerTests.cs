@@ -139,11 +139,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             };
             var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
 
+            var isWindows = OperatingSystem.IsWindows();
+            var expectedScript = isWindows ? "download.reports.bat" : "download.reports.sh";
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
             var file = result.Files.Single();
-            Assert.AreEqual("download.reports.bat", file.FileName);
+            Assert.AreEqual(expectedScript, file.FileName);
             Assert.AreEqual("Created", file.Action);
-            var fullPath = Path.Combine(_projectDirectory, "download.reports.bat");
+            var fullPath = Path.Combine(_projectDirectory, expectedScript);
             Assert.AreEqual(fullPath, file.FilePath);
             Assert.IsTrue(File.Exists(fullPath));
 
@@ -159,22 +161,24 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // The payload placeholder is UTF-8 without BOM — the output
             // carries the payload's encoding, not the resource's.
             var bytes = File.ReadAllBytes(fullPath);
-            Assert.AreEqual((byte)'@', bytes[0]);
+            Assert.AreEqual((byte)(isWindows ? '@' : '#'), bytes[0]);
         }
 
         [TestMethod]
         public async Task ScaffoldAsync_BatPickWithoutConnection_StripsTheToken()
         {
+            var isWindows = OperatingSystem.IsWindows();
+            var expectedScript = isWindows ? "download.reports.bat" : "download.reports.sh";
             var result = await ScaffoldingEngine.ScaffoldItemAsync(Input());
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
-            var fullPath = Path.Combine(_projectDirectory, "download.reports.bat");
+            var fullPath = Path.Combine(_projectDirectory, expectedScript);
             var content = File.ReadAllText(fullPath);
 
             // No connection: Replacement.ApplyCliConnectionArgs removes
             // the token (with its leading space) — the bare command line
             // stays runnable.
-            var resource = await TemplatePayload.ReadSharedResourceAsync("bat.download.reports.bat");
+            var resource = await TemplatePayload.ReadSharedResourceAsync((isWindows ? "bat." : "sh.") + expectedScript);
             Assert.AreEqual(
                 resource.Replace(" $CliConnectionArgs$", string.Empty).Replace("$CliConnectionArgs$", string.Empty),
                 content);
@@ -317,8 +321,9 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             };
             var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
 
+            var expectedScript = OperatingSystem.IsWindows() ? "download.reports.bat" : "download.reports.sh";
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
-            var content = File.ReadAllText(Path.Combine(_projectDirectory, "download.reports.bat"));
+            var content = File.ReadAllText(Path.Combine(_projectDirectory, expectedScript));
             Assert.IsFalse(content.Contains("--auth"), content);
             Assert.IsFalse(content.Contains("--url"), content);
             Assert.IsFalse(content.Contains("$CliConnectionArgs$"), content);
@@ -332,7 +337,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             var result = await ScaffoldingEngine.ScaffoldItemAsync(Input(name: "DOWNLOAD.REPORTS.BAT"));
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
-            Assert.AreEqual("download.reports.bat", result.Files.Single().FileName);
+            Assert.AreEqual(OperatingSystem.IsWindows() ? "download.reports.bat" : "download.reports.sh", result.Files.Single().FileName);
         }
 
         [TestMethod]
@@ -409,7 +414,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             var result = await ScaffoldingEngine.ScaffoldItemAsync(input);
 
             Assert.IsTrue(result.Success, string.Join("; ", result.Errors));
-            Assert.AreEqual("download.reports.bat", result.Files.Single().FileName);
+            Assert.AreEqual(OperatingSystem.IsWindows() ? "download.reports.bat" : "download.reports.sh", result.Files.Single().FileName);
         }
     }
 }

@@ -122,7 +122,7 @@ public sealed class WorkflowTextRendererTests
         var text = WorkflowTextRenderer.Render(workflow);
 
         Assert.AreEqual(
-            "STAGE 1\r\n  IF account.name IS NOT NULL\r\n    CREATE task\r\n      SET task.subject TO \"Created\"\r\n    STOP WORKFLOW Succeeded\r\n  ELSE IF account.name BEGINS WITH \"D\"\r\n    CALL CUSTOM ACTION v4_CustomAction\r\n      INPUT f = \"ABC\"\r\n  ELSE\r\n    CALL CUSTOM ACTIVITY Dev.AllInOne.Server.Workflows.GetDataFromUrl\r\n      PARAMETERS: none in XAML\r\nSTAGE 2\r\n  START CHILD WORKFLOW Child WF Acccount",
+            "STAGE 1\r\n  IF account.name IS NOT NULL\r\n    CREATE task\r\n      SET task.subject TO \"Created\"\r\n    STOP WORKFLOW Succeeded\r\n  ELSE IF account.name BEGINS WITH \"D\"\r\n    CALL CUSTOM ACTION v4_CustomAction\r\n      INPUT f = \"ABC\"\r\n  ELSE\r\n    CALL CUSTOM ACTIVITY Dev.AllInOne.Server.Workflows.GetDataFromUrl\r\n      PARAMETERS: none in XAML\r\nSTAGE 2\r\n  START CHILD WORKFLOW Child WF Acccount".Replace("\r\n", Environment.NewLine),
             text);
     }
 }

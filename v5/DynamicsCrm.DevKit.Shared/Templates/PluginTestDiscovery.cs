@@ -139,7 +139,9 @@ namespace DynamicsCrm.DevKit.Shared.Templates
                 var content = File.ReadAllText(testProjectFile);
                 foreach (Match match in Regex.Matches(content, @"<ProjectReference\s+Include=""(?<include>[^""]+)""", RegexOptions.IgnoreCase))
                 {
-                    var include = match.Groups["include"].Value;
+                    var include = match.Groups["include"].Value
+                        .Replace('\\', Path.DirectorySeparatorChar)
+                        .Replace('/', Path.DirectorySeparatorChar);
                     var projectPath = Path.GetFullPath(Path.Combine(projectFolder, include));
                     var referencedFolder = Path.GetDirectoryName(projectPath);
                     if (!string.IsNullOrWhiteSpace(referencedFolder) && Directory.Exists(referencedFolder))

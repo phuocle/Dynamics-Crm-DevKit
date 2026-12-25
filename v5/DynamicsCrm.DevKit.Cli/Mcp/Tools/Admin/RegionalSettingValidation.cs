@@ -65,6 +65,18 @@ internal static class RegionalSettingValidation
         uint dwFlags,
         IntPtr lParam);
 
+    private static readonly Dictionary<int, string[]> WindowsNlsShortDatePatterns = new()
+    {
+        [1033] = ["M/d/yyyy", "M/d/yy", "MM/dd/yy", "MM/dd/yyyy", "yy/MM/dd", "yyyy-MM-dd", "dd-MMM-yy"],
+        [1066] = ["dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd"],
+        [1041] = ["yyyy/MM/dd", "yy/MM/dd", "yyyy/M/d", "yy/M/d", "yyyy-MM-dd"],
+        [2057] = ["dd/MM/yyyy", "dd/MM/yy", "d/M/yy", "yyyy-MM-dd"],
+        [1031] = ["dd.MM.yyyy", "dd.MM.yy", "d.M.yy", "d.M.yyyy", "yyyy-MM-dd"],
+        [1036] = ["dd/MM/yyyy", "dd/MM/yy", "d/M/yy", "d/M/yyyy", "yyyy-MM-dd"],
+        [2052] = ["yyyy/M/d", "yyyy/MM/dd", "yy/M/d", "yy/MM/dd", "yyyy-MM-dd"],
+        [1042] = ["yyyy-MM-dd", "yy-MM-dd", "yyyy-M-d", "yy-M-d"]
+    };
+
     private static string[] ReadNativeShortDatePatterns(CultureInfo culture)
     {
         if (OperatingSystem.IsWindows())
@@ -87,6 +99,8 @@ internal static class RegionalSettingValidation
                 if (all.Count > 0) return all.ToArray();
             }
         }
+        if (WindowsNlsShortDatePatterns.TryGetValue(culture.LCID, out var nlsPatterns))
+            return nlsPatterns;
         return culture.DateTimeFormat.GetAllDateTimePatterns('d');
     }
 

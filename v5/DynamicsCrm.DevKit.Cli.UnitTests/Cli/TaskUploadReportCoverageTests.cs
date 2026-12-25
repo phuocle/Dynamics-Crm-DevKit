@@ -44,7 +44,7 @@ public sealed class TaskUploadReportCoverageTests
         File.WriteAllText(reportFile, "content");
 
         Assert.AreEqual("\\reports\\account.rdl", Instance(task, "GetConfigFileValue", reportFile));
-        Assert.AreEqual("..\\reports\\account.rdl", Instance(task, "GetDisplayFile", reportFile));
+        Assert.AreEqual(Path.Combine("..", "reports", "account.rdl"), Instance(task, "GetDisplayFile", reportFile));
         Assert.IsNull(await InvokeTask<object>(task, "GetReportMappingAsync", reportFile));
 
         var report = new DeployReport { ReportId = Guid.NewGuid(), ReportName = "Account", ReportFileName = "account.rdl", Language = "en", LanguageCode = 1033 };

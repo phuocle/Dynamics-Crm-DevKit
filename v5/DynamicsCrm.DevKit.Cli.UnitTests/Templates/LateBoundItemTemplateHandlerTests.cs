@@ -183,7 +183,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.IsTrue(File.Exists(Path.Combine(_entitiesDirectory, "Account.cs")));
             // The file system compares case-insensitively on Windows — check
             // the actual names (the wizard names files by SchemaName).
-            var names = Directory.GetFiles(_entitiesDirectory, "*.cs").Select(Path.GetFileName).ToList();
+            var names = Directory.GetFiles(_entitiesDirectory, "*.cs").Select(Path.GetFileName).OrderBy(x => x, StringComparer.Ordinal).ToList();
             CollectionAssert.AreEqual(new[] { "Account.cs", "Account.generated.cs" }, names);
         }
 
