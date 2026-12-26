@@ -35,5 +35,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("otherSolutionLayers")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string[] OtherSolutionLayers { get; set; }
+
+        [JsonPropertyName("targetLayerChanges")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TargetLayerChanges { get; set; }
+
+        [JsonPropertyName("targetLayerComponentJson")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TargetLayerComponentJson { get; set; }
     }
 }

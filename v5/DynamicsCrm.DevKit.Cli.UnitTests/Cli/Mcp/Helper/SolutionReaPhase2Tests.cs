@@ -184,13 +184,20 @@ public sealed class SolutionReaPhase2Tests
                 var items = new ExecuteMultipleResponseItemCollection();
                 for (var i = 0; i < bulk.Requests.Count; i++)
                 {
+                    var rm = (RetrieveMultipleRequest)bulk.Requests[i];
+                    var qe = (QueryExpression)rm.Query;
+                    var idCond = qe.Criteria.Conditions.First(c => c.AttributeName == "msdyn_componentid");
+                    Assert.IsInstanceOfType<string>(idCond.Values[0], "msdyn_componentid filter must use String 'D' format.");
+                    Assert.IsFalse(qe.ColumnSet.Columns.Contains("msdyn_solutionversion"), "Must not select undocumented msdyn_solutionversion.");
+                    Assert.IsTrue(qe.ColumnSet.Columns.Contains("msdyn_changes"));
+
                     var layerCollection = new EntityCollection(
                     [
                         new Entity("msdyn_componentlayer")
                         {
                             ["msdyn_order"] = 1,
                             ["msdyn_solutionname"] = "ContosoManaged",
-                            ["msdyn_solutionversion"] = "1.2.0.0"
+                            ["msdyn_changes"] = "{\"ChangedProperties\":[\"formxml\"]}"
                         },
                         new Entity("msdyn_componentlayer")
                         {
@@ -224,6 +231,19 @@ public sealed class SolutionReaPhase2Tests
         Assert.IsTrue(comp.GetProperty("hasHigherStackedLayers").GetBoolean());
         Assert.IsTrue(comp.GetProperty("hasActiveLayer").GetBoolean());
         Assert.AreEqual("Active", comp.GetProperty("otherSolutionLayers")[0].GetString());
+        StringAssert.Contains(comp.GetProperty("targetLayerChanges").GetString(), "formxml");
+
+        // Through public InspectMetadataTool MCP facade
+        using var bundle = new DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle("sandbox", fake.Client, false, null, fake.Client, fake.Client, null!, null!, null!);
+        var facade = new InspectMetadataTool(new SingleResolver(bundle));
+        var facadeResult = facade.InvokeAsync(
+            resource: "solution_components",
+            name: "ContosoManaged",
+            options: new System.Text.Json.Nodes.JsonObject { ["include_layer_delta"] = true }).GetAwaiter().GetResult();
+        Assert.IsFalse(facadeResult.IsError == true, facadeResult.StructuredContent?.GetRawText());
+        var facadeComp = facadeResult.StructuredContent!.Value.GetProperty("components")[0];
+        Assert.AreEqual(1, facadeComp.GetProperty("targetLayerOrder").GetInt32());
+        StringAssert.Contains(facadeComp.GetProperty("targetLayerChanges").GetString(), "formxml");
 
         // With include_layer_delta = false (default) — backward-compatible omission
         var defaultResult = tool.get_solution_components("ContosoManaged");
@@ -232,6 +252,7 @@ public sealed class SolutionReaPhase2Tests
         Assert.IsFalse(defaultComp.TryGetProperty("targetLayerOrder", out _));
         Assert.IsFalse(defaultComp.TryGetProperty("hasHigherStackedLayers", out _));
         Assert.IsFalse(defaultComp.TryGetProperty("otherSolutionLayers", out _));
+        Assert.IsFalse(defaultComp.TryGetProperty("targetLayerChanges", out _));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -352,5 +373,14 @@ public sealed class SolutionReaPhase2Tests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    private sealed class SingleResolver(DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle connection) : DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver
+    {
+        public string StartupEnvId => connection.EnvId;
+        public Task<DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle> ResolveAsync(string? env, CancellationToken cancellationToken) => Task.FromResult(connection);
+        public IReadOnlyList<DynamicsCrm.DevKit.Cli.Mcp.ConnectionGroupInfo> ListGroups() => [];
+        public IDisposable BeginInvocation() => new Lease();
+        private sealed class Lease : IDisposable { public void Dispose() { } }
     }
 }

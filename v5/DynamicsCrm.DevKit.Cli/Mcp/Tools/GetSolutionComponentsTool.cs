@@ -378,7 +378,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         IsFullEntity = isFullEntity,
                         TargetLayerOrder = delta?.TargetLayerOrder,
                         HasHigherStackedLayers = delta != null ? delta.HasHigherStackedLayers : null,
-                        OtherSolutionLayers = delta is { OtherSolutionLayers.Length: > 0 } ? delta.OtherSolutionLayers : null
+                        OtherSolutionLayers = delta is { OtherSolutionLayers.Length: > 0 } ? delta.OtherSolutionLayers : null,
+                        TargetLayerChanges = !string.IsNullOrWhiteSpace(delta?.ChangesJson) ? delta.ChangesJson : null,
+                        TargetLayerComponentJson = !string.IsNullOrWhiteSpace(delta?.ComponentJson) ? delta.ComponentJson : null
                     };
                 }))
                 .ToList();
@@ -939,13 +941,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Query = new QueryExpression("msdyn_componentlayer")
                     {
                         NoLock = true,
-                        ColumnSet = new ColumnSet("msdyn_order", "msdyn_solutionname", "msdyn_solutionversion"),
+                        ColumnSet = new ColumnSet("msdyn_order", "msdyn_solutionname", "msdyn_changes", "msdyn_componentjson"),
                         Criteria = new FilterExpression
                         {
                             Conditions =
                             {
                                 new ConditionExpression("msdyn_solutioncomponentname", ConditionOperator.Equal, apiName),
-                                new ConditionExpression("msdyn_componentid", ConditionOperator.Equal, objectId)
+                                new ConditionExpression("msdyn_componentid", ConditionOperator.Equal, objectId.ToString("D"))
                             }
                         }
                     }
