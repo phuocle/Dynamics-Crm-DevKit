@@ -350,14 +350,16 @@ public sealed class SolutionReaPhase8And9Tests
             },
             eventLog);
 
-        // Idempotent second run must NOT duplicate any records
+        // Idempotent second run must NOT duplicate any records AND must NOT invoke SetStateRequest (R2-04)
         eventLog.Clear();
         var secondRun = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
-        Assert.IsTrue(secondRun.All(r => r.CreatedCount == 0 && r.SkippedExistingCount == 1));
+        Assert.IsTrue(secondRun.All(r => r.CreatedCount == 0 && r.SkippedExistingCount == 1 && r.ActivatedCount == 0));
         Assert.IsFalse(eventLog.Any(e => e.StartsWith("create:", StringComparison.Ordinal)));
+        Assert.IsFalse(eventLog.Any(e => e.StartsWith("activate:", StringComparison.Ordinal)), "Re-run must perform ZERO SetState calls.");
 
-        // P2-08: Extended connector metadata columns extracted and surfaced in PostDeployChecklist
+        // P2-08 / R2-08: Extended connector metadata columns (including Image byte[] iconblob) extracted and surfaced
         var connId = Guid.NewGuid();
+        var pngHeader = new byte[] { 0x89, 0x50, 0x4E, 0x47 };
         using var fakeConn = new FakeSdkClient();
         fakeConn.OnRetrieve = (entity, id, _) => new Entity("connector", id)
         {
@@ -367,14 +369,16 @@ public sealed class SolutionReaPhase8And9Tests
             ["connectionparametersets"] = "{\"values\":[]}",
             ["customcodeblobcontent"] = "public class Script {}",
             ["scriptoperations"] = "[\"Op1\"]",
-            ["iconblob"] = "base64icon",
+            ["iconblob"] = pngHeader,
             ["iconbrandcolor"] = "#0078D4",
             ["capabilities"] = "[\"actions\"]"
         };
         var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(fakeConn.Client, connId);
         Assert.AreEqual("public class Script {}", extracted.CustomCodeBlobContent);
+        Assert.AreEqual(Convert.ToBase64String(pngHeader), extracted.IconBlob);
         Assert.AreEqual("#0078D4", extracted.IconBrandColor);
         Assert.AreEqual("[\"actions\"]", extracted.CapabilitiesJson);
+        Assert.IsFalse(extracted.ExtendedMetadataFallback);
 
         // Dry-check checklist generation
         fakeConn.OnRetrieveMultiple = _ => new EntityCollection();
@@ -385,6 +389,113 @@ public sealed class SolutionReaPhase8And9Tests
             ctx, fakeConn.Client, extracted, new MiniSolutionPublisher("contoso", "Contoso", "con", 10000), "ContosoUnmanaged");
         Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("customcodeblobcontent")));
         Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("connectionparametersets")));
+        Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("iconblob")));
         Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("capabilities")));
+    }
+
+    [TestMethod]
+    public async Task Phase8ReAudit_R2_04_R2_08_R2_10_Collision_ChildFailure_PermissionDenied_And_ConnectorFallback()
+    {
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+
+        // 1. R2-04: GUID collision without IdMapStore provenance -> 0 Creates, 0 SetState, CollisionCount=1
+        var collidedSlaId = Guid.NewGuid();
+        var setStateCalls = 0;
+        var createCalls = 0;
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (entity, id, _) => new Entity(entity, id); // already exists on target!
+            fake.OnCreate = _ => { createCalls++; return Guid.NewGuid(); };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
+                throw new InvalidOperationException();
+            };
+
+            var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+            {
+                ["sla"] = [new Entity("sla", collidedSlaId) { ["name"] = "Existing Different SLA" }]
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, new IdMapStore());
+            Assert.AreEqual(0, createCalls);
+            Assert.AreEqual(0, setStateCalls, "Collided parent record MUST NOT be activated.");
+            Assert.AreEqual(1, res[0].CollisionCount);
+            Assert.IsTrue(res[0].Warnings.Any(w => w.Contains("collision", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // 2. R2-04: Child failure prevents parent activation
+        var newSlaId = Guid.NewGuid();
+        var badItemId = Guid.NewGuid();
+        setStateCalls = 0;
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                new System.ServiceModel.FaultReason("Does Not Exist"));
+            fake.OnCreate = e =>
+            {
+                if (e.LogicalName == "slaitem") throw new InvalidOperationException("Child item invalid");
+                return e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
+                throw new InvalidOperationException();
+            };
+
+            var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+            {
+                ["sla"] = [new Entity("sla", newSlaId) { ["name"] = "Gold SLA" }],
+                ["slaitem"] = [new Entity("slaitem", badItemId) { ["name"] = "Broken Item" }]
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, new IdMapStore());
+            Assert.AreEqual(0, setStateCalls, "Parent MUST NOT be activated when child replay failed.");
+            var slaRes = res.First(r => r.EntityLogicalName == "sla");
+            Assert.IsTrue(slaRes.Warnings.Any(w => w.Contains("Skipped activating", StringComparison.OrdinalIgnoreCase)));
+            var itemRes = res.First(r => r.EntityLogicalName == "slaitem");
+            Assert.AreEqual(1, itemRes.FailedCount);
+        }
+
+        // 3. R2-10: Permission denied on Retrieve is NOT treated as NotFound (0 Creates, FailedCount=1)
+        createCalls = 0;
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Principal user is missing prvReadQueue privilege" },
+                new System.ServiceModel.FaultReason("Access Denied"));
+            fake.OnCreate = _ => { createCalls++; return Guid.NewGuid(); };
+
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(
+                ctx, fake.Client, "queue", [new Entity("queue", Guid.NewGuid()) { ["name"] = "Q1" }]);
+            Assert.AreEqual(0, createCalls, "Permission denied must NOT fall through to Create.");
+            Assert.AreEqual(1, res.FailedCount);
+            Assert.IsTrue(res.Warnings.Any(w => w.Contains("Access Denied", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // 4. R2-08: Connector without icon + extended column fallback explicitly reported
+        using (var fakeConn = new FakeSdkClient())
+        {
+            var calls = 0;
+            fakeConn.OnRetrieve = (_, id, cols) =>
+            {
+                calls++;
+                if (calls == 1) throw new InvalidOperationException("Column iconblob not supported on old org");
+                return new Entity("connector", id)
+                {
+                    ["name"] = "con_legacy",
+                    ["displayname"] = "Legacy API",
+                    ["openapidefinition"] = "{\"swagger\":\"2.0\"}"
+                };
+            };
+            var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(fakeConn.Client, Guid.NewGuid());
+            Assert.IsNull(extracted.IconBlob);
+            Assert.IsTrue(extracted.ExtendedMetadataFallback);
+            StringAssert.Contains(extracted.FallbackWarning, "fell back to core columns");
+
+            fakeConn.OnRetrieveMultiple = _ => new EntityCollection();
+            var deployRes = await EnterpriseConfigReplayHelper.DeployCustomConnectorAsync(
+                ctx, fakeConn.Client, extracted, new MiniSolutionPublisher("contoso", "Contoso", "con", 10000), "ContosoUnmanaged");
+            Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("fell back to core columns")));
+        }
     }
 }

@@ -9,6 +9,7 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.ServiceModel;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,7 +28,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string? ScriptOperationsJson = null,
         string? IconBlob = null,
         string? IconBrandColor = null,
-        string? CapabilitiesJson = null);
+        string? CapabilitiesJson = null,
+        bool ExtendedMetadataFallback = false,
+        string? FallbackWarning = null);
 
     internal sealed record CustomConnectorDeployResult(
         bool Success,
@@ -43,7 +46,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int RemappedGuidCount,
         int ActivatedCount,
         string[] Warnings,
-        int SkippedExistingCount = 0);
+        int SkippedExistingCount = 0,
+        int CollisionCount = 0,
+        int FailedCount = 0,
+        IReadOnlyList<Guid>? CreatedIds = null);
 
     internal sealed record TableMetadataPolicy(
         string PrimaryIdAttribute,
@@ -54,10 +60,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
     /// 1. Custom Connector (componenttype=372) extract &amp; Unmanaged deploy via MiniSolutionZipBuilder + auto-delete temp solution.
     /// 2. Metadata-aware, idempotent parent-before-child replay for Enterprise Config tables
     ///    (queue, template, sla/slaitem, routingrule/item, convertrule/item) and optional custom seed tables
-    ///    with GUID preservation and dependency-ordered activation (items created before parent activation).
+    ///    with GUID preservation, collision separation (R2-04), strict NotFound detection (R2-10),
+    ///    and dependency-ordered activation ONLY for newly created parents whose children succeeded.
     /// </summary>
     internal static class EnterpriseConfigReplayHelper
     {
+        private const int ObjectDoesNotExistErrorCode = -2147220969;
+
         public static readonly string[] CanonicalEnterpriseConfigOrder =
         [
             "queue",
@@ -71,12 +80,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         ];
 
         // Parent tables whose child items must be created while parent is Draft, then parent activated after children.
-        private static readonly Dictionary<string, (string ChildTable, int ActiveState, int ActiveStatus)> DeferredActivationParents =
+        private static readonly Dictionary<string, (string ChildTable, string ParentLookupAttr, int ActiveState, int ActiveStatus)> DeferredActivationParents =
             new(StringComparer.OrdinalIgnoreCase)
             {
-                ["sla"] = ("slaitem", 1, 2),
-                ["routingrule"] = ("routingruleitem", 1, 2),
-                ["convertrule"] = ("convertruleitem", 1, 2)
+                ["sla"] = ("slaitem", "slaid", 1, 2),
+                ["routingrule"] = ("routingruleitem", "routingruleid", 1, 2),
+                ["convertrule"] = ("convertruleitem", "convertruleid", 1, 2)
             };
 
         private static readonly HashSet<string> ReadOnlySystemAttributes = new(StringComparer.OrdinalIgnoreCase)
@@ -110,8 +119,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (connectorId == Guid.Empty)
                 throw new ArgumentException("connectorId cannot be empty.", nameof(connectorId));
 
-            // P2-08: Include extended connector columns (fallback to core columns if an older org lacks optional columns)
+            // P2-08 / R2-08: Include extended connector columns and report fallback explicitly if optional columns fail
             Entity? row;
+            var extendedFallback = false;
+            string? fallbackWarning = null;
             try
             {
                 row = orgService.Retrieve(
@@ -123,8 +134,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         "customcodeblobcontent", "scriptoperations", "iconblob", "iconbrandcolor",
                         "capabilities", "ismanaged"));
             }
-            catch
+            catch (Exception ex)
             {
+                extendedFallback = true;
+                fallbackWarning = $"Extended connector columns could not be retrieved ({ex.Message}); fell back to core columns. Extended metadata (connectionparametersets, customcodeblobcontent, scriptoperations, iconblob, iconbrandcolor, capabilities) was NOT extracted.";
                 row = orgService.Retrieve(
                     "connector",
                     connectorId,
@@ -138,6 +151,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var displayName = row.GetAttributeValue<string>("displayname")?.Trim() ?? name;
             var openApi = row.GetAttributeValue<string>("openapidefinition") ?? "";
 
+            // R2-08: Dataverse connector.iconblob is an Image column (byte[]); convert to Base64 string when serializing
+            string? iconBlobBase64 = null;
+            if (row.Attributes.TryGetValue("iconblob", out var rawIcon) && rawIcon != null)
+            {
+                if (rawIcon is byte[] iconBytes)
+                    iconBlobBase64 = iconBytes.Length > 0 ? Convert.ToBase64String(iconBytes) : null;
+                else if (rawIcon is string iconStr && !string.IsNullOrWhiteSpace(iconStr))
+                    iconBlobBase64 = iconStr;
+            }
+
             return new CustomConnectorExtractResult(
                 ConnectorId: row.Id,
                 Name: name,
@@ -149,9 +172,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 ConnectionParameterSetsJson: row.GetAttributeValue<string>("connectionparametersets"),
                 CustomCodeBlobContent: row.GetAttributeValue<string>("customcodeblobcontent"),
                 ScriptOperationsJson: row.GetAttributeValue<string>("scriptoperations"),
-                IconBlob: row.GetAttributeValue<string>("iconblob"),
+                IconBlob: iconBlobBase64,
                 IconBrandColor: row.GetAttributeValue<string>("iconbrandcolor"),
-                CapabilitiesJson: row.GetAttributeValue<string>("capabilities"));
+                CapabilitiesJson: row.GetAttributeValue<string>("capabilities"),
+                ExtendedMetadataFallback: extendedFallback,
+                FallbackWarning: fallbackWarning);
         }
 
         public static async Task<CustomConnectorDeployResult> DeployCustomConnectorAsync(
@@ -200,13 +225,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 $"Create and authorize a Connection for '{extracted.DisplayName}' on env_target before activating dependent Cloud Flows or Canvas Apps."
             };
 
-            // P2-08: Explicitly surface extended connector metadata gaps that require review/re-upload
+            if (extracted.ExtendedMetadataFallback && !string.IsNullOrWhiteSpace(extracted.FallbackWarning))
+                checklist.Add(extracted.FallbackWarning!);
+
+            // P2-08 / R2-08: Explicitly surface extended connector metadata fields not packaged in minimal connector ZIP
             if (!string.IsNullOrWhiteSpace(extracted.CustomCodeBlobContent) || !string.IsNullOrWhiteSpace(extracted.ScriptOperationsJson))
                 checklist.Add($"Custom Connector '{extracted.Name}' contains custom C# script code (customcodeblobcontent/scriptoperations); verify and re-upload custom code in Power Apps maker portal.");
             if (!string.IsNullOrWhiteSpace(extracted.ConnectionParameterSetsJson))
                 checklist.Add($"Custom Connector '{extracted.Name}' uses multi-auth connectionparametersets; verify security tabs on env_target.");
             if (!string.IsNullOrWhiteSpace(extracted.IconBlob) || !string.IsNullOrWhiteSpace(extracted.IconBrandColor))
-                checklist.Add($"Custom Connector '{extracted.Name}' has custom icon/brand color metadata; verify icon appearance in maker portal.");
+                checklist.Add($"Custom Connector '{extracted.Name}' has custom icon/brand color metadata (iconblob/iconbrandcolor); verify icon appearance in maker portal.");
             if (!string.IsNullOrWhiteSpace(extracted.CapabilitiesJson))
                 checklist.Add($"Custom Connector '{extracted.Name}' declares capabilities JSON; verify connector capabilities on env_target.");
 
@@ -246,9 +274,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     return new TableMetadataPolicy(pk, validForCreate);
                 }
             }
+            catch (FaultException<OrganizationServiceFault>)
+            {
+                throw;
+            }
             catch
             {
-                // Mocked or minimal services without RetrieveEntityRequest fall back cleanly
+                // Minimal unit-test fakes that do not mock RetrieveEntityRequest fall back to conventional PK
             }
 
             return new TableMetadataPolicy(fallbackPk, null);
@@ -258,50 +290,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         /// Clones a source config/seed-data record for creation on env_target:
         /// uses metadata PrimaryIdAttribute &amp; IsValidForCreate when available (P1-08),
         /// strips read-only system attributes, remaps EntityReference GUIDs via IdMapStore,
-        /// and preserves the original record GUID when available.
+        /// and applies GuidPreservationHelper so record GUIDs are preserved when safe.
         /// </summary>
         public static Entity PrepareTargetRecord(
             IOrganizationService targetOrgService,
             Entity sourceRecord,
             IdMapStore? idMap,
-            out GuidPreservationDecision guidDecision,
+            out GuidPreservationDecision decision,
             TableMetadataPolicy? metadataPolicy = null)
         {
             ArgumentNullException.ThrowIfNull(targetOrgService);
             ArgumentNullException.ThrowIfNull(sourceRecord);
 
-            var policy = metadataPolicy ?? ResolveTableMetadataPolicy(targetOrgService, sourceRecord.LogicalName);
-            var primaryKeyAttr = policy.PrimaryIdAttribute;
-            var clone = new Entity(sourceRecord.LogicalName);
+            var entityName = sourceRecord.LogicalName;
+            var primaryIdAttr = metadataPolicy?.PrimaryIdAttribute ?? $"{entityName}id";
+            var validForCreate = metadataPolicy?.ValidForCreateAttributes;
+            var target = new Entity(entityName);
 
-            foreach (var attr in sourceRecord.Attributes)
+            foreach (var kv in sourceRecord.Attributes)
             {
-                if (ReadOnlySystemAttributes.Contains(attr.Key) ||
-                    string.Equals(attr.Key, primaryKeyAttr, StringComparison.OrdinalIgnoreCase))
+                if (ReadOnlySystemAttributes.Contains(kv.Key))
+                    continue;
+                if (string.Equals(kv.Key, primaryIdAttr, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (validForCreate != null && !validForCreate.Contains(kv.Key))
                     continue;
 
-                if (policy.ValidForCreateAttributes != null && !policy.ValidForCreateAttributes.Contains(attr.Key))
-                    continue;
-
-                if (attr.Value is EntityReference er && idMap != null && idMap.TryResolve(er.Id, out var mappedId))
+                if (kv.Value is EntityReference er)
                 {
-                    clone[attr.Key] = new EntityReference(er.LogicalName, mappedId);
+                    var mappedId = idMap != null && idMap.TryResolve(er.Id, out var newId) ? newId : er.Id;
+                    target[kv.Key] = new EntityReference(er.LogicalName, mappedId);
                 }
                 else
                 {
-                    clone[attr.Key] = attr.Value;
+                    target[kv.Key] = kv.Value;
                 }
             }
 
-            guidDecision = GuidPreservationHelper.ApplyCreateId(targetOrgService, clone, sourceRecord.Id);
-            return clone;
+            decision = GuidPreservationHelper.ApplyCreateId(targetOrgService, target, sourceRecord.Id);
+            return target;
         }
 
-        /// <summary>
-        /// Replays a list of config or seed-data records for one table onto env_target,
-        /// preserving original GUIDs where possible, skipping already-present records for idempotency (P1-08),
-        /// and recording any remapped GUIDs in IdMapStore.
-        /// </summary>
         public static ConfigReplayTableResult ReplayTableRecords(
             McpExecutionContext context,
             IOrganizationService targetOrgService,
@@ -318,20 +347,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             ArgumentNullException.ThrowIfNull(targetOrgService);
             ArgumentNullException.ThrowIfNull(sourceRecords);
 
-            var policy = ResolveTableMetadataPolicy(targetOrgService, entityLogicalName);
+            var warnings = new List<string>();
+            TableMetadataPolicy policy;
+            try
+            {
+                policy = ResolveTableMetadataPolicy(targetOrgService, entityLogicalName);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                warnings.Add($"Failed to retrieve metadata for '{entityLogicalName}': {ex.Message}");
+                return new ConfigReplayTableResult(
+                    EntityLogicalName: entityLogicalName,
+                    SourceCount: sourceRecords.Count,
+                    CreatedCount: 0,
+                    PreservedGuidCount: 0,
+                    RemappedGuidCount: 0,
+                    ActivatedCount: 0,
+                    Warnings: warnings.ToArray(),
+                    SkippedExistingCount: 0,
+                    CollisionCount: 0,
+                    FailedCount: sourceRecords.Count,
+                    CreatedIds: []);
+            }
+
             var createdCount = 0;
             var skippedExistingCount = 0;
+            var collisionCount = 0;
+            var failedCount = 0;
             var preservedCount = 0;
             var remappedCount = 0;
             var activatedCount = 0;
-            var warnings = new List<string>();
+            var createdIds = new List<Guid>();
 
             foreach (var src in sourceRecords)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    // P1-08: Idempotent re-run guard — if already mapped in IdMapStore or already exists on target, skip creating duplicate
+                    // R2-04: Separate verified prior replay (IdMapStore provenance) from target GUID collision
                     if (skipExistingOnTarget)
                     {
                         if (idMap != null && idMap.TryResolve(src.Id, out _))
@@ -341,7 +394,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         }
                         if (src.Id != Guid.Empty && RecordExistsOnTarget(targetOrgService, entityLogicalName, src.Id, policy.PrimaryIdAttribute))
                         {
+                            collisionCount++;
                             skippedExistingCount++;
+                            warnings.Add(
+                                $"GUID collision: {entityLogicalName} '{src.Id:D}' already exists on target without IdMapStore provenance; skipped without overwriting or activating.");
                             continue;
                         }
                     }
@@ -349,10 +405,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     var target = PrepareTargetRecord(targetOrgService, src, idMap, out var decision, policy);
                     var createdId = DataverseMutationExecutor.Create(context, targetOrgService, target);
                     createdCount++;
+                    createdIds.Add(createdId);
 
                     if (decision.Preserve && createdId == src.Id)
                     {
                         preservedCount++;
+                        // Record preserved mapping so subsequent re-runs know provenance via IdMapStore
+                        idMap?.Record(src.Id, createdId, entityLogicalName);
                     }
                     else if (GuidPreservationHelper.RecordIfChanged(idMap, src.Id, createdId, entityLogicalName))
                     {
@@ -376,12 +435,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
                         {
+                            failedCount++;
                             warnings.Add($"Created {entityLogicalName} '{createdId:D}' but activation failed: {ex.Message}");
                         }
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    failedCount++;
                     warnings.Add($"Failed to replay {entityLogicalName} '{src.Id:D}': {ex.Message}");
                 }
             }
@@ -394,13 +455,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 RemappedGuidCount: remappedCount,
                 ActivatedCount: activatedCount,
                 Warnings: warnings.ToArray(),
-                SkippedExistingCount: skippedExistingCount);
+                SkippedExistingCount: skippedExistingCount,
+                CollisionCount: collisionCount,
+                FailedCount: failedCount,
+                CreatedIds: createdIds);
         }
 
         /// <summary>
         /// Orchestrates multi-table Enterprise Config replay strictly in <see cref="CanonicalEnterpriseConfigOrder"/>:
-        /// queue -> template -> sla -> slaitem -> (activate sla) -> routingrule -> routingruleitem -> (activate routingrule)
-        /// -> convertrule -> convertruleitem -> (activate convertrule) -> any additional custom seed tables (P1-08).
+        /// queue -> template -> sla -> slaitem -> (activate newly created sla) -> routingrule -> routingruleitem -> (activate newly created routingrule)
+        /// -> convertrule -> convertruleitem -> (activate newly created convertrule) -> any additional custom seed tables.
+        /// R2-04: NEVER activates skipped, collided, failed, or child-incomplete parent records.
         /// </summary>
         public static IReadOnlyList<ConfigReplayTableResult> ReplayEnterpriseConfigBundle(
             McpExecutionContext context,
@@ -415,8 +480,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             ArgumentNullException.ThrowIfNull(recordsByTable);
 
             var results = new List<ConfigReplayTableResult>();
+            var resultIndexByTable = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var processed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var createdParentIds = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
+            // R2-04: Track ONLY parent IDs that were genuinely CREATED in this run
+            var newlyCreatedParentIds = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var table in CanonicalEnterpriseConfigOrder)
             {
@@ -433,38 +500,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     activateAfterCreate: false,
                     skipExistingOnTarget: true,
                     cancellationToken: cancellationToken);
+                resultIndexByTable[table] = results.Count;
                 results.Add(res);
 
-                if (DeferredActivationParents.ContainsKey(table))
+                if (DeferredActivationParents.ContainsKey(table) && res.CreatedIds is { Count: > 0 })
                 {
-                    createdParentIds[table] = rows
-                        .Select(r => idMap != null && idMap.TryResolve(r.Id, out var mapped) ? mapped : r.Id)
-                        .Where(id => id != Guid.Empty)
-                        .ToList();
+                    newlyCreatedParentIds[table] = res.CreatedIds.Where(id => id != Guid.Empty).ToList();
                 }
 
-                // After creating a child item table, activate its parent table records
+                // After creating a child item table, activate ONLY newly created parent records whose children succeeded
                 if (activateParentsAfterChildren)
                 {
                     foreach (var kv in DeferredActivationParents)
                     {
                         if (string.Equals(kv.Value.ChildTable, table, StringComparison.OrdinalIgnoreCase) &&
-                            createdParentIds.TryGetValue(kv.Key, out var parentIds))
+                            newlyCreatedParentIds.TryGetValue(kv.Key, out var parentIds))
                         {
-                            ActivateParentRecords(context, targetOrgService, kv.Key, parentIds, kv.Value.ActiveState, kv.Value.ActiveStatus, cancellationToken);
-                            createdParentIds.Remove(kv.Key);
+                            if (res.FailedCount > 0)
+                            {
+                                // R2-04: Do not activate parents when child replay had failures
+                                AppendParentWarning(
+                                    results,
+                                    resultIndexByTable,
+                                    kv.Key,
+                                    $"Skipped activating {parentIds.Count} newly created '{kv.Key}' parent(s) because child table '{table}' had {res.FailedCount} failure(s).",
+                                    incrementFailed: false);
+                            }
+                            else
+                            {
+                                ActivateParentRecords(
+                                    context, targetOrgService, kv.Key, parentIds,
+                                    kv.Value.ActiveState, kv.Value.ActiveStatus,
+                                    results, resultIndexByTable, cancellationToken);
+                            }
+                            newlyCreatedParentIds.Remove(kv.Key);
                         }
                     }
                 }
             }
 
-            // Activate any remaining parent tables that had no child items
+            // Activate any remaining newly created parent tables that had no child items in recordsByTable
             if (activateParentsAfterChildren)
             {
-                foreach (var kv in createdParentIds)
+                foreach (var kv in newlyCreatedParentIds)
                 {
                     var policy = DeferredActivationParents[kv.Key];
-                    ActivateParentRecords(context, targetOrgService, kv.Key, kv.Value, policy.ActiveState, policy.ActiveStatus, cancellationToken);
+                    ActivateParentRecords(
+                        context, targetOrgService, kv.Key, kv.Value,
+                        policy.ActiveState, policy.ActiveStatus,
+                        results, resultIndexByTable, cancellationToken);
                 }
             }
 
@@ -494,8 +578,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             List<Guid> parentIds,
             int activeState,
             int activeStatus,
+            List<ConfigReplayTableResult> results,
+            Dictionary<string, int> resultIndexByTable,
             CancellationToken cancellationToken)
         {
+            var activated = 0;
+            var activationErrors = new List<string>();
             foreach (var pid in parentIds)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -510,12 +598,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                             State = new OptionSetValue(activeState),
                             Status = new OptionSetValue(activeStatus)
                         });
+                    activated++;
                 }
-                catch
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    // Best-effort activation; partial errors are non-fatal
+                    activationErrors.Add($"Failed to activate {parentEntity} '{pid:D}': {ex.Message}");
                 }
             }
+
+            if (resultIndexByTable.TryGetValue(parentEntity, out var idx))
+            {
+                var current = results[idx];
+                results[idx] = current with
+                {
+                    ActivatedCount = current.ActivatedCount + activated,
+                    FailedCount = current.FailedCount + activationErrors.Count,
+                    Warnings = activationErrors.Count > 0
+                        ? current.Warnings.Concat(activationErrors).ToArray()
+                        : current.Warnings
+                };
+            }
+        }
+
+        private static void AppendParentWarning(
+            List<ConfigReplayTableResult> results,
+            Dictionary<string, int> resultIndexByTable,
+            string parentEntity,
+            string warning,
+            bool incrementFailed)
+        {
+            if (!resultIndexByTable.TryGetValue(parentEntity, out var idx))
+                return;
+            var current = results[idx];
+            results[idx] = current with
+            {
+                FailedCount = incrementFailed ? current.FailedCount + 1 : current.FailedCount,
+                Warnings = current.Warnings.Append(warning).ToArray()
+            };
         }
 
         private static bool RecordExistsOnTarget(IOrganizationService targetOrgService, string entityLogicalName, Guid id, string primaryIdAttr)
@@ -525,10 +644,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var existing = targetOrgService.Retrieve(entityLogicalName, id, new ColumnSet(primaryIdAttr));
                 return existing != null && existing.Id != Guid.Empty;
             }
-            catch
+            catch (FaultException<OrganizationServiceFault> fault) when (IsNotFoundFault(fault))
             {
                 return false;
             }
+        }
+
+        private static bool IsNotFoundFault(FaultException<OrganizationServiceFault> fault)
+        {
+            if (fault.Detail?.ErrorCode == ObjectDoesNotExistErrorCode)
+                return true;
+            var msg = fault.Detail?.Message ?? fault.Message ?? "";
+            return msg.Contains("Does Not Exist", StringComparison.OrdinalIgnoreCase) ||
+                   msg.Contains("not found", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

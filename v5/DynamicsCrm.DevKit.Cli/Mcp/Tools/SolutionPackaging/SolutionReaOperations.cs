@@ -915,13 +915,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 idMap.SaveToFile(idMapPath);
 
             // R2-10: Never return MCP Success when any table had replay/activation failures
-            var totalFailures = results.Sum(r => r.Warnings.Count(w =>
-                w.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
-                w.Contains("failed", StringComparison.OrdinalIgnoreCase)));
+            var totalFailures = results.Sum(r => r.FailedCount);
             if (totalFailures > 0)
             {
                 return McpToolResults.Error(
-                    $"Config replay completed with {totalFailures} error(s) across {results.Count} table(s) (created={results.Sum(r => r.CreatedCount)}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
+                    $"Config replay completed with {totalFailures} error(s) across {results.Count} table(s) (created={results.Sum(r => r.CreatedCount)}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}, collisions={results.Sum(r => r.CollisionCount)}).",
                     details: new { action = "rea_replay_config", tables = results });
             }
 
