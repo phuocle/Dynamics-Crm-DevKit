@@ -31,32 +31,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
     /// <summary>
     /// Verified approval token required by <see cref="DataverseMutationExecutor.ExecuteApprovedMiniSolutionImport"/>.
-    /// Guarantees the ZIP manifest is valid unmanaged XML, matches the expected temp solution name,
-    /// has no ZipSlip entries, and passed interactive confirmation (or explicit bypass policy).
+    /// Guarantees all 3 root XMLs are well-formed, no duplicate/ZipSlip entries exist, &lt;Managed&gt;0&lt;/Managed&gt;,
+    /// non-empty allowlisted RootComponents (300/66/372), bound target solution, SHA-256 payload digest,
+    /// and interactive confirmation (or explicit bypass policy) (P1-02, P2-06).
     /// </summary>
     internal sealed class MiniSolutionImportApproval
     {
+        private static readonly HashSet<int> AllowedMiniSolutionComponentTypes =
+        [
+            MiniSolutionZipBuilder.CanvasAppComponentType,       // 300
+            MiniSolutionZipBuilder.CustomControlComponentType,   // 66
+            MiniSolutionZipBuilder.ConnectorComponentType        // 372
+        ];
+
         public string ZipSha256 { get; }
         public string SolutionUniqueName { get; }
+        public string? TargetSolutionUniqueName { get; }
         public int RootComponentCount { get; }
 
-        private MiniSolutionImportApproval(string zipSha256, string solutionUniqueName, int rootComponentCount)
+        private MiniSolutionImportApproval(
+            string zipSha256,
+            string solutionUniqueName,
+            string? targetSolutionUniqueName,
+            int rootComponentCount)
         {
             ZipSha256 = zipSha256;
             SolutionUniqueName = solutionUniqueName;
+            TargetSolutionUniqueName = targetSolutionUniqueName;
             RootComponentCount = rootComponentCount;
         }
 
         public static string ComputeSha256(byte[] bytes) =>
             Convert.ToHexString(SHA256.HashData(bytes));
 
-        public void VerifyMatches(byte[] customizationFile)
+        public void VerifyMatches(byte[] customizationFile, string? expectedTargetSolutionUniqueName = null)
         {
             if (customizationFile == null || customizationFile.Length == 0)
                 throw new InvalidOperationException("ImportSolutionRequest.CustomizationFile is empty.");
             var actual = ComputeSha256(customizationFile);
             if (!string.Equals(actual, ZipSha256, StringComparison.Ordinal))
                 throw new InvalidOperationException("ImportSolutionRequest.CustomizationFile does not match approved ZIP payload.");
+            if (expectedTargetSolutionUniqueName != null &&
+                !string.Equals(TargetSolutionUniqueName ?? "", expectedTargetSolutionUniqueName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Approved target solution '{TargetSolutionUniqueName ?? "(none)"}' does not match '{expectedTargetSolutionUniqueName}'.");
+            }
         }
 
         public static bool TryValidateZipManifest(
@@ -86,14 +106,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 {
                     if (string.IsNullOrWhiteSpace(entry.FullName))
                         continue;
-                    var isRootFile = string.Equals(entry.FullName, "[Content_Types].xml", StringComparison.OrdinalIgnoreCase) ||
-                                     string.Equals(entry.FullName, "solution.xml", StringComparison.OrdinalIgnoreCase) ||
-                                     string.Equals(entry.FullName, "customizations.xml", StringComparison.OrdinalIgnoreCase);
+                    var normalized = entry.FullName.Replace('\\', '/');
+                    if (!entryNames.Add(normalized))
+                    {
+                        error = $"Mini solution ZIP contains duplicate entry '{entry.FullName}'.";
+                        return false;
+                    }
+
+                    var isRootFile = string.Equals(normalized, "[Content_Types].xml", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(normalized, "solution.xml", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(normalized, "customizations.xml", StringComparison.OrdinalIgnoreCase);
                     if (!isRootFile)
                     {
                         try
                         {
-                            MiniSolutionZipBuilder.NormalizeAndValidateEntryPath(entry.FullName);
+                            MiniSolutionZipBuilder.NormalizeAndValidateEntryPath(normalized);
                         }
                         catch (Exception ex)
                         {
@@ -101,7 +128,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                             return false;
                         }
                     }
-                    entryNames.Add(entry.FullName);
                 }
 
                 if (!entryNames.Contains("[Content_Types].xml") ||
@@ -110,6 +136,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 {
                     error = "Mini solution ZIP is missing required Dataverse files ([Content_Types].xml, solution.xml, customizations.xml).";
                     return false;
+                }
+
+                // P2-06: Parse all 3 required root XML documents to ensure well-formed XML
+                using (var ctStream = archive.GetEntry("[Content_Types].xml")!.Open())
+                {
+                    var ctDoc = XDocument.Load(ctStream);
+                    if (ctDoc.Root == null || !string.Equals(ctDoc.Root.Name.LocalName, "Types", StringComparison.Ordinal))
+                    {
+                        error = "[Content_Types].xml is missing root <Types> element.";
+                        return false;
+                    }
+                }
+
+                using (var custStream = archive.GetEntry("customizations.xml")!.Open())
+                {
+                    var custDoc = XDocument.Load(custStream);
+                    if (custDoc.Root == null || !string.Equals(custDoc.Root.Name.LocalName, "ImportExportXml", StringComparison.Ordinal))
+                    {
+                        error = "customizations.xml is missing root <ImportExportXml> element.";
+                        return false;
+                    }
                 }
 
                 var solEntry = archive.GetEntry("solution.xml")!;
@@ -144,12 +191,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
 
                 var rootComponents = manifest.Element("RootComponents")?.Elements("RootComponent").ToList() ?? [];
+                if (rootComponents.Count == 0)
+                {
+                    error = "solution.xml <RootComponents> must declare at least one component.";
+                    return false;
+                }
+
                 foreach (var rc in rootComponents)
                 {
                     var typeStr = rc.Attribute("type")?.Value?.Trim();
-                    if (!int.TryParse(typeStr, out var compType) || compType <= 0)
+                    if (!int.TryParse(typeStr, out var compType) || !AllowedMiniSolutionComponentTypes.Contains(compType))
                     {
-                        error = $"solution.xml contains invalid RootComponent type '{typeStr ?? "null"}'.";
+                        error = $"solution.xml contains unsupported RootComponent type '{typeStr ?? "null"}'. Allowed mini-solution types: 300 (CanvasApp), 66 (CustomControl), 372 (Connector).";
                         return false;
                     }
                 }
@@ -196,14 +249,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (blocked != null)
                 return (null, $"Mini solution import was not approved ({blocked.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text ?? "blocked"}).");
 
-            return (new MiniSolutionImportApproval(ComputeSha256(zipBytes), uniqueName!, rootCount), null);
+            return (new MiniSolutionImportApproval(
+                ComputeSha256(zipBytes),
+                uniqueName!,
+                string.IsNullOrWhiteSpace(targetSolutionUniqueName) ? null : targetSolutionUniqueName.Trim(),
+                rootCount), null);
         }
     }
 
     /// <summary>
     /// Imports a minimal Unmanaged Solution ZIP via ImportSolutionRequest, attaches imported components
-    /// to the real target Unmanaged Solution, and automatically deletes the temporary unmanaged solution container
-    /// ONLY after every component has been verified attached to the target solution.
+    /// to the real target Unmanaged Solution, proves target membership via solutioncomponent readback (R2-05),
+    /// and automatically deletes the temporary unmanaged solution container ONLY when all checks pass.
     /// </summary>
     internal static class MiniSolutionImporter
     {
@@ -263,11 +320,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
             }
 
-            // P0-03: If target solution is specified, verify it is not a Managed solution
+            // R2-05: If target solution is specified, verify it EXISTS and is Unmanaged before importing
+            Entity? targetSolution = null;
             if (!string.IsNullOrWhiteSpace(normalizedTarget))
             {
-                var targetSolution = FindSolutionByUniqueName(orgService, normalizedTarget);
-                if (targetSolution != null && targetSolution.GetAttributeValue<bool>("ismanaged"))
+                targetSolution = FindSolutionByUniqueName(orgService, normalizedTarget);
+                if (targetSolution == null)
+                {
+                    return FailedResult(importJobId, normalizedTemp, normalizedTarget,
+                        $"Target unmanaged solution '{normalizedTarget}' was not found. Create it before importing mini solutions.",
+                        warnings);
+                }
+                if (targetSolution.GetAttributeValue<bool>("ismanaged"))
                 {
                     return FailedResult(importJobId, normalizedTemp, normalizedTarget,
                         $"Target solution '{normalizedTarget}' is Managed (ismanaged=true). Cannot attach unmanaged components to a Managed solution.",
@@ -288,7 +352,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     ConvertToManaged = false
                 };
 
-                DataverseMutationExecutor.ExecuteApprovedMiniSolutionImport(context, orgService, request, approval);
+                DataverseMutationExecutor.ExecuteApprovedMiniSolutionImport(context, orgService, request, approval, normalizedTarget);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -315,7 +379,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var tempSolution = FindSolutionByUniqueName(orgService, normalizedTemp!);
                 if (tempSolution == null)
                 {
-                    warnings.Add($"Temporary solution '{normalizedTemp}' was not found after import; skipping cleanup.");
+                    // R2-05: Missing temp solution after import is a failure, not a silent warning
+                    postImportError = $"Temporary solution '{normalizedTemp}' was not found after import (ImportJobId={importJobId:D}); cannot verify component membership.";
+                    warnings.Add(postImportError);
                 }
                 else
                 {
@@ -323,7 +389,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
                     // 1. Determine components to attach to the real target unmanaged solution
                     var componentsToAttach = ResolveComponentsToAttach(orgService, tempSolution.Id, explicitComponents);
-                    if (!string.IsNullOrWhiteSpace(normalizedTarget))
+                    if (!string.IsNullOrWhiteSpace(normalizedTarget) && componentsToAttach.Count == 0)
+                    {
+                        // R2-05: Refuse cleanup when temp container reports zero components to attach
+                        postImportError = $"Temporary solution '{normalizedTemp}' contained 0 attachable components (ImportJobId={importJobId:D}); preserving container for inspection.";
+                        warnings.Add(postImportError);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(normalizedTarget))
                     {
                         foreach (var comp in componentsToAttach)
                         {
@@ -342,10 +414,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                                     : $"Failed to attach component {comp.ComponentType}:{comp.ObjectId:D} to '{normalizedTarget}'.");
                             }
                         }
+
+                        // R2-05: Prove EVERY attached component is present in target solution via readback BEFORE Delete
+                        if (attachFailures == 0 && targetSolution != null)
+                        {
+                            var verifyError = VerifyTargetMembership(orgService, targetSolution.Id, normalizedTarget, componentsToAttach);
+                            if (verifyError != null)
+                            {
+                                postImportError = $"Target membership readback failed (ImportJobId={importJobId:D}): {verifyError} Temporary container '{normalizedTemp}' was preserved for recovery.";
+                                warnings.Add(postImportError);
+                            }
+                        }
                     }
 
-                    // 2. P0-03: NEVER delete temp container if any component failed to attach (keep for recovery!)
-                    if (attachFailures > 0)
+                    // 2. P0-03 / R2-05: NEVER delete temp container if any attach or readback check failed
+                    if (postImportError != null)
+                    {
+                        // Preserved for recovery
+                    }
+                    else if (attachFailures > 0)
                     {
                         postImportError =
                             $"Partial failure (ImportJobId={importJobId:D}): {attachFailures} component(s) failed to attach to target solution '{normalizedTarget}'. " +
@@ -395,6 +482,52 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 ErrorMessage: postImportError,
                 ImportJobData: null,
                 Warnings: warnings.ToArray());
+        }
+
+        private static string? VerifyTargetMembership(
+            IOrganizationService orgService,
+            Guid targetSolutionId,
+            string targetSolutionName,
+            IReadOnlyList<MiniSolutionImportComponent> expectedComponents)
+        {
+            try
+            {
+                var query = new QueryExpression("solutioncomponent")
+                {
+                    NoLock = true,
+                    ColumnSet = new ColumnSet("componenttype", "objectid"),
+                    Criteria = new FilterExpression
+                    {
+                        Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, targetSolutionId) }
+                    }
+                };
+                var rows = orgService.RetrieveMultiple(query)?.Entities;
+                var present = new HashSet<(int Type, Guid Id)>();
+                if (rows != null)
+                {
+                    foreach (var row in rows)
+                    {
+                        var type = row.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
+                        var objId = row.GetAttributeValue<Guid>("objectid");
+                        if (type > 0 && objId != Guid.Empty)
+                            present.Add((type, objId));
+                    }
+                }
+
+                var missing = expectedComponents
+                    .Where(c => !present.Contains((c.ComponentType, c.ObjectId)))
+                    .ToList();
+                if (missing.Count > 0)
+                {
+                    var desc = string.Join(", ", missing.Select(m => $"{m.ComponentType}:{m.ObjectId:D}"));
+                    return $"Component(s) not found in target solution '{targetSolutionName}' ({targetSolutionId:D}) on readback: {desc}.";
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return $"Readback query on target solution '{targetSolutionName}' failed: {ex.Message}";
+            }
         }
 
         private static MiniSolutionImportResult FailedResult(

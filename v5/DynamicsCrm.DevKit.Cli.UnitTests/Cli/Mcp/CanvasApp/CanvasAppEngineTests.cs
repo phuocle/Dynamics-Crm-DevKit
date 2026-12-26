@@ -250,6 +250,9 @@ public sealed class CanvasAppEngineTests
             var qe = (QueryExpression)query;
             if (qe.EntityName == "solution")
             {
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
                 if (!tempExists || string.IsNullOrWhiteSpace(capturedTempName))
                     return new EntityCollection();
                 return new EntityCollection(

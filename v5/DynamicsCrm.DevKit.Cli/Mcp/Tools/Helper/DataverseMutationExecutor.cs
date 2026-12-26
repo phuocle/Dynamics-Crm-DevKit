@@ -197,7 +197,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             McpExecutionContext context,
             IOrganizationService orgService,
             Microsoft.Crm.Sdk.Messages.ImportSolutionRequest request,
-            SolutionPackaging.MiniSolutionImportApproval approval)
+            SolutionPackaging.MiniSolutionImportApproval approval,
+            string? expectedTargetSolutionUniqueName = null)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
             ArgumentNullException.ThrowIfNull(orgService);
@@ -205,7 +206,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             ArgumentNullException.ThrowIfNull(approval);
             if (request.ConvertToManaged || request.HoldingSolution)
                 throw new InvalidOperationException("Mini solution import only supports unmanaged non-holding solutions.");
-            approval.VerifyMatches(request.CustomizationFile);
+            approval.VerifyMatches(request.CustomizationFile, expectedTargetSolutionUniqueName);
             context.AssertMutationAllowed("Execute ImportSolution");
             return orgService.Execute(request);
         }

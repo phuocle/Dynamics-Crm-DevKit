@@ -184,6 +184,8 @@ public sealed class MiniSolutionZipBuilderTests
             if (qe.EntityName == "solution")
             {
                 var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
                 if (!tempSolutionExists || !string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
                     return new EntityCollection();
 
@@ -259,22 +261,36 @@ public sealed class MiniSolutionZipBuilderTests
                 imported = true;
                 return new ImportSolutionResponse();
             }
+            if (req is AddSolutionComponentRequest)
+                return new AddSolutionComponentResponse();
             throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
         };
 
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
-            if (qe.EntityName == "solution" && imported)
+            if (qe.EntityName == "solution")
             {
-                return new EntityCollection(
-                [
-                    new Entity("solution", tempSolId)
-                    {
-                        ["uniquename"] = "devkit_rea_tmp_managed",
-                        ["ismanaged"] = true
-                    }
-                ]);
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                if (imported)
+                    return new EntityCollection(
+                    [
+                        new Entity("solution", tempSolId)
+                        {
+                            ["uniquename"] = "devkit_rea_tmp_managed",
+                            ["ismanaged"] = true
+                        }
+                    ]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid())
+                {
+                    ["componenttype"] = new OptionSetValue(300),
+                    ["objectid"] = new Guid("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+                }]);
             }
             return new EntityCollection();
         };
@@ -340,10 +356,12 @@ public sealed class MiniSolutionZipBuilderTests
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
-            if (qe.EntityName == "solution" && imported)
+            if (qe.EntityName == "solution")
             {
                 var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
-                if (string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                if (imported && string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
                     return new EntityCollection([new Entity("solution", tempSolId) { ["uniquename"] = tempSolName, ["ismanaged"] = false }]);
             }
             if (qe.EntityName == "solutioncomponent")
@@ -417,6 +435,116 @@ public sealed class MiniSolutionZipBuilderTests
 
         Assert.AreEqual(0, executeCalls, "All guarded/declined/invalid cases must perform ZERO Execute calls.");
         Assert.AreEqual(0, deleteCalls, "All guarded/declined/invalid cases must perform ZERO Delete calls.");
+    }
+
+    [TestMethod]
+    public async Task ImportAsync_R2_05_TargetMembershipReadbackMissing_PreservesTempAndFails_And_MissingTargetBlocked()
+    {
+        var tempSolName = "devkit_rea_tmp_r205";
+        var tempSolId = Guid.NewGuid();
+        var targetSolId = Guid.NewGuid();
+        var importedAppId = Guid.NewGuid();
+        var imported = false;
+        var deleteCalled = false;
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest) { imported = true; return new ImportSolutionResponse(); }
+            if (req is AddSolutionComponentRequest) return new AddSolutionComponentResponse();
+            throw new InvalidOperationException();
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", targetSolId) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                if (imported && string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", tempSolId) { ["uniquename"] = tempSolName, ["ismanaged"] = false }]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                var queriedSolId = (Guid)qe.Criteria.Conditions.First().Values[0];
+                // Temp solution has the component, but target solution readback returns EMPTY (not attached!)
+                if (queriedSolId == tempSolId)
+                    return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(300), ["objectid"] = importedAppId }]);
+                return new EntityCollection();
+            }
+            return new EntityCollection();
+        };
+        fake.OnDelete = (_, _) => deleteCalled = true;
+
+        var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
+            CreateMetadata(tempSolName), "con_page_r205", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+
+        // 1. Missing target solution blocked before import
+        var rMissingTarget = await MiniSolutionImporter.ImportAsync(ctx, fake.Client, zipBytes, tempSolName, "DoesNotExistSolution");
+        Assert.IsFalse(rMissingTarget.Success);
+        StringAssert.Contains(rMissingTarget.ErrorMessage, "was not found");
+
+        // 2. Target readback missing component -> temp preserved, Success=false with ImportJobId
+        var rReadback = await MiniSolutionImporter.ImportAsync(ctx, fake.Client, zipBytes, tempSolName, "ContosoUnmanaged");
+        Assert.IsFalse(rReadback.Success);
+        Assert.IsFalse(deleteCalled, "Temp container MUST NOT be deleted when target membership readback fails.");
+        Assert.IsFalse(rReadback.TempSolutionDeleted);
+        StringAssert.Contains(rReadback.ErrorMessage, rReadback.ImportJobId.ToString("D"));
+        StringAssert.Contains(rReadback.ErrorMessage, "readback");
+
+        // 3. P2-06: Invalid customizations.xml rejected
+        using var badMs = new MemoryStream();
+        using (var arc = new ZipArchive(badMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var s = arc.CreateEntry("[Content_Types].xml").Open()) s.Write(Encoding.UTF8.GetBytes("<Types/>"));
+            using (var s = arc.CreateEntry("solution.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml><SolutionManifest><UniqueName>x</UniqueName><Managed>0</Managed><RootComponents><RootComponent type=\"300\" schemaName=\"a\"/></RootComponents></SolutionManifest></ImportExportXml>"));
+            using (var s = arc.CreateEntry("customizations.xml").Open()) s.Write(Encoding.UTF8.GetBytes("NOT_XML"));
+        }
+        Assert.IsFalse(MiniSolutionImportApproval.TryValidateZipManifest(badMs.ToArray(), "x", out _, out _, out var xmlErr));
+        StringAssert.Contains(xmlErr, "Failed to parse mini solution ZIP manifest");
+
+        // 4. P2-06: Duplicate ZIP entry rejected
+        using var dupMs = new MemoryStream();
+        using (var arc = new ZipArchive(dupMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var s = arc.CreateEntry("[Content_Types].xml").Open()) s.Write(Encoding.UTF8.GetBytes("<Types/>"));
+            using (var s = arc.CreateEntry("solution.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml><SolutionManifest><UniqueName>x</UniqueName><Managed>0</Managed><RootComponents><RootComponent type=\"300\" schemaName=\"a\"/></RootComponents></SolutionManifest></ImportExportXml>"));
+            using (var s = arc.CreateEntry("customizations.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml/>"));
+            using (var s = arc.CreateEntry("solution.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml/>"));
+        }
+        Assert.IsFalse(MiniSolutionImportApproval.TryValidateZipManifest(dupMs.ToArray(), "x", out _, out _, out var dupErr));
+        StringAssert.Contains(dupErr, "duplicate entry");
+
+        // 5. P2-06: Empty RootComponents and out-of-scope component type (e.g. type=1 Entity) rejected
+        using var emptyRootMs = new MemoryStream();
+        using (var arc = new ZipArchive(emptyRootMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var s = arc.CreateEntry("[Content_Types].xml").Open()) s.Write(Encoding.UTF8.GetBytes("<Types/>"));
+            using (var s = arc.CreateEntry("solution.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml><SolutionManifest><UniqueName>x</UniqueName><Managed>0</Managed><RootComponents/></SolutionManifest></ImportExportXml>"));
+            using (var s = arc.CreateEntry("customizations.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml/>"));
+        }
+        Assert.IsFalse(MiniSolutionImportApproval.TryValidateZipManifest(emptyRootMs.ToArray(), "x", out _, out _, out var emptyErr));
+        StringAssert.Contains(emptyErr, "RootComponents");
+
+        using var badTypeMs = new MemoryStream();
+        using (var arc = new ZipArchive(badTypeMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var s = arc.CreateEntry("[Content_Types].xml").Open()) s.Write(Encoding.UTF8.GetBytes("<Types/>"));
+            using (var s = arc.CreateEntry("solution.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml><SolutionManifest><UniqueName>x</UniqueName><Managed>0</Managed><RootComponents><RootComponent type=\"1\" schemaName=\"account\"/></RootComponents></SolutionManifest></ImportExportXml>"));
+            using (var s = arc.CreateEntry("customizations.xml").Open()) s.Write(Encoding.UTF8.GetBytes("<ImportExportXml/>"));
+        }
+        Assert.IsFalse(MiniSolutionImportApproval.TryValidateZipManifest(badTypeMs.ToArray(), "x", out _, out _, out var typeErr));
+        StringAssert.Contains(typeErr, "unsupported RootComponent type");
+
+        // 6. P1-02: Target solution mismatch after approval is rejected by VerifyMatches
+        var (approval, approvalErr) = await MiniSolutionImportApproval.CreateAndVerifyAsync(
+            ctx, zipBytes, tempSolName, "ContosoUnmanaged", askUser: null, CancellationToken.None);
+        Assert.IsNull(approvalErr);
+        Assert.IsNotNull(approval);
+        approval!.VerifyMatches(zipBytes, "ContosoUnmanaged");
+        Assert.ThrowsExactly<InvalidOperationException>(() => approval.VerifyMatches(zipBytes, "DifferentTargetSolution"));
     }
 
     private static XDocument ReadXml(ZipArchive archive, string entryName)
