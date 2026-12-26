@@ -120,7 +120,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- sharepoint_site, document_location: list (default) | detail | validate | create | update | delete\n" +
             "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
             "- publisher: list (default) | detail | create | update | delete | undo\n" +
-            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
+            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer | rea_preflight | rea_layer_delta | rea_canvas_app | rea_pcf | rea_plugin | rea_scan_guids | rea_connector | rea_replay_config\n" +
             "- connection_ref: list (default) | detail | create | update | bind | unbind | delete | undo\n" +
             "- audit: status (default) | set_org | set_table | set_column | set_retention | list_partitions | delete_record_history | purge_logs\n" +
             "- diagnostics: cleanup (preview by default) | cancel_job | pause_job | resume_job | retry_job | list_schedules | create_schedule | cancel_schedule\n" +
@@ -169,6 +169,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return await new UserSettingsWorkflow(conn, request, workspace, cancellationToken,
                         UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server)).Run().ConfigureAwait(false);
                 }, cancellationToken);
+            }
+            if (normalizedResource == "solution" && SolutionPackaging.SolutionReaOperations.Handles(normalizedAction))
+            {
+                return SolutionPackaging.SolutionReaOperations.RunAsync(
+                    connections, normalizedAction, target, solution_name, p, env,
+                    InteractiveConfirmation.FormHandler(server), cancellationToken);
             }
             var allowedKeys = normalizedResource switch
             {

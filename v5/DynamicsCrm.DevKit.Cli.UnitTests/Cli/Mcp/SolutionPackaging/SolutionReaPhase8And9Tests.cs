@@ -245,12 +245,14 @@ public sealed class SolutionReaPhase8And9Tests
 
         var promptText = DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged", decompile_pcf: true, include_seed_data: "con_config");
         StringAssert.Contains(promptText, "docs://solution_rea_guide");
-        StringAssert.Contains(promptText, "connection_list()");
+        StringAssert.Contains(promptText, "get_context(action='connections')");
+        StringAssert.Contains(promptText, "rea_preflight");
         StringAssert.Contains(promptText, "ismanaged=true");
         StringAssert.Contains(promptText, "ContosoManaged");
         StringAssert.Contains(promptText, "ContosoUnmanaged");
         StringAssert.Contains(promptText, "con_config");
         StringAssert.Contains(promptText, "decompile_pcf=True");
+        Assert.Throws<ArgumentException>(() => DevKitPrompts.SolutionRea("AuthType=ClientSecret;Url=https://prod.crm.dynamics.com;ClientSecret=secret", "DEV2", "ContosoManaged"));
     }
 
     [TestMethod]
@@ -271,7 +273,7 @@ public sealed class SolutionReaPhase8And9Tests
         var text = result.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
         StringAssert.Contains(text, "ismanaged != true");
         StringAssert.Contains(text, "auto-delete temp solution");
-        StringAssert.Contains(text, "manage_logic(resource='bpf', action='create_definition')");
+        StringAssert.Contains(text, "manage_logic(resource='bpf', action='create_definition'");
     }
 
     [TestMethod]

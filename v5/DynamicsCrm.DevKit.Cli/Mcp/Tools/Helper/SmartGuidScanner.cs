@@ -71,7 +71,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             var filesModified = 0;
 
             var files = Directory.EnumerateFiles(rootDirectory, "*", SearchOption.AllDirectories)
-                .Where(f => allowedExts.Contains(Path.GetExtension(f)) && !IsIgnoredBuildDirectory(f))
+                .Where(f => allowedExts.Contains(Path.GetExtension(f)) &&
+                            !IsIgnoredBuildDirectory(f) &&
+                            !IsCheckpointMetadataFile(f))
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
 
             foreach (var file in files)
@@ -135,6 +137,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                    filePath.Contains($"{sep}obj{sep}", StringComparison.OrdinalIgnoreCase) ||
                    filePath.Contains($"{sep}.git{sep}", StringComparison.OrdinalIgnoreCase) ||
                    filePath.Contains($"{sep}node_modules{sep}", StringComparison.OrdinalIgnoreCase);
+        }
+        private static bool IsCheckpointMetadataFile(string fullPath)
+        {
+            var fileName = Path.GetFileName(fullPath);
+            return string.Equals(fileName, "id-map.json", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(fileName, "manifest.json", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(fileName, "progress.json", StringComparison.OrdinalIgnoreCase);
         }
     }
 }
