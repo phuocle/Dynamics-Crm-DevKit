@@ -492,26 +492,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         {
             try
             {
-                var query = new QueryExpression("solutioncomponent")
-                {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("componenttype", "objectid"),
-                    Criteria = new FilterExpression
-                    {
-                        Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, targetSolutionId) }
-                    }
-                };
-                var rows = orgService.RetrieveMultiple(query)?.Entities;
+                var rows = RetrieveAllSolutionComponents(orgService, targetSolutionId);
                 var present = new HashSet<(int Type, Guid Id)>();
-                if (rows != null)
+                foreach (var row in rows)
                 {
-                    foreach (var row in rows)
-                    {
-                        var type = row.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
-                        var objId = row.GetAttributeValue<Guid>("objectid");
-                        if (type > 0 && objId != Guid.Empty)
-                            present.Add((type, objId));
-                    }
+                    var type = row.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
+                    var objId = row.GetAttributeValue<Guid>("objectid");
+                    if (type > 0 && objId != Guid.Empty)
+                        present.Add((type, objId));
                 }
 
                 var missing = expectedComponents
@@ -555,18 +543,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (explicitComponents is { Count: > 0 })
                 return explicitComponents.ToList();
 
-            var query = new QueryExpression("solutioncomponent")
-            {
-                NoLock = true,
-                ColumnSet = new ColumnSet("componenttype", "objectid"),
-                Criteria = new FilterExpression
-                {
-                    Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, tempSolutionId) }
-                }
-            };
-
-            var rows = orgService.RetrieveMultiple(query)?.Entities;
-            if (rows == null || rows.Count == 0)
+            var rows = RetrieveAllSolutionComponents(orgService, tempSolutionId);
+            if (rows.Count == 0)
                 return [];
 
             return rows
@@ -574,7 +552,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     r.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0,
                     r.GetAttributeValue<Guid>("objectid")))
                 .Where(c => c.ComponentType > 0 && c.ObjectId != Guid.Empty)
+                .Distinct()
                 .ToList();
+        }
+
+        private static List<Entity> RetrieveAllSolutionComponents(IOrganizationService orgService, Guid solutionId)
+        {
+            var all = new List<Entity>();
+            var query = new QueryExpression("solutioncomponent")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("componenttype", "objectid"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, solutionId) }
+                },
+                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+            };
+
+            while (true)
+            {
+                var page = orgService.RetrieveMultiple(query);
+                if (page?.Entities is { Count: > 0 })
+                    all.AddRange(page.Entities);
+                if (page == null || !page.MoreRecords)
+                    break;
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            }
+
+            return all;
         }
 
         private static Entity? FindSolutionByUniqueName(IOrganizationService orgService, string uniqueName)

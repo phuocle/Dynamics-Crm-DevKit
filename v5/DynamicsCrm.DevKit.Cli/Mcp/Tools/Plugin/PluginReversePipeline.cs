@@ -184,7 +184,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             else
             {
                 var dllBase64 = assembly.GetAttributeValue<string>("content") ?? "";
-                primaryDllBytes = string.IsNullOrWhiteSpace(dllBase64) ? [] : Convert.FromBase64String(dllBase64);
+                if (string.IsNullOrWhiteSpace(dllBase64))
+                    throw new InvalidOperationException($"PluginAssembly '{name}' ({pluginAssemblyId:D}) has empty binary content.");
+                primaryDllBytes = Convert.FromBase64String(dllBase64);
                 primaryDllFileName = $"{SanitizeArtifactFileName(name)}.dll";
             }
 
@@ -523,7 +525,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                     Conditions = { new ConditionExpression("pluginassemblyid", ConditionOperator.Equal, assemblyId) }
                 }
             };
-            var typeEntities = orgService.RetrieveMultiple(typeQuery)?.Entities ?? new DataCollection<Entity>(0);
+            var typeEntities = RetrieveAllPagesWithDedupe(orgService, typeQuery);
             if (typeEntities.Count == 0)
                 return [];
 
@@ -549,10 +551,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             filterLink.Columns = new ColumnSet("primaryobjecttypecode", "secondaryobjecttypecode");
             filterLink.EntityAlias = "flt";
 
-            var allStepEntities = orgService.RetrieveMultiple(stepQuery)?.Entities ?? new DataCollection<Entity>(0);
+            var allStepEntities = RetrieveAllPagesWithDedupe(orgService, stepQuery);
             var stepEntities = allowedStepIds != null
                 ? allStepEntities.Where(s => allowedStepIds.Contains(s.Id)).ToList()
-                : allStepEntities.ToList();
+                : allStepEntities;
             var imagesByStep = LoadImagesByStep(orgService, stepEntities.Select(s => s.Id).ToArray());
 
             var stepsByType = new Dictionary<Guid, List<PluginStepSpec>>();
@@ -645,8 +647,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 }
             };
 
-            var images = orgService.RetrieveMultiple(imgQuery)?.Entities;
-            if (images == null) return result;
+            var images = RetrieveAllPagesWithDedupe(orgService, imgQuery);
+            if (images.Count == 0) return result;
 
             foreach (var img in images)
             {
@@ -672,6 +674,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             }
 
             return result;
+        }
+
+        private static List<Entity> RetrieveAllPagesWithDedupe(IOrganizationService orgService, QueryExpression query)
+        {
+            var all = new List<Entity>();
+            var seen = new HashSet<Guid>();
+            query.PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 };
+
+            while (true)
+            {
+                var page = orgService.RetrieveMultiple(query);
+                if (page?.Entities is { Count: > 0 })
+                {
+                    foreach (var row in page.Entities)
+                    {
+                        if (row.Id == Guid.Empty || seen.Add(row.Id))
+                            all.Add(row);
+                    }
+                }
+                if (page == null || !page.MoreRecords)
+                    break;
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            }
+
+            return all;
         }
 
         private static string MapStageName(int stage, out bool isKnown)

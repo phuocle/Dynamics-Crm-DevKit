@@ -547,6 +547,75 @@ public sealed class MiniSolutionZipBuilderTests
         Assert.ThrowsExactly<InvalidOperationException>(() => approval.VerifyMatches(zipBytes, "DifferentTargetSolution"));
     }
 
+    [TestMethod]
+    public async Task ImportAsync_R3_10_PagedMembershipReadback_DetectsMissingPage2Component_And_PreservesTempSolution()
+    {
+        var tempSolName = "devkit_rea_tmp_r310";
+        var tempSolId = Guid.NewGuid();
+        var targetSolId = Guid.NewGuid();
+        var compPage1 = Guid.NewGuid();
+        var compPage2 = Guid.NewGuid();
+        var imported = false;
+        var deleteCalled = false;
+        var attachedIds = new List<Guid>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest) { imported = true; return new ImportSolutionResponse(); }
+            if (req is AddSolutionComponentRequest add) { attachedIds.Add(add.ComponentId); return new AddSolutionComponentResponse(); }
+            throw new InvalidOperationException();
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", targetSolId) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                if (imported && string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", tempSolId) { ["uniquename"] = tempSolName, ["ismanaged"] = false }]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                var queriedSolId = (Guid)qe.Criteria.Conditions.First().Values[0];
+                if (queriedSolId == tempSolId)
+                {
+                    if (qe.PageInfo.PageNumber == 1)
+                        return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(300), ["objectid"] = compPage1 }])
+                        { MoreRecords = true, PagingCookie = "tmp-p1" };
+                    return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(300), ["objectid"] = compPage2 }])
+                    { MoreRecords = false };
+                }
+                if (queriedSolId == targetSolId)
+                {
+                    // Target has page 1 (unrelated) + page 2 (only compPage1 — compPage2 is MISSING!)
+                    if (qe.PageInfo.PageNumber == 1)
+                        return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(300), ["objectid"] = Guid.NewGuid() }])
+                        { MoreRecords = true, PagingCookie = "tgt-p1" };
+                    return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(300), ["objectid"] = compPage1 }])
+                    { MoreRecords = false };
+                }
+            }
+            return new EntityCollection();
+        };
+        fake.OnDelete = (_, _) => deleteCalled = true;
+
+        var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
+            CreateMetadata(tempSolName), "con_page_r310", "Paged Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+
+        var res = await MiniSolutionImporter.ImportAsync(ctx, fake.Client, zipBytes, tempSolName, "ContosoUnmanaged");
+        Assert.IsFalse(res.Success, "Missing page-2 component on target readback MUST fail import.");
+        Assert.AreNotEqual(Guid.Empty, res.ImportJobId);
+        Assert.IsFalse(deleteCalled, "Temp solution MUST NOT be deleted when page-2 component is missing on target.");
+        Assert.IsFalse(res.TempSolutionDeleted);
+        CollectionAssert.Contains(attachedIds, compPage1);
+        CollectionAssert.Contains(attachedIds, compPage2);
+        StringAssert.Contains(res.ErrorMessage, compPage2.ToString("D"));
+    }
+
     private static XDocument ReadXml(ZipArchive archive, string entryName)
     {
         var entry = archive.GetEntry(entryName);

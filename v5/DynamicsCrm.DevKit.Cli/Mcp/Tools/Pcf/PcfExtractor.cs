@@ -158,19 +158,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
                 StringComparer.OrdinalIgnoreCase);
 
             var missing = new List<string>();
-            var hasBundleJs = available.Any(a =>
-                string.Equals(a, "bundle.js", StringComparison.OrdinalIgnoreCase) ||
-                a.EndsWith("/bundle.js", StringComparison.OrdinalIgnoreCase));
+            var hasBundleJs = available.Contains("bundle.js");
             foreach (var req in declared)
             {
                 // PCF builds <code path="index.ts" /> into bundle.js at runtime
                 if ((req.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) || req.EndsWith(".tsx", StringComparison.OrdinalIgnoreCase)) && hasBundleJs)
                     continue;
 
-                // P2-05: Require exact normalized relative path or exact directory-prefixed suffix (no loose basename match in wrong folder)
-                var found = available.Contains(req) ||
-                            available.Any(a => a.EndsWith("/" + req, StringComparison.OrdinalIgnoreCase));
-                if (!found)
+                // R3-11: Exact normalized relative path matching relative to manifest root (no broad suffix or basename match)
+                if (!available.Contains(req))
                     missing.Add(req);
             }
             return missing;
@@ -192,10 +188,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             var manifestXml = row.GetAttributeValue<string>("manifest") ?? "";
             var (ns, ctor, versionFromManifest) = ParseManifestHeader(manifestXml);
 
-            var assets = LoadControlWebResources(orgService, name);
+            var assets = LoadControlWebResources(orgService, name, ns, ctor);
             var bundle = assets.FirstOrDefault(a =>
-                a.RelativePath.Equals("bundle.js", StringComparison.OrdinalIgnoreCase) ||
-                a.RelativePath.EndsWith("/bundle.js", StringComparison.OrdinalIgnoreCase));
+                a.RelativePath.Equals("bundle.js", StringComparison.OrdinalIgnoreCase));
 
             return new PcfExtractResult(
                 CustomControlId: row.Id,
@@ -233,23 +228,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             }
         }
 
-        private static List<PcfAssetFile> LoadControlWebResources(IOrganizationService orgService, string controlName)
+        private static List<PcfAssetFile> LoadControlWebResources(
+            IOrganizationService orgService,
+            string controlName,
+            string? manifestNamespace = null,
+            string? manifestConstructor = null)
         {
-            var prefix1 = $"cc_{controlName}/";
-            var prefix2 = $"/cc_{controlName}/";
+            var prefixes = new List<string>
+            {
+                $"cc_{controlName}/",
+                $"/cc_{controlName}/"
+            };
+            if (!string.IsNullOrWhiteSpace(manifestNamespace) && !string.IsNullOrWhiteSpace(manifestConstructor))
+            {
+                var nsCtor = $"{manifestNamespace.Trim()}.{manifestConstructor.Trim()}";
+                var p3 = $"cc_{nsCtor}/";
+                var p4 = $"/cc_{nsCtor}/";
+                if (!prefixes.Contains(p3, StringComparer.OrdinalIgnoreCase)) prefixes.Add(p3);
+                if (!prefixes.Contains(p4, StringComparer.OrdinalIgnoreCase)) prefixes.Add(p4);
+            }
+
+            var criteria = new FilterExpression(LogicalOperator.Or);
+            foreach (var p in prefixes)
+                criteria.Conditions.Add(new ConditionExpression("name", ConditionOperator.BeginsWith, p));
 
             var query = new QueryExpression("webresource")
             {
                 NoLock = true,
                 ColumnSet = new ColumnSet("webresourceid", "name", "webresourcetype", "content"),
-                Criteria = new FilterExpression(LogicalOperator.Or)
-                {
-                    Conditions =
-                    {
-                        new ConditionExpression("name", ConditionOperator.BeginsWith, prefix1),
-                        new ConditionExpression("name", ConditionOperator.BeginsWith, prefix2)
-                    }
-                }
+                Criteria = criteria
             };
 
             var rows = orgService.RetrieveMultiple(query)?.Entities;
@@ -264,7 +271,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
                 var wrName = wr.GetAttributeValue<string>("name")?.Trim() ?? "";
                 if (string.IsNullOrWhiteSpace(wrName)) continue;
 
-                var relPath = StripControlPrefix(wrName, prefix1, prefix2);
+                var relPath = StripControlPrefix(wrName, prefixes);
                 if (string.IsNullOrWhiteSpace(relPath) || !seen.Add(relPath))
                     continue;
 
@@ -278,14 +285,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             return assets.OrderBy(a => a.RelativePath, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        internal static string StripControlPrefix(string webResourceName, string prefix1, string prefix2)
+        internal static string StripControlPrefix(string webResourceName, IReadOnlyList<string> prefixes)
         {
             var normalized = webResourceName.Replace('\\', '/');
-            if (normalized.StartsWith(prefix2, StringComparison.OrdinalIgnoreCase))
-                return normalized[prefix2.Length..].TrimStart('/');
-            if (normalized.StartsWith(prefix1, StringComparison.OrdinalIgnoreCase))
-                return normalized[prefix1.Length..].TrimStart('/');
+            foreach (var p in prefixes)
+            {
+                if (normalized.StartsWith(p, StringComparison.OrdinalIgnoreCase))
+                    return normalized[p.Length..].TrimStart('/');
+            }
             return normalized.TrimStart('/');
         }
+
+        internal static string StripControlPrefix(string webResourceName, string prefix1, string prefix2) =>
+            StripControlPrefix(webResourceName, [prefix2, prefix1]);
     }
 }

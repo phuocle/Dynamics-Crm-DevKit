@@ -448,6 +448,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var sourceSol = payload.GetNullableString("source_solution")?.Trim();
             var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
             var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+            var idMapPath = payload.GetNullableString("id_map_path")?.Trim();
+            IReadOnlyDictionary<string, string>? connRefMap = null;
             if (mode == "deploy")
             {
                 if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
@@ -456,6 +458,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     return McpToolResults.Error("payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required for 'rea_canvas_app' deploy.");
                 if (LooksLikeRawConnectionString(targetEnv))
                     return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
+                if (!TryReadStringDictionary(payload, "connection_reference_map", out connRefMap, out var connRefErr))
+                    return McpToolResults.Error(connRefErr!);
+                if (payload.TryGetNode("id_map_path", out var idMapNode) && idMapNode != null)
+                {
+                    if (string.IsNullOrWhiteSpace(idMapPath) || !File.Exists(idMapPath))
+                        return McpToolResults.Error($"payload.id_map_path '{idMapPath ?? ""}' must point to an existing id-map.json file.");
+                }
             }
 
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
@@ -500,9 +509,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
 
             var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
-            var idMapPath = payload.GetNullableString("id_map_path");
             var idMap = !string.IsNullOrWhiteSpace(idMapPath) ? IdMapStore.LoadFromFile(idMapPath) : null;
-            var connRefMap = ReadStringDictionary(payload, "connection_reference_map");
 
             var rewriteOpts = new MsappRewriteOptions(
                 SourceEnvironmentId: payload.GetNullableString("source_environment_id"),
@@ -709,15 +716,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
+            // R3-13: Validate all required parameters BEFORE any filesystem existence checks or scanning
             var directory = payload.GetNullableString("directory")?.Trim();
             var idMapPath = payload.GetNullableString("id_map_path")?.Trim();
             var rewrite = payload.GetBool("rewrite", false);
             var extensions = payload.GetStringArray("extensions");
 
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-                return McpToolResults.Error("payload.directory must point to an existing local directory for 'rea_scan_guids'.");
-            if (string.IsNullOrWhiteSpace(idMapPath) || !File.Exists(idMapPath))
-                return McpToolResults.Error("payload.id_map_path must point to an existing id-map.json file for 'rea_scan_guids'.");
+            if (string.IsNullOrWhiteSpace(directory))
+                return McpToolResults.Error("payload.directory is required for 'rea_scan_guids'.");
+            if (string.IsNullOrWhiteSpace(idMapPath))
+                return McpToolResults.Error("payload.id_map_path is required for 'rea_scan_guids'.");
+            if (!Directory.Exists(directory))
+                return McpToolResults.Error($"payload.directory '{directory}' does not exist.");
+            if (!File.Exists(idMapPath))
+                return McpToolResults.Error($"payload.id_map_path '{idMapPath}' does not exist.");
 
             var canonicalDir = SmartGuidScanner.ResolvePhysicalPath(directory);
             string? verifiedWorkspaceRoot = null;
@@ -941,8 +953,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
             }
 
-            var requestedTables = payload.GetStringArray("tables") ?? EnterpriseConfigReplayHelper.CanonicalEnterpriseConfigOrder;
-            var seedTables = payload.GetStringArray("seed_tables") ?? [];
+            // R3-12: Distinguish seed-only replay (seed_tables provided, tables omitted) from enterprise config replay.
+            // Only default to CanonicalEnterpriseConfigOrder when BOTH tables and seed_tables are omitted.
+            var hasTablesKey = payload.TryGetNode("tables", out var tablesNode) && tablesNode != null;
+            var hasSeedTablesKey = payload.TryGetNode("seed_tables", out var seedTablesNode) && seedTablesNode != null;
+            if (hasTablesKey && tablesNode is not JsonArray)
+                return McpToolResults.Error("payload.tables must be a JSON array of table logical names.");
+            if (hasSeedTablesKey && seedTablesNode is not JsonArray)
+                return McpToolResults.Error("payload.seed_tables must be a JSON array of table logical names.");
+
+            var explicitTables = hasTablesKey ? (payload.GetStringArray("tables") ?? []) : [];
+            var seedTables = hasSeedTablesKey ? (payload.GetStringArray("seed_tables") ?? []) : [];
+
+            IReadOnlyList<string> requestedTables;
+            if (hasTablesKey)
+            {
+                requestedTables = explicitTables;
+            }
+            else if (hasSeedTablesKey)
+            {
+                // Seed-only mode: do NOT implicitly pull in CanonicalEnterpriseConfigOrder
+                requestedTables = [];
+            }
+            else
+            {
+                requestedTables = EnterpriseConfigReplayHelper.CanonicalEnterpriseConfigOrder;
+            }
+
             var allTables = requestedTables.Concat(seedTables)
                 .Where(t => !string.IsNullOrWhiteSpace(t))
                 .Select(t => t.Trim().ToLowerInvariant())
@@ -1287,17 +1324,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
         }
 
-        private static IReadOnlyDictionary<string, string>? ReadStringDictionary(McpPayload payload, string key)
+        private static bool TryReadStringDictionary(
+            McpPayload payload,
+            string key,
+            out IReadOnlyDictionary<string, string>? map,
+            out string? error)
         {
-            if (!payload.TryGetNode(key, out var node) || node is not JsonObject obj || obj.Count == 0)
-                return null;
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            map = null;
+            error = null;
+            if (!payload.TryGetNode(key, out var node) || node == null)
+                return true;
+
+            if (node is not JsonObject obj)
+            {
+                error = $"payload.{key} must be a JSON object mapping source strings to target strings.";
+                return false;
+            }
+
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in obj)
             {
-                if (kv.Value is JsonValue val && val.TryGetValue<string>(out var strVal) && !string.IsNullOrWhiteSpace(strVal))
-                    map[kv.Key] = strVal;
+                if (string.IsNullOrWhiteSpace(kv.Key) ||
+                    kv.Value is not JsonValue val ||
+                    !val.TryGetValue<string>(out var strVal) ||
+                    string.IsNullOrWhiteSpace(strVal))
+                {
+                    error = $"payload.{key}['{kv.Key}'] must be a non-empty string value.";
+                    return false;
+                }
+                dict[kv.Key] = strVal;
             }
-            return map.Count > 0 ? map : null;
+            map = dict.Count > 0 ? dict : null;
+            return true;
         }
 
         private static PluginExtractResult RedactUnsecureConfig(PluginExtractResult extracted)

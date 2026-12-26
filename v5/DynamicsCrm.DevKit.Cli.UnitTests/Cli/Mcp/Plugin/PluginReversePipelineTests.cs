@@ -445,4 +445,109 @@ public sealed class PluginReversePipelineTests
             Assert.HasCount(2, pagedIds);
         }
     }
+
+    [TestMethod]
+    public void Phase7Round3_R3_09_MissingStandaloneBinaryThrows_And_MultiPageTypesStepsImagesDoNotDropOrDuplicate()
+    {
+        var asmId = Guid.NewGuid();
+
+        // 1. Standalone assembly with empty binary content throws InvalidOperationException
+        using (var fakeEmpty = new FakeSdkClient())
+        {
+            fakeEmpty.OnRetrieve = (_, id, _) => new Entity("pluginassembly", id)
+            {
+                ["name"] = "Contoso.EmptyBinary",
+                ["sourcetype"] = new OptionSetValue(0),
+                ["content"] = ""
+            };
+            var ex = Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.ExtractAssembly(fakeEmpty.Client, asmId));
+            StringAssert.Contains(ex.Message, "empty binary content");
+        }
+
+        // 2. Multi-page plugintype, sdkmessageprocessingstep, and sdkmessageprocessingstepimage (with duplicate row on page 2)
+        var type1 = Guid.NewGuid();
+        var type2 = Guid.NewGuid();
+        var step1 = Guid.NewGuid();
+        var step2 = Guid.NewGuid();
+        var img1 = Guid.NewGuid();
+        var img2 = Guid.NewGuid();
+
+        using var fakePaged = new FakeSdkClient();
+        fakePaged.OnRetrieve = (_, id, _) => new Entity("pluginassembly", id)
+        {
+            ["name"] = "Contoso.PagedPlugin",
+            ["sourcetype"] = new OptionSetValue(0),
+            ["content"] = Convert.ToBase64String(new byte[] { 0x4D, 0x5A })
+        };
+        fakePaged.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+            {
+                if (qe.PageInfo.PageNumber == 1)
+                    return new EntityCollection([new Entity("plugintype", type1) { ["typename"] = "Contoso.Paged.TypeA" }])
+                    { MoreRecords = true, PagingCookie = "pt-p1" };
+                return new EntityCollection(
+                [
+                    new Entity("plugintype", type1) { ["typename"] = "Contoso.Paged.TypeA" }, // overlapping duplicate
+                    new Entity("plugintype", type2) { ["typename"] = "Contoso.Paged.TypeB" }
+                ])
+                { MoreRecords = false };
+            }
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                if (qe.PageInfo.PageNumber == 1)
+                    return new EntityCollection([new Entity("sdkmessageprocessingstep", step1)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", type1),
+                        ["name"] = "Step1",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Create"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    }])
+                    { MoreRecords = true, PagingCookie = "st-p1" };
+                return new EntityCollection([new Entity("sdkmessageprocessingstep", step2)
+                {
+                    ["plugintypeid"] = new EntityReference("plugintype", type2),
+                    ["name"] = "Step2",
+                    ["stage"] = new OptionSetValue(40),
+                    ["mode"] = new OptionSetValue(0),
+                    ["rank"] = 1,
+                    ["msg.name"] = new AliasedValue("sdkmessage", "name", "Update"),
+                    ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                }])
+                { MoreRecords = false };
+            }
+            if (qe.EntityName == "sdkmessageprocessingstepimage")
+            {
+                if (qe.PageInfo.PageNumber == 1)
+                    return new EntityCollection([new Entity("sdkmessageprocessingstepimage", img1)
+                    {
+                        ["sdkmessageprocessingstepid"] = new EntityReference("sdkmessageprocessingstep", step1),
+                        ["name"] = "PreImg1",
+                        ["entityalias"] = "PreImage",
+                        ["imagetype"] = new OptionSetValue(0)
+                    }])
+                    { MoreRecords = true, PagingCookie = "im-p1" };
+                return new EntityCollection([new Entity("sdkmessageprocessingstepimage", img2)
+                {
+                    ["sdkmessageprocessingstepid"] = new EntityReference("sdkmessageprocessingstep", step2),
+                    ["name"] = "PostImg2",
+                    ["entityalias"] = "PostImage",
+                    ["imagetype"] = new OptionSetValue(1)
+                }])
+                { MoreRecords = false };
+            }
+            return new EntityCollection();
+        };
+
+        var extracted = PluginReversePipeline.ExtractAssembly(fakePaged.Client, asmId, new HashSet<Guid> { step1, step2 });
+        Assert.HasCount(2, extracted.Types, "Both paged plugin types must be returned without duplicates.");
+        Assert.HasCount(1, extracted.Types[0].Steps);
+        Assert.HasCount(1, extracted.Types[1].Steps);
+        Assert.AreEqual(img1, extracted.Types[0].Steps[0].Images[0].ImageId);
+        Assert.AreEqual(img2, extracted.Types[1].Steps[0].Images[0].ImageId);
+    }
 }

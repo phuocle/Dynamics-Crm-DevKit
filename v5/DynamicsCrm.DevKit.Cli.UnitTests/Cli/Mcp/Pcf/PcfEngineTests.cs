@@ -333,4 +333,38 @@ public sealed class PcfEngineTests
         var missingWrongDir = PcfExtractor.ValidateManifestAssets(manifest, [bundleAsset, wrongFolderAsset]);
         CollectionAssert.AreEqual(new[] { "css/styles.css" }, missingWrongDir.ToArray());
     }
+
+    [TestMethod]
+    public void Phase5Round3_R3_11_ExactRelativePathMatching_RejectsDuplicateBasenameInSubfolder_And_AcceptsExactNestedAsset()
+    {
+        var manifest = """
+            <manifest>
+              <control namespace="Contoso" constructor="TagPicker" version="1.0.0">
+                <resources>
+                  <code path="./index.ts" order="1" />
+                  <css path="styles.css" order="1" />
+                  <resx path="strings/TagPicker.1033.resx" version="1.0.0" />
+                </resources>
+              </control>
+            </manifest>
+            """;
+
+        var bundle = new PcfAssetFile("cc_Contoso.TagPicker/bundle.js", "bundle.js", 3, Encoding.UTF8.GetBytes("console.log(1);"));
+        var nestedStylesOnly = new PcfAssetFile("cc_Contoso.TagPicker/sub/styles.css", "sub/styles.css", 2, Encoding.UTF8.GetBytes("body{}"));
+        var exactResx = new PcfAssetFile("cc_Contoso.TagPicker/strings/TagPicker.1033.resx", "strings/TagPicker.1033.resx", 12, Encoding.UTF8.GetBytes("<root/>"));
+
+        // Duplicate basename in subfolder (sub/styles.css) MUST NOT satisfy root-level styles.css
+        var missing = PcfExtractor.ValidateManifestAssets(manifest, [bundle, nestedStylesOnly, exactResx]);
+        CollectionAssert.AreEqual(new[] { "styles.css" }, missing.ToArray());
+
+        // Exact root styles.css + exact nested strings/TagPicker.1033.resx -> 0 missing
+        var exactStyles = new PcfAssetFile("cc_Contoso.TagPicker/styles.css", "./styles.css", 2, Encoding.UTF8.GetBytes("body{}"));
+        var valid = PcfExtractor.ValidateManifestAssets(manifest, [bundle, exactStyles, exactResx]);
+        Assert.HasCount(0, valid);
+
+        // Nested other/bundle.js MUST NOT satisfy root bundle.js for index.ts
+        var nestedBundle = new PcfAssetFile("cc_Contoso.TagPicker/other/bundle.js", "other/bundle.js", 3, Encoding.UTF8.GetBytes("x"));
+        var missingBundle = PcfExtractor.ValidateManifestAssets(manifest, [nestedBundle, exactStyles, exactResx]);
+        CollectionAssert.AreEqual(new[] { "index.ts" }, missingBundle.ToArray());
+    }
 }
