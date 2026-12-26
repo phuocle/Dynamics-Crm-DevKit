@@ -41,6 +41,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             RegexOptions.Compiled);
 
         private readonly Dictionary<string, IdMapEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<(string ComponentType, string OldGuid), IdMapEntry> _entriesByTable =
+            new(TableGuidKeyComparer.Instance);
+
+        private sealed class TableGuidKeyComparer : IEqualityComparer<(string ComponentType, string OldGuid)>
+        {
+            public static readonly TableGuidKeyComparer Instance = new();
+            public bool Equals((string ComponentType, string OldGuid) x, (string ComponentType, string OldGuid) y) =>
+                string.Equals(x.ComponentType, y.ComponentType, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(x.OldGuid, y.OldGuid, StringComparison.OrdinalIgnoreCase);
+            public int GetHashCode((string ComponentType, string OldGuid) obj) =>
+                HashCode.Combine(
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ComponentType ?? ""),
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(obj.OldGuid ?? ""));
+        }
 
         public int Count => _entries.Count;
 
@@ -53,10 +67,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (string.IsNullOrWhiteSpace(componentType)) throw new ArgumentException("componentType is required.", nameof(componentType));
 
             var key = oldId.ToString("D").ToLowerInvariant();
-            _entries[key] = new IdMapEntry(
+            var normalizedType = componentType.Trim();
+            var entry = new IdMapEntry(
                 newId.ToString("D").ToLowerInvariant(),
-                componentType.Trim(),
+                normalizedType,
                 string.IsNullOrWhiteSpace(logicalName) ? null : logicalName.Trim());
+            _entries[key] = entry;
+            _entriesByTable[(normalizedType, key)] = entry;
         }
 
         public bool TryResolve(Guid oldId, out Guid newId)
@@ -64,6 +81,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             newId = Guid.Empty;
             if (oldId == Guid.Empty) return false;
             if (_entries.TryGetValue(oldId.ToString("D"), out var entry) && Guid.TryParse(entry.NewGuid, out var parsed))
+            {
+                newId = parsed;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// R3-02: Resolves a source GUID strictly within the specified Dataverse table / componentType
+        /// so identical GUIDs across different tables never collide or masquerade as verified provenance.
+        /// </summary>
+        public bool TryResolveForTable(string componentType, Guid oldId, out Guid newId)
+        {
+            newId = Guid.Empty;
+            if (string.IsNullOrWhiteSpace(componentType) || oldId == Guid.Empty)
+                return false;
+            var key = (componentType.Trim(), oldId.ToString("D").ToLowerInvariant());
+            if (_entriesByTable.TryGetValue(key, out var entry) && Guid.TryParse(entry.NewGuid, out var parsed))
             {
                 newId = parsed;
                 return true;
@@ -105,11 +140,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (string.IsNullOrWhiteSpace(filePath))
                 throw new ArgumentException("filePath is required.", nameof(filePath));
 
-            var dir = Path.GetDirectoryName(filePath);
+            var fullPath = Path.GetFullPath(filePath);
+            var dir = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrWhiteSpace(dir))
                 Directory.CreateDirectory(dir);
 
-            File.WriteAllText(filePath, ToJson());
+            var tmpPath = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tmpPath, ToJson());
+                File.Move(tmpPath, fullPath, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+            }
         }
 
         public static IdMapStore LoadFromFile(string filePath)

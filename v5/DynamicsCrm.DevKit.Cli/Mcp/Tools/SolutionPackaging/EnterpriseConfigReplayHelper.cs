@@ -49,7 +49,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int SkippedExistingCount = 0,
         int CollisionCount = 0,
         int FailedCount = 0,
-        IReadOnlyList<Guid>? CreatedIds = null);
+        IReadOnlyList<Guid>? CreatedIds = null,
+        IReadOnlyList<Guid>? BlockedSourceIds = null);
 
     internal sealed record TableMetadataPolicy(
         string PrimaryIdAttribute,
@@ -297,7 +298,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             Entity sourceRecord,
             IdMapStore? idMap,
             out GuidPreservationDecision decision,
-            TableMetadataPolicy? metadataPolicy = null)
+            TableMetadataPolicy? metadataPolicy = null,
+            IReadOnlyDictionary<string, HashSet<Guid>>? blockedSourceIdsByTable = null)
         {
             ArgumentNullException.ThrowIfNull(targetOrgService);
             ArgumentNullException.ThrowIfNull(sourceRecord);
@@ -318,7 +320,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
                 if (kv.Value is EntityReference er)
                 {
-                    var mappedId = idMap != null && idMap.TryResolve(er.Id, out var newId) ? newId : er.Id;
+                    // R3-02: Block linking a child record to any parent that collided or failed on target
+                    if (er.Id != Guid.Empty &&
+                        !string.IsNullOrWhiteSpace(er.LogicalName) &&
+                        blockedSourceIdsByTable != null &&
+                        blockedSourceIdsByTable.TryGetValue(er.LogicalName, out var blockedParents) &&
+                        blockedParents.Contains(er.Id))
+                    {
+                        throw new InvalidOperationException(
+                            $"Blocked lookup '{kv.Key}' on '{entityName}': referenced parent {er.LogicalName} '{er.Id:D}' collided or failed on target and has no verified provenance.");
+                    }
+
+                    // R3-02: Resolve EntityReference strictly by (table, sourceGuid) provenance
+                    var mappedId = er.Id;
+                    if (idMap != null && er.Id != Guid.Empty)
+                    {
+                        if (!string.IsNullOrWhiteSpace(er.LogicalName))
+                        {
+                            if (idMap.TryResolveForTable(er.LogicalName, er.Id, out var tableMapped))
+                                mappedId = tableMapped;
+                        }
+                        else if (idMap.TryResolve(er.Id, out var fallbackMapped))
+                        {
+                            mappedId = fallbackMapped;
+                        }
+                    }
                     target[kv.Key] = new EntityReference(er.LogicalName, mappedId);
                 }
                 else
@@ -341,7 +367,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             int activeStateCode = 1,
             int activeStatusCode = 2,
             bool skipExistingOnTarget = true,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyDictionary<string, HashSet<Guid>>? blockedSourceIdsByTable = null)
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(targetOrgService);
@@ -367,7 +394,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     SkippedExistingCount: 0,
                     CollisionCount: 0,
                     FailedCount: sourceRecords.Count,
-                    CreatedIds: []);
+                    CreatedIds: [],
+                    BlockedSourceIds: sourceRecords.Select(r => r.Id).Where(id => id != Guid.Empty).ToList());
             }
 
             var createdCount = 0;
@@ -378,16 +406,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var remappedCount = 0;
             var activatedCount = 0;
             var createdIds = new List<Guid>();
+            var blockedSourceIds = new List<Guid>();
 
             foreach (var src in sourceRecords)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    // R2-04: Separate verified prior replay (IdMapStore provenance) from target GUID collision
+                    // R2-04 / R3-02: Separate table-scoped verified prior replay (IdMapStore provenance) from target GUID collision
                     if (skipExistingOnTarget)
                     {
-                        if (idMap != null && idMap.TryResolve(src.Id, out _))
+                        if (idMap != null && idMap.TryResolveForTable(entityLogicalName, src.Id, out _))
                         {
                             skippedExistingCount++;
                             continue;
@@ -396,13 +425,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         {
                             collisionCount++;
                             skippedExistingCount++;
+                            blockedSourceIds.Add(src.Id);
                             warnings.Add(
-                                $"GUID collision: {entityLogicalName} '{src.Id:D}' already exists on target without IdMapStore provenance; skipped without overwriting or activating.");
+                                $"GUID collision: {entityLogicalName} '{src.Id:D}' already exists on target without verified table-scoped IdMapStore provenance; skipped without overwriting or activating.");
                             continue;
                         }
                     }
 
-                    var target = PrepareTargetRecord(targetOrgService, src, idMap, out var decision, policy);
+                    var target = PrepareTargetRecord(targetOrgService, src, idMap, out var decision, policy, blockedSourceIdsByTable);
                     var createdId = DataverseMutationExecutor.Create(context, targetOrgService, target);
                     createdCount++;
                     createdIds.Add(createdId);
@@ -410,7 +440,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     if (decision.Preserve && createdId == src.Id)
                     {
                         preservedCount++;
-                        // Record preserved mapping so subsequent re-runs know provenance via IdMapStore
+                        // Record preserved mapping with table provenance so subsequent re-runs know exact table origin
                         idMap?.Record(src.Id, createdId, entityLogicalName);
                     }
                     else if (GuidPreservationHelper.RecordIfChanged(idMap, src.Id, createdId, entityLogicalName))
@@ -443,6 +473,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     failedCount++;
+                    if (src.Id != Guid.Empty)
+                        blockedSourceIds.Add(src.Id);
                     warnings.Add($"Failed to replay {entityLogicalName} '{src.Id:D}': {ex.Message}");
                 }
             }
@@ -458,14 +490,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 SkippedExistingCount: skippedExistingCount,
                 CollisionCount: collisionCount,
                 FailedCount: failedCount,
-                CreatedIds: createdIds);
+                CreatedIds: createdIds,
+                BlockedSourceIds: blockedSourceIds);
         }
 
         /// <summary>
         /// Orchestrates multi-table Enterprise Config replay strictly in <see cref="CanonicalEnterpriseConfigOrder"/>:
         /// queue -> template -> sla -> slaitem -> (activate newly created sla) -> routingrule -> routingruleitem -> (activate newly created routingrule)
         /// -> convertrule -> convertruleitem -> (activate newly created convertrule) -> any additional custom seed tables.
-        /// R2-04: NEVER activates skipped, collided, failed, or child-incomplete parent records.
+        /// R2-04 / R3-02: NEVER activates skipped, collided, failed, or child-incomplete/child-collided parent records,
+        /// and NEVER associates child records with unverified or collided parent records.
         /// </summary>
         public static IReadOnlyList<ConfigReplayTableResult> ReplayEnterpriseConfigBundle(
             McpExecutionContext context,
@@ -484,6 +518,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var processed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // R2-04: Track ONLY parent IDs that were genuinely CREATED in this run
             var newlyCreatedParentIds = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
+            // R3-02: Track collided/failed source IDs per table so child lookups cannot silently link to unverified parents
+            var blockedSourceIdsByTable = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var table in CanonicalEnterpriseConfigOrder)
             {
@@ -499,16 +535,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     idMap: idMap,
                     activateAfterCreate: false,
                     skipExistingOnTarget: true,
-                    cancellationToken: cancellationToken);
+                    cancellationToken: cancellationToken,
+                    blockedSourceIdsByTable: blockedSourceIdsByTable);
                 resultIndexByTable[table] = results.Count;
                 results.Add(res);
+
+                if (res.BlockedSourceIds is { Count: > 0 })
+                    blockedSourceIdsByTable[table] = new HashSet<Guid>(res.BlockedSourceIds);
 
                 if (DeferredActivationParents.ContainsKey(table) && res.CreatedIds is { Count: > 0 })
                 {
                     newlyCreatedParentIds[table] = res.CreatedIds.Where(id => id != Guid.Empty).ToList();
                 }
 
-                // After creating a child item table, activate ONLY newly created parent records whose children succeeded
+                // After creating a child item table, activate ONLY newly created parent records whose children succeeded with 0 failures and 0 collisions
                 if (activateParentsAfterChildren)
                 {
                     foreach (var kv in DeferredActivationParents)
@@ -516,14 +556,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         if (string.Equals(kv.Value.ChildTable, table, StringComparison.OrdinalIgnoreCase) &&
                             newlyCreatedParentIds.TryGetValue(kv.Key, out var parentIds))
                         {
-                            if (res.FailedCount > 0)
+                            if (res.FailedCount > 0 || res.CollisionCount > 0)
                             {
-                                // R2-04: Do not activate parents when child replay had failures
+                                // R2-04 / R3-02: Do not activate parents when child replay had failures OR unresolved collisions
                                 AppendParentWarning(
                                     results,
                                     resultIndexByTable,
                                     kv.Key,
-                                    $"Skipped activating {parentIds.Count} newly created '{kv.Key}' parent(s) because child table '{table}' had {res.FailedCount} failure(s).",
+                                    $"Skipped activating {parentIds.Count} newly created '{kv.Key}' parent(s) because child table '{table}' had {res.FailedCount} failure(s) and {res.CollisionCount} collision(s).",
                                     incrementFailed: false);
                             }
                             else
@@ -565,7 +605,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     idMap: idMap,
                     activateAfterCreate: false,
                     skipExistingOnTarget: true,
-                    cancellationToken: cancellationToken));
+                    cancellationToken: cancellationToken,
+                    blockedSourceIdsByTable: blockedSourceIdsByTable));
             }
 
             return results;

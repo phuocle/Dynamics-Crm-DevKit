@@ -498,4 +498,93 @@ public sealed class SolutionReaPhase8And9Tests
             Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("fell back to core columns")));
         }
     }
+
+    [TestMethod]
+    public void Phase8Round3_R3_02_ParentCollisionBlocksChild_ChildCollisionBlocksActivation_And_TableScopedProvenance()
+    {
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+
+        // 1. Parent SLA collides on target -> child SLAItem MUST NOT be created or linked to unverified parent GUID
+        var collidedSlaId = Guid.NewGuid();
+        var childItemId = Guid.NewGuid();
+        var createdEntities = new List<Entity>();
+        var setStateCalls = 0;
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (entity, id, _) =>
+            {
+                if (entity == "sla" && id == collidedSlaId)
+                    return new Entity("sla", collidedSlaId);
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            };
+            fake.OnCreate = e => { createdEntities.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
+                throw new InvalidOperationException();
+            };
+
+            var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+            {
+                ["sla"] = [new Entity("sla", collidedSlaId) { ["name"] = "Collided SLA" }],
+                ["slaitem"] = [new Entity("slaitem", childItemId) { ["name"] = "Child Item", ["slaid"] = new EntityReference("sla", collidedSlaId) }]
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, new IdMapStore());
+            Assert.AreEqual(0, createdEntities.Count, "Child referencing collided parent MUST NOT be created.");
+            Assert.AreEqual(0, setStateCalls, "Collided parent MUST NOT be activated.");
+            var itemRes = res.First(r => r.EntityLogicalName == "slaitem");
+            Assert.AreEqual(1, itemRes.FailedCount);
+            Assert.IsTrue(itemRes.Warnings.Any(w => w.Contains("Blocked lookup 'slaid'", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // 2. Newly created SLA + child SLAItem collides on target -> newly created SLA MUST NOT be activated
+        var freshSlaId = Guid.NewGuid();
+        var collidedChildId = Guid.NewGuid();
+        setStateCalls = 0;
+        createdEntities.Clear();
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (entity, id, _) =>
+            {
+                if (entity == "slaitem" && id == collidedChildId)
+                    return new Entity("slaitem", collidedChildId);
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            };
+            fake.OnCreate = e => { createdEntities.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
+                throw new InvalidOperationException();
+            };
+
+            var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+            {
+                ["sla"] = [new Entity("sla", freshSlaId) { ["name"] = "Fresh SLA" }],
+                ["slaitem"] = [new Entity("slaitem", collidedChildId) { ["name"] = "Collided Child", ["slaid"] = new EntityReference("sla", freshSlaId) }]
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, new IdMapStore());
+            Assert.AreEqual(1, createdEntities.Count);
+            Assert.AreEqual(0, setStateCalls, "Parent MUST NOT be activated when dependent child had a GUID collision.");
+            var slaRes = res.First(r => r.EntityLogicalName == "sla");
+            Assert.IsTrue(slaRes.Warnings.Any(w => w.Contains("collision", StringComparison.OrdinalIgnoreCase)));
+            Assert.AreEqual(1, res.First(r => r.EntityLogicalName == "slaitem").CollisionCount);
+        }
+
+        // 3. Same GUID across DIFFERENT tables (queue in IdMapStore, sla on target) -> sla is detected as collision, NOT verified replay!
+        var sharedGuid = Guid.NewGuid();
+        var idMap = new IdMapStore();
+        idMap.Record(sharedGuid, sharedGuid, "queue");
+        using (var fake = new FakeSdkClient())
+        {
+            fake.OnRetrieve = (entity, id, _) => new Entity(entity, id);
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(
+                ctx, fake.Client, "sla", [new Entity("sla", sharedGuid) { ["name"] = "SLA With Queue GUID" }], idMap);
+            Assert.AreEqual(0, res.CreatedCount);
+            Assert.AreEqual(1, res.CollisionCount, "IdMapStore entry for 'queue' must NOT satisfy provenance for 'sla'.");
+        }
+    }
 }
