@@ -34,7 +34,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private const int WorkflowComponentType = 29;
         private const int StandardBusinessProcessType = 0;
 
-        private static readonly Regex UniqueNamePattern = new(@"^[a-z][a-z0-9_]*$", RegexOptions.Compiled);
+        private static readonly Regex UniqueNamePattern = new(@"^[a-z][a-z0-9]{1,7}_[a-z0-9_]+$", RegexOptions.Compiled);
 
         internal static readonly string[] BpfPrivilegePrefixes =
         [
@@ -70,7 +70,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             "primaryentity", "statecode", "statuscode", "businessprocesstype",
             "description", "versionnumber", "xaml", "clientdata");
 
-        internal static Task<CallToolResult> RunAsync(
+        internal static async Task<CallToolResult> RunAsync(
             ConnectionBundle conn,
             string action,
             string? id,
@@ -78,23 +78,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             string? entityName,
             string? solutionName,
             McpPayload payload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser = null)
         {
             ArgumentNullException.ThrowIfNull(conn);
             ArgumentNullException.ThrowIfNull(payload);
 
             var normalized = action?.Trim().ToLowerInvariant() ?? "";
-            var result = normalized switch
+            return normalized switch
             {
                 "create_definition" => CreateDefinition(conn, id, name, entityName, solutionName, payload, cancellationToken),
                 "update_definition" => UpdateDefinition(conn, id, name, entityName, solutionName, payload, cancellationToken),
-                "assign_roles" => MutateRoles(conn, id, name, payload, assign: true, cancellationToken),
-                "revoke_roles" => MutateRoles(conn, id, name, payload, assign: false, cancellationToken),
+                "assign_roles" => await MutateRolesAsync(conn, id, name, payload, assign: true, askUser, cancellationToken).ConfigureAwait(false),
+                "revoke_roles" => await MutateRolesAsync(conn, id, name, payload, assign: false, askUser, cancellationToken).ConfigureAwait(false),
                 _ => McpToolResults.Error(
                     $"Unsupported BPF authoring action '{action}'.",
                     "Valid BPF authoring actions: 'create_definition', 'update_definition', 'assign_roles', 'revoke_roles'.")
             };
-            return Task.FromResult(result);
         }
 
         private static CallToolResult CreateDefinition(
@@ -132,7 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
             if (string.IsNullOrWhiteSpace(uniqueName) || !UniqueNamePattern.IsMatch(uniqueName))
                 return McpToolResults.Error(
-                    "payload.uniquename is required and must be a lowercase publisher-prefixed logical name (e.g. 'con_salesbpf').");
+                    "payload.uniquename is required and must include a lowercase publisher prefix (e.g. 'con_salesbpf').");
 
             Guid? preserveId = null;
             if (!string.IsNullOrWhiteSpace(preserveIdRaw))
@@ -150,6 +150,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 if (!solRes.IsSuccess)
                     return McpToolResults.Error(solRes.Error);
                 solutionUniqueName = solRes.UniqueName;
+                if (!string.IsNullOrWhiteSpace(solRes.Prefix))
+                {
+                    var expectedPrefix = solRes.Prefix.Trim().TrimEnd('_').ToLowerInvariant() + "_";
+                    if (!uniqueName.StartsWith(expectedPrefix, StringComparison.Ordinal))
+                        return McpToolResults.Error(
+                            $"payload.uniquename '{uniqueName}' must start with solution publisher prefix '{expectedPrefix}'.");
+                }
             }
 
             var primaryEntity = entityName.Trim().ToLowerInvariant();
@@ -400,32 +407,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 });
         }
 
-        private static CallToolResult MutateRoles(
+        private static async Task<CallToolResult> MutateRolesAsync(
             ConnectionBundle conn,
             string? id,
             string? name,
             McpPayload payload,
             bool assign,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var actionName = assign ? "assign_roles" : "revoke_roles";
 
-            var backingEntity = payload.GetNullableString("backing_entity")?.Trim().ToLowerInvariant();
+            if (!Guid.TryParse(id?.Trim(), out var wfId) || wfId == Guid.Empty)
+                return McpToolResults.Error(
+                    $"A valid BPF workflow id is required for '{actionName}' so the target backing entity can be verified.");
+
             var orgService = conn.OrgService;
-
-            if (string.IsNullOrWhiteSpace(backingEntity))
+            Entity bpfRow;
+            try
             {
-                if (!Guid.TryParse(id?.Trim(), out var wfId) || wfId == Guid.Empty)
-                    return McpToolResults.Error($"Provide either payload.backing_entity or a valid BPF id for '{actionName}'.");
+                bpfRow = orgService.Retrieve("workflow", wfId, new ColumnSet("uniquename", "name", "category"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Failed to load BPF '{wfId:D}': {ex.Message}");
+            }
 
-                var bpfRow = orgService.Retrieve("workflow", wfId, new ColumnSet("uniquename", "category"));
-                if (bpfRow.GetAttributeValue<OptionSetValue>("category")?.Value != BpfCategory)
-                    return McpToolResults.Error($"Workflow '{wfId:D}' is not a BPF (category=4).");
+            if (bpfRow == null)
+                return McpToolResults.Error($"BPF workflow '{wfId:D}' was not found.");
 
-                backingEntity = bpfRow.GetAttributeValue<string>("uniquename")?.Trim().ToLowerInvariant();
-                if (string.IsNullOrWhiteSpace(backingEntity))
-                    return McpToolResults.Error($"BPF '{wfId:D}' has no uniquename; pass payload.backing_entity explicitly.");
+            var category = bpfRow.GetAttributeValue<OptionSetValue>("category")?.Value;
+            if (category != BpfCategory)
+                return McpToolResults.Error($"Workflow '{wfId:D}' is not a BPF (category={category?.ToString() ?? "null"}, expected 4).");
+
+            var actualBackingEntity = bpfRow.GetAttributeValue<string>("uniquename")?.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(actualBackingEntity))
+                return McpToolResults.Error($"BPF '{wfId:D}' has no uniquename; cannot verify its backing entity.");
+
+            var requestedBackingEntity = payload.GetNullableString("backing_entity")?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(requestedBackingEntity) &&
+                !string.Equals(requestedBackingEntity, actualBackingEntity, StringComparison.OrdinalIgnoreCase))
+            {
+                return McpToolResults.Error(
+                    $"payload.backing_entity '{requestedBackingEntity}' does not match BPF '{wfId:D}' backing entity '{actualBackingEntity}'. Refusing to mutate privileges on an unrelated entity.");
             }
 
             if (!TryParsePrivilegeDepth(payload.GetNullableString("depth"), out var depth, out var depthError))
@@ -435,27 +460,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (roleError != null)
                 return McpToolResults.Error(roleError);
 
-            var privilegeNames = BuildBackingEntityPrivilegeNames(backingEntity!);
+            var privilegeNames = BuildBackingEntityPrivilegeNames(actualBackingEntity);
             var privilegeRows = LoadPrivilegesByNames(orgService, privilegeNames);
             if (privilegeRows.Count == 0)
                 return McpToolResults.Error(
-                    $"No Dataverse privileges found for BPF backing entity '{backingEntity}'. Ensure the BPF has been activated at least once so its backing table exists.");
+                    $"No Dataverse privileges found for BPF backing entity '{actualBackingEntity}'. Ensure the BPF has been activated at least once so its backing table exists.");
 
+            var foundSet = new HashSet<string>(privilegeRows.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+            var missingPrivileges = privilegeNames.Where(expected => !foundSet.Contains(expected)).ToArray();
+            if (missingPrivileges.Length > 0)
+                return McpToolResults.Error(
+                    $"Incomplete BPF backing-entity privilege set for '{actualBackingEntity}'. Missing: {string.Join(", ", missingPrivileges)}. Refusing partial role mutation.");
+
+            var bpfDisplayName = bpfRow.GetAttributeValue<string>("name") ?? actualBackingEntity;
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
             {
                 return McpToolResults.DryRun(
-                    $"Would {(assign ? "ASSIGN" : "REVOKE")} {privilegeRows.Count} BPF privilege(s) on '{backingEntity}' for {roleIds.Count} role(s).",
+                    $"Would {(assign ? "ASSIGN" : "REVOKE")} {privilegeRows.Count} BPF privilege(s) on '{actualBackingEntity}' for {roleIds.Count} role(s).",
                     new
                     {
                         resource = "bpf",
                         action = actionName,
                         status = "not_executed",
-                        backingEntity,
+                        id = wfId,
+                        bpfName = bpfDisplayName,
+                        backingEntity = actualBackingEntity,
+                        roleIds = roleIds.Select(r => r.ToString("D")).ToArray(),
                         roleCount = roleIds.Count,
                         privileges = privilegeRows.Select(p => p.Name).ToArray(),
                         depth = depth.ToString()
                     });
             }
+
+            var verb = assign ? "assign" : "revoke";
+            var confirmMessage =
+                $"{(assign ? "Assign" : "Revoke")} {privilegeRows.Count} BPF backing-entity privileges on '{actualBackingEntity}' (BPF '{bpfDisplayName}') " +
+                $"for {roleIds.Count} security role(s) at depth '{depth}' in {conn.EnvFolderName}?";
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                conn.Context.BypassElicitation,
+                confirmMessage,
+                assign ? "confirmAssignBpfRoles" : "confirmRevokeBpfRoles",
+                assign ? "Yes, assign BPF privileges" : "Yes, revoke BPF privileges",
+                $"{verb} BPF '{actualBackingEntity}' privileges on {roleIds.Count} role(s)",
+                cancelledResult: new
+                {
+                    resource = "bpf",
+                    action = actionName,
+                    status = "not_confirmed",
+                    id = wfId,
+                    backingEntity = actualBackingEntity
+                },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (blocked != null)
+                return blocked;
 
             foreach (var roleId in roleIds)
             {
@@ -491,13 +549,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
 
             return McpToolResults.Success(
-                $"{(assign ? "Assigned" : "Revoked")} {privilegeRows.Count} BPF privilege(s) on '{backingEntity}' for {roleIds.Count} security role(s).",
+                $"{(assign ? "Assigned" : "Revoked")} {privilegeRows.Count} BPF privilege(s) on '{actualBackingEntity}' for {roleIds.Count} security role(s).",
                 new
                 {
                     resource = "bpf",
                     action = actionName,
                     status = assign ? "roles_assigned" : "roles_revoked",
-                    backingEntity,
+                    id = wfId,
+                    bpfName = bpfDisplayName,
+                    backingEntity = actualBackingEntity,
                     roleIds = roleIds.Select(r => r.ToString("D")).ToArray(),
                     privileges = privilegeRows.Select(p => p.Name).ToArray(),
                     depth = depth.ToString(),

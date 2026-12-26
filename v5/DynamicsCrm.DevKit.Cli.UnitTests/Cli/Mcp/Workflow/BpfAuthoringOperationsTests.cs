@@ -196,6 +196,7 @@ public sealed class BpfAuthoringOperationsTests
     [TestMethod]
     public async Task AssignRoles_And_RevokeRoles_GrantsAndRevokesSixBackingEntityPrivileges()
     {
+        var bpfId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
         var privNames = BpfAuthoringOperations.BuildBackingEntityPrivilegeNames("con_salesbpf");
         var privEntities = privNames.Select(n => new Entity("privilege", Guid.NewGuid()) { ["name"] = n }).ToArray();
@@ -203,6 +204,17 @@ public sealed class BpfAuthoringOperationsTests
         var removePrivRequests = new List<RemovePrivilegeRoleRequest>();
 
         using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "workflow" && id == bpfId)
+                return new Entity("workflow", bpfId)
+                {
+                    ["category"] = new OptionSetValue(4),
+                    ["uniquename"] = "con_salesbpf",
+                    ["name"] = "Sales BPF"
+                };
+            throw new InvalidOperationException($"Unexpected retrieve: {entityName}");
+        };
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
@@ -226,6 +238,18 @@ public sealed class BpfAuthoringOperationsTests
         };
 
         using var conn = CreateBundle(fake);
+        Task<ModelContextProtocol.Protocol.ElicitResult> Approve(ModelContextProtocol.Protocol.ElicitRequestParams p, CancellationToken _)
+        {
+            var field = p.RequestedSchema?.Properties?.Keys.FirstOrDefault() ?? "confirm";
+            return Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult
+            {
+                Action = "accept",
+                Content = new Dictionary<string, System.Text.Json.JsonElement>
+                {
+                    [field] = System.Text.Json.JsonSerializer.SerializeToElement(true)
+                }
+            });
+        }
 
         // Assign all 6 BPF backing-entity privileges
         var assignPayload = McpPayload.From(new JsonObject
@@ -235,7 +259,7 @@ public sealed class BpfAuthoringOperationsTests
             ["depth"] = "organization"
         });
         var assignResult = await BpfAuthoringOperations.RunAsync(
-            conn, "assign_roles", null, null, null, null, assignPayload, CancellationToken.None);
+            conn, "assign_roles", bpfId.ToString("D"), null, null, null, assignPayload, CancellationToken.None, Approve);
 
         Assert.IsFalse(assignResult.IsError == true, assignResult.StructuredContent?.GetRawText());
         Assert.HasCount(1, addPrivRequests);
@@ -245,10 +269,123 @@ public sealed class BpfAuthoringOperationsTests
 
         // Revoke all 6 BPF backing-entity privileges
         var revokeResult = await BpfAuthoringOperations.RunAsync(
-            conn, "revoke_roles", null, null, null, null, assignPayload, CancellationToken.None);
+            conn, "revoke_roles", bpfId.ToString("D"), null, null, null, assignPayload, CancellationToken.None, Approve);
 
         Assert.IsFalse(revokeResult.IsError == true, revokeResult.StructuredContent?.GetRawText());
         Assert.HasCount(6, removePrivRequests);
         Assert.IsTrue(removePrivRequests.All(r => r.RoleId == roleId));
+    }
+
+    [TestMethod]
+    public async Task MutateRoles_BlocksUnrelatedEntity_WrongCategory_MissingId_DeclinedConfirm_And_IncompletePrivileges_ZeroWrites()
+    {
+        var bpfId = Guid.NewGuid();
+        var nonBpfId = Guid.NewGuid();
+        var roleId = Guid.NewGuid();
+        var writes = 0;
+
+        var fullPrivs = BpfAuthoringOperations.BuildBackingEntityPrivilegeNames("con_salesbpf")
+            .Select(n => new Entity("privilege", Guid.NewGuid()) { ["name"] = n }).ToArray();
+        var returnIncompletePrivs = false;
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "workflow" && id == bpfId)
+                return new Entity("workflow", bpfId)
+                {
+                    ["category"] = new OptionSetValue(4),
+                    ["uniquename"] = "con_salesbpf",
+                    ["name"] = "Sales BPF"
+                };
+            if (entityName == "workflow" && id == nonBpfId)
+                return new Entity("workflow", nonBpfId)
+                {
+                    ["category"] = new OptionSetValue(0),
+                    ["uniquename"] = "con_classicwf",
+                    ["name"] = "Classic WF"
+                };
+            throw new InvalidOperationException("Not found");
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "privilege")
+                return new EntityCollection(returnIncompletePrivs ? fullPrivs.Take(5).ToArray() : fullPrivs);
+            return new EntityCollection();
+        };
+        fake.OnExecute = _ => { writes++; return new AddPrivilegesRoleResponse(); };
+
+        using var conn = CreateBundle(fake);
+        var basePayload = McpPayload.From(new JsonObject
+        {
+            ["role_ids"] = new JsonArray(roleId.ToString("D")),
+            ["depth"] = "organization"
+        });
+
+        // 1. Missing BPF id
+        var r1 = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", null, null, null, null,
+            McpPayload.From(new JsonObject { ["backing_entity"] = "account", ["role_ids"] = new JsonArray(roleId.ToString("D")) }),
+            CancellationToken.None);
+        Assert.IsTrue(r1.IsError == true);
+
+        // 2. Wrong workflow category
+        var r2 = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", nonBpfId.ToString("D"), null, null, null, basePayload, CancellationToken.None);
+        Assert.IsTrue(r2.IsError == true);
+
+        // 3. Unrelated backing_entity mismatch
+        var r3 = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", bpfId.ToString("D"), null, null, null,
+            McpPayload.From(new JsonObject { ["backing_entity"] = "account", ["role_ids"] = new JsonArray(roleId.ToString("D")) }),
+            CancellationToken.None);
+        Assert.IsTrue(r3.IsError == true);
+
+        // 4. Incomplete privilege set (only 5 of 6 found) — P2-02
+        returnIncompletePrivs = true;
+        var r4 = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", bpfId.ToString("D"), null, null, null, basePayload, CancellationToken.None);
+        Assert.IsTrue(r4.IsError == true);
+        StringAssert.Contains(r4.Content[0].ToString(), "Incomplete BPF backing-entity privilege set");
+        returnIncompletePrivs = false;
+
+        // 5. Declined confirmation — P0-02
+        Task<ModelContextProtocol.Protocol.ElicitResult> Decline(ModelContextProtocol.Protocol.ElicitRequestParams _, CancellationToken __)
+            => Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult { Action = "decline" });
+        var r5 = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", bpfId.ToString("D"), null, null, null, basePayload, CancellationToken.None, Decline);
+        Assert.IsFalse(r5.IsError == true);
+        StringAssert.Contains(r5.StructuredContent?.GetRawText() ?? "", "confirmation_declined");
+
+        // 6. DryRun — zero writes
+        using var dryConn = CreateBundle(fake, dryRun: true);
+        var r6 = await BpfAuthoringOperations.RunAsync(dryConn, "assign_roles", bpfId.ToString("D"), null, null, null, basePayload, CancellationToken.None);
+        Assert.IsFalse(r6.IsError == true);
+        StringAssert.Contains(r6.StructuredContent?.GetRawText() ?? "", "not_executed");
+
+        Assert.AreEqual(0, writes, "All blocked/invalid/dry-run/declined paths must perform ZERO writes.");
+    }
+
+    [TestMethod]
+    public async Task CreateDefinition_RejectsMissingOrMismatchedPublisherPrefix_And_ManageLogicDescriptionIncludesAllBpfActions()
+    {
+        var writes = 0;
+        using var fake = new FakeSdkClient();
+        fake.OnCreate = _ => { writes++; return Guid.NewGuid(); };
+        using var conn = CreateBundle(fake);
+
+        // P2-03: missing publisher prefix
+        var noPrefixPayload = McpPayload.From(new JsonObject
+        {
+            ["uniquename"] = "salesbpfwithoutprefix",
+            ["xaml"] = SampleBpfXaml
+        });
+        var res = await BpfAuthoringOperations.RunAsync(conn, "create_definition", null, "NoPrefix", "opportunity", null, noPrefixPayload, CancellationToken.None);
+        Assert.IsTrue(res.IsError == true);
+        Assert.AreEqual(0, writes);
+
+        // P2-01: ManageLogicTool description advertises all 4 new BPF actions
+        var invokeMethod = typeof(DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageLogicTool).GetMethod(nameof(DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageLogicTool.InvokeAsync))!;
+        var desc = ((System.ComponentModel.DescriptionAttribute)Attribute.GetCustomAttribute(invokeMethod, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
+        StringAssert.Contains(desc, "create_definition");
+        StringAssert.Contains(desc, "update_definition");
+        StringAssert.Contains(desc, "assign_roles");
+        StringAssert.Contains(desc, "revoke_roles");
     }
 }

@@ -51,7 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- 'business_rule': validate | create | update | activate | deactivate | delete | undo (flat IF/ELSE IF/ELSE only; blocks nested IF, BPF stage, and related-entity conditions)\n" +
             "- 'workflow': validate | create | update | execute_workflow | activate | deactivate | delete | undo (Draft-only authoring from template/exported XAML; Active on-demand execute_workflow)\n" +
             "- 'flow': validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo (Draft-state authoring; run/resubmit/cancel require Power Automate Management external channel)\n" +
-            "- 'bpf': validate | activate | deactivate | delete (read-only graph validation; direct stage mutation & undo blocked due to backing-entity lifecycle)\n" +
+            "- 'bpf': validate | create_definition | update_definition | assign_roles | revoke_roles | activate | deactivate | delete (direct stage mutation & undo blocked)\n" +
             "- 'duplicate_rule': list | detail | create | update | publish | unpublish | delete (requires unpublish before update/delete)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
@@ -296,7 +296,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         return Task.FromResult(bpfAuthKeyError);
 
                     return McpToolInvocation.InvokeAsync(connections, env, conn =>
-                        BpfAuthoringOperations.RunAsync(conn, stateAction, id, name, entity_name, solution_name, p, cancellationToken),
+                        BpfAuthoringOperations.RunAsync(conn, stateAction, id, name, entity_name, solution_name, p, cancellationToken,
+                            Helper.InteractiveConfirmation.FormHandler(server)),
                         cancellationToken);
                 }
 
@@ -305,7 +306,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (normalizedResource == "bpf" && stateAction == "undo")
                     return Task.FromResult(Error(
-                        "BPF action must be 'validate', 'activate', 'deactivate', or 'delete'. BPF undo from JSON snapshot is blocked because definition, backing entity, and active instances have separate lifecycles; re-import the solution containing the BPF definition instead.",
+                        "BPF action must be 'validate', 'create_definition', 'update_definition', 'assign_roles', 'revoke_roles', 'activate', 'deactivate', or 'delete'. BPF undo from JSON snapshot is blocked because definition, backing entity, and active instances have separate lifecycles; re-import the solution containing the BPF definition instead.",
                         "Use manage_admin(resource='solution', action='import') to restore a BPF definition from a solution package."));
                 if (stateAction == "undo")
                 {
@@ -323,7 +324,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (stateAction is not ("activate" or "deactivate" or "delete"))
                     return Task.FromResult(Error(normalizedResource switch
                     {
-                        "bpf" => "BPF action must be 'validate', 'activate', 'deactivate', or 'delete'.",
+                        "bpf" => "BPF action must be 'validate', 'create_definition', 'update_definition', 'assign_roles', 'revoke_roles', 'activate', 'deactivate', or 'delete'.",
                         "business_rule" => "Business rule action must be 'validate', 'create', 'update', 'activate', 'deactivate', 'delete', or 'undo'.",
                         "workflow" => "Workflow action must be 'validate', 'create', 'update', 'execute_workflow', 'activate', 'deactivate', 'delete', or 'undo'.",
                         "flow" => "Flow action must be 'validate_definition', 'create_definition', 'update_definition', 'run', 'resubmit', 'cancel', 'activate', 'deactivate', 'delete', or 'undo'.",
