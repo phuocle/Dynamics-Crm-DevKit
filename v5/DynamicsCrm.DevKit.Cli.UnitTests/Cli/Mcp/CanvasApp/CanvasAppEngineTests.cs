@@ -284,7 +284,7 @@ public sealed class CanvasAppEngineTests
             }
         };
 
-        var ctx = new McpExecutionContext(false);
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
         var publisher = new MiniSolutionPublisher("contoso", "Contoso", "con", 10000);
         var deployResult = await CanvasAppDeployer.DeployAsync(
             ctx,

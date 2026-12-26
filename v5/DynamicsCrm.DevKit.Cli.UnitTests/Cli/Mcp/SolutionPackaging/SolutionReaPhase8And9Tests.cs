@@ -160,7 +160,7 @@ public sealed class SolutionReaPhase8And9Tests
         var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(fake.Client, connectorId);
         Assert.AreEqual("con_erp", extracted.Name);
 
-        var ctx = new McpExecutionContext(false);
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
         var publisher = new MiniSolutionPublisher("contoso", "Contoso", "con", 10000);
         var result = await EnterpriseConfigReplayHelper.DeployCustomConnectorAsync(
             ctx, fake.Client, extracted, publisher, "ContosoUnmanaged");

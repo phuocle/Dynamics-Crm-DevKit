@@ -154,7 +154,7 @@ public sealed class MiniSolutionZipBuilderTests
         var tempSolName = MiniSolutionZipBuilder.GenerateTempSolutionUniqueName();
         var tempSolId = Guid.NewGuid();
         var importedAppId = Guid.NewGuid();
-        var tempSolutionExists = true;
+        var tempSolutionExists = false;
         ImportSolutionRequest? capturedImport = null;
         var addedComponents = new List<AddSolutionComponentRequest>();
         var deletedRecords = new List<(string EntityName, Guid Id)>();
@@ -165,6 +165,7 @@ public sealed class MiniSolutionZipBuilderTests
             if (req is ImportSolutionRequest importReq)
             {
                 capturedImport = importReq;
+                tempSolutionExists = true;
                 return new ImportSolutionResponse();
             }
 
@@ -182,7 +183,8 @@ public sealed class MiniSolutionZipBuilderTests
             var qe = (QueryExpression)query;
             if (qe.EntityName == "solution")
             {
-                if (!tempSolutionExists)
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (!tempSolutionExists || !string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
                     return new EntityCollection();
 
                 return new EntityCollection(
@@ -220,7 +222,7 @@ public sealed class MiniSolutionZipBuilderTests
         var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
             CreateMetadata(tempSolName), "con_page_12345", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
 
-        var ctx = new McpExecutionContext(false);
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
         var result = await MiniSolutionImporter.ImportAsync(
             ctx, fake.Client, zipBytes, tempSolutionUniqueName: tempSolName, targetSolutionUniqueName: "ContosoUnmanaged");
 
@@ -243,20 +245,27 @@ public sealed class MiniSolutionZipBuilderTests
     }
 
     [TestMethod]
-    public async Task ImportAsync_TempSolutionIsManaged_RefusesDeleteAndSurfacesWarning()
+    public async Task ImportAsync_TempSolutionIsManaged_RefusesDeleteAndReturnsPartialFailure()
     {
         var tempSolId = Guid.NewGuid();
         var deleteCalled = false;
+        var imported = false;
 
         using var fake = new FakeSdkClient();
-        fake.OnExecute = req => req is ImportSolutionRequest
-            ? new ImportSolutionResponse()
-            : throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest)
+            {
+                imported = true;
+                return new ImportSolutionResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
 
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
-            if (qe.EntityName == "solution")
+            if (qe.EntityName == "solution" && imported)
             {
                 return new EntityCollection(
                 [
@@ -275,11 +284,11 @@ public sealed class MiniSolutionZipBuilderTests
         var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
             CreateMetadata("devkit_rea_tmp_managed"), "con_page_12345", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
 
-        var ctx = new McpExecutionContext(false);
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
         var result = await MiniSolutionImporter.ImportAsync(
             ctx, fake.Client, zipBytes, tempSolutionUniqueName: "devkit_rea_tmp_managed", targetSolutionUniqueName: "ContosoUnmanaged");
 
-        Assert.IsTrue(result.Success);
+        Assert.IsFalse(result.Success);
         Assert.IsFalse(deleteCalled);
         Assert.IsFalse(result.TempSolutionDeleted);
         Assert.IsTrue(result.Warnings.Any(w => w.Contains("ismanaged=true", StringComparison.OrdinalIgnoreCase)));
@@ -299,12 +308,115 @@ public sealed class MiniSolutionZipBuilderTests
         var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
             CreateMetadata(), "con_page_12345", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
 
-        var ctx = new McpExecutionContext(false);
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
         var result = await MiniSolutionImporter.ImportAsync(ctx, fake.Client, zipBytes);
 
         Assert.IsFalse(result.Success);
         StringAssert.Contains(result.ErrorMessage, "Simulated Dataverse import failure");
         StringAssert.Contains(result.ImportJobData, "Missing dependency");
+    }
+
+    [TestMethod]
+    public async Task ImportAsync_AttachFailure_PreservesTempContainerAndReportsPartialFailureWithJobId()
+    {
+        var tempSolName = "devkit_rea_tmp_attachfail";
+        var tempSolId = Guid.NewGuid();
+        var importedAppId = Guid.NewGuid();
+        var imported = false;
+        var deleteCalled = false;
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest)
+            {
+                imported = true;
+                return new ImportSolutionResponse();
+            }
+            if (req is AddSolutionComponentRequest)
+                throw new InvalidOperationException("Simulated AddExistingComponent failure");
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution" && imported)
+            {
+                var requestedName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
+                if (string.Equals(requestedName, tempSolName, StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", tempSolId) { ["uniquename"] = tempSolName, ["ismanaged"] = false }]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid())
+                {
+                    ["componenttype"] = new OptionSetValue(300),
+                    ["objectid"] = importedAppId
+                }]);
+            }
+            return new EntityCollection();
+        };
+        fake.OnDelete = (_, _) => deleteCalled = true;
+
+        var zipBytes = MiniSolutionZipBuilder.BuildCanvasAppZip(
+            CreateMetadata(tempSolName), "con_page_fail", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
+
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        var result = await MiniSolutionImporter.ImportAsync(
+            ctx, fake.Client, zipBytes, tempSolutionUniqueName: tempSolName, targetSolutionUniqueName: "ContosoUnmanaged");
+
+        Assert.IsFalse(result.Success, "Attach failure must return Success=false (partial failure).");
+        Assert.IsFalse(deleteCalled, "Temp container MUST be preserved for recovery when attach fails.");
+        Assert.IsFalse(result.TempSolutionDeleted);
+        Assert.AreEqual(0, result.ComponentsAttachedToTarget);
+        StringAssert.Contains(result.ErrorMessage, result.ImportJobId.ToString("D"));
+    }
+
+    [TestMethod]
+    public async Task ImportAsync_BlocksPreExistingTemp_SameTargetName_DeclinedApproval_And_InvalidZip_ZeroExecutes()
+    {
+        var executeCalls = 0;
+        var deleteCalls = 0;
+        var tempSolName = "devkit_rea_tmp_guard";
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = _ => { executeCalls++; return new ImportSolutionResponse(); };
+        fake.OnDelete = (_, _) => deleteCalls++;
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = tempSolName, ["ismanaged"] = false }]);
+            return new EntityCollection();
+        };
+
+        var validZip = MiniSolutionZipBuilder.BuildCanvasAppZip(
+            CreateMetadata(tempSolName), "con_page_guard", "My Page", 2, Encoding.UTF8.GetBytes("MSAPP"));
+
+        // 1. Temp name == Target name
+        var ctxBypass = new McpExecutionContext(false, bypassElicitation: true);
+        var r1 = await MiniSolutionImporter.ImportAsync(ctxBypass, fake.Client, validZip, tempSolName, tempSolName);
+        Assert.IsFalse(r1.Success);
+
+        // 2. Pre-existing temp solution
+        var r2 = await MiniSolutionImporter.ImportAsync(ctxBypass, fake.Client, validZip, tempSolName, "ContosoUnmanaged");
+        Assert.IsFalse(r2.Success);
+        StringAssert.Contains(r2.ErrorMessage, "already exists before import");
+
+        // 3. Declined interactive approval (P1-02)
+        var ctxStrict = new McpExecutionContext(false, bypassElicitation: false);
+        Task<ModelContextProtocol.Protocol.ElicitResult> Decline(ModelContextProtocol.Protocol.ElicitRequestParams _, CancellationToken __)
+            => Task.FromResult(new ModelContextProtocol.Protocol.ElicitResult { Action = "decline" });
+        var r3 = await MiniSolutionImporter.ImportAsync(ctxStrict, fake.Client, validZip, tempSolName, "ContosoUnmanaged", askUser: Decline);
+        Assert.IsFalse(r3.Success);
+        StringAssert.Contains(r3.ErrorMessage, "not approved");
+
+        // 4. Invalid/corrupt ZIP (P1-02 / P2-06)
+        var r4 = await MiniSolutionImporter.ImportAsync(ctxBypass, fake.Client, Encoding.UTF8.GetBytes("NOT_A_ZIP"), tempSolName, "ContosoUnmanaged");
+        Assert.IsFalse(r4.Success);
+
+        Assert.AreEqual(0, executeCalls, "All guarded/declined/invalid cases must perform ZERO Execute calls.");
+        Assert.AreEqual(0, deleteCalls, "All guarded/declined/invalid cases must perform ZERO Delete calls.");
     }
 
     private static XDocument ReadXml(ZipArchive archive, string entryName)
