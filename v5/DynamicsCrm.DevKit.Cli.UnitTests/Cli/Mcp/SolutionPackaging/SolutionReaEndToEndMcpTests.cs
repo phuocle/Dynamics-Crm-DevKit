@@ -56,13 +56,25 @@ public sealed class SolutionReaEndToEndMcpTests
         }
     }
 
+    private sealed class StubConnectionInfo(string host) : IMcpConnectionInfo
+    {
+        public Uri ConnectedOrgUri { get; } = host.Contains("://", StringComparison.Ordinal) ? new Uri(host) : new Uri("https://" + host);
+        public string ConnectedOrgFriendlyName => host;
+        public string ConnectedOrgUniqueName => host;
+        public Version ConnectedOrgVersion => new(9, 2, 0, 0);
+        public Guid TenantId => Guid.Empty;
+        public string EnvironmentId => host;
+    }
+
     private static ConnectionBundle Bundle(
         string envId,
         FakeSdkClient fake,
         bool dryRun = false,
         string? host = null,
         bool bypassElicitation = false) =>
-        new(envId, fake.Client, dryRun, host, fake.Client, fake.Client, null!, null!, null!, bypassElicitation: bypassElicitation);
+        new(envId, fake.Client, dryRun, impersonating: null, fake.Client, fake.Client,
+            connectionInfo: !string.IsNullOrWhiteSpace(host) ? new StubConnectionInfo(host) : null!,
+            webApi: null!, metadata: null!, dispose: null, bypassElicitation: bypassElicitation);
 
     private static Task<ElicitResult> AcceptConfirm(string fieldName, Action? onCalled = null)
     {
