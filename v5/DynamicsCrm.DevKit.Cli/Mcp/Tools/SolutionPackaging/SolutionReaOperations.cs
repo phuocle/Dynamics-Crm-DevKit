@@ -14,6 +14,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,8 +23,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
     /// <summary>
     /// End-to-end MCP tool router for Solution REA (Managed -> Unmanaged) operations exposed via
     /// <c>manage_admin(resource='solution', action='rea_*', ...)</c>.
-    /// Wires all Phase 2–9 engines into live MCP calls with server-side preflight validation,
-    /// checkpoint manifest binding, interactive confirmation, and dry-run protection (P0-01, P1-09).
+    /// Wires all Phase 2–9 engines into live MCP calls with invocation lease, per-action payload allowlists,
+    /// mandatory server-side preflight validation before every mutation, checkpoint manifest/version/progress binding,
+    /// interactive confirmation forwarding, workspace-scoped bulk rewrite protection, and dry-run protection.
     /// </summary>
     internal static class SolutionReaOperations
     {
@@ -44,8 +46,79 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "rea_replay_config"
         };
 
+        private static readonly string[] PreflightKeys =
+        [
+            "source_env", "target_env", "source_solution", "target_solution",
+            "checkpoint_dir", "allow_reuse_unmanaged"
+        ];
+
+        private static readonly string[] LayerDeltaKeys =
+        [
+            "source_env", "source_solution", "component_type", "object_id",
+            "include_changes", "include_component_json"
+        ];
+
+        private static readonly string[] CanvasAppKeys =
+        [
+            "mode", "source_env", "target_env", "source_solution", "target_solution",
+            "canvas_app", "output_dir", "id_map_path",
+            "source_environment_id", "target_environment_id",
+            "source_instance_url", "target_instance_url",
+            "connection_reference_map",
+            "publisher_unique_name", "publisher_display_name", "publisher_prefix",
+            "checkpoint_dir"
+        ];
+
+        private static readonly string[] PcfKeys =
+        [
+            "mode", "source_env", "target_env", "source_solution", "target_solution",
+            "control_name", "output_dir",
+            "publisher_unique_name", "publisher_display_name", "publisher_prefix",
+            "checkpoint_dir"
+        ];
+
+        private static readonly string[] PluginKeys =
+        [
+            "source_env", "source_solution", "assembly_id", "output_dir",
+            "solution_path", "include_unsecure_config"
+        ];
+
+        private static readonly string[] ScanGuidsKeys =
+        [
+            "directory", "id_map_path", "rewrite", "extensions"
+        ];
+
+        private static readonly string[] ConnectorKeys =
+        [
+            "mode", "source_env", "target_env", "source_solution", "target_solution",
+            "connector_id",
+            "publisher_unique_name", "publisher_display_name", "publisher_prefix",
+            "checkpoint_dir"
+        ];
+
+        private static readonly string[] ReplayConfigKeys =
+        [
+            "source_env", "target_env", "source_solution", "target_solution",
+            "tables", "seed_tables", "record_ids", "id_map_path",
+            "activate_parents", "checkpoint_dir"
+        ];
+
         public static bool Handles(string? normalizedAction) =>
             !string.IsNullOrWhiteSpace(normalizedAction) && SupportedActions.Contains(normalizedAction);
+
+        public static string[] AllowedPayloadKeys(string? normalizedAction) =>
+            (normalizedAction?.Trim().ToLowerInvariant() ?? "") switch
+            {
+                "rea_preflight" => PreflightKeys,
+                "rea_layer_delta" => LayerDeltaKeys,
+                "rea_canvas_app" => CanvasAppKeys,
+                "rea_pcf" => PcfKeys,
+                "rea_plugin" => PluginKeys,
+                "rea_scan_guids" => ScanGuidsKeys,
+                "rea_connector" => ConnectorKeys,
+                "rea_replay_config" => ReplayConfigKeys,
+                _ => []
+            };
 
         public static bool LooksLikeRawConnectionString(string? value)
         {
@@ -68,6 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             McpPayload payload,
             string? defaultEnv,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(connections);
@@ -76,6 +150,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var normalized = action.Trim().ToLowerInvariant();
             try
             {
+                // R2-12: Always open InteractiveConfirmationContext and acquire connection registry invocation lease
+                using var confirmationScope = InteractiveConfirmationContext.Begin();
+                using var lease = connections.BeginInvocation();
+                cancellationToken.ThrowIfCancellationRequested();
+
                 return normalized switch
                 {
                     "rea_preflight" => await RunPreflightAsync(connections, target, solutionName, payload, cancellationToken).ConfigureAwait(false),
@@ -83,19 +162,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     "rea_canvas_app" => await RunCanvasAppAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
                     "rea_pcf" => await RunPcfAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
                     "rea_plugin" => await RunPluginAsync(connections, target, solutionName, payload, defaultEnv, cancellationToken).ConfigureAwait(false),
-                    "rea_scan_guids" => RunScanGuids(payload),
+                    "rea_scan_guids" => await RunScanGuidsAsync(connections, payload, defaultEnv, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_connector" => await RunConnectorAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
                     "rea_replay_config" => await RunReplayConfigAsync(connections, solutionName, payload, defaultEnv, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error($"Unsupported Solution REA action '{action}'.")
                 };
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (McpConnectionSelectionException ex)
+            {
+                return McpToolResults.Error(ex.Message, ex.Hint, ex.Details);
+            }
+            catch (OperationCanceledException)
+            {
+                return McpToolResults.Error("Solution REA invocation cancelled.", "Retry if you still need the result.");
+            }
+            catch (Exception ex)
             {
                 return McpToolResults.Error($"Solution REA '{normalized}' failed: {ex.Message}");
             }
         }
 
-        // ── 1. Mandatory Server-Side Pre-Flight Fast-Fail Gate (P1-09) ────────
+        // ── 1. Mandatory Server-Side Pre-Flight Fast-Fail Gate (P1-09, R2-07) ──
         private static async Task<CallToolResult> RunPreflightAsync(
             IMcpConnectionResolver connections,
             string? target,
@@ -129,10 +216,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (dstConn.Options.DryRun || dstConn.Context.MutationsBlocked)
                 return McpToolResults.Error($"Target environment '{targetEnv}' is in dry-run / mutations-blocked mode. Cannot run Solution REA writes.");
 
-            // Resolve actual Organization IDs (prevents distinct aliases pointing to the SAME org!)
-            var srcOrgId = ResolveOrganizationId(srcConn.OrgService);
-            var dstOrgId = ResolveOrganizationId(dstConn.OrgService);
-            if (srcOrgId != Guid.Empty && dstOrgId != Guid.Empty && srcOrgId == dstOrgId)
+            // R2-07: Fail-closed OrganizationId verification (never allow Guid.Empty / failed WhoAmI)
+            if (!TryResolveOrganizationId(srcConn.OrgService, out var srcOrgId, out var srcOrgErr))
+                return McpToolResults.Error($"Cannot verify source OrganizationId for '{sourceEnv}' via WhoAmI: {srcOrgErr}");
+            if (!TryResolveOrganizationId(dstConn.OrgService, out var dstOrgId, out var dstOrgErr))
+                return McpToolResults.Error($"Cannot verify target OrganizationId for '{targetEnv}' via WhoAmI: {dstOrgErr}");
+
+            if (srcOrgId == dstOrgId)
                 return McpToolResults.Error(
                     $"source_env '{sourceEnv}' and target_env '{targetEnv}' resolve to the SAME Dataverse organization ({srcOrgId:D}). Refusing REA to prevent mutating the source org.");
 
@@ -160,15 +250,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 return McpToolResults.Error(
                     $"Target solution '{targetSolutionName}' already exists as a MANAGED solution on '{targetEnv}'. Refusing REA.");
 
-            // Checkpoint manifest binding (P1-09)
+            // Checkpoint manifest & progress binding (P1-09, R2-07)
             var checkpointDir = string.IsNullOrWhiteSpace(checkpointRoot)
                 ? null
                 : Path.GetFullPath(checkpointRoot);
             var resumedFromCheckpoint = false;
+            var completedBatches = new List<string>();
 
             if (!string.IsNullOrWhiteSpace(checkpointDir))
             {
                 var manifestPath = Path.Combine(checkpointDir, "manifest.json");
+                var progressPath = Path.Combine(checkpointDir, "progress.json");
+
                 if (File.Exists(manifestPath))
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
@@ -177,6 +270,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     var boundDstOrg = root.TryGetProperty("targetOrgId", out var p2) ? p2.GetString() : null;
                     var boundSrcSolId = root.TryGetProperty("sourceSolutionId", out var p3) ? p3.GetString() : null;
                     var boundDstName = root.TryGetProperty("targetSolutionName", out var p4) ? p4.GetString() : null;
+                    var boundSrcVersion = root.TryGetProperty("sourceVersion", out var p5) ? p5.GetString() : null;
 
                     if (!string.Equals(boundSrcOrg, srcOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
                         !string.Equals(boundDstOrg, dstOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
@@ -186,6 +280,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         return McpToolResults.Error(
                             $"Checkpoint manifest at '{manifestPath}' is bound to a different source/target org or solution. Refusing cross-environment resume.");
                     }
+
+                    // R2-07: Fail closed if source solution version drifted since checkpoint was created
+                    if (!string.Equals(boundSrcVersion, srcVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return McpToolResults.Error(
+                            $"Checkpoint manifest at '{manifestPath}' was created for sourceVersion '{boundSrcVersion ?? "(missing)"}', " +
+                            $"but live source solution '{srcSolutionName}' is now version '{srcVersion}'. Start a fresh checkpoint_dir to avoid mixed-version replay.");
+                    }
+
+                    // R2-07: Validate progress.json structure on resume
+                    if (File.Exists(progressPath))
+                    {
+                        try
+                        {
+                            using var pDoc = JsonDocument.Parse(File.ReadAllText(progressPath));
+                            if (pDoc.RootElement.ValueKind != JsonValueKind.Object)
+                                return McpToolResults.Error($"Checkpoint progress file '{progressPath}' is malformed (expected JSON object).");
+                            if (pDoc.RootElement.TryGetProperty("batches", out var batchesEl) && batchesEl.ValueKind == JsonValueKind.Object)
+                            {
+                                foreach (var prop in batchesEl.EnumerateObject())
+                                {
+                                    if (prop.Value.ValueKind == JsonValueKind.Object &&
+                                        prop.Value.TryGetProperty("status", out var st) &&
+                                        string.Equals(st.GetString(), "done", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        completedBatches.Add(prop.Name);
+                                    }
+                                }
+                            }
+                        }
+                        catch (JsonException jex)
+                        {
+                            return McpToolResults.Error($"Checkpoint progress file '{progressPath}' is corrupt JSON: {jex.Message}");
+                        }
+                    }
+
                     resumedFromCheckpoint = true;
                 }
                 else
@@ -212,9 +342,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     if (!File.Exists(idMapPath))
                         new IdMapStore().SaveToFile(idMapPath);
 
-                    var progressPath = Path.Combine(checkpointDir, "progress.json");
                     if (!File.Exists(progressPath))
-                        File.WriteAllText(progressPath, "{\"preflight\":\"done\"}", new UTF8Encoding(false));
+                    {
+                        File.WriteAllText(progressPath, JsonSerializer.Serialize(new
+                        {
+                            preflight = new
+                            {
+                                status = "done",
+                                sourceVersion = srcVersion,
+                                updatedAtUtc = DateTimeOffset.UtcNow
+                            },
+                            batches = new Dictionary<string, object>()
+                        }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+                    }
                 }
             }
             else if (dstSol != null && !allowReuseUnmanaged)
@@ -239,6 +379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     targetSolutionName,
                     targetSolutionExistsUnmanaged = dstSol != null,
                     resumedFromCheckpoint,
+                    completedBatches,
                     checkpointDir
                 });
         }
@@ -252,11 +393,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             string? defaultEnv,
             CancellationToken cancellationToken)
         {
-            var srcEnv = payload.GetNullableString("source_env") ?? defaultEnv;
+            var srcEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
             var solName = (payload.GetNullableString("source_solution") ?? solutionName)?.Trim();
             var componentType = payload.GetInt("component_type", 0);
             var objectIdRaw = payload.GetNullableString("object_id") ?? target;
 
+            if (LooksLikeRawConnectionString(srcEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
             if (string.IsNullOrWhiteSpace(solName))
                 return McpToolResults.Error("solution_name (or payload.source_solution) is required for 'rea_layer_delta'.");
             if (componentType <= 0)
@@ -289,13 +432,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             CancellationToken cancellationToken)
         {
+            // R2-02: Validate mode & required parameters BEFORE any Dataverse or filesystem I/O
             var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
-            var sourceEnv = payload.GetNullableString("source_env") ?? defaultEnv;
+            if (mode is not ("extract" or "deploy"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_canvas_app'. Use 'extract' or 'deploy'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
             var appTarget = (payload.GetNullableString("canvas_app") ?? target)?.Trim();
+            if (LooksLikeRawConnectionString(sourceEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
             if (string.IsNullOrWhiteSpace(appTarget))
                 return McpToolResults.Error("target (Canvas App name or GUID) is required for 'rea_canvas_app'.");
 
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
+            var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+            if (mode == "deploy")
+            {
+                if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
+                    return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_canvas_app' deploy.");
+                if (LooksLikeRawConnectionString(targetEnv))
+                    return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
+            }
+
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+
+            // R2-03: Enforce preflight guardrails before extracting/deploying when mode == "deploy"
+            ConnectionBundle? dstConn = null;
+            if (mode == "deploy")
+            {
+                dstConn = await connections.ResolveAsync(targetEnv!, cancellationToken).ConfigureAwait(false);
+                var guardError = ValidateMutationPreflightGuard(
+                    srcConn, dstConn, sourceEnv ?? connections.StartupEnvId, targetEnv!, targetSol, checkpointDir);
+                if (guardError != null)
+                    return guardError;
+            }
+
             var extracted = Guid.TryParse(appTarget, out var appId)
                 ? CanvasAppExtractor.Extract(srcConn.OrgService, appId)
                 : CanvasAppExtractor.ExtractByName(srcConn.OrgService, appTarget);
@@ -324,33 +496,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     });
             }
 
-            if (mode != "deploy")
-                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_canvas_app'. Use 'extract' or 'deploy'.");
-
-            var targetEnv = payload.GetNullableString("target_env");
-            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
-            if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
-                return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_canvas_app' deploy.");
-
-            var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
-            var publisher = ResolveTargetPublisher(dstConn.OrgService, targetSol, payload);
+            var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
             var idMapPath = payload.GetNullableString("id_map_path");
             var idMap = !string.IsNullOrWhiteSpace(idMapPath) ? IdMapStore.LoadFromFile(idMapPath) : null;
+            var connRefMap = ReadStringDictionary(payload, "connection_reference_map");
 
             var rewriteOpts = new MsappRewriteOptions(
                 SourceEnvironmentId: payload.GetNullableString("source_environment_id"),
                 TargetEnvironmentId: payload.GetNullableString("target_environment_id"),
                 SourceInstanceUrl: payload.GetNullableString("source_instance_url"),
                 TargetInstanceUrl: payload.GetNullableString("target_instance_url"),
+                ConnectionReferenceNameMap: connRefMap,
                 IdMap: idMap);
 
+            // R2-01: Forward askUser confirmation handler
             var deployRes = await CanvasAppDeployer.DeployAsync(
-                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol,
-                rewriteOpts, cancellationToken).ConfigureAwait(false);
+                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol!,
+                rewriteOpts, cancellationToken, askUser).ConfigureAwait(false);
 
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy CanvasApp '{extracted.Name}'.");
 
+            RecordProgressBatch(checkpointDir, $"canvas_app:{extracted.Name}", "done");
             return McpToolResults.Success(
                 $"Deployed {extracted.Kind} '{extracted.Name}' as Unmanaged into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
@@ -366,13 +533,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             CancellationToken cancellationToken)
         {
+            // R2-02: Validate mode & required parameters BEFORE any Dataverse or filesystem I/O
             var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
-            var sourceEnv = payload.GetNullableString("source_env") ?? defaultEnv;
+            if (mode is not ("extract" or "deploy" or "reverse"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_pcf'. Use 'extract', 'deploy', or 'reverse'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
             var controlTarget = (payload.GetNullableString("control_name") ?? target)?.Trim();
+            if (LooksLikeRawConnectionString(sourceEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
             if (string.IsNullOrWhiteSpace(controlTarget))
                 return McpToolResults.Error("target (PCF control name or GUID) is required for 'rea_pcf'.");
 
+            var outputDir = payload.GetNullableString("output_dir");
+            if (mode == "reverse" && string.IsNullOrWhiteSpace(outputDir))
+                return McpToolResults.Error("payload.output_dir is required for 'rea_pcf' mode='reverse'.");
+
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
+            var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+            if (mode == "deploy")
+            {
+                if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
+                    return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_pcf' deploy.");
+                if (LooksLikeRawConnectionString(targetEnv))
+                    return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
+            }
+
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+
+            // R2-03: Enforce preflight guardrails before deploying
+            ConnectionBundle? dstConn = null;
+            if (mode == "deploy")
+            {
+                dstConn = await connections.ResolveAsync(targetEnv!, cancellationToken).ConfigureAwait(false);
+                var guardError = ValidateMutationPreflightGuard(
+                    srcConn, dstConn, sourceEnv ?? connections.StartupEnvId, targetEnv!, targetSol, checkpointDir);
+                if (guardError != null)
+                    return guardError;
+            }
+
             var extracted = Guid.TryParse(controlTarget, out var controlId)
                 ? PcfExtractor.Extract(srcConn.OrgService, controlId)
                 : PcfExtractor.ExtractByName(srcConn.OrgService, controlTarget);
@@ -381,7 +581,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             if (mode == "extract")
             {
-                var outputDir = payload.GetNullableString("output_dir");
                 string? savedManifest = !string.IsNullOrWhiteSpace(outputDir)
                     ? PcfExtractor.SaveToDirectory(extracted, outputDir)
                     : null;
@@ -404,35 +603,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             if (mode == "reverse")
             {
-                var outputDir = payload.GetNullableString("output_dir");
-                if (string.IsNullOrWhiteSpace(outputDir))
-                    return McpToolResults.Error("payload.output_dir is required for 'rea_pcf' mode='reverse'.");
-                var ws = PcfReverseHelper.PrepareReverseWorkspace(extracted, outputDir);
+                var ws = PcfReverseHelper.PrepareReverseWorkspace(extracted, outputDir!);
                 return McpToolResults.Success($"Prepared PCF Mode 2 reverse workspace for '{extracted.Name}'.", ws);
             }
 
-            if (mode != "deploy")
-                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_pcf'. Use 'extract', 'deploy', or 'reverse'.");
-
-            var targetEnv = payload.GetNullableString("target_env");
-            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
-            if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
-                return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_pcf' deploy.");
-
-            var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
-            var publisher = ResolveTargetPublisher(dstConn.OrgService, targetSol, payload);
+            var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
+            // R2-01: Forward askUser confirmation handler
             var deployRes = await PcfRepackager.DeployUnmanagedAsync(
-                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol, cancellationToken).ConfigureAwait(false);
+                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol!, cancellationToken, askUser).ConfigureAwait(false);
 
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy PCF '{extracted.Name}'.");
 
+            RecordProgressBatch(checkpointDir, $"pcf:{extracted.Name}", "done");
             return McpToolResults.Success(
                 $"Deployed PCF '{extracted.Name}' as Unmanaged into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
         }
 
-        // ── 5. Plugin Reverse Pipeline (Phase 7) ──────────────────────────────
+        // ── 5. Plugin Reverse Pipeline (Phase 7, R2-09) ───────────────────────
         private static async Task<CallToolResult> RunPluginAsync(
             IMcpConnectionResolver connections,
             string? target,
@@ -441,25 +630,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             string? defaultEnv,
             CancellationToken cancellationToken)
         {
-            var sourceEnv = payload.GetNullableString("source_env") ?? defaultEnv;
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
             var asmIdRaw = payload.GetNullableString("assembly_id") ?? target;
+            var solName = (payload.GetNullableString("source_solution") ?? solutionName)?.Trim();
+
+            if (LooksLikeRawConnectionString(sourceEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
             if (!Guid.TryParse(asmIdRaw?.Trim(), out var assemblyId) || assemblyId == Guid.Empty)
                 return McpToolResults.Error("target or payload.assembly_id must be a valid pluginassembly GUID for 'rea_plugin'.");
+            // R2-09: Require solution scope (solutioncomponent type=92) for REA plugin extraction
+            if (string.IsNullOrWhiteSpace(solName))
+                return McpToolResults.Error("solution_name or payload.source_solution is required for 'rea_plugin' to scope steps strictly to solutioncomponent type=92.");
 
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
 
-            // P1-05: Scope steps strictly to solutioncomponent type=92 when solution_name is provided
-            HashSet<Guid>? allowedStepIds = null;
-            var solName = (payload.GetNullableString("source_solution") ?? solutionName)?.Trim();
-            if (!string.IsNullOrWhiteSpace(solName))
-            {
-                var srcSol = FindSolution(srcConn.OrgService, solName);
-                if (srcSol == null)
-                    return McpToolResults.Error($"Solution '{solName}' not found on '{sourceEnv}'.");
-                allowedStepIds = PluginReversePipeline.LoadSolutionStepIds(srcConn.OrgService, srcSol.Id);
-            }
+            var srcSol = FindSolution(srcConn.OrgService, solName);
+            if (srcSol == null)
+                return McpToolResults.Error($"Solution '{solName}' not found on '{sourceEnv}'.");
+            var allowedStepIds = PluginReversePipeline.LoadSolutionStepIds(srcConn.OrgService, srcSol.Id);
 
+            var includeUnsecureConfig = payload.GetBool("include_unsecure_config", false);
             var extracted = PluginReversePipeline.ExtractAssembly(srcConn.OrgService, assemblyId, allowedStepIds);
+            if (!includeUnsecureConfig)
+                extracted = RedactUnsecureConfig(extracted);
+
             var outputDir = payload.GetNullableString("output_dir");
             var slnPath = payload.GetNullableString("solution_path") ?? $"{extracted.Name}.sln";
             string? planMarkdownPath = null;
@@ -469,7 +663,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, slnPath, outputDir ?? ".");
 
             return McpToolResults.Success(
-                $"Extracted plugin '{extracted.Name}' (isPackage={extracted.IsPackage}, types={extracted.Types.Count}, scopedSteps={allowedStepIds != null}).",
+                $"Extracted plugin '{extracted.Name}' (isPackage={extracted.IsPackage}, types={extracted.Types.Count}, scopedSteps={allowedStepIds.Count}).",
                 new
                 {
                     action = "rea_plugin",
@@ -483,29 +677,101 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     extracted.NugetDependencies,
                     extracted.Types,
                     plan,
-                    planMarkdownPath
+                    planMarkdownPath,
+                    unsecureConfigIncluded = includeUnsecureConfig
                 });
         }
 
-        // ── 6. SmartGuidScanner (Phase 2 + 7) ─────────────────────────────────
-        private static CallToolResult RunScanGuids(McpPayload payload)
+        // ── 6. SmartGuidScanner (Phase 2 + 7, R2-11) ──────────────────────────
+        private static async Task<CallToolResult> RunScanGuidsAsync(
+            IMcpConnectionResolver connections,
+            McpPayload payload,
+            string? defaultEnv,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
         {
             var directory = payload.GetNullableString("directory")?.Trim();
             var idMapPath = payload.GetNullableString("id_map_path")?.Trim();
             var rewrite = payload.GetBool("rewrite", false);
+            var extensions = payload.GetStringArray("extensions");
 
             if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
                 return McpToolResults.Error("payload.directory must point to an existing local directory for 'rea_scan_guids'.");
             if (string.IsNullOrWhiteSpace(idMapPath) || !File.Exists(idMapPath))
                 return McpToolResults.Error("payload.id_map_path must point to an existing id-map.json file for 'rea_scan_guids'.");
 
-            var idMap = IdMapStore.LoadFromFile(idMapPath);
-            var report = rewrite
-                ? SmartGuidScanner.RewriteDirectory(directory, idMap)
-                : SmartGuidScanner.ScanDirectory(directory, idMap);
+            var canonicalDir = Path.GetFullPath(directory);
 
+            // R2-11: Enforce workspace boundary & interactive confirmation before bulk rewrite
+            if (rewrite)
+            {
+                var rootPath = Path.GetPathRoot(canonicalDir);
+                if (!string.IsNullOrWhiteSpace(rootPath) &&
+                    string.Equals(canonicalDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                                  rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                                  StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error("Refusing to run bulk GUID rewrite on filesystem root directory.");
+                }
+
+                if (resolveWorkspace != null)
+                {
+                    var workspace = await resolveWorkspace().ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(workspace) && !IsPathInsideDirectory(canonicalDir, workspace))
+                    {
+                        return McpToolResults.Error(
+                            $"Refusing bulk GUID rewrite outside workspace boundary. Target '{canonicalDir}' is not inside workspace '{Path.GetFullPath(workspace)}'.");
+                    }
+                }
+            }
+
+            var idMap = IdMapStore.LoadFromFile(idMapPath);
+            var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions);
+
+            if (!rewrite)
+            {
+                return McpToolResults.Success(
+                    $"SmartGuidScanner (scan): {preview.TotalHits} hit(s) across {preview.FilesWithHits}/{preview.FilesScanned} file(s), modified=0.",
+                    preview);
+            }
+
+            // Preview has 0 hits -> nothing to rewrite
+            if (preview.TotalHits == 0)
+            {
+                return McpToolResults.Success(
+                    $"SmartGuidScanner (rewrite): 0 hit(s) across {preview.FilesScanned} file(s), modified=0.",
+                    preview);
+            }
+
+            // Check bypass policy from active connection if available (default false)
+            var bypass = false;
+            try
+            {
+                var activeConn = await connections.ResolveAsync(defaultEnv, cancellationToken).ConfigureAwait(false);
+                bypass = activeConn.Context.BypassElicitation;
+            }
+            catch
+            {
+                bypass = false;
+            }
+
+            var blocked = await InteractiveConfirmation.ConfirmAsync(
+                askUser,
+                bypass,
+                $"Rewrite {preview.TotalHits} stale GUID reference(s) across {preview.FilesWithHits} file(s) under '{canonicalDir}'?",
+                "confirmBulkGuidRewrite",
+                "Yes, rewrite matched GUIDs in workspace files",
+                $"Bulk GUID rewrite in '{canonicalDir}' ({preview.FilesWithHits} file(s), {preview.TotalHits} hit(s))",
+                cancelledResult: new { status = "not_confirmed", directory = canonicalDir, preview.FilesWithHits, preview.TotalHits },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            if (blocked != null)
+                return blocked;
+
+            var report = SmartGuidScanner.RewriteDirectory(canonicalDir, idMap, extensions);
             return McpToolResults.Success(
-                $"SmartGuidScanner ({(rewrite ? "rewrite" : "scan")}): {report.TotalHits} hit(s) across {report.FilesWithHits}/{report.FilesScanned} file(s), modified={report.FilesModified}.",
+                $"SmartGuidScanner (rewrite): {report.TotalHits} hit(s) across {report.FilesWithHits}/{report.FilesScanned} file(s), modified={report.FilesModified}.",
                 report);
         }
 
@@ -519,40 +785,61 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             CancellationToken cancellationToken)
         {
+            // R2-02: Validate mode & required parameters BEFORE any I/O
             var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
-            var sourceEnv = payload.GetNullableString("source_env") ?? defaultEnv;
+            if (mode is not ("extract" or "deploy"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_connector'. Use 'extract' or 'deploy'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
             var connIdRaw = payload.GetNullableString("connector_id") ?? target;
+            if (LooksLikeRawConnectionString(sourceEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
             if (!Guid.TryParse(connIdRaw?.Trim(), out var connectorId) || connectorId == Guid.Empty)
                 return McpToolResults.Error("target or payload.connector_id must be a valid connector GUID for 'rea_connector'.");
 
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
+            var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+            if (mode == "deploy")
+            {
+                if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
+                    return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_connector' deploy.");
+                if (LooksLikeRawConnectionString(targetEnv))
+                    return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
+            }
+
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+
+            // R2-03: Enforce preflight guardrails before deploying
+            ConnectionBundle? dstConn = null;
+            if (mode == "deploy")
+            {
+                dstConn = await connections.ResolveAsync(targetEnv!, cancellationToken).ConfigureAwait(false);
+                var guardError = ValidateMutationPreflightGuard(
+                    srcConn, dstConn, sourceEnv ?? connections.StartupEnvId, targetEnv!, targetSol, checkpointDir);
+                if (guardError != null)
+                    return guardError;
+            }
+
             var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(srcConn.OrgService, connectorId);
 
             if (mode == "extract")
                 return McpToolResults.Success($"Extracted Custom Connector '{extracted.Name}'.", extracted);
 
-            if (mode != "deploy")
-                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_connector'. Use 'extract' or 'deploy'.");
-
-            var targetEnv = payload.GetNullableString("target_env");
-            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
-            if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
-                return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_connector' deploy.");
-
-            var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
-            var publisher = ResolveTargetPublisher(dstConn.OrgService, targetSol, payload);
+            var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
             var deployRes = await EnterpriseConfigReplayHelper.DeployCustomConnectorAsync(
-                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol, cancellationToken, askUser).ConfigureAwait(false);
+                dstConn.Context, dstConn.OrgService, extracted, publisher, targetSol!, cancellationToken, askUser).ConfigureAwait(false);
 
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy Custom Connector '{extracted.Name}'.");
 
+            RecordProgressBatch(checkpointDir, $"connector:{extracted.Name}", "done");
             return McpToolResults.Success(
                 $"Deployed Custom Connector '{extracted.Name}' into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
         }
 
-        // ── 8. Enterprise Config & Seed Data Replay (Phase 8) ─────────────────
+        // ── 8. Enterprise Config & Seed Data Replay (Phase 8, R2-03, R2-10) ───
         private static async Task<CallToolResult> RunReplayConfigAsync(
             IMcpConnectionResolver connections,
             string? solutionName,
@@ -560,8 +847,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             string? defaultEnv,
             CancellationToken cancellationToken)
         {
-            var sourceEnv = payload.GetNullableString("source_env") ?? defaultEnv;
-            var targetEnv = payload.GetNullableString("target_env");
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+            var targetSol = (payload.GetNullableString("target_solution") ?? solutionName)?.Trim();
+
+            if (LooksLikeRawConnectionString(sourceEnv) || LooksLikeRawConnectionString(targetEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env/target_env.");
             if (string.IsNullOrWhiteSpace(targetEnv))
                 return McpToolResults.Error("payload.target_env is required for 'rea_replay_config'.");
 
@@ -573,20 +865,43 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
+            if (allTables.Length == 0)
+                return McpToolResults.Error("At least one table must be specified via payload.tables or payload.seed_tables.");
+
+            var filterIds = new HashSet<Guid>();
+            var rawRecordIds = payload.GetStringArray("record_ids");
+            if (rawRecordIds != null)
+            {
+                foreach (var raw in rawRecordIds)
+                {
+                    if (!Guid.TryParse(raw?.Trim(), out var gid) || gid == Guid.Empty)
+                        return McpToolResults.Error($"Invalid GUID '{raw}' in payload.record_ids.");
+                    filterIds.Add(gid);
+                }
+            }
+
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
             var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
+
+            // R2-03: Enforce preflight guardrails (distinct orgs, non-dry-run, optional target solution & checkpoint binding)
+            var guardError = ValidateMutationPreflightGuard(
+                srcConn, dstConn, sourceEnv ?? connections.StartupEnvId, targetEnv, targetSol, checkpointDir);
+            if (guardError != null)
+                return guardError;
 
             var idMapPath = payload.GetNullableString("id_map_path");
             var idMap = !string.IsNullOrWhiteSpace(idMapPath) && File.Exists(idMapPath)
                 ? IdMapStore.LoadFromFile(idMapPath)
                 : new IdMapStore();
 
+            // R2-10: Retrieve all pages with PagingInfo loop and optional record_ids scope filter
             var recordsByTable = new Dictionary<string, IReadOnlyList<Entity>>(StringComparer.OrdinalIgnoreCase);
             foreach (var table in allTables)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var query = new QueryExpression(table) { NoLock = true, ColumnSet = new ColumnSet(true) };
-                var rows = srcConn.OrgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+                var rows = RetrieveAllPages(srcConn.OrgService, table, cancellationToken);
+                if (filterIds.Count > 0)
+                    rows = rows.Where(r => filterIds.Contains(r.Id)).ToList();
                 if (rows.Count > 0)
                     recordsByTable[table] = rows;
             }
@@ -599,22 +914,209 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!string.IsNullOrWhiteSpace(idMapPath))
                 idMap.SaveToFile(idMapPath);
 
+            // R2-10: Never return MCP Success when any table had replay/activation failures
+            var totalFailures = results.Sum(r => r.Warnings.Count(w =>
+                w.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
+                w.Contains("failed", StringComparison.OrdinalIgnoreCase)));
+            if (totalFailures > 0)
+            {
+                return McpToolResults.Error(
+                    $"Config replay completed with {totalFailures} error(s) across {results.Count} table(s) (created={results.Sum(r => r.CreatedCount)}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
+                    details: new { action = "rea_replay_config", tables = results });
+            }
+
+            RecordProgressBatch(checkpointDir, "replay_config", "done");
             return McpToolResults.Success(
                 $"Replayed {results.Sum(r => r.CreatedCount)} record(s) across {results.Count} table(s) (skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
                 new { action = "rea_replay_config", tables = results });
         }
 
-        private static Guid ResolveOrganizationId(IOrganizationService orgService)
+        // ── Guardrail & Helper Methods ────────────────────────────────────────
+
+        private static CallToolResult? ValidateMutationPreflightGuard(
+            ConnectionBundle srcConn,
+            ConnectionBundle dstConn,
+            string sourceEnv,
+            string targetEnv,
+            string? targetSolutionName,
+            string? checkpointDir)
         {
+            if (dstConn.Options.DryRun || dstConn.Context.MutationsBlocked)
+                return McpToolResults.Error(
+                    $"Target environment '{targetEnv}' is in dry-run / mutations-blocked mode. Refusing Solution REA mutation.");
+
+            if (!TryResolveOrganizationId(srcConn.OrgService, out var srcOrgId, out var srcErr))
+                return McpToolResults.Error($"Cannot verify source OrganizationId for '{sourceEnv}' via WhoAmI: {srcErr}");
+            if (!TryResolveOrganizationId(dstConn.OrgService, out var dstOrgId, out var dstErr))
+                return McpToolResults.Error($"Cannot verify target OrganizationId for '{targetEnv}' via WhoAmI: {dstErr}");
+
+            if (srcOrgId == dstOrgId)
+                return McpToolResults.Error(
+                    $"source_env '{sourceEnv}' and target_env '{targetEnv}' resolve to the SAME Dataverse organization ({srcOrgId:D}). Refusing mutation.");
+
+            if (!string.IsNullOrWhiteSpace(srcConn.EnvironmentHost) &&
+                !string.IsNullOrWhiteSpace(dstConn.EnvironmentHost) &&
+                string.Equals(srcConn.EnvironmentHost, dstConn.EnvironmentHost, StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error(
+                    $"source_env '{sourceEnv}' and target_env '{targetEnv}' share the same host '{srcConn.EnvironmentHost}'. Refusing mutation.");
+
+            if (!string.IsNullOrWhiteSpace(targetSolutionName))
+            {
+                var dstSol = FindSolution(dstConn.OrgService, targetSolutionName);
+                if (dstSol == null)
+                    return McpToolResults.Error(
+                        $"Target unmanaged solution '{targetSolutionName}' was not found on '{targetEnv}'. Create it or run rea_preflight first.");
+                if (dstSol.GetAttributeValue<bool>("ismanaged"))
+                    return McpToolResults.Error(
+                        $"Target solution '{targetSolutionName}' on '{targetEnv}' is MANAGED (ismanaged=true). Refusing mutation.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(checkpointDir))
+            {
+                var manifestPath = Path.Combine(Path.GetFullPath(checkpointDir), "manifest.json");
+                if (!File.Exists(manifestPath))
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' was not found. Run 'rea_preflight' with this checkpoint_dir before mutating.");
+
+                using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                var root = doc.RootElement;
+                var boundSrcOrg = root.TryGetProperty("sourceOrgId", out var p1) ? p1.GetString() : null;
+                var boundDstOrg = root.TryGetProperty("targetOrgId", out var p2) ? p2.GetString() : null;
+                var boundDstName = root.TryGetProperty("targetSolutionName", out var p3) ? p3.GetString() : null;
+
+                if (!string.Equals(boundSrcOrg, srcOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(boundDstOrg, dstOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' org binding does not match live source/target OrganizationId. Refusing mutation.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetSolutionName) &&
+                    !string.IsNullOrWhiteSpace(boundDstName) &&
+                    !string.Equals(boundDstName, targetSolutionName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' is bound to targetSolutionName '{boundDstName}', not '{targetSolutionName}'.");
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryResolveOrganizationId(IOrganizationService orgService, out Guid orgId, out string? error)
+        {
+            orgId = Guid.Empty;
+            error = null;
             try
             {
                 var resp = orgService.Execute(new WhoAmIRequest()) as WhoAmIResponse;
-                return resp?.OrganizationId ?? Guid.Empty;
+                if (resp == null || resp.OrganizationId == Guid.Empty)
+                {
+                    error = "WhoAmI returned an empty OrganizationId.";
+                    return false;
+                }
+                orgId = resp.OrganizationId;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static List<Entity> RetrieveAllPages(IOrganizationService orgService, string entityLogicalName, CancellationToken cancellationToken)
+        {
+            var all = new List<Entity>();
+            var query = new QueryExpression(entityLogicalName)
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet(true),
+                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+            };
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var page = orgService.RetrieveMultiple(query);
+                if (page?.Entities is { Count: > 0 })
+                    all.AddRange(page.Entities);
+                if (page == null || !page.MoreRecords)
+                    break;
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            }
+
+            return all;
+        }
+
+        private static void RecordProgressBatch(string? checkpointDir, string batchKey, string status)
+        {
+            if (string.IsNullOrWhiteSpace(checkpointDir))
+                return;
+            try
+            {
+                var progressPath = Path.Combine(Path.GetFullPath(checkpointDir), "progress.json");
+                if (!File.Exists(progressPath))
+                    return;
+
+                var node = JsonNode.Parse(File.ReadAllText(progressPath)) as JsonObject ?? new JsonObject();
+                if (node["batches"] is not JsonObject batches)
+                {
+                    batches = new JsonObject();
+                    node["batches"] = batches;
+                }
+                batches[batchKey] = new JsonObject
+                {
+                    ["status"] = status,
+                    ["updatedAtUtc"] = DateTimeOffset.UtcNow.ToString("O")
+                };
+                File.WriteAllText(progressPath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
             }
             catch
             {
-                return Guid.Empty;
+                // Best-effort progress flush
             }
+        }
+
+        private static IReadOnlyDictionary<string, string>? ReadStringDictionary(McpPayload payload, string key)
+        {
+            if (!payload.TryGetNode(key, out var node) || node is not JsonObject obj || obj.Count == 0)
+                return null;
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in obj)
+            {
+                if (kv.Value is JsonValue val && val.TryGetValue<string>(out var strVal) && !string.IsNullOrWhiteSpace(strVal))
+                    map[kv.Key] = strVal;
+            }
+            return map.Count > 0 ? map : null;
+        }
+
+        private static bool IsPathInsideDirectory(string candidatePath, string workspaceRoot)
+        {
+            var fullCandidate = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var fullRoot = Path.GetFullPath(workspaceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(fullCandidate, fullRoot, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return fullCandidate.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static PluginExtractResult RedactUnsecureConfig(PluginExtractResult extracted)
+        {
+            var sanitizedTypes = extracted.Types.Select(t => t with
+            {
+                Steps = t.Steps.Select(s => string.IsNullOrWhiteSpace(s.UnsecureConfiguration)
+                    ? s
+                    : s with
+                    {
+                        UnsecureConfiguration = null,
+                        ManualReviewNotes = (s.ManualReviewNotes ?? [])
+                            .Append("UnsecureConfiguration was omitted by default (pass payload.include_unsecure_config=true to include after reviewing for embedded secrets).")
+                            .ToArray()
+                    }).ToList()
+            }).ToList();
+
+            return extracted with { Types = sanitizedTypes };
         }
 
         private static Entity? FindSolution(IOrganizationService orgService, string uniqueName)

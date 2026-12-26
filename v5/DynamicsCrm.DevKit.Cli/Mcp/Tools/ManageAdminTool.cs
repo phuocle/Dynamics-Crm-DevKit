@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         internal Func<CancellationToken, Task<string>>? WorkspaceResolver { get; init; }
         internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? UserSettingsConfirmation { get; init; }
+        internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ConfirmationHandler { get; init; }
         private static readonly string[] RoleKeys =
         [
             "user_id", "team_id", "user_ids", "team_ids", "continue_on_error", "max_parallelism",
@@ -172,9 +173,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             if (normalizedResource == "solution" && SolutionPackaging.SolutionReaOperations.Handles(normalizedAction))
             {
+                if (payload != null && payload.Select(pair => McpPayload.NormalizeKey(pair.Key)).Distinct().Count() != payload.Count)
+                    return Task.FromResult(Error($"Do not supply duplicate aliases for the same '{normalizedAction}' payload key."));
+                var reaKeyError = p.ValidateAllowedKeys(
+                    SolutionPackaging.SolutionReaOperations.AllowedPayloadKeys(normalizedAction),
+                    $"manage_admin(solution:{normalizedAction})",
+                    "docs://solution_rea_guide",
+                    ["resource", "action", "target", "entity_name", "solution_name", "env"]);
+                if (reaKeyError != null)
+                    return Task.FromResult(reaKeyError);
+
                 return SolutionPackaging.SolutionReaOperations.RunAsync(
                     connections, normalizedAction, target, solution_name, p, env,
-                    InteractiveConfirmation.FormHandler(server), cancellationToken);
+                    ConfirmationHandler ?? InteractiveConfirmation.FormHandler(server),
+                    () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                    cancellationToken);
             }
             var allowedKeys = normalizedResource switch
             {

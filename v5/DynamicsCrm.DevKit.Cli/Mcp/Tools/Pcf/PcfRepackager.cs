@@ -1,6 +1,7 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging;
 using Microsoft.Xrm.Sdk;
+using ModelContextProtocol.Protocol;
 using System;
 using System.Linq;
 using System.Threading;
@@ -28,7 +29,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             PcfExtractResult extracted,
             MiniSolutionPublisher targetPublisher,
             string targetSolutionUniqueName,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser = null)
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(targetOrgService);
@@ -82,7 +84,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
                 zipBytes: zipBytes,
                 tempSolutionUniqueName: tempSolutionName,
                 targetSolutionUniqueName: targetSolutionUniqueName,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                cancellationToken: cancellationToken,
+                askUser: askUser).ConfigureAwait(false);
 
             return new PcfRepackageResult(
                 Success: importResult.Success,

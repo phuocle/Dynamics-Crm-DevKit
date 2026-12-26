@@ -8,10 +8,14 @@ using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +27,8 @@ public sealed class SolutionReaEndToEndMcpTests
 {
     private sealed class MultiEnvResolver(IReadOnlyDictionary<string, ConnectionBundle> map) : IMcpConnectionResolver
     {
+        public int BeginInvocationCalls { get; private set; }
+        public int ActiveLeases { get; private set; }
         public string StartupEnvId => map.Keys.First();
         public Task<ConnectionBundle> ResolveAsync(string? env, CancellationToken cancellationToken)
         {
@@ -32,20 +38,64 @@ public sealed class SolutionReaEndToEndMcpTests
             return Task.FromResult(bundle);
         }
         public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
-        public IDisposable BeginInvocation() => new Lease();
-        private sealed class Lease : IDisposable { public void Dispose() { } }
+        public IDisposable BeginInvocation()
+        {
+            BeginInvocationCalls++;
+            ActiveLeases++;
+            return new Lease(this);
+        }
+        private sealed class Lease(MultiEnvResolver owner) : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                owner.ActiveLeases--;
+            }
+        }
     }
 
-    private static ConnectionBundle Bundle(string envId, FakeSdkClient fake, bool dryRun = false, string? host = null) =>
-        new(envId, fake.Client, dryRun, null, fake.Client, fake.Client, null!, null!, null!);
+    private static ConnectionBundle Bundle(
+        string envId,
+        FakeSdkClient fake,
+        bool dryRun = false,
+        string? host = null,
+        bool bypassElicitation = false) =>
+        new(envId, fake.Client, dryRun, host, fake.Client, fake.Client, null!, null!, null!, bypassElicitation: bypassElicitation);
+
+    private static Task<ElicitResult> AcceptConfirm(string fieldName, Action? onCalled = null)
+    {
+        onCalled?.Invoke();
+        return Task.FromResult(new ElicitResult
+        {
+            Action = "accept",
+            Content = new Dictionary<string, JsonElement>
+            {
+                [fieldName] = JsonSerializer.SerializeToElement(true)
+            }
+        });
+    }
+
+    private static byte[] BuildValidMsappZip()
+    {
+        using var ms = new MemoryStream();
+        using (var arc = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var s = arc.CreateEntry("Properties.json").Open();
+            s.Write(Encoding.UTF8.GetBytes("{\"Name\":\"DemoApp\"}"));
+        }
+        return ms.ToArray();
+    }
 
     [TestMethod]
-    public async Task ReaPreflight_ViaManageAdminTool_EnforcesFailClosedGates_And_CheckpointBinding()
+    public async Task ReaPreflight_ViaManageAdminTool_EnforcesFailClosedGates_VersionDrift_WhoAmIFailure_And_CheckpointBinding()
     {
         var srcOrgId = Guid.NewGuid();
         var dstOrgId = Guid.NewGuid();
         var otherDstOrgId = Guid.NewGuid();
         var srcSolId = Guid.NewGuid();
+        var liveSrcVersion = "2.0.0.0";
 
         using var srcFake = new FakeSdkClient();
         srcFake.OnExecute = req => req is WhoAmIRequest
@@ -56,7 +106,7 @@ public sealed class SolutionReaEndToEndMcpTests
             var qe = (QueryExpression)query;
             var name = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString();
             if (name == "ContosoManaged")
-                return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = "2.0.0.0" }]);
+                return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = liveSrcVersion }]);
             if (name == "AlreadyUnmanaged")
                 return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "AlreadyUnmanaged", ["ismanaged"] = false }]);
             return new EntityCollection();
@@ -73,6 +123,9 @@ public sealed class SolutionReaEndToEndMcpTests
             ? new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } }
             : throw new InvalidOperationException();
 
+        using var brokenWhoAmIFake = new FakeSdkClient();
+        brokenWhoAmIFake.OnExecute = _ => throw new InvalidOperationException("WhoAmI unavailable");
+
         using var otherDstFake = new FakeSdkClient();
         otherDstFake.OnExecute = req => req is WhoAmIRequest
             ? new WhoAmIResponse { Results = { ["OrganizationId"] = otherDstOrgId } }
@@ -83,6 +136,7 @@ public sealed class SolutionReaEndToEndMcpTests
         using var dstBundle = Bundle("DEV2", dstFake, dryRun: false, host: "dev2.crm.dynamics.com");
         using var dstDryBundle = Bundle("DEV2_DRY", dstFake, dryRun: true, host: "dev2.crm.dynamics.com");
         using var sameOrgBundle = Bundle("PROD_ALIAS2", sameOrgFake, dryRun: false, host: "prod-alias2.crm.dynamics.com");
+        using var brokenBundle = Bundle("BROKEN", brokenWhoAmIFake, dryRun: false, host: "broken.crm.dynamics.com");
         using var otherDstBundle = Bundle("UAT", otherDstFake, dryRun: false, host: "uat.crm.dynamics.com");
 
         var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
@@ -91,6 +145,7 @@ public sealed class SolutionReaEndToEndMcpTests
             ["DEV2"] = dstBundle,
             ["DEV2_DRY"] = dstDryBundle,
             ["PROD_ALIAS2"] = sameOrgBundle,
+            ["BROKEN"] = brokenBundle,
             ["UAT"] = otherDstBundle
         });
         var adminTool = new ManageAdminTool(resolver);
@@ -106,23 +161,29 @@ public sealed class SolutionReaEndToEndMcpTests
         Assert.IsTrue(rSameOrg.IsError == true);
         StringAssert.Contains(rSameOrg.Content[0].ToString(), "SAME Dataverse organization");
 
-        // 3. Rejects dry-run target
+        // 3. R2-07: WhoAmI failure fails closed (never treats Guid.Empty as distinct org)
+        var rBrokenWhoAmI = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "BROKEN" });
+        Assert.IsTrue(rBrokenWhoAmI.IsError == true);
+        StringAssert.Contains(rBrokenWhoAmI.Content[0].ToString(), "WhoAmI");
+
+        // 4. Rejects dry-run target
         var rDry = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged",
             payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY" });
         Assert.IsTrue(rDry.IsError == true);
 
-        // 4. Rejects already-unmanaged source solution
+        // 5. Rejects already-unmanaged source solution
         var rUnm = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "AlreadyUnmanaged",
             payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2" });
         Assert.IsTrue(rUnm.IsError == true);
         StringAssert.Contains(rUnm.Content[0].ToString(), "UNMANAGED");
 
-        // 5. Rejects system solution
+        // 6. Rejects system solution
         var rSys = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "Default",
             payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2" });
         Assert.IsTrue(rSys.IsError == true);
 
-        // 6. Valid preflight creates bound checkpoint manifest + id-map.json + progress.json
+        // 7. Valid preflight creates bound checkpoint manifest + id-map.json + progress.json
         var tempDir = Path.Combine(Path.GetTempPath(), "devkit_rea_e2e_" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -133,13 +194,21 @@ public sealed class SolutionReaEndToEndMcpTests
             Assert.IsTrue(File.Exists(Path.Combine(tempDir, "id-map.json")));
             Assert.IsTrue(File.Exists(Path.Combine(tempDir, "progress.json")));
 
-            // 7. Re-running with same source/target succeeds as resume
+            // 8. Re-running with same source/target & version succeeds as resume
             var rResume = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged", solution_name: "ContosoUnmanaged",
                 payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = tempDir });
             Assert.IsFalse(rResume.IsError == true);
             Assert.IsTrue(rResume.StructuredContent!.Value.GetProperty("resumedFromCheckpoint").GetBoolean());
 
-            // 8. Re-running with a DIFFERENT target org fails closed (checkpoint mismatch!)
+            // 9. R2-07: Version drift on source solution fails closed on resume
+            liveSrcVersion = "2.1.0.0";
+            var rDrift = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = tempDir });
+            Assert.IsTrue(rDrift.IsError == true);
+            StringAssert.Contains(rDrift.Content[0].ToString(), "sourceVersion");
+            liveSrcVersion = "2.0.0.0";
+
+            // 10. Re-running with a DIFFERENT target org fails closed (checkpoint mismatch!)
             var rMismatch = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged", solution_name: "ContosoUnmanaged",
                 payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "UAT", ["checkpoint_dir"] = tempDir });
             Assert.IsTrue(rMismatch.IsError == true);
@@ -149,42 +218,354 @@ public sealed class SolutionReaEndToEndMcpTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+
+        // R2-12: Every invocation acquired and cleanly disposed its lease
+        Assert.IsGreaterThanOrEqualTo(10, resolver.BeginInvocationCalls);
+        Assert.AreEqual(0, resolver.ActiveLeases);
     }
 
     [TestMethod]
-    public async Task ReaScanGuids_And_ReaPlugin_AreReachableEndToEndViaManageAdminTool()
+    public async Task ReaValidation_R2_02_RejectsUnknownKeys_DuplicateAliases_And_InvalidMode_BeforeAnyIo()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_rea_scan_e2e_" + Guid.NewGuid().ToString("N"));
+        var anyDataverseCall = false;
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = _ => { anyDataverseCall = true; return new WhoAmIResponse(); };
+        fake.OnRetrieveMultiple = _ => { anyDataverseCall = true; return new EntityCollection(); };
+
+        using var bundle = Bundle("PROD", fake);
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle> { ["PROD"] = bundle });
+        var adminTool = new ManageAdminTool(resolver);
+
+        // 1. Unknown key (e.g. typo 'tablse' on rea_replay_config) rejected before I/O
+        var rUnknown = await adminTool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            payload: new JsonObject { ["target_env"] = "DEV2", ["tablse"] = new JsonArray("sla") });
+        Assert.IsTrue(rUnknown.IsError == true);
+        StringAssert.Contains(rUnknown.Content[0].ToString(), "tablse");
+
+        // 2. Duplicate alias key rejected before I/O
+        var rDup = await adminTool.InvokeAsync(resource: "solution", action: "rea_preflight", target: "ContosoManaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["sourceEnv"] = "PROD", ["target_env"] = "DEV2" });
+        Assert.IsTrue(rDup.IsError == true);
+        StringAssert.Contains(rDup.Content[0].ToString(), "duplicate");
+
+        // 3. Invalid mode on rea_canvas_app with output_dir must NOT write files or call Dataverse
+        var outDir = Path.Combine(Path.GetTempPath(), "devkit_rea_noio_" + Guid.NewGuid().ToString("N"));
+        var rBadMode = await adminTool.InvokeAsync(resource: "solution", action: "rea_canvas_app", target: "con_app",
+            payload: new JsonObject { ["mode"] = "bogus", ["output_dir"] = outDir });
+        Assert.IsTrue(rBadMode.IsError == true);
+        StringAssert.Contains(rBadMode.Content[0].ToString(), "Invalid mode");
+        Assert.IsFalse(Directory.Exists(outDir), "Invalid mode must not create output_dir before validation.");
+        Assert.IsFalse(anyDataverseCall, "Payload validation failures must perform ZERO Dataverse calls.");
+    }
+
+    [TestMethod]
+    public async Task ReaMiniSolutionRoutes_R2_01_R2_03_ForwardConfirmation_And_EnforcePreflightGuardrails()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var targetSolId = Guid.NewGuid();
+        var appId = Guid.NewGuid();
+        var pcfId = Guid.NewGuid();
+        var connId = Guid.NewGuid();
+        var msappBytes = BuildValidMsappZip();
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+                return new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } };
+            if (req is InitializeFileBlocksDownloadRequest)
+            {
+                return new InitializeFileBlocksDownloadResponse
+                {
+                    Results =
+                    {
+                        ["FileContinuationToken"] = "tok_e2e",
+                        ["FileSizeInBytes"] = (long)msappBytes.Length,
+                        ["FileName"] = "con_page_e2e.msapp"
+                    }
+                };
+            }
+            if (req is DownloadBlockRequest)
+            {
+                return new DownloadBlockResponse
+                {
+                    Results = { ["Data"] = msappBytes }
+                };
+            }
+            throw new InvalidOperationException($"Unexpected src Execute: {req.GetType().Name}");
+        };
+        srcFake.OnRetrieve = (entity, id, _) => entity switch
+        {
+            "canvasapp" => new Entity("canvasapp", id)
+            {
+                ["name"] = "con_page_e2e",
+                ["displayname"] = "E2E Page",
+                ["canvasapptype"] = new OptionSetValue(2),
+                ["document"] = Convert.ToBase64String(msappBytes)
+            },
+            "customcontrol" => new Entity("customcontrol", id)
+            {
+                ["name"] = "con_Contoso.Slider",
+                ["version"] = "1.0.0",
+                ["manifest"] = "<manifest><control namespace=\"Contoso\" constructor=\"Slider\" version=\"1.0.0\"><resources><code path=\"index.ts\" order=\"1\"/></resources></control></manifest>"
+            },
+            "connector" => new Entity("connector", id)
+            {
+                ["name"] = "con_api",
+                ["displayname"] = "Contoso API",
+                ["openapidefinition"] = "{\"swagger\":\"2.0\"}",
+                ["ismanaged"] = true
+            },
+            _ => throw new InvalidOperationException($"Unexpected src Retrieve: {entity}")
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "webresource")
+            {
+                return new EntityCollection([new Entity("webresource", Guid.NewGuid())
+                {
+                    ["name"] = "cc_Contoso.Slider/bundle.js",
+                    ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("console.log('ok');"))
+                }]);
+            }
+            return new EntityCollection();
+        };
+
+        var importCalls = 0;
+        var deleteCalls = 0;
+        var tempSolIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var attachedToTarget = new List<(int Type, Guid ObjectId)>();
+        var targetIsManaged = false;
+
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+                return new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } };
+            if (req is ImportSolutionRequest imp)
+            {
+                importCalls++;
+                using var arc = new ZipArchive(new MemoryStream(imp.CustomizationFile), ZipArchiveMode.Read);
+                using var sr = new StreamReader(arc.GetEntry("solution.xml")!.Open());
+                var xml = sr.ReadToEnd();
+                var start = xml.IndexOf("<UniqueName>", StringComparison.Ordinal) + 12;
+                var end = xml.IndexOf("</UniqueName>", start, StringComparison.Ordinal);
+                var tmpName = xml[start..end];
+                tempSolIds[tmpName] = Guid.NewGuid();
+                return new ImportSolutionResponse();
+            }
+            if (req is AddSolutionComponentRequest addReq)
+            {
+                attachedToTarget.Add((addReq.ComponentType, addReq.ComponentId));
+                return new AddSolutionComponentResponse();
+            }
+            throw new InvalidOperationException($"Unexpected dst Execute: {req.GetType().Name}");
+        };
+        dstFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                var reqName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString() ?? "";
+                if (string.Equals(reqName, "ContosoUnmanaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", targetSolId) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = targetIsManaged }]);
+                if (tempSolIds.TryGetValue(reqName, out var tid))
+                    return new EntityCollection([new Entity("solution", tid) { ["uniquename"] = reqName, ["ismanaged"] = false }]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                var solId = (Guid)qe.Criteria.Conditions.First().Values[0];
+                if (solId == targetSolId)
+                {
+                    return new EntityCollection(attachedToTarget.Select(x => new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["componenttype"] = new OptionSetValue(x.Type),
+                        ["objectid"] = x.ObjectId
+                    }).ToList());
+                }
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid())
+                {
+                    ["componenttype"] = new OptionSetValue(300),
+                    ["objectid"] = Guid.NewGuid()
+                }]);
+            }
+            return new EntityCollection();
+        };
+        dstFake.OnDelete = (_, id) =>
+        {
+            deleteCalls++;
+            foreach (var k in tempSolIds.Where(kv => kv.Value == id).Select(kv => kv.Key).ToList())
+                tempSolIds.Remove(k);
+        };
+
+        using var sameOrgFake = new FakeSdkClient();
+        sameOrgFake.OnExecute = req => req is WhoAmIRequest
+            ? new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } }
+            : throw new InvalidOperationException();
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com", bypassElicitation: false);
+        using var dstBypassBundle = Bundle("DEV2_BYPASS", dstFake, host: "dev2-b.crm.dynamics.com", bypassElicitation: true);
+        using var dstDryBundle = Bundle("DEV2_DRY", dstFake, dryRun: true, host: "dev2-d.crm.dynamics.com");
+        using var sameOrgBundle = Bundle("PROD2", sameOrgFake, host: "prod2.crm.dynamics.com");
+
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle,
+            ["DEV2_BYPASS"] = dstBypassBundle,
+            ["DEV2_DRY"] = dstDryBundle,
+            ["PROD2"] = sameOrgBundle
+        });
+
+        var routes = new (string Action, string Target)[]
+        {
+            ("rea_canvas_app", appId.ToString("D")),
+            ("rea_pcf", pcfId.ToString("D")),
+            ("rea_connector", connId.ToString("D"))
+        };
+
+        foreach (var (action, target) in routes)
+        {
+            // A. Unsupported (no handler, no bypass) -> blocked, 0 writes
+            var toolNoHandler = new ManageAdminTool(resolver);
+            var rUnsupported = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsTrue(rUnsupported.IsError == true, $"{action} unsupported must fail");
+
+            // B. Decline -> handler called once, 0 writes
+            var declineCount = 0;
+            var toolDecline = new ManageAdminTool(resolver)
+            {
+                ConfirmationHandler = (_, _) => { declineCount++; return Task.FromResult(new ElicitResult { Action = "decline" }); }
+            };
+            var rDecline = await toolDecline.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsTrue(rDecline.IsError == true, $"{action} declined must fail");
+            Assert.AreEqual(1, declineCount, $"{action} confirmation handler must be invoked exactly once on decline.");
+
+            // C. Dry-run target -> blocked before import, 0 writes
+            var rDry = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY" });
+            Assert.IsTrue(rDry.IsError == true, $"{action} dry-run must fail");
+
+            // D. R2-03: Same-org target -> blocked, 0 writes
+            var rSameOrg = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "PROD2" });
+            Assert.IsTrue(rSameOrg.IsError == true, $"{action} same-org must fail");
+
+            // E. R2-03: Managed target -> blocked, 0 writes
+            targetIsManaged = true;
+            var rManaged = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsTrue(rManaged.IsError == true, $"{action} managed target must fail");
+            targetIsManaged = false;
+
+            Assert.AreEqual(0, importCalls, $"{action} blocked cases must have 0 ImportSolution calls.");
+            Assert.AreEqual(0, deleteCalls, $"{action} blocked cases must have 0 Delete calls.");
+
+            // F. Accept -> handler called exactly once, import + readback + delete succeeds
+            var acceptCount = 0;
+            var toolAccept = new ManageAdminTool(resolver)
+            {
+                ConfirmationHandler = (_, _) => AcceptConfirm("confirmMiniSolutionImport", () => acceptCount++)
+            };
+            var rAccept = await toolAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsFalse(rAccept.IsError == true, $"{action} accept failed: {rAccept.Content[0]}");
+            Assert.AreEqual(1, acceptCount, $"{action} confirmation handler must be called exactly once.");
+            Assert.AreEqual(1, importCalls);
+            Assert.AreEqual(1, deleteCalls);
+            importCalls = 0;
+            deleteCalls = 0;
+
+            // G. Bypass policy -> succeeds without handler
+            var rBypass = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_BYPASS" });
+            Assert.IsFalse(rBypass.IsError == true, $"{action} bypass failed: {rBypass.Content[0]}");
+            Assert.AreEqual(1, importCalls);
+            Assert.AreEqual(1, deleteCalls);
+            importCalls = 0;
+            deleteCalls = 0;
+        }
+
+        Assert.AreEqual(0, resolver.ActiveLeases);
+    }
+
+    [TestMethod]
+    public async Task ReaScanGuids_R2_11_EnforcesWorkspaceBoundary_And_ConfirmationBeforeBulkRewrite()
+    {
+        var workspaceDir = Path.Combine(Path.GetTempPath(), "devkit_rea_ws_" + Guid.NewGuid().ToString("N"));
+        var outsideDir = Path.Combine(Path.GetTempPath(), "devkit_rea_out_" + Guid.NewGuid().ToString("N"));
         try
         {
-            Directory.CreateDirectory(tempDir);
+            Directory.CreateDirectory(workspaceDir);
+            Directory.CreateDirectory(outsideDir);
             var oldId = Guid.NewGuid();
             var newId = Guid.NewGuid();
-            var mapPath = Path.Combine(tempDir, "id-map.json");
+            var mapPath = Path.Combine(workspaceDir, "id-map.json");
             var store = new IdMapStore();
             store.Record(oldId, newId, "role", "Sales");
             store.SaveToFile(mapPath);
 
-            var csFile = Path.Combine(tempDir, "Sample.cs");
+            var csFile = Path.Combine(workspaceDir, "Sample.cs");
+            var outsideFile = Path.Combine(outsideDir, "Outside.cs");
             File.WriteAllText(csFile, $"var id = new Guid(\"{oldId:D}\");");
+            File.WriteAllText(outsideFile, $"var id = new Guid(\"{oldId:D}\");");
 
             using var fake = new FakeSdkClient();
-            using var bundle = Bundle("DEV2", fake);
-            var adminTool = new ManageAdminTool(new MultiEnvResolver(new Dictionary<string, ConnectionBundle> { ["DEV2"] = bundle }));
+            using var bundle = Bundle("DEV2", fake, bypassElicitation: false);
+            var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle> { ["DEV2"] = bundle });
 
-            // Public MCP call: rea_scan_guids (rewrite = true)
-            var scanRes = await adminTool.InvokeAsync(
-                resource: "solution",
-                action: "rea_scan_guids",
-                payload: new JsonObject { ["directory"] = tempDir, ["id_map_path"] = mapPath, ["rewrite"] = true });
+            // 1. Read-only scan works without confirmation and modifies 0 files
+            var toolNoConfirm = new ManageAdminTool(resolver) { WorkspaceResolver = _ => Task.FromResult(workspaceDir) };
+            var scanOnly = await toolNoConfirm.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = workspaceDir, ["id_map_path"] = mapPath, ["rewrite"] = false });
+            Assert.IsFalse(scanOnly.IsError == true);
+            Assert.AreEqual(0, scanOnly.StructuredContent!.Value.GetProperty("FilesModified").GetInt32());
 
-            Assert.IsFalse(scanRes.IsError == true, scanRes.StructuredContent?.GetRawText());
-            Assert.AreEqual(1, scanRes.StructuredContent!.Value.GetProperty("FilesModified").GetInt32());
+            // 2. Rewrite outside workspace boundary is blocked (0 modifications)
+            var toolAccept = new ManageAdminTool(resolver)
+            {
+                WorkspaceResolver = _ => Task.FromResult(workspaceDir),
+                ConfirmationHandler = (_, _) => AcceptConfirm("confirmBulkGuidRewrite")
+            };
+            var rOutside = await toolAccept.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = outsideDir, ["id_map_path"] = mapPath, ["rewrite"] = true });
+            Assert.IsTrue(rOutside.IsError == true);
+            StringAssert.Contains(rOutside.Content[0].ToString(), "outside workspace");
+            StringAssert.Contains(File.ReadAllText(outsideFile), oldId.ToString("D"));
+
+            // 3. Rewrite without confirmation handler (unsupported) is blocked (0 modifications)
+            var rUnsupported = await toolNoConfirm.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = workspaceDir, ["id_map_path"] = mapPath, ["rewrite"] = true });
+            StringAssert.Contains(rUnsupported.StructuredContent?.GetRawText() ?? "", "confirmation_unavailable");
+            StringAssert.Contains(File.ReadAllText(csFile), oldId.ToString("D"));
+
+            // 3b. Rewrite declined by user is blocked (0 modifications)
+            var toolDecline = new ManageAdminTool(resolver)
+            {
+                WorkspaceResolver = _ => Task.FromResult(workspaceDir),
+                ConfirmationHandler = (_, _) => Task.FromResult(new ElicitResult { Action = "decline" })
+            };
+            var rDeclined = await toolDecline.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = workspaceDir, ["id_map_path"] = mapPath, ["rewrite"] = true });
+            StringAssert.Contains(rDeclined.StructuredContent?.GetRawText() ?? "", "confirmation_declined");
+            StringAssert.Contains(File.ReadAllText(csFile), oldId.ToString("D"));
+
+            // 4. Rewrite inside workspace with accepted confirmation succeeds
+            var rAccepted = await toolAccept.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = workspaceDir, ["id_map_path"] = mapPath, ["rewrite"] = true });
+            Assert.IsFalse(rAccepted.IsError == true, rAccepted.StructuredContent?.GetRawText());
+            Assert.AreEqual(1, rAccepted.StructuredContent!.Value.GetProperty("FilesModified").GetInt32());
             StringAssert.Contains(File.ReadAllText(csFile), newId.ToString("D"));
         }
         finally
         {
-            try { Directory.Delete(tempDir, recursive: true); } catch { }
+            try { Directory.Delete(workspaceDir, recursive: true); } catch { }
+            try { Directory.Delete(outsideDir, recursive: true); } catch { }
         }
     }
 }
