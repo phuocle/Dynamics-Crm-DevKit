@@ -175,11 +175,11 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 7 — Plugin Assembly (`.dll`) & Plugin Package (`.nupkg`) Pipeline + Smart GUID Scanner
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPluginsTool.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Plugin/PluginReversePipeline.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SmartGuidScanner.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Plugin/PluginReversePipeline.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SmartGuidScanner.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Plugin/PluginReversePipelineTests.cs`
 - **Requirements:**
   1. Support **both** legacy `pluginassembly` (`sourcetype = 0`, Base64 `.dll`) and modern **`pluginpackage`** (`sourcetype = 2`, Base64 `.nupkg` containing `.nuspec` + clean primary `.dll`).
   2. Extract full registration graph: `plugintype.typename`, `isworkflowactivity`, `sdkmessageprocessingstep` (message, primary/secondary entity, stage, mode, filtering attributes, rank, unsecure/secure config, impersonation, state), and `sdkmessageprocessingstepimage` (Pre/Post images, alias, attributes).

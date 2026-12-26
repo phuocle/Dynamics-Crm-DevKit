@@ -1,0 +1,240 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Plugin;
+
+[TestClass]
+public sealed class PluginReversePipelineTests
+{
+    private static byte[] BuildSampleNupkg(string assemblyName, byte[] dllBytes)
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var nuspec = $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+                  <metadata>
+                    <id>{assemblyName}</id>
+                    <version>1.0.0</version>
+                    <dependencies>
+                      <group targetFramework="net462">
+                        <dependency id="Newtonsoft.Json" version="13.0.3" />
+                        <dependency id="Azure.Core" version="1.44.1" />
+                      </group>
+                    </dependencies>
+                  </metadata>
+                </package>
+                """;
+            var nuspecEntry = archive.CreateEntry($"{assemblyName}.nuspec");
+            using (var s = nuspecEntry.Open())
+            {
+                var bytes = Encoding.UTF8.GetBytes(nuspec);
+                s.Write(bytes, 0, bytes.Length);
+            }
+
+            var dllEntry = archive.CreateEntry($"lib/net462/{assemblyName}.dll");
+            using (var s = dllEntry.Open())
+                s.Write(dllBytes, 0, dllBytes.Length);
+        }
+        return ms.ToArray();
+    }
+
+    [TestMethod]
+    public void UnpackNupkg_ExtractsPrimaryDllAndParsesNuspecDependencies()
+    {
+        var fakeDll = new byte[] { 0x4D, 0x5A, 0x90, 0x00 };
+        var nupkg = BuildSampleNupkg("Contoso.Plugins", fakeDll);
+
+        var (dllBytes, fileName, deps) = PluginReversePipeline.UnpackNupkg(nupkg, "Contoso.Plugins");
+
+        Assert.AreEqual("Contoso.Plugins.dll", fileName);
+        CollectionAssert.AreEqual(fakeDll, dllBytes);
+        Assert.HasCount(2, deps);
+        Assert.AreEqual("Newtonsoft.Json", deps[0].Id);
+        Assert.AreEqual("13.0.3", deps[0].Version);
+        Assert.AreEqual("Azure.Core", deps[1].Id);
+    }
+
+    [TestMethod]
+    public void ExtractAssembly_PluginPackage_MatchesStepsImagesAndGeneratesDevKitCliCommands()
+    {
+        var assemblyId = Guid.NewGuid();
+        var packageId = Guid.NewGuid();
+        var pluginTypeId = Guid.NewGuid();
+        var wfTypeId = Guid.NewGuid();
+        var stepId = Guid.NewGuid();
+        var imageId = Guid.NewGuid();
+
+        var fakeDll = new byte[] { 0x4D, 0x5A, 0x01, 0x02 };
+        var nupkg = BuildSampleNupkg("Contoso.Plugins", fakeDll);
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "pluginassembly")
+            {
+                return new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Contoso.Plugins",
+                    ["version"] = "2.1.0.0",
+                    ["sourcetype"] = new OptionSetValue(2),
+                    ["isolationmode"] = new OptionSetValue(2),
+                    ["packageid"] = new EntityReference("pluginpackage", packageId)
+                };
+            }
+            if (entityName == "pluginpackage")
+            {
+                return new Entity("pluginpackage", packageId)
+                {
+                    ["name"] = "con_Contoso.Plugins",
+                    ["content"] = Convert.ToBase64String(nupkg)
+                };
+            }
+            throw new InvalidOperationException($"Unexpected retrieve: {entityName}");
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("plugintype", pluginTypeId)
+                    {
+                        ["typename"] = "Contoso.Plugins.PostAccountUpdate",
+                        ["isworkflowactivity"] = false
+                    },
+                    new Entity("plugintype", wfTypeId)
+                    {
+                        ["typename"] = "Contoso.Plugins.CalculateTaxActivity",
+                        ["isworkflowactivity"] = true,
+                        ["workflowactivitygroupname"] = "Contoso Finance"
+                    }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstep", stepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", pluginTypeId),
+                        ["name"] = "PostAccountUpdate_Sync",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 2,
+                        ["filteringattributes"] = "name,revenue",
+                        ["configuration"] = "{\"mode\":\"strict\"}",
+                        ["statecode"] = new OptionSetValue(0),
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Update"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstepimage")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstepimage", imageId)
+                    {
+                        ["sdkmessageprocessingstepid"] = new EntityReference("sdkmessageprocessingstep", stepId),
+                        ["name"] = "PreImage",
+                        ["entityalias"] = "PreImage",
+                        ["imagetype"] = new OptionSetValue(0),
+                        ["attributes"] = "name,revenue"
+                    }
+                ]);
+            }
+            return new EntityCollection();
+        };
+
+        var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId);
+        Assert.IsTrue(extracted.IsPackage);
+        Assert.AreEqual("Contoso.Plugins.dll", extracted.PrimaryDllFileName);
+        Assert.HasCount(2, extracted.NugetDependencies);
+        Assert.HasCount(2, extracted.Types);
+
+        var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, "Contoso.sln", "./src");
+        StringAssert.Contains(plan.ProjectCommand, "devkit new-project --type Package --name \"Contoso.Plugins\"");
+        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Plugin --name \"PostAccountUpdate\" --entity \"account\" --message \"Update\" --stage PostOperation --execution Synchronous --order 2")));
+        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Workflow --name \"CalculateTaxActivity\"")));
+
+        var pluginAttr = plan.RegistrationAttributesByType["Contoso.Plugins.PostAccountUpdate"][0];
+        StringAssert.Contains(pluginAttr, "StageEnum.PostOperation");
+        StringAssert.Contains(pluginAttr, "ExecutionModeEnum.Synchronous");
+        StringAssert.Contains(pluginAttr, "\"name,revenue\"");
+        StringAssert.Contains(pluginAttr, "Image1Name = \"PreImage\"");
+        StringAssert.Contains(pluginAttr, "Image1Type = ImageTypeEnum.PreImage");
+        StringAssert.Contains(pluginAttr, "UnSecureConfiguration = ");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_plugin_rev_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var mdPath = PluginReversePipeline.SaveReverseWorkspace(extracted, tempDir, "Contoso.sln");
+            Assert.IsTrue(File.Exists(mdPath));
+            Assert.IsTrue(File.Exists(Path.Combine(tempDir, "Contoso.Plugins.dll")));
+            Assert.IsTrue(File.Exists(Path.Combine(tempDir, "Contoso.Plugins.nupkg")));
+            Assert.IsTrue(File.Exists(Path.Combine(tempDir, "registration-plan.json")));
+            StringAssert.Contains(File.ReadAllText(mdPath), "ilspycmd -p -o decompiled");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public void SmartGuidScanner_ScanAndRewriteDirectory_DetectsAndReplacesMappedGuidsOnly()
+    {
+        var oldRoleId = Guid.NewGuid();
+        var newRoleId = Guid.NewGuid();
+        var unmappedId = Guid.NewGuid();
+
+        var idMap = new IdMapStore();
+        idMap.Record(oldRoleId, newRoleId, "role", "Sales Manager");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_guid_scan_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var csPath = Path.Combine(tempDir, "Plugin.cs");
+            var jsPath = Path.Combine(tempDir, "AccountForm.js");
+            var untouchedPath = Path.Combine(tempDir, "Clean.cs");
+
+            File.WriteAllText(csPath, $"var roleId = new Guid(\"{oldRoleId.ToString("D").ToUpperInvariant()}\");\nvar other = \"{unmappedId:D}\";");
+            File.WriteAllText(jsPath, $"const targetRole = '{oldRoleId:D}';");
+            File.WriteAllText(untouchedPath, $"var keep = \"{unmappedId:D}\";");
+
+            // Scan-only does not modify files
+            var scanReport = SmartGuidScanner.ScanDirectory(tempDir, idMap);
+            Assert.AreEqual(3, scanReport.FilesScanned);
+            Assert.AreEqual(2, scanReport.FilesWithHits);
+            Assert.AreEqual(2, scanReport.TotalHits);
+            Assert.AreEqual(0, scanReport.FilesModified);
+
+            // Rewrite modifies only files containing mapped GUIDs and preserves unmapped GUIDs
+            var rewriteReport = SmartGuidScanner.RewriteDirectory(tempDir, idMap);
+            Assert.AreEqual(2, rewriteReport.FilesModified);
+            StringAssert.Contains(File.ReadAllText(csPath), newRoleId.ToString("D").ToLowerInvariant());
+            StringAssert.Contains(File.ReadAllText(csPath), unmappedId.ToString("D"));
+            StringAssert.Contains(File.ReadAllText(jsPath), newRoleId.ToString("D").ToLowerInvariant());
+            StringAssert.Contains(File.ReadAllText(untouchedPath), unmappedId.ToString("D"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+}
