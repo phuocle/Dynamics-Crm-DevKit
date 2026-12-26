@@ -994,6 +994,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (allTables.Length == 0)
                 return McpToolResults.Error("At least one table must be specified via payload.tables or payload.seed_tables.");
 
+            // R4-04: Inspect existing progress.json and id-map.json BEFORE any Dataverse I/O or confirmation
+            if (!TryInspectProgressBatch(checkpointDir, "replay_config", out var existingBatchStatus, out var progressInspectErr))
+                return McpToolResults.Error($"Cannot proceed with 'rea_replay_config': {progressInspectErr}");
+
+            if (string.Equals(existingBatchStatus, "recovery_required", StringComparison.OrdinalIgnoreCase))
+                return McpToolResults.Error(
+                    $"Batch 'replay_config' in checkpoint '{checkpointDir}' is in 'recovery_required' state because target Dataverse records were created with remapped/platform-generated GUIDs while id-map.json failed to persist. Blind retry is blocked to prevent duplicates. Reconcile target records and id-map.json manually, then update progress.json before resuming.",
+                    details: new { status = "recovery_required", action = "rea_replay_config", batchStatus = "recovery_required", checkpointDir });
+
+            var idMapPath = payload.GetNullableString("id_map_path")?.Trim();
+            var effectiveIdMapPath = !string.IsNullOrWhiteSpace(idMapPath)
+                ? idMapPath
+                : Path.Combine(Path.GetFullPath(checkpointDir), "id-map.json");
+
+            IdMapStore idMap;
+            if (File.Exists(effectiveIdMapPath))
+            {
+                try
+                {
+                    idMap = IdMapStore.LoadFromFileStrict(effectiveIdMapPath);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Error(
+                        $"Cannot proceed with 'rea_replay_config': IdMap file '{effectiveIdMapPath}' is invalid or corrupted: {ex.Message}",
+                        details: new { status = "invalid_id_map", action = "rea_replay_config", idMapPath = effectiveIdMapPath });
+                }
+            }
+            else
+            {
+                idMap = new IdMapStore();
+            }
+
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
             var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
 
@@ -1020,11 +1053,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     return confirmBlocked;
             }
 
-            var idMapPath = payload.GetNullableString("id_map_path");
-            var idMap = !string.IsNullOrWhiteSpace(idMapPath) && File.Exists(idMapPath)
-                ? IdMapStore.LoadFromFile(idMapPath)
-                : new IdMapStore();
-
             // R2-10: Retrieve all pages with PagingInfo loop and explicit record_ids scope filter
             var recordsByTable = new Dictionary<string, IReadOnlyList<Entity>>(StringComparer.OrdinalIgnoreCase);
             foreach (var table in allTables)
@@ -1042,40 +1070,80 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 activateParentsAfterChildren: payload.GetBool("activate_parents", true),
                 cancellationToken: cancellationToken);
 
+            var totalCreated = results.Sum(r => r.CreatedCount);
+            var totalRemapped = results.Sum(r => r.RemappedGuidCount);
+            var totalFailures = results.Sum(r => r.FailedCount);
+            var totalCollisions = results.Sum(r => r.CollisionCount);
+
+            // R4-04: Persist id-map.json FIRST before recording any progress.json batch status
             string? idMapSaveError = null;
-            if (!string.IsNullOrWhiteSpace(idMapPath))
+            if (totalCreated > 0 || idMap.Count > 0 || !string.IsNullOrWhiteSpace(idMapPath))
             {
                 try
                 {
-                    idMap.SaveToFile(idMapPath);
+                    idMap.SaveToFile(effectiveIdMapPath);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    idMapSaveError = $"Failed to save id-map.json at '{idMapPath}': {ex.Message}";
+                    idMapSaveError = $"Failed to save id-map.json at '{effectiveIdMapPath}': {ex.Message}";
                 }
             }
 
-            // R2-10 / R3-02: Never return MCP Success or mark progress done when any table had failures or unresolved collisions
-            var totalFailures = results.Sum(r => r.FailedCount);
-            var totalCollisions = results.Sum(r => r.CollisionCount);
-            if (totalFailures > 0 || totalCollisions > 0)
+            // R4-04: NEVER mark progress 'done' when IdMap persistence failed
+            if (idMapSaveError != null)
             {
-                return McpToolResults.Error(
-                    $"Config replay completed with {totalFailures} error(s) and {totalCollisions} unresolved GUID collision(s) across {results.Count} table(s) (created={results.Sum(r => r.CreatedCount)}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
-                    details: new { action = "rea_replay_config", tables = results, idMapSaveError });
+                var failedBatchStatus = totalRemapped > 0 ? "recovery_required" : "checkpoint_failed";
+                TryRecordProgressBatch(checkpointDir, "replay_config", failedBatchStatus, out var progressErrOnIdMapFail);
+                var combinedErr = string.Join("; ", new[] { idMapSaveError, progressErrOnIdMapFail }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                var recoveryInstructions = totalRemapped > 0
+                    ? "Target records were created with remapped/platform-generated GUIDs, but id-map.json failed to save. Do NOT retry blindly (would create duplicates). Query target Dataverse records, reconstruct id-map.json, and clear 'recovery_required' in progress.json before resuming."
+                    : "Target records used preserved GUIDs, but id-map.json failed to save. Fix the filesystem/path issue and re-run to complete checkpoint persistence idempotently with 0 duplicates.";
+
+                return McpToolResults.Partial(
+                    $"Replayed {totalCreated} record(s) across {results.Count} table(s) on target, but failed to persist id-map.json ({failedBatchStatus}): {combinedErr}",
+                    new
+                    {
+                        status = "checkpoint_write_failed",
+                        batchStatus = failedBatchStatus,
+                        action = "rea_replay_config",
+                        tables = results,
+                        idMapPersisted = false,
+                        checkpointError = combinedErr,
+                        idMapSaveError,
+                        progressSaveError = progressErrOnIdMapFail,
+                        recoveryInstructions
+                    });
             }
 
-            if (!TryRecordProgressBatch(checkpointDir, "replay_config", "done", out var cpErr) || idMapSaveError != null)
+            // R2-10 / R3-02 / R4-04: Never return MCP Success or mark progress 'done' when any table had failures or unresolved collisions
+            if (totalFailures > 0 || totalCollisions > 0)
             {
-                var combinedErr = string.Join("; ", new[] { idMapSaveError, cpErr }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                TryRecordProgressBatch(checkpointDir, "replay_config", "partial", out var progressErrOnPartial);
+                return McpToolResults.Error(
+                    $"Config replay completed with {totalFailures} error(s) and {totalCollisions} unresolved GUID collision(s) across {results.Count} table(s) (created={totalCreated}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
+                    details: new { action = "rea_replay_config", batchStatus = "partial", tables = results, idMapPersisted = true, progressSaveError = progressErrOnPartial });
+            }
+
+            if (!TryRecordProgressBatch(checkpointDir, "replay_config", "done", out var cpErr))
+            {
                 return McpToolResults.Partial(
-                    $"Replayed {results.Sum(r => r.CreatedCount)} record(s) across {results.Count} table(s) on target, but failed to persist checkpoint state: {combinedErr}",
-                    new { status = "checkpoint_write_failed", action = "rea_replay_config", tables = results, checkpointError = combinedErr });
+                    $"Replayed {totalCreated} record(s) across {results.Count} table(s) on target and persisted id-map.json, but failed to update progress.json: {cpErr}",
+                    new
+                    {
+                        status = "checkpoint_write_failed",
+                        batchStatus = "checkpoint_failed",
+                        action = "rea_replay_config",
+                        tables = results,
+                        idMapPersisted = true,
+                        checkpointError = cpErr,
+                        progressSaveError = cpErr,
+                        recoveryInstructions = "id-map.json was persisted safely. Fix checkpoint progress.json writability and re-run to verify idempotently with 0 duplicates."
+                    });
             }
 
             return McpToolResults.Success(
-                $"Replayed {results.Sum(r => r.CreatedCount)} record(s) across {results.Count} table(s) (skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
-                new { action = "rea_replay_config", tables = results });
+                $"Replayed {totalCreated} record(s) across {results.Count} table(s) (skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
+                new { action = "rea_replay_config", batchStatus = "done", idMapPath = effectiveIdMapPath, tables = results });
         }
 
         // ── Guardrail & Helper Methods ────────────────────────────────────────
@@ -1276,6 +1344,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
 
             return all;
+        }
+
+        private static bool TryInspectProgressBatch(
+            string? checkpointDir,
+            string batchKey,
+            out string? existingStatus,
+            out string? error)
+        {
+            existingStatus = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(checkpointDir))
+                return true;
+
+            try
+            {
+                var fullDir = Path.GetFullPath(checkpointDir);
+                var progressPath = Path.Combine(fullDir, "progress.json");
+                if (!File.Exists(progressPath))
+                    return true;
+
+                var node = JsonNode.Parse(File.ReadAllText(progressPath)) as JsonObject;
+                if (node == null)
+                {
+                    error = $"Checkpoint progress file '{progressPath}' is not a valid JSON object.";
+                    return false;
+                }
+
+                if (node["batches"] is JsonObject batches &&
+                    batches[batchKey] is JsonObject batchObj &&
+                    batchObj["status"] is JsonValue statusVal &&
+                    statusVal.TryGetValue<string>(out var statusStr))
+                {
+                    existingStatus = statusStr;
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                error = $"Checkpoint progress file is corrupted or unreadable: {ex.Message}";
+                return false;
+            }
         }
 
         private static bool TryRecordProgressBatch(string? checkpointDir, string batchKey, string status, out string? error)
