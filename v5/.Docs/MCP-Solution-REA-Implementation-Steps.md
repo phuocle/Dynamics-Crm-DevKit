@@ -208,15 +208,27 @@ When executing any phase below in a fresh or resumed session:
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — add `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` — add embedded resource `docs://solution_rea_guide` (registered in `ReadInstructionTool` / MCP resources so clients without MCP Prompt UI can also invoke it via `read_instruction`)
   - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` — add unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
-- **Prompt Signature (Typed Parameters):**
-  - `source_connection` (`string`, required): DevKit MCP connection name containing the Managed Solution
-  - `target_connection` (`string`, required): Target DevKit MCP connection name for the new Unmanaged Solution
-  - `solution_name` (`string`, required): Unique name of the source Managed Solution
-  - `target_solution_name` (`string`, optional): Unique name of the target Unmanaged Solution (defaults to `solution_name`)
-  - `decompile_pcf` (`bool`, default `false`): `false` = Mode 1 Repackage Unmanaged (`bundle.js`), `true` = also run Mode 2 TS/React reverse scaffold
-  - `include_seed_data` (`string`, optional): Comma-separated custom config table logical names to copy with preserved record GUIDs
+- **Prompt Signature (Typed Parameters — matching `DevKitPrompts.cs` conventions):**
+  - `source_env` (`string`, required): Source `.env` connection alias or ID (e.g. `'PROD'`, `'UAT'`) from `connection_list()` / `get_context(action='connections')` — **never** pass raw connection strings.
+  - `target_env` (`string`, required): Target `.env` connection alias or ID (e.g. `'DEV2'`, `'SANDBOX'`) where the new Unmanaged Solution will be created.
+  - `solution_name` (`string`, required): Unique name of the source Managed Solution on `source_env`.
+  - `target_solution_name` (`string`, optional): Unique name of the target Unmanaged Solution on `target_env` (defaults to `solution_name`).
+  - `decompile_pcf` (`bool`, default `false`): `false` = Mode 1 Repackage Unmanaged (`bundle.js`), `true` = also run Mode 2 TS/React reverse scaffold.
+  - `include_seed_data` (`string`, optional): Comma-separated custom config table logical names to copy with preserved record GUIDs.
+- **Mandatory Pre-Flight Fast-Fail Gate (Step 0 — Execute BEFORE any extract or write):**
+  1. Call `connection_list()` (or `get_context(action='connections')`) and verify:
+     - Both `source_env` and `target_env` resolve to configured `.env` aliases/IDs.
+     - `source_env` and `target_env` do **not** resolve to the same Dataverse org URL (**fast-fail** to prevent mutating the source org).
+     - `target_env` does **not** have `DryRun = true` (mutations blocked) (**fast-fail** immediately).
+  2. Query `solution` on `source_env` (`uniquename = solution_name`, columns: `solutionid`, `uniquename`, `friendlyname`, `ismanaged`, `version`, `publisherid`):
+     - **Fast-fail** if not found.
+     - **Fast-fail** if `uniquename` is a built-in system solution (`Default`, `Active`, `Basic`, `System`).
+     - **Fast-fail** if `ismanaged != true` — explain clearly that `solution_name` is already **Unmanaged**, so REA is unnecessary and the user should use standard `ExportSolution` / `pac solution export` directly.
+  3. Query `solution` on `target_env` (`uniquename = target_solution_name`):
+     - **Fast-fail** if a **Managed** solution with `target_solution_name` is already installed on `target_env`.
+     - If an **Unmanaged** solution already exists on `target_env` and `.solution-rea/<solution_name>/progress.json` does **not** exist, **fast-fail** (or ask confirmation before reusing it).
 - **Prompt Behavior (Token-Efficient Orchestrator):**
-  - Keep the prompt body concise (~25–35 lines): pass the typed parameters, instruct the agent to call `read_instruction("docs://solution_rea_guide")`, check `.solution-rea/<solution_name>/progress.json` to resume if present, and execute Phases 1–5 strictly in order.
+  - Keep the prompt body concise (~25–35 lines): pass the typed parameters, instruct the agent to run the **Pre-Flight Fast-Fail Gate** first, call `read_instruction("docs://solution_rea_guide")`, check `.solution-rea/<solution_name>/progress.json` to resume if present, and execute Phases 1–5 strictly in order.
   - Note: Shell/filesystem steps (`ilspycmd`, `devkit new-project`/`deploy`, writing `.solution-rea/` checkpoints) execute via the host Coding Agent's local tools alongside DevKit MCP tools.
 - **Checkpoint Directory Layout (Specified in `docs://solution_rea_guide`, Prevents Context Loss):**
   ```text

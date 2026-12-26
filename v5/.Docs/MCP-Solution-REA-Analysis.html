@@ -485,7 +485,15 @@
   <section id="roadmap">
     <h2>10. Lộ trình triển khai (9 Phases) &amp; Built-in MCP Prompt (<code>solution_rea</code>)</h2>
     <div class="callout success">
-      <strong>Không dùng Skill ngoài:</strong> Tích hợp trực tiếp vào <code>DynamicsCrm.DevKit.Cli</code> qua <strong><code>[McpServerPrompt(Name = "solution_rea")]</code></strong> trong <code>DevKitPrompts.cs</code> (có sẵn tham số kiểu: <code>source_connection</code>, <code>target_connection</code>, <code>solution_name</code>, <code>target_solution_name</code>, <code>decompile_pcf</code>, <code>include_seed_data</code>) kết hợp resource nhúng <strong><code>docs://solution_rea_guide</code></strong>. Nhờ đó chạy được ngay trên mọi MCP client (Claude Code, VS Code Copilot, Cursor, Windsurf, Antigravity, Codex) mà không cần cài thêm Skill ngoài.
+      <strong>Không dùng Skill ngoài:</strong> Tích hợp trực tiếp vào <code>DynamicsCrm.DevKit.Cli</code> qua <strong><code>[McpServerPrompt(Name = "solution_rea")]</code></strong> trong <code>DevKitPrompts.cs</code> (dùng trực tiếp <strong>connection alias/ID</strong> từ <code>connection_list()</code> — <code>source_env</code>, <code>target_env</code>, <em>không truyền connection string</em> — kèm <code>solution_name</code>, <code>target_solution_name</code>, <code>decompile_pcf</code>, <code>include_seed_data</code>) kết hợp resource nhúng <strong><code>docs://solution_rea_guide</code></strong>. Nhờ đó chạy được ngay trên mọi MCP client mà không cần cài thêm Skill ngoài.
+    </div>
+    <div class="callout warn">
+      <strong>Pre-Flight Fast-Fail Gate (kiểm tra trước khi chạy — 0 write):</strong>
+      <ul>
+        <li>Xác nhận <code>source_env</code> và <code>target_env</code> tồn tại trong <code>connection_list()</code>, khác org URL nhau, và <code>target_env</code> không bị <code>dry-run</code>.</li>
+        <li>Kiểm tra <code>solution</code> trên <code>source_env</code>: <strong>fast-fail ngay</strong> nếu không tồn tại, là system solution (<code>Default</code>/<code>Active</code>), hoặc <strong><code>ismanaged != true</code></strong> (nếu đã là Unmanaged thì dùng export chuẩn, không chạy REA).</li>
+        <li>Kiểm tra <code>target_solution_name</code> trên <code>target_env</code>: <strong>fast-fail ngay</strong> nếu trùng tên với một Managed Solution đã cài sẵn.</li>
+      </ul>
     </div>
     <p>Toàn bộ thiết kế chi tiết cho AI thực thi từng bước không mất ngữ cảnh đã được viết song song bằng tiếng Anh tại <code>v5/.Docs/MCP-Solution-REA-Implementation-Steps.md</code>:</p>
     <pre>Phase 1: ClassicWorkflowOperations — bổ sung trigger keys + unit tests
