@@ -319,9 +319,18 @@ public sealed class SolutionReaEndToEndMcpTests
             },
             _ => throw new InvalidOperationException($"Unexpected src Retrieve: {entity}")
         };
+        var srcSolId = Guid.NewGuid();
+        var srcSolManaged = true;
+        var srcSolVersion = "1.0.0.0";
         srcFake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                var reqName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString() ?? "";
+                if (string.Equals(reqName, "ContosoManaged", StringComparison.OrdinalIgnoreCase))
+                    return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = srcSolManaged, ["version"] = srcSolVersion }]);
+            }
             if (qe.EntityName == "webresource")
             {
                 return new EntityCollection([new Entity("webresource", Guid.NewGuid())
@@ -429,51 +438,93 @@ public sealed class SolutionReaEndToEndMcpTests
 
         foreach (var (action, target) in routes)
         {
-            // A. Unsupported (no handler, no bypass) -> blocked, 0 writes
+            // A. Unsupported confirmation (no handler, no bypass) -> independent test, blocked with 0 writes
             var toolNoHandler = new ManageAdminTool(resolver);
             var rUnsupported = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged" });
             Assert.IsTrue(rUnsupported.IsError == true, $"{action} unsupported must fail");
+            StringAssert.Contains(rUnsupported.Content[0].ToString(), "not approved");
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
 
-            // B. Decline -> handler called once, 0 writes
+            // B. Decline -> handler called exactly once, 0 writes
             var declineCount = 0;
             var toolDecline = new ManageAdminTool(resolver)
             {
                 ConfirmationHandler = (_, _) => { declineCount++; return Task.FromResult(new ElicitResult { Action = "decline" }); }
             };
             var rDecline = await toolDecline.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged" });
             Assert.IsTrue(rDecline.IsError == true, $"{action} declined must fail");
+            StringAssert.Contains(rDecline.Content[0].ToString(), "not approved");
             Assert.AreEqual(1, declineCount, $"{action} confirmation handler must be invoked exactly once on decline.");
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
 
-            // C. Dry-run target -> blocked before import, 0 writes
-            var rDry = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY" });
-            Assert.IsTrue(rDry.IsError == true, $"{action} dry-run must fail");
+            // R3-14: Use an ACCEPTING handler for all preflight guard negative tests so failures can ONLY come from preflight!
+            var guardCallbacks = 0;
+            var toolGuardAccept = new ManageAdminTool(resolver)
+            {
+                ConfirmationHandler = (_, _) => AcceptConfirm("confirmMiniSolutionImport", () => guardCallbacks++)
+            };
 
-            // D. R2-03: Same-org target -> blocked, 0 writes
-            var rSameOrg = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "PROD2" });
-            Assert.IsTrue(rSameOrg.IsError == true, $"{action} same-org must fail");
-
-            // E. R2-03: Managed target -> blocked, 0 writes
-            targetIsManaged = true;
-            var rManaged = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+            // C. R3-03: Missing source_solution & checkpoint_dir -> rejected before confirmation, 0 writes
+            var rNoSrcSol = await toolGuardAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
                 payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
-            Assert.IsTrue(rManaged.IsError == true, $"{action} managed target must fail");
+            Assert.IsTrue(rNoSrcSol.IsError == true);
+            StringAssert.Contains(rNoSrcSol.Content[0].ToString(), "source_solution");
+            Assert.AreEqual(0, guardCallbacks);
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
+
+            // D. Dry-run target -> blocked by preflight (0 confirmation callbacks, 0 writes)
+            var rDry = await toolGuardAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY", ["source_solution"] = "ContosoManaged" });
+            Assert.IsTrue(rDry.IsError == true);
+            StringAssert.Contains(rDry.Content[0].ToString(), "dry-run");
+            Assert.AreEqual(0, guardCallbacks);
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
+
+            // E. Same-org target -> blocked by preflight (0 confirmation callbacks, 0 writes)
+            var rSameOrg = await toolGuardAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "PROD2", ["source_solution"] = "ContosoManaged" });
+            Assert.IsTrue(rSameOrg.IsError == true);
+            StringAssert.Contains(rSameOrg.Content[0].ToString(), "SAME Dataverse organization");
+            Assert.AreEqual(0, guardCallbacks);
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
+
+            // F. Managed target -> blocked by preflight (0 confirmation callbacks, 0 writes)
+            targetIsManaged = true;
+            var rManaged = await toolGuardAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged" });
             targetIsManaged = false;
+            Assert.IsTrue(rManaged.IsError == true);
+            StringAssert.Contains(rManaged.Content[0].ToString(), "MANAGED");
+            Assert.AreEqual(0, guardCallbacks);
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
 
-            Assert.AreEqual(0, importCalls, $"{action} blocked cases must have 0 ImportSolution calls.");
-            Assert.AreEqual(0, deleteCalls, $"{action} blocked cases must have 0 Delete calls.");
+            // G. Unmanaged source solution -> blocked by preflight (0 confirmation callbacks, 0 writes)
+            srcSolManaged = false;
+            var rSrcUnmanaged = await toolGuardAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged" });
+            srcSolManaged = true;
+            Assert.IsTrue(rSrcUnmanaged.IsError == true);
+            StringAssert.Contains(rSrcUnmanaged.Content[0].ToString(), "UNMANAGED");
+            Assert.AreEqual(0, guardCallbacks);
+            Assert.AreEqual(0, importCalls);
+            Assert.AreEqual(0, deleteCalls);
 
-            // F. Accept -> handler called exactly once, import + readback + delete succeeds
+            // H. Accept -> handler called exactly once, import + readback + delete succeeds
             var acceptCount = 0;
             var toolAccept = new ManageAdminTool(resolver)
             {
                 ConfirmationHandler = (_, _) => AcceptConfirm("confirmMiniSolutionImport", () => acceptCount++)
             };
             var rAccept = await toolAccept.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged" });
             Assert.IsFalse(rAccept.IsError == true, $"{action} accept failed: {rAccept.Content[0]}");
             Assert.AreEqual(1, acceptCount, $"{action} confirmation handler must be called exactly once.");
             Assert.AreEqual(1, importCalls);
@@ -481,9 +532,9 @@ public sealed class SolutionReaEndToEndMcpTests
             importCalls = 0;
             deleteCalls = 0;
 
-            // G. Bypass policy -> succeeds without handler
+            // I. Bypass policy -> succeeds without handler
             var rBypass = await toolNoHandler.InvokeAsync(resource: "solution", action: action, target: target, solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_BYPASS" });
+                payload: new JsonObject { ["mode"] = "deploy", ["source_env"] = "PROD", ["target_env"] = "DEV2_BYPASS", ["source_solution"] = "ContosoManaged" });
             Assert.IsFalse(rBypass.IsError == true, $"{action} bypass failed: {rBypass.Content[0]}");
             Assert.AreEqual(1, importCalls);
             Assert.AreEqual(1, deleteCalls);
@@ -702,6 +753,13 @@ public sealed class SolutionReaEndToEndMcpTests
                 new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
                 new System.ServiceModel.FaultReason("Does Not Exist"));
         };
+        dstFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+            return new EntityCollection();
+        };
         dstFake.OnCreate = e =>
         {
             var id = e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
@@ -742,17 +800,28 @@ public sealed class SolutionReaEndToEndMcpTests
         Assert.IsFalse(pluginJson.Contains("StepOutside", StringComparison.Ordinal), "Step outside solution must be excluded.");
         Assert.IsFalse(pluginJson.Contains("secret-ish-unsecure", StringComparison.Ordinal), "UnsecureConfiguration must be redacted by default.");
 
-        // 8/8: rea_replay_config via ManageAdminTool (dry-run blocked; paged replay with record_ids filter succeeds; idempotent re-run skips)
+        // 8/8: rea_replay_config via ManageAdminTool (dry-run blocked; paged replay with record_ids filter succeeds)
         var rReplayDry = await adminTool.InvokeAsync(resource: "solution", action: "rea_replay_config",
-            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY", ["tables"] = new JsonArray("queue") });
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject
+            {
+                ["source_env"] = "PROD",
+                ["target_env"] = "DEV2_DRY",
+                ["source_solution"] = "ContosoManaged",
+                ["tables"] = new JsonArray("queue"),
+                ["record_ids"] = new JsonArray(queue2Id.ToString("D"))
+            });
         Assert.IsTrue(rReplayDry.IsError == true);
+        StringAssert.Contains(rReplayDry.Content[0].ToString(), "dry-run");
         Assert.AreEqual(0, createdOnDst.Count);
 
         var rReplayOk = await adminTool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
             payload: new JsonObject
             {
                 ["source_env"] = "PROD",
                 ["target_env"] = "DEV2",
+                ["source_solution"] = "ContosoManaged",
                 ["tables"] = new JsonArray("queue"),
                 ["record_ids"] = new JsonArray(queue2Id.ToString("D"))
             });
@@ -774,6 +843,159 @@ public sealed class SolutionReaEndToEndMcpTests
         Assert.IsFalse(rBundleInfo.IsError == true, rBundleInfo.Content[0].ToString());
         StringAssert.Contains(rBundleInfo.StructuredContent?.GetRawText() ?? "", "con_Contoso.Widget");
 
+        Assert.AreEqual(0, resolver.ActiveLeases);
+    }
+
+    [TestMethod]
+    public async Task ReaReplayConfig_R3_01_R3_03_BlocksEmptyRecordIds_InvalidGuids_MissingPreflight_VersionDrift_And_ConfirmsFullTable()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var liveVersion = "1.0.0.0";
+        var q1 = Guid.NewGuid();
+        var q2 = Guid.NewGuid();
+
+        var srcReads = 0;
+        var dstCreates = 0;
+        var dstUpdates = 0;
+        var dstDeletes = 0;
+        var dstSetStates = 0;
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req => req is WhoAmIRequest
+            ? new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } }
+            : throw new InvalidOperationException();
+        srcFake.OnRetrieveMultiple = q =>
+        {
+            srcReads++;
+            var qe = (QueryExpression)q;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = liveVersion }]);
+            if (qe.EntityName == "queue")
+                return new EntityCollection([new Entity("queue", q1) { ["name"] = "Q1" }, new Entity("queue", q2) { ["name"] = "Q2" }]);
+            return new EntityCollection();
+        };
+
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } };
+            if (req is SetStateRequest) { dstSetStates++; return new SetStateResponse(); }
+            throw new InvalidOperationException();
+        };
+        dstFake.OnRetrieveMultiple = q =>
+        {
+            var qe = (QueryExpression)q;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+            return new EntityCollection();
+        };
+        dstFake.OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+            new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+            new System.ServiceModel.FaultReason("Does Not Exist"));
+        dstFake.OnCreate = e => { dstCreates++; return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+        dstFake.OnUpdate = _ => dstUpdates++;
+        dstFake.OnDelete = (_, _) => dstDeletes++;
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com", bypassElicitation: false);
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+
+        var confirmCallbacks = 0;
+        var toolAccept = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => AcceptConfirm("confirmFullTableReplay", () => confirmCallbacks++)
+        };
+
+        // 1. R3-01: record_ids=[] rejected BEFORE any I/O
+        var rEmpty = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue"), ["record_ids"] = new JsonArray() });
+        Assert.IsTrue(rEmpty.IsError == true);
+        StringAssert.Contains(rEmpty.Content[0].ToString(), "cannot be empty");
+        Assert.AreEqual(0, srcReads);
+        Assert.AreEqual(0, confirmCallbacks);
+        Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+
+        // 2. R3-01: Invalid GUID & Guid.Empty rejected BEFORE any I/O
+        var rBadGuid = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue"), ["record_ids"] = new JsonArray(Guid.Empty.ToString("D")) });
+        Assert.IsTrue(rBadGuid.IsError == true);
+        StringAssert.Contains(rBadGuid.Content[0].ToString(), "Invalid GUID");
+        Assert.AreEqual(0, srcReads);
+        Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+
+        // 3. R3-03: Missing target_solution rejected BEFORE any I/O even with accepting handler
+        var rNoTargetSol = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue"), ["record_ids"] = new JsonArray(q1.ToString("D")) });
+        Assert.IsTrue(rNoTargetSol.IsError == true);
+        StringAssert.Contains(rNoTargetSol.Content[0].ToString(), "target_solution");
+        Assert.AreEqual(0, srcReads);
+        Assert.AreEqual(0, dstCreates);
+
+        // 4. R3-03: Checkpoint manifest version drift blocks rea_replay_config with 0 writes
+        var cpDir = Path.Combine(Path.GetTempPath(), "devkit_r303_cp_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(cpDir);
+            File.WriteAllText(Path.Combine(cpDir, "manifest.json"), JsonSerializer.Serialize(new
+            {
+                sourceEnv = "PROD",
+                targetEnv = "DEV2",
+                sourceOrgId = srcOrgId.ToString("D"),
+                targetOrgId = dstOrgId.ToString("D"),
+                sourceSolutionId = srcSolId.ToString("D"),
+                sourceSolutionName = "ContosoManaged",
+                sourceVersion = "0.9.0.0",
+                targetSolutionName = "ContosoUnmanaged"
+            }));
+            var rDrift = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue"), ["record_ids"] = new JsonArray(q1.ToString("D")) });
+            Assert.IsTrue(rDrift.IsError == true);
+            StringAssert.Contains(rDrift.Content[0].ToString(), "sourceVersion");
+            Assert.AreEqual(0, confirmCallbacks);
+            Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+        }
+        finally
+        {
+            try { Directory.Delete(cpDir, recursive: true); } catch { }
+        }
+
+        // 5. R3-01: Omitted record_ids without confirmation handler (unsupported) -> blocked, 0 writes
+        var toolNoHandler = new ManageAdminTool(resolver);
+        var rFullUnsupported = await toolNoHandler.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue") });
+        StringAssert.Contains(rFullUnsupported.StructuredContent?.GetRawText() ?? "", "confirmation_unavailable");
+        Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+
+        // 6. R3-01: Omitted record_ids with declined handler -> blocked, 0 writes
+        var declineCount = 0;
+        var toolDecline = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => { declineCount++; return Task.FromResult(new ElicitResult { Action = "decline" }); }
+        };
+        var rFullDecline = await toolDecline.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue") });
+        StringAssert.Contains(rFullDecline.StructuredContent?.GetRawText() ?? "", "confirmation_declined");
+        Assert.AreEqual(1, declineCount);
+        Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+
+        // 7. R3-01: Omitted record_ids with accepted handler -> confirmed once, replays all 2 queues
+        var rFullAccept = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["source_solution"] = "ContosoManaged", ["tables"] = new JsonArray("queue") });
+        Assert.IsFalse(rFullAccept.IsError == true, rFullAccept.Content[0].ToString());
+        Assert.AreEqual(1, confirmCallbacks);
+        Assert.AreEqual(2, dstCreates);
         Assert.AreEqual(0, resolver.ActiveLeases);
     }
 }
