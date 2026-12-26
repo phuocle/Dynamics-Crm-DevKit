@@ -1,0 +1,326 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CanvasApp;
+
+[TestClass]
+public sealed class CanvasAppEngineTests
+{
+    private static byte[] BuildSampleMsapp(Guid flowId, string envId = "11111111-1111-1111-1111-111111111111", string orgUrl = "https://src-org.crm.dynamics.com")
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteEntry(archive, "Header.json", "{\"DocVersion\":\"1.340\"}");
+            WriteEntry(archive, "Properties.json", $"{{\"Name\":\"Order Dialog\",\"DocumentAppType\":\"DesktopOrTablet\",\"EnvironmentId\":\"{envId}\",\"InstanceUrl\":\"{orgUrl}\"}}");
+            WriteEntry(archive, "References/DataSources.json", $$"""
+                {
+                  "DataSources": [
+                    { "Name": "Accounts", "Type": "NativeCDSDataSourceInfo", "LogicalName": "account" },
+                    { "Name": "ApproveOrderFlow", "Type": "ServiceInfo", "ApiId": "/providers/microsoft.powerapps/apis/shared_logicflows", "WorkflowEntityId": "{{flowId:D}}" },
+                    { "Name": "SharePointDocs", "Type": "ConnectedDataSourceInfo", "ApiId": "/providers/microsoft.powerapps/apis/shared_sharepointonline" }
+                  ]
+                }
+                """);
+            WriteEntry(archive, "Controls/1.json", """
+                {
+                  "TopParent": {
+                    "Name": "HomeScreen",
+                    "Template": { "Name": "screen" },
+                    "Children": [
+                      { "Name": "lblTitle", "Template": { "Name": "label" } },
+                      { "Name": "pcfTagPicker", "Template": { "Name": "con_Contoso.TagPicker", "IsCustomGroupControlTemplate": true } }
+                    ]
+                  }
+                }
+                """);
+            var assetEntry = archive.CreateEntry("Assets/logo.png");
+            using var s = assetEntry.Open();
+            s.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+        }
+        return ms.ToArray();
+    }
+
+    private static void WriteEntry(ZipArchive archive, string path, string text)
+    {
+        var entry = archive.CreateEntry(path);
+        using var stream = entry.Open();
+        var bytes = Encoding.UTF8.GetBytes(text);
+        stream.Write(bytes, 0, bytes.Length);
+    }
+
+    [TestMethod]
+    public void MsappInspector_InspectsScreensDataSourcesFlowsConnectorsPcfAndAssets()
+    {
+        var flowId = Guid.NewGuid();
+        var msapp = BuildSampleMsapp(flowId);
+
+        var result = MsappInspector.Inspect(msapp);
+
+        Assert.AreEqual("1.340", result.DocVersion);
+        Assert.AreEqual("Order Dialog", result.AppName);
+        Assert.AreEqual("DesktopOrTablet", result.DocumentAppType);
+        Assert.AreEqual(1, result.AssetCount);
+        Assert.HasCount(1, result.Screens);
+        Assert.AreEqual("HomeScreen", result.Screens[0].Name);
+        Assert.AreEqual(3, result.Screens[0].ControlCount);
+
+        CollectionAssert.AreEqual(new[] { "account" }, result.DataverseTables.ToArray());
+        CollectionAssert.AreEqual(new[] { flowId.ToString("D") }, result.ReferencedFlowIds.ToArray());
+        CollectionAssert.AreEqual(new[] { "/providers/microsoft.powerapps/apis/shared_sharepointonline" }, result.NonDataverseConnectors.ToArray());
+        CollectionAssert.AreEqual(new[] { "con_Contoso.TagPicker" }, result.CodeComponents.ToArray());
+    }
+
+    [TestMethod]
+    public void MsappRewriter_RewritesEnvironmentUrlConnectionRefAndIdMapGuids_WhilePreservingBinaryAssets()
+    {
+        var oldFlowId = Guid.NewGuid();
+        var newFlowId = Guid.NewGuid();
+        var msapp = BuildSampleMsapp(oldFlowId, "11111111-1111-1111-1111-111111111111", "https://src-org.crm.dynamics.com");
+
+        var idMap = new IdMapStore();
+        idMap.Record(oldFlowId, newFlowId, "workflow", "ApproveOrderFlow");
+
+        var rewritten = MsappRewriter.Rewrite(
+            msapp,
+            databaseReferencesJson: "{\"default.cds\":{\"instanceUrl\":\"https://src-org.crm.dynamics.com\"}}",
+            connectionReferencesJson: "{\"con_sp_old\":{\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
+            new MsappRewriteOptions(
+                SourceEnvironmentId: "11111111-1111-1111-1111-111111111111",
+                TargetEnvironmentId: "22222222-2222-2222-2222-222222222222",
+                SourceInstanceUrl: "https://src-org.crm.dynamics.com",
+                TargetInstanceUrl: "https://dst-org.crm.dynamics.com",
+                IdMap: idMap,
+                ConnectionReferenceNameMap: new Dictionary<string, string> { ["con_sp_old"] = "con_sp_new" }));
+
+        Assert.IsTrue(rewritten.TotalReplacements >= 5);
+        StringAssert.Contains(rewritten.RewrittenDatabaseReferencesJson, "https://dst-org.crm.dynamics.com");
+        StringAssert.Contains(rewritten.RewrittenConnectionReferencesJson, "con_sp_new");
+        StringAssert.Contains(rewritten.RewrittenConnectionReferencesJson, "22222222-2222-2222-2222-222222222222");
+
+        var inspectedAfter = MsappInspector.Inspect(rewritten.RewrittenMsappBytes);
+        CollectionAssert.AreEqual(new[] { newFlowId.ToString("D") }, inspectedAfter.ReferencedFlowIds.ToArray());
+
+        // Verify binary asset bytes are preserved verbatim
+        using var archive = new ZipArchive(new MemoryStream(rewritten.RewrittenMsappBytes), ZipArchiveMode.Read);
+        using var logoStream = archive.GetEntry("Assets/logo.png")!.Open();
+        using var logoMs = new MemoryStream();
+        logoStream.CopyTo(logoMs);
+        CollectionAssert.AreEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, logoMs.ToArray());
+    }
+
+    [TestMethod]
+    public void CanvasAppExtractor_And_GetPagesToolDetail_DownloadAndInspectMsapp()
+    {
+        var appId = Guid.NewGuid();
+        var flowId = Guid.NewGuid();
+        var msappBytes = BuildSampleMsapp(flowId);
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            Assert.AreEqual("canvasapp", entityName);
+            Assert.AreEqual(appId, id);
+            return new Entity("canvasapp", appId)
+            {
+                ["name"] = "con_orderdialog_a1b2c",
+                ["displayname"] = "Order Dialog",
+                ["canvasapptype"] = new OptionSetValue(2),
+                ["ismanaged"] = true,
+                ["description"] = "Custom page",
+                ["databasereferences"] = "{\"default.cds\":{}}",
+                ["connectionreferences"] = "{}"
+            };
+        };
+
+        fake.OnExecute = req =>
+        {
+            if (req is InitializeFileBlocksDownloadRequest)
+            {
+                return new InitializeFileBlocksDownloadResponse
+                {
+                    Results =
+                    {
+                        ["FileContinuationToken"] = "tok-1",
+                        ["FileSizeInBytes"] = (long)msappBytes.Length,
+                        ["FileName"] = "con_orderdialog_a1b2c.msapp"
+                    }
+                };
+            }
+            if (req is DownloadBlockRequest)
+            {
+                return new DownloadBlockResponse
+                {
+                    Results = { ["Data"] = msappBytes }
+                };
+            }
+            throw new InvalidOperationException($"Unexpected request: {req.GetType().Name}");
+        };
+
+        var extracted = CanvasAppExtractor.Extract(fake.Client, appId);
+        Assert.AreEqual("con_orderdialog_a1b2c", extracted.Name);
+        Assert.AreEqual("custom_page", extracted.Kind);
+        Assert.IsTrue(extracted.IsManaged);
+        CollectionAssert.AreEqual(msappBytes, extracted.MsappBytes);
+
+        // SaveToDirectory round-trip
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_msapp_test_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var savedPath = CanvasAppExtractor.SaveToDirectory(extracted, tempDir);
+            Assert.IsTrue(File.Exists(savedPath));
+            Assert.IsTrue(File.Exists(Path.Combine(tempDir, "con_orderdialog_a1b2c.meta.json")));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+
+        // GetPagesTool.get_page_detail integration
+        var tool = new GetPagesTool(fake.Client);
+        var detailResult = tool.get_page_detail(appId.ToString("D"));
+        Assert.IsFalse(detailResult.IsError == true, detailResult.StructuredContent?.GetRawText());
+        var root = detailResult.StructuredContent!.Value;
+        Assert.AreEqual("con_orderdialog_a1b2c", root.GetProperty("name").GetString());
+        Assert.AreEqual("custom_page", root.GetProperty("kind").GetString());
+        Assert.AreEqual("HomeScreen", root.GetProperty("inspection").GetProperty("screens")[0].GetProperty("name").GetString());
+    }
+
+    [TestMethod]
+    public async Task CanvasAppDeployer_CustomPage_PreservesNameImportsViaMiniZipAndAutoDeletesTempSolution()
+    {
+        var flowId = Guid.NewGuid();
+        var msappBytes = BuildSampleMsapp(flowId);
+        var extracted = new CanvasAppExtractResult(
+            CanvasAppId: Guid.NewGuid(),
+            Name: "con_orderdialog_a1b2c",
+            DisplayName: "Order Dialog",
+            CanvasAppType: 2,
+            Kind: "custom_page",
+            IsManaged: true,
+            Description: "Approval custom page",
+            DatabaseReferencesJson: "{\"default.cds\":{\"instanceUrl\":\"https://src-org.crm.dynamics.com\"}}",
+            ConnectionReferencesJson: "{}",
+            CdsDependenciesJson: null,
+            MsappBytes: msappBytes,
+            FileName: "con_orderdialog_a1b2c.msapp");
+
+        var tempSolId = Guid.NewGuid();
+        var importedAppId = Guid.NewGuid();
+        string? capturedTempName = null;
+        byte[]? capturedZip = null;
+        var tempExists = true;
+        var deletedSolutionIds = new List<Guid>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest importReq)
+            {
+                capturedZip = importReq.CustomizationFile;
+                using var archive = new ZipArchive(new MemoryStream(capturedZip), ZipArchiveMode.Read);
+                using var solStream = archive.GetEntry("solution.xml")!.Open();
+                capturedTempName = XDocument.Load(solStream).Descendants("UniqueName").First().Value;
+                return new ImportSolutionResponse();
+            }
+            if (req is AddSolutionComponentRequest)
+                return new AddSolutionComponentResponse();
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                if (!tempExists || string.IsNullOrWhiteSpace(capturedTempName))
+                    return new EntityCollection();
+                return new EntityCollection(
+                [
+                    new Entity("solution", tempSolId)
+                    {
+                        ["uniquename"] = capturedTempName,
+                        ["ismanaged"] = false
+                    }
+                ]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["componenttype"] = new OptionSetValue(300),
+                        ["objectid"] = importedAppId
+                    }
+                ]);
+            }
+            return new EntityCollection();
+        };
+
+        fake.OnDelete = (entityName, id) =>
+        {
+            if (entityName == "solution" && id == tempSolId)
+            {
+                deletedSolutionIds.Add(id);
+                tempExists = false;
+            }
+        };
+
+        var ctx = new McpExecutionContext(false);
+        var publisher = new MiniSolutionPublisher("contoso", "Contoso", "con", 10000);
+        var deployResult = await CanvasAppDeployer.DeployAsync(
+            ctx,
+            fake.Client,
+            extracted,
+            publisher,
+            targetSolutionUniqueName: "ContosoUnmanaged",
+            rewriteOptions: new MsappRewriteOptions(
+                SourceInstanceUrl: "https://src-org.crm.dynamics.com",
+                TargetInstanceUrl: "https://dst-org.crm.dynamics.com"));
+
+        Assert.IsTrue(deployResult.Success, deployResult.ImportResult.ErrorMessage);
+        Assert.AreEqual("con_orderdialog_a1b2c", deployResult.PreservedCanvasAppName);
+        Assert.IsTrue(deployResult.ImportResult.TempSolutionDeleted);
+        Assert.AreEqual(1, deployResult.ImportResult.ComponentsAttachedToTarget);
+        CollectionAssert.AreEqual(new[] { tempSolId }, deletedSolutionIds);
+        Assert.IsTrue(deployResult.PostDeployChecklist.Any(i => i.Contains("con_orderdialog_a1b2c")));
+        Assert.IsTrue(deployResult.PostDeployChecklist.Any(i => i.Contains("shared_sharepointonline")));
+        Assert.IsTrue(deployResult.PostDeployChecklist.Any(i => i.Contains("con_Contoso.TagPicker")));
+    }
+
+    [TestMethod]
+    public void CanvasAppDeployer_StandaloneCanvasApp_ProducesSharingAndConnectorChecklist()
+    {
+        var flowId = Guid.NewGuid();
+        var msapp = BuildSampleMsapp(flowId);
+        var inspection = MsappInspector.Inspect(msapp);
+        var extracted = new CanvasAppExtractResult(
+            Guid.NewGuid(), "con_salesapp_99999", "Sales App", 0, "canvas_app", true, null, null, null, null, msapp, null);
+
+        var checklist = CanvasAppDeployer.BuildPostDeployChecklist(extracted, inspection);
+
+        Assert.IsTrue(checklist.Any(i => i.Contains("Re-share", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(checklist.Any(i => i.Contains("canvasappid", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(checklist.Any(i => i.Contains("Authorize non-Dataverse connector", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(checklist.Any(i => i.Contains("Cloud Flow", StringComparison.OrdinalIgnoreCase)));
+        Assert.IsTrue(checklist.Any(i => i.Contains("PCF code component", StringComparison.OrdinalIgnoreCase)));
+    }
+}

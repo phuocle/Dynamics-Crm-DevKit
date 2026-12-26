@@ -116,15 +116,14 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 4 — CanvasApp Engine (Custom Page `2`, Canvas App `0`, Component Library `1`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPagesTool.cs`
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/`
-    - `CanvasAppExtractor.cs` (downloads `canvasapp.document` via `InitializeFileBlocksDownload` / `DownloadBlock`)
-    - `MsappInspector.cs` (reads `.msapp` ZIP: `Properties.json`, `Header.json`, `References/DataSources.json`, `Controls/*.json` / screen list)
-    - `MsappRewriter.cs` (rewrites `databasereferences`, `connectionreferences`, `environmentId`, `workflowId`, `viewId` while **preserving `canvasapp.name`**)
-    - `CanvasAppDeployer.cs` (packages `.msapp` + `*.meta.xml` via `MiniSolutionZipBuilder` → `ImportSolutionRequest`)
-  - Wire into MCP tool router (e.g., `manage_ui` or `manage_app` resource `page`/`canvas_app`).
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPagesTool.cs` (`get_page_detail`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/CanvasAppExtractor.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/MsappInspector.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/MsappRewriter.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/CanvasAppDeployer.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CanvasApp/CanvasAppEngineTests.cs`
 - **Requirements:**
   1. Support all 3 `canvasapptype` values (`0 = canvas_app`, `1 = component_library`, `2 = custom_page`) with one shared engine.
   2. Never use raw `IOrganizationService.Create("canvasapp")` for deployment — always deploy via `MiniSolutionZipBuilder` (`ImportSolutionRequest`).

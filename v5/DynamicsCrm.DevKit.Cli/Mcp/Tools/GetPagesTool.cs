@@ -96,5 +96,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return ThrowExceptionFriendly(ex);
             }
         }
+
+        public CallToolResult get_page_detail(string idOrName)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(idOrName))
+                    return Error("idOrName is required.", "Pass a canvasapp GUID or exact logical name (e.g. 'con_mypage_a1b2c').");
+
+                var extracted = Guid.TryParse(idOrName.Trim(), out var id) && id != Guid.Empty
+                    ? CanvasApp.CanvasAppExtractor.Extract(orgService, id)
+                    : CanvasApp.CanvasAppExtractor.ExtractByName(orgService, idOrName.Trim());
+
+                var inspection = CanvasApp.MsappInspector.Inspect(extracted.MsappBytes);
+
+                return Success(
+                    $"Inspected {extracted.Kind} '{extracted.DisplayName}' ({extracted.Name}): {inspection.Screens.Count} screen(s), {inspection.DataverseTables.Count} Dataverse table(s), {inspection.NonDataverseConnectors.Count} external connector(s), {inspection.ReferencedFlowIds.Count} flow(s).",
+                    new
+                    {
+                        resource = "pages",
+                        mode = "detail",
+                        id = extracted.CanvasAppId,
+                        name = extracted.Name,
+                        displayName = extracted.DisplayName,
+                        canvasAppType = extracted.CanvasAppType,
+                        kind = extracted.Kind,
+                        isManaged = extracted.IsManaged,
+                        description = extracted.Description,
+                        msappBytes = extracted.MsappBytes.Length,
+                        fileName = extracted.FileName,
+                        inspection = new
+                        {
+                            docVersion = inspection.DocVersion,
+                            appName = inspection.AppName,
+                            documentAppType = inspection.DocumentAppType,
+                            totalEntries = inspection.TotalEntries,
+                            assetCount = inspection.AssetCount,
+                            screens = inspection.Screens,
+                            dataverseTables = inspection.DataverseTables,
+                            nonDataverseConnectors = inspection.NonDataverseConnectors,
+                            referencedFlowIds = inspection.ReferencedFlowIds,
+                            codeComponents = inspection.CodeComponents
+                        }
+                    });
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
+        }
     }
 }
