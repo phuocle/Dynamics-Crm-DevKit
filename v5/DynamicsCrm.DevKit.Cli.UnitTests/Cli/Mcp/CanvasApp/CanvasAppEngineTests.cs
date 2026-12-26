@@ -403,4 +403,85 @@ public sealed class CanvasAppEngineTests
         Assert.Throws<InvalidOperationException>(() =>
             MsappRewriter.RewriteJsonDocument(collidingMeta, collideOpts, isMetadataJson: true, out _));
     }
+
+    [TestMethod]
+    public void Phase4Round3_R3_07_R3_08_MsappInspectorEnforcesDecompressionLimits_And_MetadataGuidAllowlistProtectsArbitraryStrings()
+    {
+        // 1. R3-07: Single oversized entry (> 50 MB decompressed) is rejected by MsappInspector
+        var singleBomb = BuildOversizedMsapp(entryCount: 1, bytesPerEntry: 51 * 1024 * 1024);
+        var exSingle = Assert.Throws<InvalidOperationException>(() => MsappInspector.Inspect(singleBomb));
+        StringAssert.Contains(exSingle.Message, "exceeds maximum allowed size");
+
+        // 2. R3-07: Cumulative multiple entries (3 x 20 MB = 60 MB > 50 MB) are rejected by MsappInspector
+        var cumulativeBomb = BuildOversizedMsapp(entryCount: 3, bytesPerEntry: 20 * 1024 * 1024);
+        var exCum = Assert.Throws<InvalidOperationException>(() => MsappInspector.Inspect(cumulativeBomb));
+        StringAssert.Contains(exCum.Message, "exceeds maximum allowed size");
+
+        // 3. R3-08: Metadata JSON must NOT rewrite arbitrary properties (customNote, authorComment) even when they contain mapped GUIDs or URLs
+        var oldGuid = Guid.NewGuid();
+        var newGuid = Guid.NewGuid();
+        var idMap = new IdMapStore();
+        idMap.Record(oldGuid, newGuid, "workflow", "FlowA");
+
+        var metadataJson = $$"""
+            {
+              "customNote": "See {{oldGuid:D}} at https://src-org.crm.dynamics.com",
+              "authorComment": "{{oldGuid:D}}",
+              "Label": "https://src-org.crm.dynamics.com",
+              "Text": "{{oldGuid:D}}",
+              "Rules": [{ "InvariantScript": "\"{{oldGuid:D}}\"", "workflowId": "{{oldGuid:D}}" }],
+              "workflowEntityId": "{{oldGuid:D}}",
+              "workflowId": "{{oldGuid:D}}",
+              "instanceUrl": "https://src-org.crm.dynamics.com",
+              "environmentId": "11111111-1111-1111-1111-111111111111"
+            }
+            """;
+        var opts = new MsappRewriteOptions(
+            SourceEnvironmentId: "11111111-1111-1111-1111-111111111111",
+            TargetEnvironmentId: "22222222-2222-2222-2222-222222222222",
+            SourceInstanceUrl: "https://src-org.crm.dynamics.com",
+            TargetInstanceUrl: "https://dst-org.crm.dynamics.com",
+            IdMap: idMap);
+
+        var rewritten = MsappRewriter.RewriteJsonDocument(metadataJson, opts, isMetadataJson: true, out var count);
+        Assert.AreEqual(4, count, "Only the 4 allowlisted reference keys should be rewritten.");
+        using var doc = System.Text.Json.JsonDocument.Parse(rewritten!);
+        Assert.AreEqual($"See {oldGuid:D} at https://src-org.crm.dynamics.com", doc.RootElement.GetProperty("customNote").GetString());
+        Assert.AreEqual(oldGuid.ToString("D"), doc.RootElement.GetProperty("authorComment").GetString());
+        Assert.AreEqual("https://src-org.crm.dynamics.com", doc.RootElement.GetProperty("Label").GetString());
+        Assert.AreEqual(oldGuid.ToString("D"), doc.RootElement.GetProperty("Text").GetString());
+        Assert.AreEqual(oldGuid.ToString("D"), doc.RootElement.GetProperty("Rules")[0].GetProperty("workflowId").GetString());
+        Assert.AreEqual(newGuid.ToString("D"), doc.RootElement.GetProperty("workflowEntityId").GetString());
+        Assert.AreEqual(newGuid.ToString("D"), doc.RootElement.GetProperty("workflowId").GetString());
+        Assert.AreEqual("https://dst-org.crm.dynamics.com", doc.RootElement.GetProperty("instanceUrl").GetString());
+        Assert.AreEqual("22222222-2222-2222-2222-222222222222", doc.RootElement.GetProperty("environmentId").GetString());
+    }
+
+    private static byte[] BuildOversizedMsapp(int entryCount, int bytesPerEntry)
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteEntry(archive, "Header.json", "{\"DocVersion\":\"1.340\"}");
+            var chunk = new byte[64 * 1024];
+            Array.Fill(chunk, (byte)' ');
+            for (var i = 0; i < entryCount; i++)
+            {
+                var entry = archive.CreateEntry($"Controls/screen_{i}.json", CompressionLevel.Optimal);
+                using var s = entry.Open();
+                var prefix = Encoding.UTF8.GetBytes("{\"pad\":\"");
+                var suffix = Encoding.UTF8.GetBytes("\"}");
+                s.Write(prefix, 0, prefix.Length);
+                var remaining = bytesPerEntry - prefix.Length - suffix.Length;
+                while (remaining > 0)
+                {
+                    var toWrite = Math.Min(remaining, chunk.Length);
+                    s.Write(chunk, 0, toWrite);
+                    remaining -= toWrite;
+                }
+                s.Write(suffix, 0, suffix.Length);
+            }
+        }
+        return ms.ToArray();
+    }
 }

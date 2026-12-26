@@ -42,24 +42,120 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public static GuidScanReport ScanDirectory(
             string rootDirectory,
             IdMapStore idMap,
-            IEnumerable<string>? extensions = null) =>
-            ProcessDirectory(rootDirectory, idMap, applyReplacements: false, extensions);
+            IEnumerable<string>? extensions = null,
+            string? workspaceRoot = null) =>
+            ProcessDirectory(rootDirectory, idMap, applyReplacements: false, extensions, workspaceRoot);
 
         public static GuidScanReport RewriteDirectory(
             string rootDirectory,
             IdMapStore idMap,
-            IEnumerable<string>? extensions = null) =>
-            ProcessDirectory(rootDirectory, idMap, applyReplacements: true, extensions);
+            IEnumerable<string>? extensions = null,
+            string? workspaceRoot = null) =>
+            ProcessDirectory(rootDirectory, idMap, applyReplacements: true, extensions, workspaceRoot);
+
+        internal static StringComparison PathComparison =>
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        /// <summary>
+        /// Resolves symlinks / reparse points along the full path hierarchy (not just the final segment)
+        /// so boundary checks always compare physical filesystem locations (R3-06).
+        /// </summary>
+        internal static string ResolvePhysicalPath(string path)
+        {
+            var full = Path.GetFullPath(path);
+            try
+            {
+                if (File.Exists(full))
+                {
+                    var fi = new FileInfo(full);
+                    if (fi.LinkTarget != null)
+                    {
+                        var resolved = File.ResolveLinkTarget(full, returnFinalTarget: true);
+                        if (resolved != null)
+                            full = Path.GetFullPath(resolved.FullName);
+                    }
+                }
+                else if (Directory.Exists(full))
+                {
+                    var di = new DirectoryInfo(full);
+                    if (di.LinkTarget != null)
+                    {
+                        var resolved = Directory.ResolveLinkTarget(full, returnFinalTarget: true);
+                        if (resolved != null)
+                            full = Path.GetFullPath(resolved.FullName);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to ancestor walk
+            }
+
+            // Walk ancestors to catch symlinked parent directories (e.g. /workspace/link_dir/file.cs)
+            var trailing = new Stack<string>();
+            var cursor = full;
+            while (!string.IsNullOrEmpty(cursor))
+            {
+                try
+                {
+                    if (Directory.Exists(cursor))
+                    {
+                        var resolvedDir = Directory.ResolveLinkTarget(cursor, returnFinalTarget: true);
+                        if (resolvedDir != null)
+                        {
+                            var basePath = Path.GetFullPath(resolvedDir.FullName);
+                            while (trailing.Count > 0)
+                                basePath = Path.Combine(basePath, trailing.Pop());
+                            return Path.GetFullPath(basePath);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore unresolvable intermediate segment and keep walking
+                }
+
+                var parent = Path.GetDirectoryName(cursor);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, cursor, PathComparison))
+                    break;
+                var name = Path.GetFileName(cursor);
+                if (!string.IsNullOrEmpty(name))
+                    trailing.Push(name);
+                cursor = parent;
+            }
+
+            return full;
+        }
+
+        internal static bool IsPathInsideDirectory(string candidatePath, string boundaryRoot)
+        {
+            if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(boundaryRoot))
+                return false;
+            var physicalCandidate = ResolvePhysicalPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var physicalRoot = ResolvePhysicalPath(boundaryRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(physicalCandidate, physicalRoot, PathComparison))
+                return true;
+            return physicalCandidate.StartsWith(physicalRoot + Path.DirectorySeparatorChar, PathComparison);
+        }
 
         private static GuidScanReport ProcessDirectory(
             string rootDirectory,
             IdMapStore idMap,
             bool applyReplacements,
-            IEnumerable<string>? extensions)
+            IEnumerable<string>? extensions,
+            string? workspaceRoot)
         {
             ArgumentNullException.ThrowIfNull(idMap);
             if (string.IsNullOrWhiteSpace(rootDirectory) || !Directory.Exists(rootDirectory))
                 return new GuidScanReport(0, 0, 0, 0, []);
+
+            var physicalRootDir = ResolvePhysicalPath(rootDirectory);
+            var physicalWorkspace = !string.IsNullOrWhiteSpace(workspaceRoot) ? ResolvePhysicalPath(workspaceRoot) : null;
+            if (physicalWorkspace != null && !IsPathInsideDirectory(physicalRootDir, physicalWorkspace))
+            {
+                throw new InvalidOperationException(
+                    $"Target directory '{physicalRootDir}' resolves outside workspace boundary '{physicalWorkspace}'.");
+            }
 
             var allowedExts = extensions != null
                 ? new HashSet<string>(extensions.Select(e => e.StartsWith('.') ? e : "." + e), StringComparer.OrdinalIgnoreCase)
@@ -78,8 +174,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             foreach (var file in files)
             {
+                // R3-06: Validate EVERY file's physical target stays inside rootDirectory (and workspaceRoot when provided)
+                var physicalFile = ResolvePhysicalPath(file);
+                if (!IsPathInsideDirectory(physicalFile, physicalRootDir) ||
+                    (physicalWorkspace != null && !IsPathInsideDirectory(physicalFile, physicalWorkspace)))
+                {
+                    if (applyReplacements)
+                    {
+                        throw new InvalidOperationException(
+                            $"Refusing to rewrite symlink/reparse file '{file}' whose physical target '{physicalFile}' resolves outside allowed boundary.");
+                    }
+                    continue;
+                }
+
                 filesScanned++;
-                var content = File.ReadAllText(file);
+                var content = File.ReadAllText(physicalFile);
                 if (string.IsNullOrEmpty(content) || idMap.Count == 0)
                     continue;
 
@@ -95,7 +204,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     var rewritten = idMap.RewriteGuidsInText(content, out var replacedCount);
                     if (replacedCount > 0 && !string.Equals(content, rewritten, StringComparison.Ordinal))
                     {
-                        File.WriteAllText(file, rewritten, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                        File.WriteAllText(physicalFile, rewritten, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                         filesModified++;
                     }
                 }

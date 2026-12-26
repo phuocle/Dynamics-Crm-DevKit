@@ -49,13 +49,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             "datasetName",
             "dataSourceInfo",
             "workflowId",
+            "workflowEntityId",
             "viewId",
             "url",
             "endpoint",
             "id"
         };
 
-        public const long MaxTotalDecompressedBytes = 50L * 1024 * 1024; // 50 MB safety cap across all .msapp entries (R2-11)
+        public const long MaxTotalDecompressedBytes = 50L * 1024 * 1024; // 50 MB safety cap across all .msapp entries (R2-11, R3-07)
 
         private static readonly HashSet<string> ProtectedUiTextKeys = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -137,7 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                 ModifiedEntries: modifiedEntries.ToArray());
         }
 
-        private static byte[] ReadEntryWithTotalCap(ZipArchiveEntry entry, ref long totalBytes, long maxBytes)
+        internal static byte[] ReadEntryWithTotalCap(ZipArchiveEntry entry, ref long totalBytes, long maxBytes)
         {
             using var src = entry.Open();
             using var buf = new MemoryStream();
@@ -295,16 +296,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             if (string.IsNullOrEmpty(value))
                 return value;
 
-            // P1-07: Always protect UI display text & Power Fx formulas regardless of isMetadataJson
+            // P1-07 / R3-08: Always protect UI display text & Power Fx formulas regardless of isMetadataJson
             if (!string.IsNullOrWhiteSpace(propertyName) && ProtectedUiTextKeys.Contains(propertyName))
                 return value;
 
-            var allowEnvRewrite = isMetadataJson ||
-                                  (!string.IsNullOrWhiteSpace(propertyName) && EnvironmentReferenceKeys.Contains(propertyName));
-
+            var isAllowlistedKey = !string.IsNullOrWhiteSpace(propertyName) && EnvironmentReferenceKeys.Contains(propertyName);
             var current = value;
 
-            if (allowEnvRewrite)
+            // R3-08: Do NOT rewrite arbitrary metadata strings solely because isMetadataJson is true.
+            // Only rewrite allowlisted environment/reference/GUID keys (e.g. environmentId, instanceUrl, workflowId, workflowEntityId, viewId, connectionId, id).
+            if (isAllowlistedKey)
             {
                 if (!string.IsNullOrWhiteSpace(opts.SourceEnvironmentId) &&
                     !string.IsNullOrWhiteSpace(opts.TargetEnvironmentId) &&
@@ -342,7 +343,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                     }
                 }
 
-                // P1-07: Only remap IdMap GUIDs inside allowlisted reference/metadata properties
+                // P1-07 / R3-08: Only remap IdMap GUIDs inside explicitly allowlisted reference properties
                 if (opts.IdMap != null && opts.IdMap.Count > 0)
                 {
                     current = opts.IdMap.RewriteGuidsInText(current, out var guidCount);

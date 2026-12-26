@@ -61,14 +61,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             var codeComponents = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             var assetCount = 0;
 
-            var headerJson = ReadEntryText(archive, "Header.json");
+            long totalDecompressed = 0;
+
+            var headerJson = ReadEntryText(archive, "Header.json", ref totalDecompressed);
             if (!string.IsNullOrWhiteSpace(headerJson))
             {
                 using var doc = JsonDocument.Parse(headerJson);
                 docVersion = GetString(doc.RootElement, "DocVersion");
             }
 
-            var propsJson = ReadEntryText(archive, "Properties.json");
+            var propsJson = ReadEntryText(archive, "Properties.json", ref totalDecompressed);
             if (!string.IsNullOrWhiteSpace(propsJson))
             {
                 using var doc = JsonDocument.Parse(propsJson);
@@ -76,7 +78,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                 documentAppType = GetString(doc.RootElement, "DocumentAppType");
             }
 
-            var dataSourcesJson = ReadEntryText(archive, "References/DataSources.json");
+            var dataSourcesJson = ReadEntryText(archive, "References/DataSources.json", ref totalDecompressed);
             if (!string.IsNullOrWhiteSpace(dataSourcesJson))
                 ParseDataSources(dataSourcesJson, dataSources, dataverseTables, nonDataverseConnectors, flowIds);
 
@@ -90,7 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                 else if (normalized.StartsWith("Controls/", StringComparison.OrdinalIgnoreCase) &&
                          normalized.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
                 {
-                    ParseControlFile(entry, normalized, screens, codeComponents);
+                    ParseControlFile(entry, normalized, screens, codeComponents, ref totalDecompressed);
                 }
             }
 
@@ -155,10 +157,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             ZipArchiveEntry entry,
             string normalizedPath,
             List<MsappScreenSummary> screens,
-            SortedSet<string> codeComponents)
+            SortedSet<string> codeComponents,
+            ref long totalDecompressed)
         {
-            using var reader = new StreamReader(entry.Open());
-            var json = reader.ReadToEnd();
+            var bytes = MsappRewriter.ReadEntryWithTotalCap(entry, ref totalDecompressed, MsappRewriter.MaxTotalDecompressedBytes);
+            var json = System.Text.Encoding.UTF8.GetString(bytes);
             if (string.IsNullOrWhiteSpace(json)) return;
 
             using var doc = JsonDocument.Parse(json);
@@ -202,13 +205,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             return count;
         }
 
-        private static string? ReadEntryText(ZipArchive archive, string entryPath)
+        private static string? ReadEntryText(ZipArchive archive, string entryPath, ref long totalDecompressed)
         {
             var entry = archive.Entries.FirstOrDefault(e =>
                 string.Equals(e.FullName.Replace('\\', '/'), entryPath, StringComparison.OrdinalIgnoreCase));
             if (entry == null) return null;
-            using var reader = new StreamReader(entry.Open());
-            return reader.ReadToEnd();
+            var bytes = MsappRewriter.ReadEntryWithTotalCap(entry, ref totalDecompressed, MsappRewriter.MaxTotalDecompressedBytes);
+            return System.Text.Encoding.UTF8.GetString(bytes);
         }
 
         private static string? GetString(JsonElement obj, string propName)

@@ -719,33 +719,61 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (string.IsNullOrWhiteSpace(idMapPath) || !File.Exists(idMapPath))
                 return McpToolResults.Error("payload.id_map_path must point to an existing id-map.json file for 'rea_scan_guids'.");
 
-            var canonicalDir = Path.GetFullPath(directory);
+            var canonicalDir = SmartGuidScanner.ResolvePhysicalPath(directory);
+            string? verifiedWorkspaceRoot = null;
 
-            // R2-11: Enforce workspace boundary & interactive confirmation before bulk rewrite
+            // R2-11 / R3-06: Enforce physical workspace boundary (fail closed if workspace cannot be verified) & confirmation before bulk rewrite
             if (rewrite)
             {
                 var rootPath = Path.GetPathRoot(canonicalDir);
                 if (!string.IsNullOrWhiteSpace(rootPath) &&
                     string.Equals(canonicalDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
                                   rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                                  StringComparison.OrdinalIgnoreCase))
+                                  SmartGuidScanner.PathComparison))
                 {
                     return McpToolResults.Error("Refusing to run bulk GUID rewrite on filesystem root directory.");
                 }
 
-                if (resolveWorkspace != null)
+                if (resolveWorkspace == null)
                 {
-                    var workspace = await resolveWorkspace().ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(workspace) && !IsPathInsideDirectory(canonicalDir, workspace))
+                    return McpToolResults.Error(
+                        "Refusing bulk GUID rewrite because workspace root cannot be verified (no workspace resolver configured).");
+                }
+
+                var workspace = await resolveWorkspace().ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(workspace) || !Directory.Exists(workspace))
+                {
+                    return McpToolResults.Error(
+                        "Refusing bulk GUID rewrite because workspace root could not be resolved to an existing directory.");
+                }
+
+                verifiedWorkspaceRoot = SmartGuidScanner.ResolvePhysicalPath(workspace);
+                if (!SmartGuidScanner.IsPathInsideDirectory(canonicalDir, verifiedWorkspaceRoot))
+                {
+                    return McpToolResults.Error(
+                        $"Refusing bulk GUID rewrite outside workspace boundary. Target '{canonicalDir}' is not inside workspace '{verifiedWorkspaceRoot}'.");
+                }
+
+                // R3-06: Pre-check that no candidate file under directory is a symlink escaping workspace before confirmation/rewrite
+                var allowedExtsCheck = extensions != null
+                    ? new HashSet<string>(extensions.Select(e => e.StartsWith('.') ? e : "." + e), StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cs", ".js", ".ts", ".xml", ".json", ".xaml" };
+                foreach (var candidateFile in Directory.EnumerateFiles(canonicalDir, "*", SearchOption.AllDirectories))
+                {
+                    if (!allowedExtsCheck.Contains(Path.GetExtension(candidateFile)))
+                        continue;
+                    var physicalFile = SmartGuidScanner.ResolvePhysicalPath(candidateFile);
+                    if (!SmartGuidScanner.IsPathInsideDirectory(physicalFile, canonicalDir) ||
+                        !SmartGuidScanner.IsPathInsideDirectory(physicalFile, verifiedWorkspaceRoot))
                     {
                         return McpToolResults.Error(
-                            $"Refusing bulk GUID rewrite outside workspace boundary. Target '{canonicalDir}' is not inside workspace '{Path.GetFullPath(workspace)}'.");
+                            $"Refusing bulk GUID rewrite: symlink/reparse target '{physicalFile}' for '{candidateFile}' resolves outside workspace boundary '{verifiedWorkspaceRoot}'.");
                     }
                 }
             }
 
             var idMap = IdMapStore.LoadFromFile(idMapPath);
-            var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions);
+            var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot);
 
             if (!rewrite)
             {
@@ -787,7 +815,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (blocked != null)
                 return blocked;
 
-            var report = SmartGuidScanner.RewriteDirectory(canonicalDir, idMap, extensions);
+            var report = SmartGuidScanner.RewriteDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot);
             return McpToolResults.Success(
                 $"SmartGuidScanner (rewrite): {report.TotalHits} hit(s) across {report.FilesWithHits}/{report.FilesScanned} file(s), modified={report.FilesModified}.",
                 report);
@@ -1270,15 +1298,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     map[kv.Key] = strVal;
             }
             return map.Count > 0 ? map : null;
-        }
-
-        private static bool IsPathInsideDirectory(string candidatePath, string workspaceRoot)
-        {
-            var fullCandidate = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var fullRoot = Path.GetFullPath(workspaceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (string.Equals(fullCandidate, fullRoot, StringComparison.OrdinalIgnoreCase))
-                return true;
-            return fullCandidate.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
         private static PluginExtractResult RedactUnsecureConfig(PluginExtractResult extracted)

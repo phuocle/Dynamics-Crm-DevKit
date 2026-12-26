@@ -1128,4 +1128,160 @@ public sealed class SolutionReaEndToEndMcpTests
             try { Directory.Delete(cpDir, recursive: true); } catch { }
         }
     }
+
+    [TestMethod]
+    public async Task ReaScanGuids_R3_06_BlocksSymlinkEscape_UnverifiedWorkspace_And_EnforcesPhysicalBoundary()
+    {
+        var oldGuid = Guid.NewGuid();
+        var newGuid = Guid.NewGuid();
+        var idMap = new IdMapStore();
+        idMap.Record(oldGuid, newGuid, "queue", "SupportQueue");
+
+        var baseTmp = Path.Combine(Path.GetTempPath(), "devkit-rea-r3-06-" + Guid.NewGuid().ToString("N"));
+        var wsRoot = Path.Combine(baseTmp, "workspace");
+        var outsideDir = Path.Combine(baseTmp, "outside");
+        Directory.CreateDirectory(wsRoot);
+        Directory.CreateDirectory(outsideDir);
+
+        try
+        {
+            var idMapPath = Path.Combine(baseTmp, "id-map.json");
+            idMap.SaveToFile(idMapPath);
+
+            var outsideFile = Path.Combine(outsideDir, "secret.cs");
+            var originalOutsideText = $"var q = new Guid(\"{oldGuid:D}\");";
+            File.WriteAllText(outsideFile, originalOutsideText);
+
+            var insideFile = Path.Combine(wsRoot, "valid.cs");
+            File.WriteAllText(insideFile, $"var q = new Guid(\"{oldGuid:D}\");");
+
+            using var fake = new FakeSdkClient();
+            using var bundle = Bundle("DEV2", fake);
+            var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["DEV2"] = bundle });
+
+            var acceptCallbacks = 0;
+            Task<ElicitResult> Accept(ElicitRequestParams _, CancellationToken __)
+            {
+                acceptCallbacks++;
+                return Task.FromResult(new ElicitResult
+                {
+                    Action = "accept",
+                    Content = new Dictionary<string, JsonElement> { ["confirmBulkGuidRewrite"] = JsonSerializer.SerializeToElement(true) }
+                });
+            }
+
+            // 1. Fail closed when WorkspaceResolver returns empty/unverifiable workspace
+            var toolEmptyWs = new ManageAdminTool(resolver)
+            {
+                WorkspaceResolver = _ => Task.FromResult(""),
+                ConfirmationHandler = Accept
+            };
+            var rEmptyWs = await toolEmptyWs.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = wsRoot, ["id_map_path"] = idMapPath, ["rewrite"] = true });
+            Assert.IsTrue(rEmptyWs.IsError == true);
+            StringAssert.Contains(rEmptyWs.Content[0].ToString(), "workspace root could not be resolved");
+            Assert.AreEqual(0, acceptCallbacks);
+            Assert.AreEqual($"var q = new Guid(\"{oldGuid:D}\");", File.ReadAllText(insideFile));
+
+            // 2. Symlink inside workspace pointing to outside file -> blocked BEFORE confirmation, outside file untouched
+            var symlinkPath = Path.Combine(wsRoot, "escape_link.cs");
+            File.CreateSymbolicLink(symlinkPath, outsideFile);
+
+            var toolWithWs = new ManageAdminTool(resolver)
+            {
+                WorkspaceResolver = _ => Task.FromResult(wsRoot),
+                ConfirmationHandler = Accept
+            };
+            var rSymlink = await toolWithWs.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = wsRoot, ["id_map_path"] = idMapPath, ["rewrite"] = true });
+            Assert.IsTrue(rSymlink.IsError == true);
+            StringAssert.Contains(rSymlink.Content[0].ToString(), "symlink/reparse");
+            Assert.AreEqual(0, acceptCallbacks);
+            Assert.AreEqual(originalOutsideText, File.ReadAllText(outsideFile), "Outside file must NEVER be modified via symlink.");
+
+            // Remove symlink and verify valid rewrite succeeds after confirmation
+            File.Delete(symlinkPath);
+            var rValid = await toolWithWs.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = wsRoot, ["id_map_path"] = idMapPath, ["rewrite"] = true });
+            Assert.IsFalse(rValid.IsError == true, rValid.Content[0].ToString());
+            Assert.AreEqual(1, acceptCallbacks);
+            StringAssert.Contains(File.ReadAllText(insideFile), newGuid.ToString("D"));
+        }
+        finally
+        {
+            try { Directory.Delete(baseTmp, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ReaCanvasApp_R3_07_OversizedMsappRejectedViaPublicMcpFacades()
+    {
+        var appId = Guid.NewGuid();
+        // Build cumulative 60 MB decompressed .msapp (3 x 20 MB highly compressible entries)
+        byte[] bombBytes;
+        using (var ms = new MemoryStream())
+        {
+            using (var arc = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                var h = arc.CreateEntry("Header.json");
+                using (var hs = h.Open()) { var b = Encoding.UTF8.GetBytes("{\"DocVersion\":\"1.340\"}"); hs.Write(b, 0, b.Length); }
+                var chunk = new byte[64 * 1024];
+                Array.Fill(chunk, (byte)' ');
+                for (var i = 0; i < 3; i++)
+                {
+                    var e = arc.CreateEntry($"Controls/c{i}.json", CompressionLevel.Optimal);
+                    using var es = e.Open();
+                    var p = Encoding.UTF8.GetBytes("{\"x\":\"");
+                    var s = Encoding.UTF8.GetBytes("\"}");
+                    es.Write(p, 0, p.Length);
+                    var rem = (20 * 1024 * 1024) - p.Length - s.Length;
+                    while (rem > 0)
+                    {
+                        var n = Math.Min(rem, chunk.Length);
+                        es.Write(chunk, 0, n);
+                        rem -= n;
+                    }
+                    es.Write(s, 0, s.Length);
+                }
+            }
+            bombBytes = ms.ToArray();
+        }
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnRetrieve = (entity, id, _) => new Entity("canvasapp", id)
+        {
+            ["name"] = "con_bomb_app",
+            ["displayname"] = "Bomb App",
+            ["canvasapptype"] = new OptionSetValue(2)
+        };
+        srcFake.OnExecute = req =>
+        {
+            if (req is InitializeFileBlocksDownloadRequest)
+                return new InitializeFileBlocksDownloadResponse
+                {
+                    Results = { ["FileContinuationToken"] = "t1", ["FileSizeInBytes"] = (long)bombBytes.Length, ["FileName"] = "bomb.msapp" }
+                };
+            if (req is DownloadBlockRequest)
+                return new DownloadBlockResponse { Results = { ["Data"] = bombBytes } };
+            throw new InvalidOperationException();
+        };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["PROD"] = srcBundle });
+
+        // 1. ManageAdminTool rea_canvas_app extract -> blocked by 50 MB aggregate cap
+        var adminTool = new ManageAdminTool(resolver);
+        var rAdmin = await adminTool.InvokeAsync(resource: "solution", action: "rea_canvas_app",
+            target: appId.ToString("D"),
+            payload: new JsonObject { ["mode"] = "extract", ["source_env"] = "PROD" });
+        Assert.IsTrue(rAdmin.IsError == true);
+        StringAssert.Contains(rAdmin.Content[0].ToString(), "exceeds maximum allowed size");
+
+        // 2. InspectMetadataTool pages detail -> blocked by 50 MB aggregate cap
+        var inspectTool = new InspectMetadataTool(resolver);
+        var rInspect = await inspectTool.InvokeAsync(resource: "pages", name: appId.ToString("D"), env: "PROD",
+            options: new JsonObject { ["action"] = "detail" });
+        Assert.IsTrue(rInspect.IsError == true);
+        StringAssert.Contains(rInspect.Content[0].ToString(), "exceeds maximum allowed size");
+    }
 }
