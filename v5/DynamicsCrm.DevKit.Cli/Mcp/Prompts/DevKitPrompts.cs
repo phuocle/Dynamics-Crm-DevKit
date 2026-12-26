@@ -120,5 +120,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
                 $"4. Call manage_commanding(resource='ribbon', action='update', entity_name='{entity_name}') with add_flyout_dynamic operation(s) (specify group such as 'ExportData'/'Management' when placing in OOB groups; template_alias auto-defaults to 'o1').\n" +
                 "5. Wait for the returned PublishAll async job via inspect_diagnostics(resource='system_jobs', record_id=...) before running readback verification.";
         }
+
+        [McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]
+        [Description("Reverse-engineer and convert a Managed Solution from source_env into a clean Unmanaged Solution on target_env using checkpointed blueprints.")]
+        public static string SolutionRea(
+            [Description("Source .env connection alias or ID (e.g. 'PROD' or 'UAT') from connection_list(). Never pass a connection string.")] string source_env,
+            [Description("Target .env connection alias or ID (e.g. 'DEV2' or 'SANDBOX') from connection_list(). Never pass a connection string.")] string target_env,
+            [Description("Unique name of the source Managed Solution on source_env.")] string solution_name,
+            [Description("Optional unique name of the target Unmanaged Solution on target_env (defaults to solution_name).")] string? target_solution_name = null,
+            [Description("Optional: true to also scaffold TypeScript/React reverse workspaces for PCF controls (default false = Mode 1 Unmanaged Repackage).")] bool decompile_pcf = false,
+            [Description("Optional comma-separated custom config table logical names to copy with preserved record GUIDs.")] string? include_seed_data = null)
+        {
+            var effectiveTarget = string.IsNullOrWhiteSpace(target_solution_name) ? solution_name : target_solution_name.Trim();
+            var seedLine = string.IsNullOrWhiteSpace(include_seed_data)
+                ? "   - Seed data: none (skip optional config seed tables).\n"
+                : $"   - Seed data tables (preserve record GUIDs): {include_seed_data.Trim()}.\n";
+
+            return
+                $"Convert Managed Solution '{solution_name}' from '{source_env}' into Unmanaged Solution '{effectiveTarget}' on '{target_env}' (decompile_pcf={decompile_pcf}):\n" +
+                "1. Call read_instruction(name='docs://solution_rea_guide', section='preflight_gate, checkpoint_layout, replay_order, hard_limitations') to load the full REA specification.\n" +
+                $"2. Execute the Mandatory Pre-Flight Fast-Fail Gate (0 writes): call connection_list() to verify '{source_env}' and '{target_env}' are valid distinct aliases and '{target_env}' is not dry-run; verify '{solution_name}' exists on '{source_env}' and has ismanaged=true (fast-fail if already unmanaged or system solution); verify '{effectiveTarget}' does not collide with an installed Managed Solution on '{target_env}'.\n" +
+                $"3. Check `.solution-rea/{solution_name}/progress.json` and `id-map.json` to resume if a previous run exists; otherwise create the checkpoint directory and dump inventory (`get_solution_components(include_layer_delta=true)`) and component blueprints.\n" +
+                "4. Replay onto target_env strictly in the topological order from `replay_order` (preserving original GUIDs where allowed, auto-deleting temporary unmanaged mini solution containers after CanvasApp/PCF/CustomConnector imports, creating BPF via SDK `manage_logic(resource='bpf', action='create_definition')`, and scaffolding Plugins via `ilspycmd` + `devkit new-project`/`new-item` + `SmartGuidScanner`).\n" +
+                seedLine +
+                $"5. Publish customizations on '{target_env}', verify source vs target inventory, and write `.solution-rea/{solution_name}/99-diff-and-gap-report.md` including the manual post-deploy checklist.";
+        }
     }
 }

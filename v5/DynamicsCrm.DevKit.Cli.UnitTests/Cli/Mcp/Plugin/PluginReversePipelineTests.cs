@@ -237,4 +237,83 @@ public sealed class PluginReversePipelineTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [TestMethod]
+    public void ExtractAssembly_WithAllowedStepIds_FiltersOutStepsNotInSolutionComponents()
+    {
+        var assemblyId = Guid.NewGuid();
+        var pluginTypeId = Guid.NewGuid();
+        var inSolutionStepId = Guid.NewGuid();
+        var outsideSolutionStepId = Guid.NewGuid();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "pluginassembly")
+            {
+                return new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Contoso.Filtered",
+                    ["version"] = "1.0.0.0",
+                    ["sourcetype"] = new OptionSetValue(0),
+                    ["isolationmode"] = new OptionSetValue(2),
+                    ["content"] = Convert.ToBase64String(new byte[] { 0x4D, 0x5A })
+                };
+            }
+            throw new InvalidOperationException($"Unexpected retrieve: {entityName}");
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("plugintype", pluginTypeId)
+                    {
+                        ["typename"] = "Contoso.Filtered.AccountPlugin",
+                        ["isworkflowactivity"] = false
+                    }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstep", inSolutionStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", pluginTypeId),
+                        ["name"] = "InSolutionStep",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["statecode"] = new OptionSetValue(0),
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Create"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    },
+                    new Entity("sdkmessageprocessingstep", outsideSolutionStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", pluginTypeId),
+                        ["name"] = "OutsideSolutionStep",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["statecode"] = new OptionSetValue(0),
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Delete"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    }
+                ]);
+            }
+            return new EntityCollection();
+        };
+
+        var allowedSteps = new System.Collections.Generic.HashSet<Guid> { inSolutionStepId };
+        var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId, allowedSteps);
+
+        Assert.HasCount(1, extracted.Types);
+        Assert.HasCount(1, extracted.Types[0].Steps);
+        Assert.AreEqual(inSolutionStepId, extracted.Types[0].Steps[0].StepId);
+        Assert.AreEqual("Create", extracted.Types[0].Steps[0].MessageName);
+    }
 }

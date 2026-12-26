@@ -132,6 +132,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; currency, service_endpoint, sharepoint; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
+            "- docs://solution_rea_guide | sections: preflight_gate, checkpoint_layout, replay_order, hard_limitations\n" +
             "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,

@@ -72,7 +72,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
     /// </summary>
     internal static class PluginReversePipeline
     {
-        public static PluginExtractResult ExtractAssembly(IOrganizationService orgService, Guid pluginAssemblyId)
+        public static PluginExtractResult ExtractAssembly(
+            IOrganizationService orgService,
+            Guid pluginAssemblyId,
+            IReadOnlySet<Guid>? allowedStepIds = null)
         {
             ArgumentNullException.ThrowIfNull(orgService);
             if (pluginAssemblyId == Guid.Empty)
@@ -112,7 +115,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 primaryDllFileName = $"{name}.dll";
             }
 
-            var types = LoadPluginTypesWithSteps(orgService, pluginAssemblyId);
+            var types = LoadPluginTypesWithSteps(orgService, pluginAssemblyId, allowedStepIds);
 
             return new PluginExtractResult(
                 AssemblyId: pluginAssemblyId,
@@ -306,7 +309,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             return mdPath;
         }
 
-        private static List<PluginTypeRegistration> LoadPluginTypesWithSteps(IOrganizationService orgService, Guid assemblyId)
+        private static List<PluginTypeRegistration> LoadPluginTypesWithSteps(
+            IOrganizationService orgService,
+            Guid assemblyId,
+            IReadOnlySet<Guid>? allowedStepIds)
         {
             var typeQuery = new QueryExpression("plugintype")
             {
@@ -341,7 +347,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             filterLink.Columns = new ColumnSet("primaryobjecttypecode", "secondaryobjecttypecode");
             filterLink.EntityAlias = "flt";
 
-            var stepEntities = orgService.RetrieveMultiple(stepQuery)?.Entities ?? new DataCollection<Entity>(0);
+            var allStepEntities = orgService.RetrieveMultiple(stepQuery)?.Entities ?? new DataCollection<Entity>(0);
+            var stepEntities = allowedStepIds != null
+                ? allStepEntities.Where(s => allowedStepIds.Contains(s.Id)).ToList()
+                : allStepEntities.ToList();
             var imagesByStep = LoadImagesByStep(orgService, stepEntities.Select(s => s.Id).ToArray());
 
             var stepsByType = new Dictionary<Guid, List<PluginStepSpec>>();

@@ -1,0 +1,276 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Prompts;
+using DynamicsCrm.DevKit.Cli.Mcp.Resources;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Server;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Reflection;
+using System.ServiceModel;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.SolutionPackaging;
+
+[TestClass]
+public sealed class SolutionReaPhase8And9Tests
+{
+    [TestMethod]
+    public void PluginReversePipeline_AllowedStepIds_ExcludesStepsOutsideTargetSolution()
+    {
+        var assemblyId = Guid.NewGuid();
+        var pluginTypeId = Guid.NewGuid();
+        var includedStepId = Guid.NewGuid();
+        var otherSolStepId = Guid.NewGuid();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => new Entity("pluginassembly", id)
+        {
+            ["name"] = "Shared.Plugins",
+            ["sourcetype"] = new OptionSetValue(0),
+            ["isolationmode"] = new OptionSetValue(2),
+            ["content"] = Convert.ToBase64String(new byte[] { 0x4D, 0x5A })
+        };
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("plugintype", pluginTypeId) { ["typename"] = "Shared.Plugins.OnUpdate", ["isworkflowactivity"] = false }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstep", includedStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", pluginTypeId),
+                        ["name"] = "IncludedStep",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Update"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    },
+                    new Entity("sdkmessageprocessingstep", otherSolStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", pluginTypeId),
+                        ["name"] = "OtherSolutionStep",
+                        ["stage"] = new OptionSetValue(20),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Delete"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "contact")
+                    }
+                ]);
+            }
+            return new EntityCollection();
+        };
+
+        var allowed = new HashSet<Guid> { includedStepId };
+        var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId, allowedStepIds: allowed);
+
+        Assert.HasCount(1, extracted.Types);
+        Assert.HasCount(1, extracted.Types[0].Steps);
+        Assert.AreEqual(includedStepId, extracted.Types[0].Steps[0].StepId);
+        Assert.AreEqual("IncludedStep", extracted.Types[0].Steps[0].Name);
+    }
+
+    [TestMethod]
+    public async Task EnterpriseConfigReplayHelper_CustomConnector_DeploysViaMiniZipAndAutoDeletesTempSolution()
+    {
+        var connectorId = Guid.NewGuid();
+        var tempSolId = Guid.NewGuid();
+        var importedConnectorId = Guid.NewGuid();
+        string? capturedTempName = null;
+        var tempExists = true;
+        var deletedIds = new List<Guid>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            Assert.AreEqual("connector", entityName);
+            return new Entity("connector", connectorId)
+            {
+                ["name"] = "con_erp",
+                ["displayname"] = "Contoso ERP",
+                ["openapidefinition"] = "{\"swagger\":\"2.0\"}",
+                ["connectionparameters"] = "{}",
+                ["policytemplateinstances"] = "[]",
+                ["ismanaged"] = true
+            };
+        };
+
+        fake.OnExecute = req =>
+        {
+            if (req is ImportSolutionRequest importReq)
+            {
+                using var archive = new ZipArchive(new MemoryStream(importReq.CustomizationFile), ZipArchiveMode.Read);
+                using var solStream = archive.GetEntry("solution.xml")!.Open();
+                capturedTempName = XDocument.Load(solStream).Descendants("UniqueName").First().Value;
+                Assert.IsNotNull(archive.GetEntry("Connectors/con_erp_openapidefinition.json"));
+                return new ImportSolutionResponse();
+            }
+            if (req is AddSolutionComponentRequest)
+                return new AddSolutionComponentResponse();
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+            {
+                if (!tempExists || string.IsNullOrWhiteSpace(capturedTempName))
+                    return new EntityCollection();
+                return new EntityCollection([new Entity("solution", tempSolId) { ["uniquename"] = capturedTempName, ["ismanaged"] = false }]);
+            }
+            if (qe.EntityName == "solutioncomponent")
+            {
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["componenttype"] = new OptionSetValue(372), ["objectid"] = importedConnectorId }]);
+            }
+            return new EntityCollection();
+        };
+
+        fake.OnDelete = (entityName, id) =>
+        {
+            if (entityName == "solution" && id == tempSolId)
+            {
+                deletedIds.Add(id);
+                tempExists = false;
+            }
+        };
+
+        var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(fake.Client, connectorId);
+        Assert.AreEqual("con_erp", extracted.Name);
+
+        var ctx = new McpExecutionContext(false);
+        var publisher = new MiniSolutionPublisher("contoso", "Contoso", "con", 10000);
+        var result = await EnterpriseConfigReplayHelper.DeployCustomConnectorAsync(
+            ctx, fake.Client, extracted, publisher, "ContosoUnmanaged");
+
+        Assert.IsTrue(result.Success, result.ImportResult.ErrorMessage);
+        Assert.IsTrue(result.ImportResult.TempSolutionDeleted);
+        CollectionAssert.AreEqual(new[] { tempSolId }, deletedIds);
+        Assert.IsTrue(result.PostDeployChecklist.Any(c => c.Contains("OAuth 2.0 Client Secret")));
+    }
+
+    [TestMethod]
+    public void EnterpriseConfigReplayHelper_ReplayTableRecords_PreservesGuidsRemapsLookupsAndActivates()
+    {
+        var sourceId = Guid.NewGuid();
+        var oldQueueId = Guid.NewGuid();
+        var newQueueId = Guid.NewGuid();
+
+        var idMap = new IdMapStore();
+        idMap.Record(oldQueueId, newQueueId, "queue", "Support Queue");
+
+        Entity? createdRecord = null;
+        var activatedCount = 0;
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => throw new FaultException<OrganizationServiceFault>(
+            new OrganizationServiceFault { ErrorCode = -2147220969, Message = $"Does Not Exist: {id:D}" },
+            new FaultReason("Does Not Exist"));
+        fake.OnCreate = e =>
+        {
+            createdRecord = e;
+            return e.Id == Guid.Empty ? Guid.NewGuid() : e.Id;
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is SetStateRequest)
+            {
+                activatedCount++;
+                return new SetStateResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        var sourceRecord = new Entity("con_config", sourceId)
+        {
+            ["con_configid"] = sourceId,
+            ["con_name"] = "Default Config",
+            ["con_queueid"] = new EntityReference("queue", oldQueueId),
+            ["createdon"] = DateTime.UtcNow,
+            ["versionnumber"] = 123L
+        };
+
+        var ctx = new McpExecutionContext(false);
+        var replay = EnterpriseConfigReplayHelper.ReplayTableRecords(
+            ctx, fake.Client, "con_config", [sourceRecord], idMap, activateAfterCreate: true);
+
+        Assert.AreEqual(1, replay.CreatedCount);
+        Assert.AreEqual(1, replay.PreservedGuidCount);
+        Assert.AreEqual(0, replay.RemappedGuidCount);
+        Assert.AreEqual(1, replay.ActivatedCount);
+        Assert.AreEqual(1, activatedCount);
+        Assert.IsNotNull(createdRecord);
+        Assert.AreEqual(sourceId, createdRecord!.Id);
+        Assert.IsFalse(createdRecord.Contains("createdon"));
+        Assert.IsFalse(createdRecord.Contains("versionnumber"));
+        Assert.AreEqual(newQueueId, createdRecord.GetAttributeValue<EntityReference>("con_queueid")?.Id);
+    }
+
+    [TestMethod]
+    public void DevKitPrompts_SolutionRea_IsRegisteredWithTypedAliasParametersAndFastFailGate()
+    {
+        var method = typeof(DevKitPrompts).GetMethod(nameof(DevKitPrompts.SolutionRea), BindingFlags.Public | BindingFlags.Static);
+        Assert.IsNotNull(method);
+
+        var promptAttr = method!.GetCustomAttribute<McpServerPromptAttribute>();
+        Assert.IsNotNull(promptAttr);
+        Assert.AreEqual("solution_rea", promptAttr!.Name);
+
+        var parameters = method.GetParameters().Select(p => p.Name).ToArray();
+        CollectionAssert.AreEqual(
+            new[] { "source_env", "target_env", "solution_name", "target_solution_name", "decompile_pcf", "include_seed_data" },
+            parameters);
+
+        var promptText = DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged", decompile_pcf: true, include_seed_data: "con_config");
+        StringAssert.Contains(promptText, "docs://solution_rea_guide");
+        StringAssert.Contains(promptText, "connection_list()");
+        StringAssert.Contains(promptText, "ismanaged=true");
+        StringAssert.Contains(promptText, "ContosoManaged");
+        StringAssert.Contains(promptText, "ContosoUnmanaged");
+        StringAssert.Contains(promptText, "con_config");
+        StringAssert.Contains(promptText, "decompile_pcf=True");
+    }
+
+    [TestMethod]
+    public async Task ReadInstructionTool_SolutionReaGuide_ReturnsAllFourSectionsCleanly()
+    {
+        var raw = InstructionResources.SolutionReaGuide();
+        StringAssert.Contains(raw, "## `preflight_gate`");
+        StringAssert.Contains(raw, "## `checkpoint_layout`");
+        StringAssert.Contains(raw, "## `replay_order`");
+        StringAssert.Contains(raw, "## `hard_limitations`");
+
+        var tool = new ReadInstructionTool();
+        var result = await tool.read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("preflight_gate, checkpoint_layout, replay_order, hard_limitations"));
+
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        var text = result.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        StringAssert.Contains(text, "ismanaged != true");
+        StringAssert.Contains(text, "auto-delete temp solution");
+        StringAssert.Contains(text, "manage_logic(resource='bpf', action='create_definition')");
+    }
+}

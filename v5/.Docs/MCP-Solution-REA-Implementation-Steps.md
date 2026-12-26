@@ -192,10 +192,10 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 8 — Enterprise Config Components & Optional Seed Data
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/` (Custom Connector support)
-  - Documented recipes / helpers for standard config tables
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/EnterpriseConfigReplayHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/SolutionReaPhase8And9Tests.cs`
 - **Requirements:**
   1. **Custom Connector (`connector`, componenttype 372):** Extract `openapidefinition`, `connectionparameters`, `iconblob`, `policytemplateinstances`, `scriptoperations` → deploy Unmanaged via `MiniSolutionZipBuilder` (flag OAuth Client Secret as manual post-step).
   2. **Standard Enterprise Config Entities:** Support extract + replay (preserving GUIDs where possible + activating after create) for:
@@ -211,12 +211,12 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 9 — Built-in MCP Prompt (`solution_rea`) + Embedded Guide (`docs://solution_rea_guide`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Architecture Decision:** **Do NOT use an external client-specific Skill.** Ship this workflow natively inside `DynamicsCrm.DevKit.Cli` as a built-in `[McpServerPrompt]` + embedded `docs://` instruction resource so it works out-of-the-box on every MCP client (Claude Code, Claude Desktop, VS Code Copilot, Cursor, Windsurf, Antigravity, Codex) with zero extra setup.
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — add `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` — add embedded resource `docs://solution_rea_guide` (registered in `ReadInstructionTool` / MCP resources so clients without MCP Prompt UI can also invoke it via `read_instruction`)
-  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` — add unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/solution_rea_guide.md` + `InstructionResources.cs` + `ReadInstructionTool.cs` + `ManageAdminTool.cs` — embedded resource `docs://solution_rea_guide`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/SolutionReaPhase8And9Tests.cs` — unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
 - **Prompt Signature (Typed Parameters — matching `DevKitPrompts.cs` conventions):**
   - `source_env` (`string`, required): Source `.env` connection alias or ID (e.g. `'PROD'`, `'UAT'`) from `connection_list()` / `get_context(action='connections')` — **never** pass raw connection strings.
   - `target_env` (`string`, required): Target `.env` connection alias or ID (e.g. `'DEV2'`, `'SANDBOX'`) where the new Unmanaged Solution will be created.
