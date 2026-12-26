@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DevKit MCP — Dataverse Solution REA (Managed → Unmanaged) Analysis &amp; Roadmap</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --yellow: #fbbf24;
+      --red: #f87171;
+      --purple: #c084fc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 32px 24px 72px;
+    }
+    header {
+      background: linear-gradient(135deg, #1e293b 0%, #0f172a 60%, #172554 100%);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      margin-bottom: 28px;
+    }
+    header h1 {
+      margin: 0 0 10px;
+      font-size: 28px;
+      color: #f8fafc;
+    }
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .badge.green { color: var(--green); border-color: rgba(74,222,128,0.35); background: rgba(74,222,128,0.1); }
+    .badge.blue { color: var(--accent); border-color: rgba(56,189,248,0.35); background: rgba(56,189,248,0.1); }
+    .badge.yellow { color: var(--yellow); border-color: rgba(251,191,36,0.35); background: rgba(251,191,36,0.1); }
+    .badge.red { color: var(--red); border-color: rgba(248,113,113,0.35); background: rgba(248,113,113,0.1); }
+    .badge.purple { color: var(--purple); border-color: rgba(192,132,252,0.35); background: rgba(192,132,252,0.1); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi .val { font-size: 26px; font-weight: 700; margin-top: 6px; color: #f8fafc; }
+    .kpi .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 26px 28px;
+      margin-bottom: 24px;
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 20px;
+      color: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 16px;
+      color: var(--accent);
+    }
+    p, li { color: var(--text); font-size: 14.5px; }
+    ul, ol { padding-left: 20px; }
+    li { margin-bottom: 6px; }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      background: #0b1220;
+      color: #7dd3fc;
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid #1e293b;
+    }
+    pre {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      color: #f8fafc;
+      font-weight: 600;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.04); }
+
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      padding: 14px 18px;
+      border-radius: 0 10px 10px 0;
+      margin: 14px 0;
+    }
+    .callout.warn {
+      border-left-color: var(--yellow);
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .callout.danger {
+      border-left-color: var(--red);
+      background: rgba(248, 113, 113, 0.08);
+    }
+    .callout.success {
+      border-left-color: var(--green);
+      background: rgba(74, 222, 128, 0.08);
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .card h4 { margin: 0 0 8px; color: #f8fafc; font-size: 15px; }
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+    .toc a {
+      text-decoration: none;
+      color: var(--accent);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .toc a:hover { background: var(--surface-2); }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 32px;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Dataverse Solution REA — Chuyển đổi Managed Solution → Unmanaged Solution</h1>
+    <p>Phân tích kiến trúc, phạm vi tự động hóa, chi tiết kỹ thuật cho PCF / BPF / Custom Page / Canvas App / Plugin và lộ trình nâng cấp <strong>DynamicsCrm.DevKit MCP + CLI</strong> (lấy cảm hứng từ <code>morluto/rea</code> — Reverse Engineer Anything).</p>
+    <div class="meta-row">
+      <span class="badge blue">Branch: v5.5</span>
+      <span class="badge green">Mục tiêu tự động hóa: ~97–99%</span>
+      <span class="badge purple">Companion AI Spec: MCP-Solution-REA-Implementation-Steps.md</span>
+      <span class="badge yellow">Ngày lập: 2026-12-26</span>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <a href="#vision">1. Ý tưởng &amp; Tầm nhìn</a>
+    <a href="#coverage">2. Bảng độ phủ hiện tại vs Mục tiêu</a>
+    <a href="#workflow-flow">3. Classic WF, Cloud Flow &amp; BR</a>
+    <a href="#plugin">4. Plugin DLL &amp; Plugin Package</a>
+    <a href="#pcf">5. PCF từ bundle.js</a>
+    <a href="#bpf">6. BPF (category=4)</a>
+    <a href="#canvas">7. Custom Page &amp; Canvas App</a>
+    <a href="#levers">8. 7 Đòn bẩy đạt 97–99%</a>
+    <a href="#limits">9. Giới hạn cứng không tự động được</a>
+    <a href="#roadmap">10. Lộ trình triển khai &amp; Skill REA</a>
+  </nav>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">Độ phủ hiện tại (v5.5)</div>
+      <div class="val" style="color: var(--accent);">~90–95%</div>
+      <div class="sub">Schema, UI, App, Ribbon, WR, Roles, WF XAML, Flow JSON, BR, Plugin CLI</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Sau nâng cấp REA</div>
+      <div class="val" style="color: var(--green);">~97–99%</div>
+      <div class="sub">Thêm Mini Unmanaged ZIP, CanvasApp, PCF, BPF, PluginPackage, Layer Delta</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Số Phase triển khai</div>
+      <div class="val" style="color: var(--purple);">9 Phases</div>
+      <div class="sub">Mỗi phase độc lập, có checkpoint, unit test &amp; tài liệu AI tiếng Anh kèm theo</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Phần bắt buộc làm tay</div>
+      <div class="val" style="color: var(--yellow);">~1–3%</div>
+      <div class="sub">OAuth Connections, Secrets, Share Canvas App, Obfuscated DLL/PCF phức tạp</div>
+    </div>
+  </div>
+
+  <section id="vision">
+    <h2>1. Ý tưởng &amp; Tầm nhìn (REA cho Dataverse)</h2>
+    <p><strong>REA (<code>morluto/rea</code> — Reverse Engineer Anything)</strong> là mô hình kết hợp AI Coding Agent + MCP + công cụ phân tích cục bộ để hiểu cấu trúc phần mềm không còn source gốc và tái tạo lại thành phiên bản sạch.</p>
+    <p>Áp dụng vào hệ sinh thái <strong>Microsoft Dataverse</strong>: Dataverse chặn <code>ExportSolution</code> đối với <strong>Managed Solution</strong> (<code>ismanaged = true</code>). Khi doanh nghiệp bị mất môi trường DEV, mất source unmanaged gốc, cần hiện đại hóa legacy solution, hoặc tách solution nội bộ, bộ <strong>DevKit MCP + DevKit CLI + <code>ilspycmd</code> + Mini Unmanaged Solution ZIP</strong> cho phép chạy <strong>1 Skill + 1 Prompt</strong> để:</p>
+    <ol>
+      <li>Đọc toàn bộ metadata, XML, JSON, WebResource, `.msapp`, PCF `bundle.js`, Plugin `.dll`/`.nupkg` từ <code>env_source</code> (Managed).</li>
+      <li>Dump ra bộ <strong>Blueprint có checkpoint trên ổ đĩa</strong> (<code>.solution-rea/&lt;solution&gt;/</code>) để không bao giờ tràn context hay mất dấu tiến độ.</li>
+      <li>Decompile Plugin/Workflow DLL và (tùy chọn) unbundle PCF thành project source chuẩn DevKit.</li>
+      <li>Replay theo thứ tự phụ thuộc (Topological Order) sang <code>env_target</code> thành một <strong>Unmanaged Solution</strong> sạch, giữ nguyên GUID gốc tối đa và tự động remap các GUID buộc phải đổi.</li>
+    </ol>
+    <div class="callout warn">
+      <strong>Lưu ý bản quyền &amp; pháp lý:</strong> Chỉ sử dụng cho giải pháp thuộc quyền sở hữu của chính mình / khách hàng (disaster recovery, khôi phục môi trường DEV, tách/nâng cấp solution nội bộ). Không sử dụng để reverse/sao chép trái phép sản phẩm ISV thương mại bị ràng buộc license.
+    </div>
+  </section>
+
+  <section id="coverage">
+    <h2>2. Bảng độ phủ: Hiện tại (v5.5) vs Sau nâng cấp REA</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 24%;">Nhóm Component</th>
+          <th style="width: 26%;">Công cụ / Cơ chế</th>
+          <th style="width: 12%;">Hiện tại</th>
+          <th style="width: 12%;">Sau REA</th>
+          <th>Ghi chú kỹ thuật</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Publisher, Solution, Global Choice, Table, Column (Calculated/Rollup), Key, Relationship</strong></td>
+          <td><code>manage_admin</code>, <code>manage_schema</code></td>
+          <td><span class="badge green">98–100%</span></td>
+          <td><span class="badge green">100%</span></td>
+          <td>Giữ nguyên publisher prefix để schema name khớp 100%.</td>
+        </tr>
+        <tr>
+          <td><strong>Form, Dialog (type 8), View, Chart, Dashboard, SiteMap, Model-Driven App, Ribbon/Commands</strong></td>
+          <td><code>manage_ui</code>, <code>manage_app</code>, <code>manage_commanding</code></td>
+          <td><span class="badge green">95%</span></td>
+          <td><span class="badge green">98–100%</span></td>
+          <td>Giữ GUID gốc khi Create + <code>id-map.json</code> + tách delta qua <code>msdyn_componentlayer</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Web Resources, Env Vars, Connection Refs, Roles, Field Security, Reports (RDL), Doc Templates, Custom APIs, Functions, Duplicate Rules</strong></td>
+          <td><code>manage_assets</code>, <code>manage_admin</code>, <code>manage_logic</code>, <code>manage_report</code></td>
+          <td><span class="badge green">95%</span></td>
+          <td><span class="badge green">98%</span></td>
+          <td>Env Var kiểu Secret không đọc được giá trị secret.</td>
+        </tr>
+        <tr>
+          <td><strong>Business Rules</strong></td>
+          <td><code>manage_logic</code> (<code>business_rule</code>)</td>
+          <td><span class="badge green">95%</span></td>
+          <td><span class="badge green">95–98%</span></td>
+          <td>Decompile XAML → JSON → <code>create</code>.</td>
+        </tr>
+        <tr>
+          <td><strong>Classic Workflows &amp; Classic Custom Actions</strong></td>
+          <td><code>manage_logic</code> (<code>workflow</code>, <code>classic_action</code>)</td>
+          <td><span class="badge yellow">85%</span></td>
+          <td><span class="badge green">95%</span></td>
+          <td>Cần bổ sung trigger keys vào <code>ClassicWorkflowOperations.AuthoringKeys</code> + remap GUID trong XAML.</td>
+        </tr>
+        <tr>
+          <td><strong>Cloud Flows (Power Automate)</strong></td>
+          <td><code>manage_logic</code> (<code>flow: create_definition</code>)</td>
+          <td><span class="badge yellow">85%</span></td>
+          <td><span class="badge green">90–95%</span></td>
+          <td>Tạo Draft từ <code>clientdata</code> JSON; Activate cần user authorize Connection trên env đích.</td>
+        </tr>
+        <tr>
+          <td><strong>Plugins &amp; Custom Workflow Activities (<code>.dll</code> &amp; <code>.nupkg</code>)</strong></td>
+          <td><code>get_plugins</code> + <code>ilspycmd</code> + DevKit CLI (<code>new-project</code>/<code>new-item</code>/<code>deploy</code>)</td>
+          <td><span class="badge yellow">80%</span></td>
+          <td><span class="badge green">90–95%</span></td>
+          <td>Bổ sung hỗ trợ <code>pluginpackage</code> (<code>.nupkg</code>, <code>sourcetype=2</code>) + Smart GUID Scanner.</td>
+        </tr>
+        <tr>
+          <td><strong>PCF Controls (<code>customcontrol</code>)</strong></td>
+          <td>Mini Unmanaged ZIP (Mode 1) + Unbundle TS/React (Mode 2)</td>
+          <td><span class="badge red">0%</span></td>
+          <td><span class="badge green">95–100% (chạy)</span><br><span class="badge yellow">60–90% (TS)</span></td>
+          <td>Mode 1 đóng gói lại <code>bundle.js</code> + <code>manifest</code> chạy y hệt; Mode 2 reverse sang TS/React.</td>
+        </tr>
+        <tr>
+          <td><strong>BPF (<code>category = 4</code>)</strong></td>
+          <td>Mini Unmanaged ZIP + BPF Role assignment</td>
+          <td><span class="badge red">Read/Validate</span></td>
+          <td><span class="badge green">90–95%</span></td>
+          <td>Import qua Unmanaged Solution ZIP giúp Dataverse tự sinh backing table &amp; <code>processstage</code> an toàn.</td>
+        </tr>
+        <tr>
+          <td><strong>Custom Page (<code>2</code>), Canvas App (<code>0</code>), Component Library (<code>1</code>)</strong></td>
+          <td>CanvasApp Engine (<code>.msapp</code>) + Mini Unmanaged ZIP</td>
+          <td><span class="badge red">List only</span></td>
+          <td><span class="badge green">80–90% (CDS)</span><br><span class="badge yellow">60–75% (Multi)</span></td>
+          <td>Dùng chung 1 engine cho cả 3 loại; giữ nguyên <code>canvasapp.name</code> cho SiteMap/JS.</td>
+        </tr>
+        <tr>
+          <td><strong>SLA, Routing Rules, Convert Rules, Queues, Email Templates, Custom Connectors, Config Data</strong></td>
+          <td><code>manage_record</code> / Mini Unmanaged ZIP</td>
+          <td><span class="badge yellow">Thủ công</span></td>
+          <td><span class="badge green">90–95%</span></td>
+          <td>Custom Connector cần điền lại OAuth Client Secret tay.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="workflow-flow">
+    <h2>3. Classic Workflow, Cloud Flow &amp; Business Rule</h2>
+    <p>DevKit MCP <code>v5.5</code> đã có sẵn nền tảng rất mạnh trong <code>ManageLogicTool.cs</code>:</p>
+    <ul>
+      <li><strong>Classic Workflow:</strong> <code>ClassicWorkflowOperations.cs</code> đã nhận trực tiếp <code>xaml</code> cho <code>create</code> / <code>update</code> / <code>validate</code> — không cần ép viết JSON DSL.</li>
+      <li><strong>Cloud Flow:</strong> <code>CloudFlowAuthoringOperations.cs</code> đã nhận trực tiếp <code>clientdata</code> / <code>definition_json</code> cho <code>create_definition</code> / <code>update_definition</code>.</li>
+      <li><strong>Business Rule:</strong> Đã có <code>BusinessRuleXamlDecompiler</code> + <code>BusinessRuleXamlCompiler</code> (JSON authoring chuẩn).</li>
+    </ul>
+    <h3>Gap cần bổ sung ngay (Phase 1)</h3>
+    <ul>
+      <li>Bổ sung các cờ trigger còn thiếu vào <code>ClassicWorkflowOperations.AuthoringKeys</code>: <code>triggeroncreate</code>, <code>triggerondelete</code>, <code>triggeronupdateattributelist</code>, <code>subprocess</code>, <code>runas</code>, <code>asyncautodelete</code>, <code>syncworkflowlogonfailure</code> (và đọc đủ các cột này trong <code>WorkflowReadColumns</code>).</li>
+      <li>Trong Skill REA: tự remap GUID của Child Workflow, Queue, Team, Email Template trong XAML và remap <code>workflowId</code> / <code>connectionReferences</code> trong <code>clientdata</code> JSON trước khi đẩy sang <code>env_target</code>.</li>
+    </ul>
+  </section>
+
+  <section id="plugin">
+    <h2>4. Plugin Assembly (<code>.dll</code>) &amp; Plugin Package (<code>.nupkg</code>)</h2>
+    <p>Kết hợp <strong>DevKit MCP + <code>ilspycmd</code> + DevKit CLI</strong> giúp khôi phục ra luôn <strong>source C# chuẩn cấu trúc DevKit</strong> kèm <code>[CrmPluginRegistration(...)]</code>:</p>
+    <ol>
+      <li><strong>Extract từ <code>env_source</code>:</strong> Đọc <code>pluginassembly</code> (<code>content</code> Base64, <code>isolationmode</code>, <code>sourcetype</code>, <code>version</code>), <code>pluginpackage</code> (nếu <code>sourcetype = 2</code>), <code>plugintype</code> (<code>typename</code>, <code>isworkflowactivity</code>), <code>sdkmessageprocessingstep</code> và <code>sdkmessageprocessingstepimage</code>.</li>
+      <li><strong>Decompile &amp; Match:</strong>
+        <ul>
+          <li>Với <strong>Plugin Package (<code>.nupkg</code>)</strong>: giải nén ZIP lấy <code>.nuspec</code> (đúng danh sách NuGet <code>&lt;PackageReference&gt;</code>) + <code>.dll</code> chính sạch sẽ (không dính ILMerge) → <code>ilspycmd -p</code>.</li>
+          <li>Với <strong>Plugin Assembly (<code>.dll</code>)</strong>: giải mã Base64 → <code>ilspycmd -p</code> → lọc bỏ thư viện bị ILMerge (nếu có).</li>
+          <li>Khớp từng <code>plugintype.typename</code> với danh sách step &amp; Pre/Post Image tương ứng.</li>
+        </ul>
+      </li>
+      <li><strong>Scaffold bằng DevKit CLI:</strong> Chạy <code>devkit new-project</code> (Plugin / Workflow / CustomApi) + <code>devkit new-item</code> → sinh sẵn <code>[CrmPluginRegistration(...)]</code> từ metadata → đưa logic đã decompile vào từng class.</li>
+      <li><strong>Build &amp; Deploy:</strong> Quét Smart GUID Scanner → <code>dotnet build</code> (ký bằng <code>.snk</code> mới) → <code>devkit deploy</code> để tự đăng ký vào Unmanaged Solution đích.</li>
+    </ol>
+  </section>
+
+  <section id="pcf">
+    <h2>5. PCF Controls từ <code>bundle.js</code> + <code>customcontrol.manifest</code></h2>
+    <p>PCF có lợi thế cực lớn so với web app thông thường: bảng <code>customcontrol</code> lưu sẵn <strong><code>manifest</code> (XML)</strong> chứa <strong>100% contract</strong> (namespace, constructor, properties, datasets, types, đường dẫn <code>.css</code>, <code>.resx</code>).</p>
+    <div class="grid-2">
+      <div class="card">
+        <h4>Mode 1 — Repackage Unmanaged (Mặc định, ~95–100%)</h4>
+        <ul>
+          <li>Extract <code>customcontrol.manifest</code> + toàn bộ webresource dưới <code>/cc_&lt;prefix&gt;.&lt;Namespace&gt;.&lt;Name&gt;/</code> (<code>bundle.js</code>, <code>.css</code>, <code>.resx</code>, icon).</li>
+          <li>Tái dựng <code>ControlManifest.xml</code> + giữ nguyên <code>bundle.js</code> &amp; assets.</li>
+          <li>Đóng gói qua <strong>Mini Unmanaged Solution ZIP</strong> (<code>ImportSolutionRequest</code>) → chạy y hệt bản gốc trên <code>env_target</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h4>Mode 2 — Reverse sang TS/React sạch (Tùy chọn <code>--decompile-pcf</code>)</h4>
+        <ul>
+          <li>Kiểm tra <code>.js.map</code> (nếu có → khôi phục ~100% source).</li>
+          <li>Chạy Webpack unbundler (<code>webcrack</code> / <code>wakaru</code> + <code>prettier</code>) để tách riêng code PCF khỏi <code>node_modules</code> (React, Fluent UI).</li>
+          <li>AI dựa vào <code>ControlManifest.Input.xml</code> + <code>.css</code> + <code>.resx</code> + code unbundle để viết lại 4 hàm chuẩn PCF (<code>init</code>, <code>updateView</code>, <code>getOutputs</code>, <code>destroy</code>) trên khung TS/React sạch → <code>npm run build</code>.</li>
+          <li><strong>Hiệu quả:</strong> ~80–90% cho PCF chuẩn; &lt;50% cho PCF khổng lồ (Gantt/Kanban) hoặc bị <code>javascript-obfuscator</code> nặng.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="bpf">
+    <h2>6. Business Process Flow (BPF — <code>category = 4</code>)</h2>
+    <p>Hiện tại <code>BpfGraphOperations.cs</code> mới hỗ trợ <strong>Read</strong> (parse stages, steps, branches, security roles), <strong>Validate</strong>, và <strong>Lifecycle</strong> (<code>activate</code>/<code>deactivate</code>/<code>delete</code>); cố tình chặn trực tiếp <code>create</code>/<code>update</code>/<code>undo</code> vì BPF tạo kèm <strong>backing table</strong> (<code>&lt;prefix&gt;_&lt;bpfname&gt;</code>) rất nhạy cảm.</p>
+    <h3>Giải pháp nâng cấp cho DevKit MCP &amp; REA</h3>
+    <ul>
+      <li><strong>Clone / Create Unmanaged BPF qua Mini Unmanaged Solution ZIP:</strong> Xuất <code>Workflows/&lt;bpf&gt;.xaml</code> + khai báo <code>&lt;Workflow&gt;</code> (<code>&lt;Category&gt;4&lt;/Category&gt;</code>, <code>&lt;PrimaryEntity&gt;</code>, <code>&lt;UniqueName&gt;</code>) trong <code>customizations.xml</code> với <code>&lt;Managed&gt;0&lt;/Managed&gt;</code> rồi gọi <code>ImportSolutionRequest</code>. Dataverse sẽ tự tạo sạch sẽ backing entity + <code>processstage</code>.</li>
+      <li><strong>Bổ sung BPF Security Role Write:</strong> Thêm action gán/gỡ bộ 6 privilege (<code>prvCreate/Read/Write/Delete/Append/AppendTo</code>) trên backing entity của BPF cho các Security Role tương ứng.</li>
+      <li><strong>Giữ an toàn cho <code>undo</code> sau <code>delete</code>:</strong> Tiếp tục chặn <code>undo</code> sau delete vì backing table &amp; runtime instances đã bị xóa vật lý.</li>
+    </ul>
+  </section>
+
+  <section id="canvas">
+    <h2>7. Custom Page (<code>2</code>), Canvas App (<code>0</code>) &amp; Component Library (<code>1</code>)</h2>
+    <p>Cả 3 loại đều lưu trong bảng <strong><code>canvasapp</code></strong> (<code>componenttype = 300</code>) với cột file <strong><code>document</code></strong> chứa gói <strong><code>.msapp</code></strong> (ZIP chứa Power Fx <code>.fx.yaml</code>, <code>Controls/*.json</code>, <code>References/DataSources.json</code>, <code>Assets/</code>) — không bị obfuscate nên AI đọc hiểu cực tốt.</p>
+    <div class="callout success">
+      <strong>Kiến trúc dùng chung 1 Engine:</strong> Xây dựng 1 module <code>CanvasApp</code> trong DevKit MCP sẽ hỗ trợ đồng thời <strong>Custom Page + Canvas App + Component Library</strong>.
+    </div>
+    <h3>Quy trình chuẩn (KHÔNG dùng <code>service.Create("canvasapp")</code> trực tiếp)</h3>
+    <ol>
+      <li><strong>Download &amp; Inspect:</strong> Tải <code>canvasapp.document</code> (<code>.msapp</code>) qua <code>InitializeFileBlocksDownload</code>; giải nén ZIP / <code>pac canvas unpack</code> để đọc screens, Power Fx, <code>DataSources.json</code>, <code>connectionreferences</code>, <code>databasereferences</code>.</li>
+      <li><strong>Rewrite cho <code>env_target</code>:</strong>
+        <ul>
+          <li>Đổi <code>environmentId</code> / <code>instanceUrl</code> trong <code>databasereferences</code> &amp; <code>DataSources.json</code>.</li>
+          <li>Remap <code>workflowId</code> (Cloud Flow được gọi), <code>viewId</code>, SharePoint/SQL mapping (nếu có).</li>
+          <li><strong>Giữ nguyên <code>canvasapp.name</code></strong> (vd <code>abc_mypage_5f3a1</code>) để không làm gãy SiteMap và mọi lệnh JS <code>Xrm.Navigation.navigateTo({ pageType: "custom", name: "..." })</code>.</li>
+        </ul>
+      </li>
+      <li><strong>Pack &amp; Import Unmanaged:</strong> Đóng gói <code>.msapp</code> + <code>*.meta.xml</code> vào <strong>Mini Unmanaged Solution ZIP</strong> → gọi <code>ImportSolutionRequest</code> để Power Apps backend tự provision sạch sẽ.</li>
+      <li><strong>Hậu xử lý riêng cho Canvas App (<code>canvasapptype = 0</code>):</strong>
+        <ul>
+          <li>Import <strong>Component Library (<code>1</code>)</strong> và <strong>PCF</strong> trước khi import Canvas App.</li>
+          <li>Nếu là <strong>Embedded Canvas App trên Main Form</strong>: cập nhật <code>&lt;AppName&gt;</code> / <code>&lt;AppId&gt;</code> trong FormXML.</li>
+          <li>Báo cáo danh sách cần làm tay: Authorize Connections ngoài Dataverse, Share lại app cho user/group, cập nhật link embed ngoài (Teams/SharePoint/Power BI) theo <code>canvasappid</code> mới.</li>
+        </ul>
+      </li>
+    </ol>
+  </section>
+
+  <section id="levers">
+    <h2>8. 7 Đòn bẩy kỹ thuật đẩy tỷ lệ revert lên ~97–99%</h2>
+    <ol>
+      <li><strong>Mini Unmanaged Solution ZIP Engine (<code>ImportSolutionRequest</code>):</strong> Một cơ chế chính thức giải quyết cùng lúc 4 loại khó nhất: <em>Custom Page / Canvas App / Component Library</em>, <em>BPF</em>, <em>PCF</em>, và <em>Custom Connector</em>.</li>
+      <li><strong>Preserve Original GUIDs khi Create:</strong> Ưu tiên giữ nguyên <code>Id</code> gốc cho <code>systemform</code>, <code>savedquery</code>, <code>role</code>, <code>workflow</code>, <code>webresource</code>, config data → giảm ~80% lỗi vỡ cross-reference và hardcoded GUID.</li>
+      <li><strong>Hỗ trợ Plugin Package (<code>pluginpackage</code>, <code>.nupkg</code>, <code>sourcetype=2</code>):</strong> Lấy sẵn <code>.nuspec</code> + DLL sạch không dính ILMerge.</li>
+      <li><strong>Tách đúng Solution Layer Delta (<code>msdyn_componentlayer</code>):</strong> Chỉ extract phần customization thuộc đúng Managed Solution nguồn, không kéo rác từ các solution khác cài chung trên <code>env_source</code>.</li>
+      <li><strong>Nhóm bảng cấu hình chuẩn:</strong> SLA / SLA Items, Routing Rules, Automatic Record Creation Rules (<code>convertrule</code>), Queues, Email Templates — đọc qua <code>query_data</code>, tạo lại qua <code>manage_record</code> / Web API và bật lại <code>Active</code>.</li>
+      <li><strong>Optional Configuration / Seed Data:</strong> Copy dữ liệu các bảng cấu hình đi kèm solution với <strong>GUID gốc giữ nguyên</strong> để Plugin/JS/Flow chạy ngay không báo thiếu config.</li>
+      <li><strong>Smart GUID Scanner:</strong> Quét regex toàn bộ file <code>.js</code> và <code>.cs</code> sau decompile theo bảng <code>id-map.json</code> (các GUID buộc phải đổi) để cảnh báo hoặc auto-replace trước khi build/deploy.</li>
+    </ol>
+  </section>
+
+  <section id="limits">
+    <h2>9. Giới hạn cứng (1–3% bắt buộc con người xử lý)</h2>
+    <div class="callout danger">
+      <ul>
+        <li><strong>OAuth Connections &amp; Secrets:</strong> Không mang theo token đăng nhập Cloud Flow / Canvas App connectors; không đọc được Environment Variable kiểu <code>Secret</code> (Key Vault) và OAuth Client Secret của Custom Connector → bắt buộc authorize / nhập lại tay trên <code>env_target</code>.</li>
+        <li><strong>Strong-Name Key (<code>.snk</code>):</strong> Không lấy lại được private key gốc → phải ký bằng <code>.snk</code> mới (đổi <code>PublicKeyToken</code>).</li>
+        <li><strong>Canvas App Sharing &amp; External Embeds:</strong> Quyền Share (User/Group) không nằm trong Solution; <code>canvasappid</code> mới đòi hỏi cập nhật link embed trên Teams/SharePoint/Power BI.</li>
+        <li><strong>Base Managed Dependencies:</strong> Các base solution (Dynamics 365 Sales, Field Service, Omnichannel, ISV base) phải được cài sẵn trên <code>env_target</code> trước khi chạy REA.</li>
+        <li><strong>Heavy Obfuscation &amp; Complex Commercial PCF:</strong> Plugin DLL bị obfuscate nặng hoặc PCF thương mại khổng lồ (Gantt/Kanban) cần dev review thủ công nếu muốn khôi phục source sạch.</li>
+        <li><strong>Hệ sinh thái ngoài Dataverse customization truyền thống:</strong> Power Pages / Portals, Copilot Studio Agents, AI Builder Models nằm ngoài phạm vi phase đầu.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="roadmap">
+    <h2>10. Lộ trình triển khai (9 Phases) &amp; Kiến trúc Skill REA</h2>
+    <p>Toàn bộ thiết kế chi tiết cho AI thực thi từng bước không mất ngữ cảnh đã được viết song song bằng tiếng Anh tại <code>v5/.Docs/MCP-Solution-REA-Implementation-Steps.md</code>:</p>
+    <pre>Phase 1: ClassicWorkflowOperations — bổ sung trigger keys + unit tests
+Phase 2: Solution Layer Delta (msdyn_componentlayer) + Preserve-GUID helper
+Phase 3: Mini Unmanaged Solution ZIP Builder &amp; Importer (core reusable engine)
+Phase 4: CanvasApp Engine (Custom Page + Canvas App + Component Library: .msapp download/inspect/repack)
+Phase 5: PCF Engine (Mode 1 Repackage Unmanaged + Mode 2 Unbundle/Reverse TS/React)
+Phase 6: BPF Unmanaged Cloning (via Mini ZIP) + BPF Security Role assignment
+Phase 7: Plugin Assembly (.dll) &amp; Plugin Package (.nupkg) Extract/Decompile/CLI Scaffold + Smart GUID Scanner
+Phase 8: Enterprise Config Components (SLA, Routing, ConvertRule, Queue, EmailTemplate, CustomConnector) + Seed Data
+Phase 9: Agent Skill "dataverse-solution-rea" (5-phase checkpointed pipeline: .solution-rea/&lt;name&gt;/ + id-map.json + progress.json + Diff Report)</pre>
+  </section>
+
+  <footer>
+    DynamicsCrm.DevKit v5.5 — Dataverse Solution REA Architecture &amp; Roadmap &bull; Companion AI Guide: <code>MCP-Solution-REA-Implementation-Steps.md</code>
+  </footer>
+</div>
+</body>
+</html>
