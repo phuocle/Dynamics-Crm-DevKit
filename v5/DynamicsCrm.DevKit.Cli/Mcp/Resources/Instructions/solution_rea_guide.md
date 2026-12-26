@@ -19,7 +19,7 @@ Persist progress under `.solution-rea/<solution_unique_name>/` so interrupted se
 - `06-webresources/`, `07-canvasapps/`, `08-pcf/`, `09-plugins/`
 - `99-diff-and-gap-report.md` (source vs target verification + manual post-deploy checklist)
 
-Always check `progress.json` and `id-map.json` before each batch: skip ONLY verified `done` batches; never skip `partial`, `checkpoint_failed`, or `recovery_required` batches (if `recovery_required`, reconcile target records and `id-map.json` manually before resuming). Every mutating REA route (`rea_canvas_app deploy`, `rea_pcf deploy`, `rea_connector deploy`, `rea_replay_config`) mandates `solution_name` + verified `checkpoint_dir` from `rea_preflight` and never bypasses interactive confirmations.
+Always check `progress.json` and `id-map.json` before each batch (single-writer workflow: run one REA session per checkpoint directory): skip ONLY verified `done` batches; never skip `partial`, `checkpoint_failed`, or `recovery_required` batches (if `recovery_required` or both checkpoint files fail to persist after target writes, reconcile target records and `id-map.json` manually before resuming). Every mutating REA route (`rea_canvas_app deploy`, `rea_pcf deploy`, `rea_connector deploy`, `rea_replay_config`) mandates `solution_name` + verified `checkpoint_dir` from `rea_preflight`; full-table `rea_replay_config` requires explicit non-bypassable interactive approval, while mini-solution deploys use the configured MCP confirmation policy.
 
 ## `replay_order`
 
