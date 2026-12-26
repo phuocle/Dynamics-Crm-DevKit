@@ -636,4 +636,149 @@ public sealed class SolutionReaPhase8And9Tests
             Assert.IsTrue(res.Warnings.Any(w => w.Contains("timed out", StringComparison.OrdinalIgnoreCase)));
         }
     }
+
+    [TestMethod]
+    public void Phase8Round4_R4_05_CrossBatchParentProvenance_FailClosed_Remap_And_ExternalLookups()
+    {
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        var srcSlaId = Guid.NewGuid();
+        var remappedSlaId = Guid.NewGuid();
+        var item1Id = Guid.NewGuid();
+        var extBuId = Guid.NewGuid();
+
+        static FakeSdkClient BuildTargetFake(List<Entity> created, ref int setStates, HashSet<(string, Guid)>? existing = null)
+        {
+            var fake = new FakeSdkClient();
+            fake.OnRetrieve = (entity, id, _) =>
+            {
+                if (existing != null && existing.Contains((entity, id)))
+                    return new Entity(entity, id);
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            };
+            fake.OnCreate = e => { created.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
+                    return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest)
+                    return new Microsoft.Crm.Sdk.Messages.SetStateResponse();
+                throw new InvalidOperationException();
+            };
+            return fake;
+        }
+
+        // 1. Child-only replay without parent mapping in IdMapStore -> FAIL CLOSED (0 creates)
+        {
+            var created = new List<Entity>();
+            var setStates = 0;
+            using var fake = BuildTargetFake(created, ref setStates);
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(
+                ctx, fake.Client,
+                new Dictionary<string, IReadOnlyList<Entity>>
+                {
+                    ["slaitem"] = [new Entity("slaitem", item1Id) { ["name"] = "Orphan Item", ["slaid"] = new EntityReference("sla", srcSlaId) }]
+                },
+                new IdMapStore());
+            Assert.AreEqual(0, created.Count, "Child-only replay without verified parent provenance must fail closed.");
+            Assert.AreEqual(1, res.First().FailedCount);
+            Assert.IsTrue(res.First().Warnings.Any(w => w.Contains("Unverified parent provenance", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // 2. Same GUID recorded under 'queue' does NOT satisfy provenance for 'sla'
+        {
+            var created = new List<Entity>();
+            var setStates = 0;
+            using var fake = BuildTargetFake(created, ref setStates);
+            var idMap = new IdMapStore();
+            idMap.Record(srcSlaId, Guid.NewGuid(), "queue");
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(
+                ctx, fake.Client, "slaitem",
+                [new Entity("slaitem", item1Id) { ["name"] = "CrossTable Item", ["slaid"] = new EntityReference("sla", srcSlaId) }],
+                idMap);
+            Assert.AreEqual(0, created.Count, "Mapping for 'queue' must NOT satisfy 'sla' parent provenance.");
+            Assert.AreEqual(1, res.FailedCount);
+        }
+
+        // 3. Verified remapped parent in persisted IdMapStore + legitimate external lookup (businessunit) -> SUCCEEDS with remapped slaid & preserved external lookup
+        {
+            var created = new List<Entity>();
+            var setStates = 0;
+            using var fake = BuildTargetFake(created, ref setStates);
+            var saved = new IdMapStore();
+            saved.Record(srcSlaId, remappedSlaId, "sla");
+            var reloaded = IdMapStore.ParseJson(saved.ToJson());
+
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(
+                ctx, fake.Client,
+                new Dictionary<string, IReadOnlyList<Entity>>
+                {
+                    ["slaitem"] =
+                    [
+                        new Entity("slaitem", item1Id)
+                        {
+                            ["name"] = "Remapped Child",
+                            ["slaid"] = new EntityReference("sla", srcSlaId),
+                            ["businessunitid"] = new EntityReference("businessunit", extBuId)
+                        }
+                    ]
+                },
+                reloaded);
+            Assert.AreEqual(1, created.Count);
+            Assert.AreEqual(0, res.First().FailedCount);
+            Assert.AreEqual(remappedSlaId, created[0].GetAttributeValue<EntityReference>("slaid").Id);
+            Assert.AreEqual(extBuId, created[0].GetAttributeValue<EntityReference>("businessunitid").Id);
+        }
+
+        // 4. Mixed bundle: sla1 succeeds, sla2 collides -> item1 created, item2 blocked, 0 SetState activations
+        {
+            var sla1 = Guid.NewGuid();
+            var sla2 = Guid.NewGuid();
+            var c1 = Guid.NewGuid();
+            var c2 = Guid.NewGuid();
+            var created = new List<Entity>();
+            var setStateCalls = 0;
+            var existing = new HashSet<(string, Guid)> { ("sla", sla2) };
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieve = (entity, id, _) =>
+            {
+                if (existing.Contains((entity, id)))
+                    return new Entity(entity, id);
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            };
+            fake.OnCreate = e => { created.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+            fake.OnExecute = req =>
+            {
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
+                    return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
+                throw new InvalidOperationException();
+            };
+
+            var res = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(
+                ctx, fake.Client,
+                new Dictionary<string, IReadOnlyList<Entity>>
+                {
+                    ["sla"] =
+                    [
+                        new Entity("sla", sla1) { ["name"] = "SLA 1" },
+                        new Entity("sla", sla2) { ["name"] = "SLA 2 Collided" }
+                    ],
+                    ["slaitem"] =
+                    [
+                        new Entity("slaitem", c1) { ["name"] = "Item 1", ["slaid"] = new EntityReference("sla", sla1) },
+                        new Entity("slaitem", c2) { ["name"] = "Item 2", ["slaid"] = new EntityReference("sla", sla2) }
+                    ]
+                },
+                new IdMapStore());
+
+            Assert.AreEqual(2, created.Count, "Only sla1 and item1 should be created.");
+            Assert.AreEqual(0, setStateCalls, "sla1 must NOT be activated when slaitem batch had failures.");
+            Assert.AreEqual(1, res.First(r => r.EntityLogicalName == "sla").CollisionCount);
+            Assert.AreEqual(1, res.First(r => r.EntityLogicalName == "slaitem").FailedCount);
+        }
+    }
 }

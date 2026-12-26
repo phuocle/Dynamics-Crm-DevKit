@@ -89,6 +89,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 ["convertrule"] = ("convertruleitem", "convertruleid", 1, 2)
             };
 
+        // R4-05: Internal managed parent tables that MUST have verified table-scoped provenance in IdMapStore
+        // before any child record may reference them (fail closed across batches, child-only replay, or restarts).
+        private static readonly HashSet<string> ManagedParentTables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "sla",
+            "routingrule",
+            "convertrule"
+        };
+
         private static readonly HashSet<string> ReadOnlySystemAttributes = new(StringComparer.OrdinalIgnoreCase)
         {
             "createdon",
@@ -327,18 +336,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                             $"Blocked lookup '{kv.Key}' on '{entityName}': referenced parent {er.LogicalName} '{er.Id:D}' collided or failed on target and has no verified provenance.");
                     }
 
-                    // R3-02: Resolve EntityReference strictly by (table, sourceGuid) provenance
+                    // R3-02 / R4-05: Resolve EntityReference strictly by (table, sourceGuid) provenance.
+                    // Internal managed parent tables (sla, routingrule, convertrule) MUST have verified table-scoped
+                    // provenance in IdMapStore across batches and restarts; legitimate external lookups remain preserved.
                     var mappedId = er.Id;
-                    if (idMap != null && er.Id != Guid.Empty)
+                    if (er.Id != Guid.Empty)
                     {
                         if (!string.IsNullOrWhiteSpace(er.LogicalName))
                         {
-                            if (idMap.TryResolveForTable(er.LogicalName, er.Id, out var tableMapped))
+                            if (idMap != null && idMap.TryResolveForTable(er.LogicalName, er.Id, out var tableMapped))
+                            {
                                 mappedId = tableMapped;
+                            }
+                            else if (ManagedParentTables.Contains(er.LogicalName))
+                            {
+                                throw new InvalidOperationException(
+                                    $"Unverified parent provenance for lookup '{kv.Key}' on '{entityName}': referenced managed parent {er.LogicalName} '{er.Id:D}' has no verified table-scoped entry in IdMapStore. Replay '{er.LogicalName}' first or restore id-map.json before replaying '{entityName}'.");
+                            }
                         }
-                        else if (idMap.TryResolve(er.Id, out var fallbackMapped))
+                        else if (idMap != null)
                         {
-                            mappedId = fallbackMapped;
+                            if (idMap.IsAmbiguous(er.Id))
+                            {
+                                throw new InvalidOperationException(
+                                    $"Ambiguous lookup '{kv.Key}' on '{entityName}': untyped GUID '{er.Id:D}' maps to multiple distinct target GUIDs across tables in IdMapStore.");
+                            }
+                            if (idMap.TryResolve(er.Id, out var fallbackMapped))
+                                mappedId = fallbackMapped;
                         }
                     }
                     target[kv.Key] = new EntityReference(er.LogicalName, mappedId);
