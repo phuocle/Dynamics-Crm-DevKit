@@ -201,11 +201,24 @@ When executing any phase below in a fresh or resumed session:
 
 ---
 
-### Phase 9 — Agent Skill `dataverse-solution-rea` (5-Phase Checkpointed Workflow)
+### Phase 9 — Built-in MCP Prompt (`solution_rea`) + Embedded Guide (`docs://solution_rea_guide`)
 - [ ] **Status:** Not started
+- **Architecture Decision:** **Do NOT use an external client-specific Skill.** Ship this workflow natively inside `DynamicsCrm.DevKit.Cli` as a built-in `[McpServerPrompt]` + embedded `docs://` instruction resource so it works out-of-the-box on every MCP client (Claude Code, Claude Desktop, VS Code Copilot, Cursor, Windsurf, Antigravity, Codex) with zero extra setup.
 - **Target Files:**
-  - Skill definition (e.g., `.agents/skills/dataverse-solution-rea/SKILL.md` or user skill store)
-- **Requirements — Checkpoint Directory Layout (Prevents Context Loss):**
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — add `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` — add embedded resource `docs://solution_rea_guide` (registered in `ReadInstructionTool` / MCP resources so clients without MCP Prompt UI can also invoke it via `read_instruction`)
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` — add unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
+- **Prompt Signature (Typed Parameters):**
+  - `source_connection` (`string`, required): DevKit MCP connection name containing the Managed Solution
+  - `target_connection` (`string`, required): Target DevKit MCP connection name for the new Unmanaged Solution
+  - `solution_name` (`string`, required): Unique name of the source Managed Solution
+  - `target_solution_name` (`string`, optional): Unique name of the target Unmanaged Solution (defaults to `solution_name`)
+  - `decompile_pcf` (`bool`, default `false`): `false` = Mode 1 Repackage Unmanaged (`bundle.js`), `true` = also run Mode 2 TS/React reverse scaffold
+  - `include_seed_data` (`string`, optional): Comma-separated custom config table logical names to copy with preserved record GUIDs
+- **Prompt Behavior (Token-Efficient Orchestrator):**
+  - Keep the prompt body concise (~25–35 lines): pass the typed parameters, instruct the agent to call `read_instruction("docs://solution_rea_guide")`, check `.solution-rea/<solution_name>/progress.json` to resume if present, and execute Phases 1–5 strictly in order.
+  - Note: Shell/filesystem steps (`ilspycmd`, `devkit new-project`/`deploy`, writing `.solution-rea/` checkpoints) execute via the host Coding Agent's local tools alongside DevKit MCP tools.
+- **Checkpoint Directory Layout (Specified in `docs://solution_rea_guide`, Prevents Context Loss):**
   ```text
   .solution-rea/<solution_unique_name>/
   ├── manifest.json             # Source env, target env, publisher prefix, timestamp, options
@@ -237,6 +250,10 @@ When executing any phase below in a fresh or resumed session:
 - **Resumability Rule:**
   - Before starting any step, the agent reads `progress.json` and `id-map.json` and skips all items marked `done`.
   - After every batch (e.g., every 10 components or each sub-phase), update `progress.json` and `id-map.json` on disk immediately.
+- **Acceptance Criteria:**
+  - `McpServerHost` auto-discovers `solution_rea` via `.WithPromptsFromAssembly()`.
+  - `read_instruction("docs://solution_rea_guide")` returns the complete guide cleanly.
+  - Unit tests verify prompt metadata, parameter defaults, and resource availability.
 
 ---
 

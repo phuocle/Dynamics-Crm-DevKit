@@ -226,7 +226,7 @@
     <a href="#canvas">7. Custom Page &amp; Canvas App</a>
     <a href="#levers">8. 7 Đòn bẩy đạt 97–99%</a>
     <a href="#limits">9. Giới hạn cứng không tự động được</a>
-    <a href="#roadmap">10. Lộ trình triển khai &amp; Skill REA</a>
+    <a href="#roadmap">10. Lộ trình triển khai &amp; Built-in MCP Prompt</a>
   </nav>
 
   <div class="kpi-grid">
@@ -255,7 +255,7 @@
   <section id="vision">
     <h2>1. Ý tưởng &amp; Tầm nhìn (REA cho Dataverse)</h2>
     <p><strong>REA (<code>morluto/rea</code> — Reverse Engineer Anything)</strong> là mô hình kết hợp AI Coding Agent + MCP + công cụ phân tích cục bộ để hiểu cấu trúc phần mềm không còn source gốc và tái tạo lại thành phiên bản sạch.</p>
-    <p>Áp dụng vào hệ sinh thái <strong>Microsoft Dataverse</strong>: Dataverse chặn <code>ExportSolution</code> đối với <strong>Managed Solution</strong> (<code>ismanaged = true</code>). Khi doanh nghiệp bị mất môi trường DEV, mất source unmanaged gốc, cần hiện đại hóa legacy solution, hoặc tách solution nội bộ, bộ <strong>DevKit MCP + DevKit CLI + <code>ilspycmd</code> + Mini Unmanaged Solution ZIP</strong> cho phép chạy <strong>1 Skill + 1 Prompt</strong> để:</p>
+    <p>Áp dụng vào hệ sinh thái <strong>Microsoft Dataverse</strong>: Dataverse chặn <code>ExportSolution</code> đối với <strong>Managed Solution</strong> (<code>ismanaged = true</code>). Khi doanh nghiệp bị mất môi trường DEV, mất source unmanaged gốc, cần hiện đại hóa legacy solution, hoặc tách solution nội bộ, bộ <strong>DevKit MCP + DevKit CLI + <code>ilspycmd</code> + Mini Unmanaged Solution ZIP</strong> cho phép gọi trực tiếp <strong>Built-in MCP Prompt <code>solution_rea</code></strong> (đi kèm resource <code>docs://solution_rea_guide</code>, không cần cài Skill ngoài) để:</p>
     <ol>
       <li>Đọc toàn bộ metadata, XML, JSON, WebResource, `.msapp`, PCF `bundle.js`, Plugin `.dll`/`.nupkg` từ <code>env_source</code> (Managed).</li>
       <li>Dump ra bộ <strong>Blueprint có checkpoint trên ổ đĩa</strong> (<code>.solution-rea/&lt;solution&gt;/</code>) để không bao giờ tràn context hay mất dấu tiến độ.</li>
@@ -372,7 +372,7 @@
     <h3>Gap cần bổ sung ngay (Phase 1)</h3>
     <ul>
       <li>Bổ sung các cờ trigger còn thiếu vào <code>ClassicWorkflowOperations.AuthoringKeys</code>: <code>triggeroncreate</code>, <code>triggerondelete</code>, <code>triggeronupdateattributelist</code>, <code>subprocess</code>, <code>runas</code>, <code>asyncautodelete</code>, <code>syncworkflowlogonfailure</code> (và đọc đủ các cột này trong <code>WorkflowReadColumns</code>).</li>
-      <li>Trong Skill REA: tự remap GUID của Child Workflow, Queue, Team, Email Template trong XAML và remap <code>workflowId</code> / <code>connectionReferences</code> trong <code>clientdata</code> JSON trước khi đẩy sang <code>env_target</code>.</li>
+      <li>Trong quy trình <code>solution_rea</code>: tự remap GUID của Child Workflow, Queue, Team, Email Template trong XAML và remap <code>workflowId</code> / <code>connectionReferences</code> trong <code>clientdata</code> JSON trước khi đẩy sang <code>env_target</code>.</li>
     </ul>
   </section>
 
@@ -483,7 +483,10 @@
   </section>
 
   <section id="roadmap">
-    <h2>10. Lộ trình triển khai (9 Phases) &amp; Kiến trúc Skill REA</h2>
+    <h2>10. Lộ trình triển khai (9 Phases) &amp; Built-in MCP Prompt (<code>solution_rea</code>)</h2>
+    <div class="callout success">
+      <strong>Không dùng Skill ngoài:</strong> Tích hợp trực tiếp vào <code>DynamicsCrm.DevKit.Cli</code> qua <strong><code>[McpServerPrompt(Name = "solution_rea")]</code></strong> trong <code>DevKitPrompts.cs</code> (có sẵn tham số kiểu: <code>source_connection</code>, <code>target_connection</code>, <code>solution_name</code>, <code>target_solution_name</code>, <code>decompile_pcf</code>, <code>include_seed_data</code>) kết hợp resource nhúng <strong><code>docs://solution_rea_guide</code></strong>. Nhờ đó chạy được ngay trên mọi MCP client (Claude Code, VS Code Copilot, Cursor, Windsurf, Antigravity, Codex) mà không cần cài thêm Skill ngoài.
+    </div>
     <p>Toàn bộ thiết kế chi tiết cho AI thực thi từng bước không mất ngữ cảnh đã được viết song song bằng tiếng Anh tại <code>v5/.Docs/MCP-Solution-REA-Implementation-Steps.md</code>:</p>
     <pre>Phase 1: ClassicWorkflowOperations — bổ sung trigger keys + unit tests
 Phase 2: Solution Layer Delta (msdyn_componentlayer) + Preserve-GUID helper
@@ -493,7 +496,7 @@ Phase 5: PCF Engine (Mode 1 Repackage Unmanaged + Mode 2 Unbundle/Reverse TS/Rea
 Phase 6: BPF Unmanaged Cloning (via Mini ZIP) + BPF Security Role assignment
 Phase 7: Plugin Assembly (.dll) &amp; Plugin Package (.nupkg) Extract/Decompile/CLI Scaffold + Smart GUID Scanner
 Phase 8: Enterprise Config Components (SLA, Routing, ConvertRule, Queue, EmailTemplate, CustomConnector) + Seed Data
-Phase 9: Agent Skill "dataverse-solution-rea" (5-phase checkpointed pipeline: .solution-rea/&lt;name&gt;/ + id-map.json + progress.json + Diff Report)</pre>
+Phase 9: Built-in MCP Prompt "solution_rea" (DevKitPrompts.cs) + Embedded Resource "docs://solution_rea_guide" (5-phase checkpointed pipeline: .solution-rea/&lt;name&gt;/ + id-map.json + progress.json + Diff Report)</pre>
   </section>
 
   <footer>
