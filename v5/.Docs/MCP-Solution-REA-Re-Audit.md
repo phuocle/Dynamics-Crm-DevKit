@@ -1,0 +1,109 @@
+# Solution REA — Kiểm toán độc lập lần 2
+
+## 1. Executive Verdict
+
+**STILL NOT READY (P0/P1 REMAINING)**
+
+Trên nhánh `feat/solution-rea`, 5/20 mục đã được xác minh là sửa xong, 15/20 mới sửa một phần. Cả ba P0 vẫn mở. Ưu tiên xử lý đường xác nhận import, phạm vi ghi dữ liệu và điều kiện xóa solution tạm trước khi thử replay trên môi trường có dữ liệu cần bảo toàn.
+
+- [Diff được kiểm toán](https://github.com/phuocle/Dynamics-Crm-DevKit/compare/b75d17aaa...5f5355926) từ `b75d17aaa` đến `5f53559266ce9e6947ec76c18c522d2ae39f693c` gồm 7 commit, 27 file, +2.754 / −286 dòng. Mọi số dòng bên dưới thuộc HEAD này.
+- Đối chiếu [báo cáo lần đầu](MCP-Solution-REA-Audit.md) dòng 92–117 và [yêu cầu](MCP-Solution-REA-Implementation-Steps.md) dòng 37–44, 69–278 với C#, đường gọi và assertion. Chưa chạy trên Dataverse thật.
+- Đã có 8/8 action trong router. Lớp test mang tên EndToEnd chỉ gọi trực tiếp 2/8 action qua facade. Bộ lọc hồi quy đạt 306/306.
+- Khi sửa, giữ số ID gốc. Ghi commit, test tái hiện, kết quả trước và sau sửa cho từng mục mở. Phân biệt xác minh trên mock với kết quả sandbox.
+
+## 2. 20-Item Re-Verification Table
+
+Đường dẫn tính từ `v5/`. `C/` là `DynamicsCrm.DevKit.Cli/`, `M/` là `C/Mcp/`, `T/` là `M/Tools/`, `S/` là `T/SolutionPackaging/`, `R` là `S/SolutionReaOperations.cs`, `U/` là `DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/`.
+
+| ID | Claimed | Actual Status | Exact Evidence (file:line) | Remaining Gap |
+|---|---|---|---|---|
+| P0-01 | [x] | PARTIALLY FIXED | T/ManageAdminTool.cs:173–177,236 và R:79–88,347–349,424–425 | RunAsync nối đủ route nhưng mất askUser ở hai deployer, thiếu kiểm tra key. |
+| P0-02 | [x] | PARTIALLY FIXED | T/Workflow/BpfAuthoringOperations.cs:422–473,476–516,605–654 | MutateRolesAsync kiểm tra workflow nhưng ResolveTargetRoleIds chỉ parse raw GUID. |
+| P0-03 | [x] | PARTIALLY FIXED | S/MiniSolutionImporter.cs:234–275,313–397,425–431 | ImportAsync giữ temp khi attach lỗi. Chưa xác minh membership target trước Delete. |
+| P1-01 | [x] | VERIFIED FIXED | T/GetSolutionComponentsTool.cs:382–383,944–950, T/InspectMetadataTool.cs:22,202, U/Helper/SolutionReaPhase2Tests.cs:189–190,227–246 | CheckLayerDeltas dùng GUID dạng D, lấy changes và componentjson. Test facade xác nhận targetLayerChanges. |
+| P1-02 | [x] | PARTIALLY FIXED | S/MiniSolutionImporter.cs:53–58,84–157,186–199, T/Helper/DataverseMutationExecutor.cs:196–210 | VerifyMatches kiểm tra SHA-256 và executor chặn mutation. Chưa ràng buộc đủ ngữ cảnh phê duyệt, thiếu handler ở hai route. |
+| P1-03 | [x] | PARTIALLY FIXED | T/Plugin/PluginReversePipeline.cs:81–87,145–180,230–260 | ExtractAssembly dùng packageid hoặc FileStore=4, chặn package thiếu reference/content. UnpackNupkg có thể trả DLL rỗng hoặc chọn bản đầu khi trùng tên nhiều TFM. |
+| P1-04 | [x] | VERIFIED FIXED | T/Plugin/PluginReversePipeline.cs:271–283,297, C/Models/NewItemCommandArgs.cs:74–76, C/Tasks/TaskNewItem.cs:201–204 | GenerateScaffoldPlan thêm --project cho Plugin và Workflow. U/Plugin/PluginReversePipelineTests.cs:173–174 chỉ kiểm substring. |
+| P1-05 | [x] | PARTIALLY FIXED | T/Plugin/PluginReversePipeline.cs:86,94–125,501–503, R:452–462 | LoadSolutionStepIds lọc type 92. Bỏ solution sẽ lấy mọi step. Chưa phân trang. |
+| P1-06 | [x] | PARTIALLY FIXED | T/Plugin/PluginReversePipeline.cs:297,314,486,520–550,589–612,625–632 | Có secure config reference, impersonation và messagepropertyname. UnknownStage vẫn đi vào CLI và C# enum. |
+| P1-07 | [x] | PARTIALLY FIXED | T/CanvasApp/MsappRewriter.cs:109–110,145–177,199–249,266–316, R:340–345 | RewriteNode xử lý JSON nhưng bảo vệ text chưa đủ. Thiếu ConnectionReferenceNameMap từ router. |
+| P1-08 | [x] | PARTIALLY FIXED | S/EnterpriseConfigReplayHelper.cs:220–254,335–359,438–467,499–530 | ReplayEnterpriseConfigBundle có thứ tự nhưng có thể activate cả record skip hoặc lỗi. |
+| P1-09 | [x] | PARTIALLY FIXED | M/Prompts/DevKitPrompts.cs:134–160, R:113–161,176–217,607–616 | RunPreflightAsync chưa bắt buộc trước ghi, không chặn ID rỗng, resume bỏ qua version. |
+| P2-01 | [x] | VERIFIED FIXED | T/ManageLogicTool.cs:54,288–300,309,327, U/Workflow/BpfAuthoringOperationsTests.cs:386–389 | Description và thông báo lỗi đã nêu đủ bốn action BPF mới. |
+| P2-02 | [x] | VERIFIED FIXED | T/Workflow/BpfAuthoringOperations.cs:39–46,463–473, U/Workflow/BpfAuthoringOperationsTests.cs:359–362 | MutateRolesAsync kiểm tra tập đủ sáu tên privilege và từ chối nếu thiếu. |
+| P2-03 | [x] | PARTIALLY FIXED | T/Workflow/BpfAuthoringOperations.cs:37,133–158,188–227 | CreateDefinition kiểm tra cú pháp và prefix nếu resolve được. Chưa xác minh activation, backing entity và designer readback. |
+| P2-04 | [x] | VERIFIED FIXED | T/CanvasApp/CanvasAppExtractor.cs:43–49, U/CanvasApp/CanvasAppEngineTests.cs:331–335 | MapKind trả unified_app cho 3 và unknown cho loại chưa hỗ trợ. |
+| P2-05 | [x] | PARTIALLY FIXED | T/Pcf/PcfExtractor.cs:123–175, T/Pcf/PcfRepackager.cs:40–62 | ValidateManifestAssets trả danh sách rỗng khi XML lỗi, có thể chấp nhận basename ở sai thư mục. |
+| P2-06 | [x] | PARTIALLY FIXED | S/MiniSolutionImporter.cs:84–157 | TryValidateZipManifest chỉ parse solution.xml trong ba root XML. Chưa thử import thật. |
+| P2-07 | [x] | PARTIALLY FIXED | T/Pcf/PcfExtractor.cs:81–107, T/Plugin/PluginReversePipeline.cs:215–220,349–365,434–454, T/Helper/SmartGuidScanner.cs:73–98 | Có giới hạn 50 MB cho từng loại artifact. Còn thiếu giới hạn tổng và kiểm soát workspace. |
+| P2-08 | [x] | PARTIALLY FIXED | S/EnterpriseConfigReplayHelper.cs:120–154,180–211, U/SolutionPackaging/SolutionReaPhase8And9Tests.cs:367–385 | ExtractCustomConnector đọc iconblob sai kiểu. Một số metadata chỉ có trong checklist. |
+
+## 3. Lỗi còn mở và tiêu chí nghiệm thu
+
+### P0 — Chặn thao tác ghi sai phạm vi
+
+- [ ] **R2-01 · Chuyển tiếp xác nhận.** T/ManageAdminTool.cs:175–177 truyền FormHandler. R:83–87 nhận askUser nhưng R:347–349 và 424–425 bỏ mất khi gọi T/CanvasApp/CanvasAppDeployer.cs:29–36,69–75 và T/Pcf/PcfRepackager.cs:25–31,79–85. S/MiniSolutionImporter.cs:219,244–245 nhận null. T/Helper/InteractiveConfirmation.cs:205–243 chặn khi thiếu handler hoặc áp dụng bypass nếu policy cho phép. Làm theo connector tại R:544–545 và S/EnterpriseConfigReplayHelper.cs:188–195. Test cả ba đường qua ManageAdminTool, xác nhận handler được gọi đúng một lần khi hỗ trợ, decline hoặc dry-run phải có zero import/delete. Kiểm tra riêng unsupported và bypass.
+- [ ] **R2-02 · Validate payload trước I/O.** Dispatch tại T/ManageAdminTool.cs:173–177 return trước ValidateAllowedKeys:236. Router không có allowlist. Gõ sai tables có thể làm R:568 dùng cả CanonicalEnterpriseConfigOrder. Từ chối key lạ, alias trùng, mode sai, thiếu tham số và tổ hợp không hợp lệ trước khi đọc hoặc ghi. R:304–307 hiện lưu Canvas App trước khi kiểm tra mode tại dòng 327.
+- [ ] **R2-03 · Bắt buộc preflight trước mutation.** R:330–349,417–425,537–545,563–597 resolve connection độc lập. Tái kiểm tra cặp org và solution trước mỗi lần ghi hoặc dùng phiên đã xác minh gắn với đúng identity. Test gọi thẳng action khi chưa preflight, hai alias cùng org, managed target và dry-run. Không suy diễn rằng SDK đã bỏ qua AssertMutationAllowed.
+- [ ] **R2-04 · Không kích hoạt nhầm record.** S/EnterpriseConfigReplayHelper.cs:335–345 coi có mapping hoặc GUID tồn tại là đã replay. Dòng 438–443 xây createdParentIds từ mọi source row. Dòng 447–467 có thể activate cả parent bị skip, lỗi hoặc thiếu child. Tách collision khỏi record đã xác nhận nguồn gốc. Chỉ activate parent thành công khi các child cần thiết hoàn tất. U/SolutionPackaging/SolutionReaPhase8And9Tests.cs:353–354 mới kiểm tra không Create. Bổ sung assertion không SetState khi chạy lại hoặc khi ID trùng với record khác.
+- [ ] **R2-05 · Chứng minh membership trước cleanup.** S/MiniSolutionImporter.cs:255–275 chặn temp đã tồn tại và managed target nhưng vẫn cho qua target không tồn tại. Dòng 315–319 chỉ cảnh báo nếu thiếu temp sau import. T/Helper/SolutionComponentCreateHelper.cs:82–89 trả true sau Execute. Query ở S/MiniSolutionImporter.cs:425–431 đọc temp. Trước Delete:365 cần đọc lại target theo solutionid, componenttype và objectid. Chặn danh sách rỗng, thiếu membership, lỗi readback. Giữ container khi cần khôi phục, trả Success=false kèm ImportJobId. Giữ test U/SolutionPackaging/MiniSolutionZipBuilderTests.cs:368–372,397–419.
+- [ ] **R2-06 · Xác minh role trước ghi.** T/ManageLogicTool.cs:288–300 truyền FormHandler đúng. MutateRolesAsync kiểm tra id, category 4, backing_entity khớp uniquename, privilege, dry-run và confirmation. Tuy nhiên T/Workflow/BpfAuthoringOperations.cs:605–654 chỉ parse GUID và có thể chấp nhận một phần danh sách tên. Resolve tất cả ID và tên trước loop:518–542. Test một role hợp lệ cùng một role không tồn tại phải không thay đổi quyền nào.
+
+### P1 và P2 — Tính đúng đắn, an toàn và hồi quy
+
+- [ ] **R2-07 · Identity và resume.** R:607–616 nuốt lỗi WhoAmI, trả Guid.Empty. Dòng 135 chỉ so sánh khi cả hai ID khác rỗng, dòng 139–143 so sánh thêm host. Chặn identity không xác định. So sánh sourceVersion đã ghi ở dòng 206 khi đọc manifest:176–184. Test checkpoint cũ sau nâng version và sau thay target. R:215–217 chỉ khởi tạo progress, cần lưu trạng thái từng batch và xác minh khi resume.
+- [ ] **R2-08 · Connector Image.** [Microsoft Learn](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/reference/entities/connector#iconblob) công bố iconblob là Image. S/EnterpriseConfigReplayHelper.cs:152 đọc string, test dòng 367 dùng chuỗi base64icon. Đọc byte[] như T/ManageRecordFileTool.cs:190,377, đổi Base64 khi serialize nếu cần. Test có và không có ảnh. Báo rõ field không thể chuyển và trường hợp fallback mất metadata.
+- [ ] **R2-09 · Plugin.** Khi không có DLL, không tạo artifact rỗng. Chọn framework rõ ràng khi tên DLL trùng. Bắt buộc inventory type 92 cho REA, phân biệt null với tập rỗng. Bỏ qua command và StageEnum cho UnknownStage_30, giữ manual review vì C/Tasks/TaskNewItem.cs:552–563 từ chối stage lạ. Chạy validator thật. Không đọc giá trị secure config. Kiểm soát cả unsecure configuration trước khi lưu hoặc trả về tại T/Plugin/PluginReversePipeline.cs:371–381,544 và R:470–485.
+- [ ] **R2-10 · Phạm vi replay và kết quả.** R:584–604 đọc ColumnSet(true), một RetrieveMultiple mỗi bảng, thiếu filter theo inventory và paging. Xác định record được phép replay, xác nhận phạm vi trước ghi. S/EnterpriseConfigReplayHelper.cs:249–254 bỏ allowlist khi lỗi metadata, dòng 521–530 coi mọi lỗi Retrieve là không tồn tại. Chỉ xử lý fault not-found phù hợp. Dòng 383–396 và 514–518 có thể che lỗi dưới warning hoặc catch. Không trả MCP success khi bị chặn hoặc thất bại. Test permission denied, lỗi trang sau, activation lỗi, dry-run và kết quả từng bảng.
+- [ ] **R2-11 · Filesystem.** R:491–505 gọi RewriteDirectory trên directory từ payload. T/Helper/SmartGuidScanner.cs:73–98,141–146 bỏ qua ba file checkpoint nhưng vẫn ghi recursive. Giới hạn workspace, xác minh đường dẫn, preview và xác nhận bulk rewrite. Giới hạn tổng byte giải nén cho .msapp và .nuspec tại T/CanvasApp/MsappRewriter.cs:95–130 và T/Plugin/PluginReversePipeline.cs:215–220.
+- [ ] **R2-12 · Vòng đời invocation.** Đối chiếu M/McpToolInvocation.cs:17–28 và M/McpConnectionRegistry.cs:112–125. Router gọi ResolveAsync trực tiếp, thiếu lease và attribution thông thường. Giữ lifecycle cho cả hai môi trường, thêm chẩn đoán an toàn. M/McpServerHost.cs:108–117 vẫn có outer filter, chưa đủ bằng chứng kết luận mọi audit logging bị vô hiệu hóa.
+- [ ] **Canvas, PCF và ZIP.** Với P1-07, thử nested Rules, InvariantScript, label trùng URL, chuỗi có dấu nháy và trùng key khi rename. isMetadataJson tại dòng 267 có thể bỏ qua bảo vệ text. Dòng 313–316 đổi GUID ngoài allowlist. Header.json không nằm trong danh sách sửa. Với P2-05, thử malformed XML và trùng basename khác thư mục. Với P1-02/P2-06, kiểm tra duplicate entry, đủ ba XML, root rỗng, type ngoài phạm vi, thiếu payload và thay đổi target sau approval. Xác minh import ba họ component và BPF designer trên sandbox được phép trước khi công bố live pass.
+
+## 4. Prompt vs. Reality Delta Check
+
+M/Prompts/DevKitPrompts.cs:134–160 đã đổi sang get_context(action='connections'), inspect_metadata với include_layer_delta và manage_admin để publish. T/InspectMetadataTool.cs:194–218 nối đúng inventory, pages detail và custom_controls bundle_info. Cần sửa các ví dụ trong M/Resources/Instructions/solution_rea_guide.md:5–22,30–37 cùng implementation.
+
+| Action trong R:81–88 | Implementation | Test qua facade trong lớp E2E | Điều cần nêu rõ |
+|---|---|---|---|
+| rea_preflight | RunPreflightAsync:99–244 | Có | Zero Dataverse writes, vẫn tạo file local. Version chưa được đối chiếu. |
+| rea_layer_delta | RunLayerDeltaAsync:247–279 | Chưa | Cần source solution, component_type và object_id hoặc target. |
+| rea_canvas_app | RunCanvasAppAsync:283–356 | Chưa | Cần app identifier. Khi deploy cần target_env và target solution. |
+| rea_pcf | RunPcfAsync:360–433 | Chưa | decompile_pcf phải chuyển thành mode reverse kèm output_dir. |
+| rea_plugin | RunPluginAsync:436–487 | Chưa | Cần assembly_id hoặc target. Chỉ scope khi truyền source_solution hoặc solution_name. |
+| rea_scan_guids | RunScanGuids:491–509 | Có | Cần directory và id_map_path tồn tại. rewrite thay đổi file. |
+| rea_connector | RunConnectorAsync:513–552 | Chưa | Cần connector GUID. Phân biệt extract và deploy. |
+| rea_replay_config | RunReplayConfigAsync:556–604 | Chưa | Chuyển include_seed_data dạng CSV thành seed_tables dạng array. Chỉ rõ tables, source_env và target_env. |
+
+Tách ví dụ BPF create_definition khỏi assign_roles. Ví dụ thứ hai cần id và role_ids hoặc role_names theo T/Workflow/BpfAuthoringOperations.cs:60–66,422. Thêm name và env vào ví dụ page detail và bundle_info. Validate include_seed_data và đường dẫn trước khi nội suy.
+
+Báo cáo cũ dòng 92 nói đồng bộ 100% và verified E2E. U/SolutionPackaging/SolutionReaEndToEndMcpTests.cs:42–146,154–183 gọi trực tiếp ManageAdminTool.InvokeAsync. Test thứ hai mang tên ReaScanGuids_And_ReaPlugin_AreReachableEndToEndViaManageAdminTool nhưng chỉ gọi rea_scan_guids tại dòng 178. Bổ sung sáu action còn thiếu, mọi mode ghi, và kiểm tra discovery cùng tools/call qua MCP. Báo cáo cũ dòng 112,115 đã ghi rõ phần sandbox còn chờ.
+
+## 5. Exact Build & Test Output
+
+Kết quả tại commit được kiểm toán. Khi chạy lại sau các sửa đổi, ghi SHA mới và đối chiếu từng assertion.
+
+```bash
+git log b75d17a..5f5355926 --oneline --stat
+git diff --shortstat b75d17a 5f5355926
+rg -n 'SolutionReaOperations|get_page_detail|get_custom_control_bundle_info|include_layer_delta|CanonicalEnterpriseConfigOrder|PluginReversePipeline\.|SmartGuidScanner\.|MiniSolutionImporter\.|CanvasAppDeployer\.|PcfRepackager\.|PcfReverseHelper\.|EnterpriseConfigReplayHelper\.' v5/DynamicsCrm.DevKit.Cli -g '*.cs'
+dotnet build v5/DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj --no-restore
+dotnet test v5/DynamicsCrm.DevKit.Cli.UnitTests/DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-restore --filter "FullyQualifiedName~SolutionRea|FullyQualifiedName~PluginReversePipeline|FullyQualifiedName~MiniSolution|FullyQualifiedName~CanvasAppEngine|FullyQualifiedName~PcfEngine|FullyQualifiedName~BpfAuthoring|FullyQualifiedName~ReadInstruction|FullyQualifiedName~TokenAudit|FullyQualifiedName~TokenOptimization|FullyQualifiedName~WU2_05|FullyQualifiedName~Main_McpSetupGuide|FullyQualifiedName~Main_RootAndMcpHelp|FullyQualifiedName~L387_|FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~UndoBpf"
+dotnet test v5/DynamicsCrm.DevKit.Cli.UnitTests/DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-build --filter 'FullyQualifiedName~SolutionReaEndToEndMcpTests' --logger 'console;verbosity=normal'
+```
+
+```text
+27 files changed, 2754 insertions(+), 286 deletions(-)
+warning NU1801: The local source '/workspace/Dynamics-Crm-DevKit/v5/Published/4.44.44.44' doesn't exist.
+Build succeeded.
+    125 Warning(s)
+    0 Error(s)
+Time Elapsed 00:00:01.53
+Passed!  - Failed:     0, Passed:   306, Skipped:     0, Total:   306, Duration: 5 s - DynamicsCrm.DevKit.Cli.UnitTests.dll (net10.0)
+
+Passed ReaPreflight_ViaManageAdminTool_EnforcesFailClosedGates_And_CheckpointBinding
+Passed ReaScanGuids_And_ReaPlugin_AreReachableEndToEndViaManageAdminTool
+Total tests: 2
+     Passed: 2
+```
+
+Build và test đều trả exit code 0. Các warning quan sát được là NU1801. Hai test chạy riêng đã nằm trong tập 306. Chưa chạy toàn bộ suite của repository.
