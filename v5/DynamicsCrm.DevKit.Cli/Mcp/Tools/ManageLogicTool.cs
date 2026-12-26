@@ -285,6 +285,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         cancellationToken);
                 }
 
+                if (normalizedResource == "bpf" && stateAction is "create_definition" or "update_definition" or "assign_roles" or "revoke_roles")
+                {
+                    var bpfAllowedKeys = stateAction is "assign_roles" or "revoke_roles"
+                        ? BpfAuthoringOperations.RolePayloadKeys
+                        : BpfAuthoringOperations.DefinitionPayloadKeys;
+                    var bpfAuthKeyError = p.ValidateAllowedKeys(bpfAllowedKeys, $"manage_logic(bpf:{stateAction})", "docs://server_logic_guide",
+                        ["resource", "action", "name", "entity_name", "solution_name", "env", "id"]);
+                    if (bpfAuthKeyError != null)
+                        return Task.FromResult(bpfAuthKeyError);
+
+                    return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                        BpfAuthoringOperations.RunAsync(conn, stateAction, id, name, entity_name, solution_name, p, cancellationToken),
+                        cancellationToken);
+                }
+
                 if (normalizedResource == "bpf" && BpfGraphOperations.IsBlockedMutationAction(stateAction))
                     return Task.FromResult(BpfGraphOperations.BlockDirectStageMutation(stateAction!, id, name, entity_name));
 

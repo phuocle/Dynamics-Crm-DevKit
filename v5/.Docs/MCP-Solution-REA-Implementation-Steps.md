@@ -156,11 +156,12 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 6 — BPF (`category = 4`) SDK Authoring, Cloning & Security Role Assignment
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfAuthoringOperations.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs` (existing guards preserved)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfAuthoringOperations.cs`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Workflow/BpfAuthoringOperationsTests.cs`
 - **Requirements:**
   1. Keep `undo` after BPF `delete` **blocked** (backing table & runtime instances are permanently deleted by Dataverse).
   2. Implement **SDK-native BPF Create / Update / Clone** directly via `IOrganizationService` (no Mini Solution ZIP needed):

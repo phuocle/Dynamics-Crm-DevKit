@@ -1,0 +1,649 @@
+#nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Query;
+using ModelContextProtocol.Protocol;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
+{
+    /// <summary>
+    /// SDK-native Business Process Flow (workflow category=4, type=1) authoring &amp; cloning
+    /// (create_definition, update_definition) and backing-entity security role assignment
+    /// (assign_roles, revoke_roles) directly via IOrganizationService.
+    /// Keeps L387.1 direct stage mutation guards and L387.3 undo-after-delete blocks intact.
+    /// </summary>
+    internal static class BpfAuthoringOperations
+    {
+        private const int BpfCategory = 4;
+        private const int DefinitionType = 1;
+        private const int DraftState = 0;
+        private const int ActivatedState = 1;
+        private const int DraftStatus = 1;
+        private const int ActivatedStatus = 2;
+        private const int WorkflowComponentType = 29;
+        private const int StandardBusinessProcessType = 0;
+
+        private static readonly Regex UniqueNamePattern = new(@"^[a-z][a-z0-9_]*$", RegexOptions.Compiled);
+
+        internal static readonly string[] BpfPrivilegePrefixes =
+        [
+            "prvCreate",
+            "prvRead",
+            "prvWrite",
+            "prvDelete",
+            "prvAppend",
+            "prvAppendTo"
+        ];
+
+        public static readonly string[] DefinitionPayloadKeys =
+        [
+            "xaml",
+            "clientdata",
+            "uniquename",
+            "description",
+            "preserve_id",
+            "activate",
+            "expected_version"
+        ];
+
+        public static readonly string[] RolePayloadKeys =
+        [
+            "backing_entity",
+            "role_ids",
+            "role_names",
+            "depth"
+        ];
+
+        private static readonly ColumnSet BpfReadColumns = new(
+            "workflowid", "name", "uniquename", "category", "type", "ismanaged",
+            "primaryentity", "statecode", "statuscode", "businessprocesstype",
+            "description", "versionnumber", "xaml", "clientdata");
+
+        internal static Task<CallToolResult> RunAsync(
+            ConnectionBundle conn,
+            string action,
+            string? id,
+            string? name,
+            string? entityName,
+            string? solutionName,
+            McpPayload payload,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(conn);
+            ArgumentNullException.ThrowIfNull(payload);
+
+            var normalized = action?.Trim().ToLowerInvariant() ?? "";
+            var result = normalized switch
+            {
+                "create_definition" => CreateDefinition(conn, id, name, entityName, solutionName, payload, cancellationToken),
+                "update_definition" => UpdateDefinition(conn, id, name, entityName, solutionName, payload, cancellationToken),
+                "assign_roles" => MutateRoles(conn, id, name, payload, assign: true, cancellationToken),
+                "revoke_roles" => MutateRoles(conn, id, name, payload, assign: false, cancellationToken),
+                _ => McpToolResults.Error(
+                    $"Unsupported BPF authoring action '{action}'.",
+                    "Valid BPF authoring actions: 'create_definition', 'update_definition', 'assign_roles', 'revoke_roles'.")
+            };
+            return Task.FromResult(result);
+        }
+
+        private static CallToolResult CreateDefinition(
+            ConnectionBundle conn,
+            string? id,
+            string? name,
+            string? entityName,
+            string? solutionName,
+            McpPayload payload,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!string.IsNullOrWhiteSpace(id))
+                return McpToolResults.Error("bpf 'create_definition' does not accept id. Use payload.preserve_id to preserve a source GUID.");
+
+            if (string.IsNullOrWhiteSpace(name))
+                return McpToolResults.Error("name is required for bpf 'create_definition'.");
+
+            if (string.IsNullOrWhiteSpace(entityName))
+                return McpToolResults.Error("entity_name is required for bpf 'create_definition'.");
+
+            var xaml = payload.GetNullableString("xaml");
+            var clientData = payload.GetNullableString("clientdata");
+            var uniqueName = payload.GetNullableString("uniquename")?.Trim().ToLowerInvariant();
+            var description = payload.GetNullableString("description");
+            var preserveIdRaw = payload.GetNullableString("preserve_id");
+            var activate = payload.GetNullableBool("activate") ?? false;
+
+            if (string.IsNullOrWhiteSpace(xaml))
+                return McpToolResults.Error("payload.xaml is required for bpf 'create_definition'.");
+
+            if (!TryValidateXamlXml(xaml, out var xamlError))
+                return McpToolResults.Error(xamlError!);
+
+            if (string.IsNullOrWhiteSpace(uniqueName) || !UniqueNamePattern.IsMatch(uniqueName))
+                return McpToolResults.Error(
+                    "payload.uniquename is required and must be a lowercase publisher-prefixed logical name (e.g. 'con_salesbpf').");
+
+            Guid? preserveId = null;
+            if (!string.IsNullOrWhiteSpace(preserveIdRaw))
+            {
+                if (!Guid.TryParse(preserveIdRaw.Trim(), out var parsedPreserve) || parsedPreserve == Guid.Empty)
+                    return McpToolResults.Error("payload.preserve_id must be a valid non-empty GUID.");
+                preserveId = parsedPreserve;
+            }
+
+            var orgService = conn.OrgService;
+            string? solutionUniqueName = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var solRes = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                if (!solRes.IsSuccess)
+                    return McpToolResults.Error(solRes.Error);
+                solutionUniqueName = solRes.UniqueName;
+            }
+
+            var primaryEntity = entityName.Trim().ToLowerInvariant();
+            var trimmedName = name.Trim();
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would CREATE BPF '{trimmedName}' (uniquename='{uniqueName}') on '{primaryEntity}' via SDK (activate={activate}).",
+                    new
+                    {
+                        resource = "bpf",
+                        action = "create_definition",
+                        status = "not_executed",
+                        name = trimmedName,
+                        uniqueName,
+                        entityName = primaryEntity,
+                        activate,
+                        preserveId,
+                        solutionUniqueName,
+                        env = conn.EnvFolderName
+                    });
+            }
+
+            var entity = new Entity("workflow")
+            {
+                ["name"] = trimmedName,
+                ["uniquename"] = uniqueName,
+                ["category"] = new OptionSetValue(BpfCategory),
+                ["type"] = new OptionSetValue(DefinitionType),
+                ["businessprocesstype"] = new OptionSetValue(StandardBusinessProcessType),
+                ["statecode"] = new OptionSetValue(DraftState),
+                ["statuscode"] = new OptionSetValue(DraftStatus),
+                ["primaryentity"] = primaryEntity,
+                ["mode"] = new OptionSetValue(0),
+                ["scope"] = new OptionSetValue(4),
+                ["xaml"] = xaml.Trim()
+            };
+            if (!string.IsNullOrWhiteSpace(clientData))
+                entity["clientdata"] = clientData.Trim();
+            if (!string.IsNullOrWhiteSpace(description))
+                entity["description"] = description;
+
+            GuidPreservationDecision? guidDecision = null;
+            if (preserveId.HasValue)
+                guidDecision = GuidPreservationHelper.ApplyCreateId(orgService, entity, preserveId.Value);
+
+            Guid createdId;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                createdId = DataverseMutationExecutor.Create(conn.Context, orgService, entity);
+                if (createdId == Guid.Empty)
+                    return McpToolResults.Error($"Dataverse returned an empty workflow ID when creating BPF '{trimmedName}'.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Failed to create BPF '{trimmedName}' via SDK: {ex.Message}");
+            }
+
+            SolutionComponentCreateResult? solutionResult = null;
+            if (!string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                solutionResult = SolutionComponentCreateHelper.AddExistingComponent(
+                    conn.Context, orgService, createdId, WorkflowComponentType, solutionUniqueName);
+            }
+
+            string? activationWarning = null;
+            var activated = false;
+            if (activate)
+            {
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    DataverseMutationExecutor.Execute(
+                        conn.Context,
+                        orgService,
+                        new SetStateRequest
+                        {
+                            EntityMoniker = new EntityReference("workflow", createdId),
+                            State = new OptionSetValue(ActivatedState),
+                            Status = new OptionSetValue(ActivatedStatus)
+                        });
+                    activated = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    activationWarning = $"BPF was created in Draft, but activation failed: {ex.Message}";
+                }
+            }
+
+            return McpToolResults.Success(
+                activated
+                    ? $"Created and activated BPF '{trimmedName}' ({createdId:D}, uniquename='{uniqueName}') on '{primaryEntity}' via SDK."
+                    : $"Created Draft BPF '{trimmedName}' ({createdId:D}, uniquename='{uniqueName}') on '{primaryEntity}' via SDK.",
+                new
+                {
+                    resource = "bpf",
+                    action = "create_definition",
+                    status = activated ? "created_active" : "created_draft",
+                    id = createdId,
+                    name = trimmedName,
+                    uniqueName,
+                    entityName = primaryEntity,
+                    activated,
+                    activationWarning,
+                    guidPreserved = guidDecision?.Preserve,
+                    guidPreservationReason = guidDecision?.Reason,
+                    solutionUniqueName = solutionResult?.SolutionUniqueName,
+                    addedToSolution = solutionResult?.IsAddToSolution,
+                    solutionWarning = solutionResult?.AddToSolutionWarning,
+                    env = conn.EnvFolderName
+                });
+        }
+
+        private static CallToolResult UpdateDefinition(
+            ConnectionBundle conn,
+            string? id,
+            string? name,
+            string? entityName,
+            string? solutionName,
+            McpPayload payload,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
+                return McpToolResults.Error("id must be a non-empty BPF workflow GUID for 'update_definition'.");
+
+            var xaml = payload.GetNullableString("xaml");
+            var clientData = payload.GetNullableString("clientdata");
+            var expectedVersion = payload.GetNullableString("expected_version");
+            var hasDescription = payload.HasKey("description");
+            var description = hasDescription ? payload.GetNullableString("description") : null;
+
+            if (string.IsNullOrWhiteSpace(xaml) &&
+                string.IsNullOrWhiteSpace(clientData) &&
+                string.IsNullOrWhiteSpace(name) &&
+                !hasDescription)
+                return McpToolResults.Error(
+                    "bpf 'update_definition' requires at least one field to update (payload.xaml, payload.clientdata, name, or payload.description).");
+
+            if (!string.IsNullOrWhiteSpace(xaml) && !TryValidateXamlXml(xaml, out var xamlError))
+                return McpToolResults.Error(xamlError!);
+
+            var orgService = conn.OrgService;
+            Entity existing;
+            try
+            {
+                existing = orgService.Retrieve("workflow", workflowId, BpfReadColumns);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Failed to load BPF '{workflowId:D}': {ex.Message}");
+            }
+
+            var category = existing.GetAttributeValue<OptionSetValue>("category")?.Value;
+            if (category != BpfCategory)
+                return McpToolResults.Error($"Workflow '{workflowId:D}' has category={category?.ToString() ?? "null"}, expected BPF (4).");
+
+            if (existing.GetAttributeValue<bool>("ismanaged"))
+                return McpToolResults.Error($"BPF '{workflowId:D}' is managed and cannot be updated directly.");
+
+            var stateCode = existing.GetAttributeValue<OptionSetValue>("statecode")?.Value;
+            if (stateCode != DraftState)
+                return McpToolResults.Error(
+                    $"BPF '{workflowId:D}' is not in Draft state (statecode={stateCode?.ToString() ?? "null"}). Deactivate it before calling 'update_definition'.");
+
+            var currentVersion = !string.IsNullOrWhiteSpace(existing.RowVersion)
+                ? existing.RowVersion
+                : existing.GetAttributeValue<long?>("versionnumber")?.ToString(CultureInfo.InvariantCulture);
+
+            if (!string.IsNullOrWhiteSpace(expectedVersion) &&
+                !string.Equals(expectedVersion.Trim(), currentVersion, StringComparison.Ordinal))
+            {
+                return McpToolResults.Error(
+                    $"Version mismatch on BPF '{workflowId:D}': expected '{expectedVersion.Trim()}', actual '{currentVersion ?? "unknown"}'.");
+            }
+
+            var updatedFields = new List<string>();
+            var target = new Entity("workflow", workflowId);
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                target["name"] = name.Trim();
+                updatedFields.Add("name");
+            }
+            if (hasDescription)
+            {
+                target["description"] = description ?? "";
+                updatedFields.Add("description");
+            }
+            if (!string.IsNullOrWhiteSpace(xaml))
+            {
+                target["xaml"] = xaml.Trim();
+                updatedFields.Add("xaml");
+            }
+            if (!string.IsNullOrWhiteSpace(clientData))
+            {
+                target["clientdata"] = clientData.Trim();
+                updatedFields.Add("clientdata");
+            }
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would UPDATE Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
+                    new { resource = "bpf", action = "update_definition", status = "not_executed", id = workflowId, updatedFields });
+            }
+
+            var updateRequest = new UpdateRequest { Target = target };
+            if (!string.IsNullOrWhiteSpace(currentVersion))
+            {
+                target.RowVersion = currentVersion;
+                updateRequest.ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches;
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                DataverseMutationExecutor.Execute(conn.Context, orgService, updateRequest);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Failed to update Draft BPF '{workflowId:D}': {ex.Message}");
+            }
+
+            SolutionComponentCreateResult? solutionResult = null;
+            if (!string.IsNullOrWhiteSpace(solutionName))
+            {
+                var solRes = SolutionResolverHelper.Resolve(orgService, solutionName, requireUnmanaged: true);
+                if (solRes.IsSuccess && !string.IsNullOrWhiteSpace(solRes.UniqueName))
+                    solutionResult = SolutionComponentCreateHelper.AddExistingComponent(
+                        conn.Context, orgService, workflowId, WorkflowComponentType, solRes.UniqueName);
+            }
+
+            return McpToolResults.Success(
+                $"Updated Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
+                new
+                {
+                    resource = "bpf",
+                    action = "update_definition",
+                    status = "updated_draft",
+                    id = workflowId,
+                    updatedFields,
+                    solutionUniqueName = solutionResult?.SolutionUniqueName,
+                    addedToSolution = solutionResult?.IsAddToSolution,
+                    env = conn.EnvFolderName
+                });
+        }
+
+        private static CallToolResult MutateRoles(
+            ConnectionBundle conn,
+            string? id,
+            string? name,
+            McpPayload payload,
+            bool assign,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var actionName = assign ? "assign_roles" : "revoke_roles";
+
+            var backingEntity = payload.GetNullableString("backing_entity")?.Trim().ToLowerInvariant();
+            var orgService = conn.OrgService;
+
+            if (string.IsNullOrWhiteSpace(backingEntity))
+            {
+                if (!Guid.TryParse(id?.Trim(), out var wfId) || wfId == Guid.Empty)
+                    return McpToolResults.Error($"Provide either payload.backing_entity or a valid BPF id for '{actionName}'.");
+
+                var bpfRow = orgService.Retrieve("workflow", wfId, new ColumnSet("uniquename", "category"));
+                if (bpfRow.GetAttributeValue<OptionSetValue>("category")?.Value != BpfCategory)
+                    return McpToolResults.Error($"Workflow '{wfId:D}' is not a BPF (category=4).");
+
+                backingEntity = bpfRow.GetAttributeValue<string>("uniquename")?.Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(backingEntity))
+                    return McpToolResults.Error($"BPF '{wfId:D}' has no uniquename; pass payload.backing_entity explicitly.");
+            }
+
+            if (!TryParsePrivilegeDepth(payload.GetNullableString("depth"), out var depth, out var depthError))
+                return McpToolResults.Error(depthError!);
+
+            var roleIds = ResolveTargetRoleIds(orgService, payload, out var roleError);
+            if (roleError != null)
+                return McpToolResults.Error(roleError);
+
+            var privilegeNames = BuildBackingEntityPrivilegeNames(backingEntity!);
+            var privilegeRows = LoadPrivilegesByNames(orgService, privilegeNames);
+            if (privilegeRows.Count == 0)
+                return McpToolResults.Error(
+                    $"No Dataverse privileges found for BPF backing entity '{backingEntity}'. Ensure the BPF has been activated at least once so its backing table exists.");
+
+            if (conn.Options.DryRun || conn.Context.MutationsBlocked)
+            {
+                return McpToolResults.DryRun(
+                    $"Would {(assign ? "ASSIGN" : "REVOKE")} {privilegeRows.Count} BPF privilege(s) on '{backingEntity}' for {roleIds.Count} role(s).",
+                    new
+                    {
+                        resource = "bpf",
+                        action = actionName,
+                        status = "not_executed",
+                        backingEntity,
+                        roleCount = roleIds.Count,
+                        privileges = privilegeRows.Select(p => p.Name).ToArray(),
+                        depth = depth.ToString()
+                    });
+            }
+
+            foreach (var roleId in roleIds)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (assign)
+                {
+                    var rolePrivileges = privilegeRows
+                        .Select(p => new RolePrivilege((int)depth, p.PrivilegeId))
+                        .ToArray();
+                    DataverseMutationExecutor.Execute(
+                        conn.Context,
+                        orgService,
+                        new AddPrivilegesRoleRequest
+                        {
+                            RoleId = roleId,
+                            Privileges = rolePrivileges
+                        });
+                }
+                else
+                {
+                    foreach (var priv in privilegeRows)
+                    {
+                        DataverseMutationExecutor.Execute(
+                            conn.Context,
+                            orgService,
+                            new RemovePrivilegeRoleRequest
+                            {
+                                RoleId = roleId,
+                                PrivilegeId = priv.PrivilegeId
+                            });
+                    }
+                }
+            }
+
+            return McpToolResults.Success(
+                $"{(assign ? "Assigned" : "Revoked")} {privilegeRows.Count} BPF privilege(s) on '{backingEntity}' for {roleIds.Count} security role(s).",
+                new
+                {
+                    resource = "bpf",
+                    action = actionName,
+                    status = assign ? "roles_assigned" : "roles_revoked",
+                    backingEntity,
+                    roleIds = roleIds.Select(r => r.ToString("D")).ToArray(),
+                    privileges = privilegeRows.Select(p => p.Name).ToArray(),
+                    depth = depth.ToString(),
+                    env = conn.EnvFolderName
+                });
+        }
+
+        internal static string[] BuildBackingEntityPrivilegeNames(string backingEntityLogicalName)
+        {
+            var trimmed = backingEntityLogicalName.Trim();
+            return BpfPrivilegePrefixes.Select(prefix => prefix + trimmed).ToArray();
+        }
+
+        private static List<(Guid PrivilegeId, string Name)> LoadPrivilegesByNames(
+            IOrganizationService orgService,
+            string[] privilegeNames)
+        {
+            var query = new QueryExpression("privilege")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("privilegeid", "name"),
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("name", ConditionOperator.In, privilegeNames.Cast<object>().ToArray()) }
+                }
+            };
+
+            var entities = orgService.RetrieveMultiple(query)?.Entities;
+            if (entities == null || entities.Count == 0)
+                return [];
+
+            return entities
+                .Select(e => (e.Id, e.GetAttributeValue<string>("name") ?? ""))
+                .Where(p => p.Id != Guid.Empty && !string.IsNullOrWhiteSpace(p.Item2))
+                .OrderBy(p => p.Item2, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static List<Guid> ResolveTargetRoleIds(IOrganizationService orgService, McpPayload payload, out string? error)
+        {
+            error = null;
+            var result = new List<Guid>();
+            var seen = new HashSet<Guid>();
+
+            var rawIds = payload.GetStringArray("role_ids");
+            if (rawIds != null)
+            {
+                foreach (var raw in rawIds)
+                {
+                    if (!Guid.TryParse(raw?.Trim(), out var rid) || rid == Guid.Empty)
+                    {
+                        error = $"Invalid GUID '{raw}' in payload.role_ids.";
+                        return [];
+                    }
+                    if (seen.Add(rid))
+                        result.Add(rid);
+                }
+            }
+
+            var rawNames = payload.GetStringArray("role_names");
+            if (rawNames != null && rawNames.Length > 0)
+            {
+                var names = rawNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (names.Length > 0)
+                {
+                    var query = new QueryExpression("role")
+                    {
+                        NoLock = true,
+                        ColumnSet = new ColumnSet("roleid", "name", "parentroleid"),
+                        Criteria = new FilterExpression(LogicalOperator.And)
+                        {
+                            Conditions =
+                            {
+                                new ConditionExpression("name", ConditionOperator.In, names.Cast<object>().ToArray()),
+                                new ConditionExpression("parentroleid", ConditionOperator.Null)
+                            }
+                        }
+                    };
+                    var roles = orgService.RetrieveMultiple(query)?.Entities;
+                    if (roles != null)
+                    {
+                        foreach (var role in roles)
+                        {
+                            if (seen.Add(role.Id))
+                                result.Add(role.Id);
+                        }
+                    }
+                }
+            }
+
+            if (result.Count == 0)
+                error = "Provide at least one valid role in payload.role_ids or payload.role_names.";
+
+            return result;
+        }
+
+        private static bool TryParsePrivilegeDepth(string? raw, out PrivilegeDepth depth, out string? error)
+        {
+            error = null;
+            depth = PrivilegeDepth.Global;
+            if (string.IsNullOrWhiteSpace(raw)) return true;
+
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "basic":
+                case "user":
+                    depth = PrivilegeDepth.Basic;
+                    return true;
+                case "local":
+                case "business_unit":
+                case "bu":
+                    depth = PrivilegeDepth.Local;
+                    return true;
+                case "deep":
+                case "parent_child":
+                    depth = PrivilegeDepth.Deep;
+                    return true;
+                case "global":
+                case "organization":
+                case "org":
+                    depth = PrivilegeDepth.Global;
+                    return true;
+                default:
+                    error = $"Invalid privilege depth '{raw.Trim()}'. Valid values: 'basic' (user), 'local' (business_unit), 'deep' (parent_child), or 'global' (organization).";
+                    return false;
+            }
+        }
+
+        private static bool TryValidateXamlXml(string xaml, out string? error)
+        {
+            error = null;
+            try
+            {
+                var doc = XDocument.Parse(xaml);
+                if (doc.Root == null)
+                {
+                    error = "payload.xaml must contain a root XML element.";
+                    return false;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = $"Invalid BPF XAML XML: {ex.Message}";
+                return false;
+            }
+        }
+    }
+}
