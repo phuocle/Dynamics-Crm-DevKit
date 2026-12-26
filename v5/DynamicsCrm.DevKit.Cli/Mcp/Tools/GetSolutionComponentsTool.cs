@@ -66,7 +66,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Solution unique/display name; multiple matches return choices.")] string solution_name = "",
             [Description("Add ActiveLayer (Yes/No) via msdyn_componentlayer. Active = unmanaged customization exists.")] bool include_active_layers = false,
             [Description("Show only active-layer components; implies include_active_layers.")] bool active_layers_only = false,
-            IReadOnlyList<int> component_types = null)
+            IReadOnlyList<int> component_types = null,
+            bool include_layer_delta = false)
         {
             try
             {
@@ -121,12 +122,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? SolutionComponentDefinitions.Get(_orgService)
                     : null;
 
-                // Active layer checking (only when requested)
+                // Active layer / layer delta checking (only when requested)
                 Dictionary<Guid, bool> activeLayers = null;
-                if (include_active_layers)
+                Dictionary<Guid, SolutionLayerDelta> layerDeltas = null;
+                if (include_layer_delta)
+                {
+                    var solutionUniqueName = solution.GetAttributeValue<string>("uniquename") ?? solution_name.Trim();
+                    layerDeltas = CheckLayerDeltas(components, solutionUniqueName, definitions);
+                    if (include_active_layers)
+                        activeLayers = layerDeltas.ToDictionary(kv => kv.Key, kv => kv.Value.HasActiveLayer);
+                }
+                else if (include_active_layers)
+                {
                     activeLayers = CheckActiveLayers(components, definitions);
+                }
 
-                var structured = BuildStructuredResult(solution, components, fullEntityNames, activeLayers, active_layers_only, definitions);
+                var structured = BuildStructuredResultWithDeltas(solution, components, fullEntityNames, activeLayers, active_layers_only, definitions, layerDeltas);
                 if (normalizedTypes != null)
                     structured.ComponentTypes = normalizedTypes;
                 var summaryText = BuildSummaryText(solution, components, activeLayers, active_layers_only);
@@ -316,7 +327,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private GetSolutionComponentsResult BuildStructuredResult(Entity solution, List<Entity> components,
             Dictionary<Guid, string> fullEntityNames, Dictionary<Guid, bool> activeLayers, bool activeLayersOnly,
-            IReadOnlyDictionary<int, ComponentDefinition> definitions)
+            IReadOnlyDictionary<int, ComponentDefinition> definitions) =>
+            BuildStructuredResultWithDeltas(solution, components, fullEntityNames, activeLayers, activeLayersOnly, definitions, layerDeltas: null);
+
+        private GetSolutionComponentsResult BuildStructuredResultWithDeltas(Entity solution, List<Entity> components,
+            Dictionary<Guid, string> fullEntityNames, Dictionary<Guid, bool> activeLayers, bool activeLayersOnly,
+            IReadOnlyDictionary<int, ComponentDefinition> definitions,
+            Dictionary<Guid, SolutionLayerDelta> layerDeltas)
         {
             var nameMap = BuildNameMap(components, fullEntityNames, definitions);
             var showActiveLayers = activeLayers != null;
@@ -346,6 +363,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     var objectId = c.GetAttributeValue<Guid>("objectid");
                     nameMap.TryGetValue(objectId, out var name);
                     var isFullEntity = g.Key == 1 && fullEntityNames.ContainsKey(objectId);
+                    SolutionLayerDelta delta = null;
+                    layerDeltas?.TryGetValue(objectId, out delta);
 
                     return new SolutionComponentEntry
                     {
@@ -356,7 +375,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         HasActiveLayer = showActiveLayers
                             ? activeLayers.TryGetValue(objectId, out var active) && active
                             : null,
-                        IsFullEntity = isFullEntity
+                        IsFullEntity = isFullEntity,
+                        TargetLayerOrder = delta?.TargetLayerOrder,
+                        HasHigherStackedLayers = delta != null ? delta.HasHigherStackedLayers : null,
+                        OtherSolutionLayers = delta is { OtherSolutionLayers.Length: > 0 } ? delta.OtherSolutionLayers : null
                     };
                 }))
                 .ToList();
@@ -877,6 +899,77 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         totalBatches,
                         $"Checked active layers batch {batchIndex}/{totalBatches} ({i + 1}/{components.Count} components)...",
                         force: batchIndex == totalBatches);
+                }
+            }
+
+            return result;
+        }
+
+        private Dictionary<Guid, SolutionLayerDelta> CheckLayerDeltas(
+            List<Entity> components,
+            string solutionUniqueName,
+            IReadOnlyDictionary<int, ComponentDefinition> definitions)
+        {
+            var result = new Dictionary<Guid, SolutionLayerDelta>();
+            if (components.Count == 0)
+                return result;
+
+            var bulk = new ExecuteMultipleRequest
+            {
+                Settings = new ExecuteMultipleSettings
+                {
+                    ContinueOnError = true,
+                    ReturnResponses = true
+                },
+                Requests = new OrganizationRequestCollection()
+            };
+
+            var requestMap = new List<(Guid ObjectId, int TypeId, string ApiName)>();
+            var reporter = McpProgressContext.Current;
+
+            for (var i = 0; i < components.Count; i++)
+            {
+                var entity = components[i];
+                var typeId = entity.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
+                var objectId = entity.GetAttributeValue<Guid>("objectid");
+                var apiName = typeId == 80 ? "AppModule" : GetComponentApiName(typeId, definitions);
+
+                var req = new RetrieveMultipleRequest
+                {
+                    Query = new QueryExpression("msdyn_componentlayer")
+                    {
+                        NoLock = true,
+                        ColumnSet = new ColumnSet("msdyn_order", "msdyn_solutionname", "msdyn_solutionversion"),
+                        Criteria = new FilterExpression
+                        {
+                            Conditions =
+                            {
+                                new ConditionExpression("msdyn_solutioncomponentname", ConditionOperator.Equal, apiName),
+                                new ConditionExpression("msdyn_componentid", ConditionOperator.Equal, objectId)
+                            }
+                        }
+                    }
+                };
+                bulk.Requests.Add(req);
+                requestMap.Add((objectId, typeId, apiName));
+
+                if (bulk.Requests.Count == 200 || i == components.Count - 1)
+                {
+                    reporter.CancellationToken.ThrowIfCancellationRequested();
+                    var bulkResponse = (ExecuteMultipleResponse)_orgService.Execute(bulk);
+                    foreach (var response in bulkResponse.Responses)
+                    {
+                        if (response.Fault != null)
+                            throw new InvalidOperationException(response.Fault.Message);
+
+                        var layers = ((RetrieveMultipleResponse)response.Response).EntityCollection.Entities;
+                        var item = requestMap[response.RequestIndex];
+                        result[item.ObjectId] = SolutionLayerDeltaHelper.FilterByTargetSolution(
+                            layers, solutionUniqueName, item.TypeId, item.ObjectId, item.ApiName);
+                    }
+
+                    bulk.Requests.Clear();
+                    requestMap.Clear();
                 }
             }
 

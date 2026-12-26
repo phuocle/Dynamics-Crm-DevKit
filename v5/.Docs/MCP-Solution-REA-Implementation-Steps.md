@@ -73,11 +73,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 2 — Solution Layer Delta (`msdyn_componentlayer`) & GUID Preservation Helper
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetSolutionComponentsTool.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SolutionLayerDeltaHelper.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/GuidPreservationHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/SolutionComponentEntry.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SolutionLayerDeltaHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/GuidPreservationHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/SolutionReaPhase2Tests.cs`
 - **Requirements:**
   1. **Solution Layer Delta:** Add an optional inspection mode/helper querying `msdyn_componentlayer` (filtered by `msdyn_solutionname` and `msdyn_componentid`) so REA extracts **only** the customizations belonging to the target Managed Solution (avoiding pollution from other solutions installed on `env_source`).
   2. **Preserve Original GUIDs:** For components that support explicit `Id` on `Create` (`systemform`, `savedquery`, `role`, `workflow`, `webresource`, custom config records), support passing optional `preserve_id` / explicit GUID when the target ID does not already exist in `env_target`.

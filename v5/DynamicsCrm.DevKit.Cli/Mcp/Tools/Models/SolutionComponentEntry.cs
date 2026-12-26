@@ -23,5 +23,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
 
         [JsonPropertyName("isFullEntity")]
         public bool IsFullEntity { get; set; }
+
+        [JsonPropertyName("targetLayerOrder")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? TargetLayerOrder { get; set; }
+
+        [JsonPropertyName("hasHigherStackedLayers")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? HasHigherStackedLayers { get; set; }
+
+        [JsonPropertyName("otherSolutionLayers")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string[] OtherSolutionLayers { get; set; }
     }
 }
