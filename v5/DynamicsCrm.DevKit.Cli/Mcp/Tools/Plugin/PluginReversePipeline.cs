@@ -20,7 +20,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         string EntityAlias,
         int ImageType,
         string ImageTypeName,
-        string? Attributes);
+        string? Attributes,
+        string? MessagePropertyName = null);
 
     internal sealed record PluginStepSpec(
         Guid StepId,
@@ -36,7 +37,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         string? FilteringAttributes,
         string? UnsecureConfiguration,
         int StateCode,
-        IReadOnlyList<PluginStepImageSpec> Images);
+        IReadOnlyList<PluginStepImageSpec> Images,
+        bool HasSecureConfiguration = false,
+        Guid? SecureConfigurationId = null,
+        Guid? ImpersonatingUserId = null,
+        string? ImpersonatingUserName = null,
+        IReadOnlyList<string>? ManualReviewNotes = null);
 
     internal sealed record PluginTypeRegistration(
         Guid PluginTypeId,
@@ -65,13 +71,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         IReadOnlyDictionary<string, IReadOnlyList<string>> RegistrationAttributesByType);
 
     /// <summary>
-    /// Extracts legacy Plugin Assemblies (sourcetype=0, .dll) and modern Plugin Packages
-    /// (sourcetype=2, .nupkg with .nuspec dependencies), matches plugintype.typename to
-    /// sdkmessageprocessingstep + sdkmessageprocessingstepimage, and generates exact
-    /// DevKit CLI scaffold commands (devkit new-project / devkit new-item) + [CrmPluginRegistration] attributes.
+    /// Extracts Dataverse Plugin Assemblies (Database/Normal) and Plugin Packages (FileStore / packageid .nupkg),
+    /// matches every plugintype to its sdkmessageprocessingstep &amp; sdkmessageprocessingstepimage graph
+    /// (scoped to solutioncomponent type=92 when provided), and generates exact DevKit CLI scaffold commands
+    /// + [CrmPluginRegistration] attributes without leaking secure config secrets.
     /// </summary>
     internal static class PluginReversePipeline
     {
+        public const int SourceTypeDatabase = 0;
+        public const int SourceTypeDisk = 1;
+        public const int SourceTypeNormal = 2;
+        public const int SourceTypeAzureWebApp = 3;
+        public const int SourceTypeFileStore = 4;
+        public const int SdkMessageProcessingStepComponentType = 92;
+        public const int MaxUnpackedDllBytes = 50 * 1024 * 1024; // 50 MB safety cap (P2-07)
+
+        /// <summary>
+        /// Loads the exact set of SdkMessageProcessingStep IDs (componenttype=92) belonging to a solution.
+        /// Returns an empty set (non-null) when the solution owns zero steps so callers distinguish
+        /// "no filter" (null) from "solution owns 0 steps" (empty set).
+        /// </summary>
+        public static HashSet<Guid> LoadSolutionStepIds(IOrganizationService orgService, Guid solutionId)
+        {
+            ArgumentNullException.ThrowIfNull(orgService);
+            if (solutionId == Guid.Empty)
+                throw new ArgumentException("solutionId cannot be empty.", nameof(solutionId));
+
+            var query = new QueryExpression("solutioncomponent")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("objectid"),
+                Criteria = new FilterExpression
+                {
+                    Conditions =
+                    {
+                        new ConditionExpression("solutionid", ConditionOperator.Equal, solutionId),
+                        new ConditionExpression("componenttype", ConditionOperator.Equal, SdkMessageProcessingStepComponentType)
+                    }
+                }
+            };
+
+            var rows = orgService.RetrieveMultiple(query)?.Entities;
+            var ids = new HashSet<Guid>();
+            if (rows != null)
+            {
+                foreach (var row in rows)
+                {
+                    var objId = row.GetAttributeValue<Guid>("objectid");
+                    if (objId != Guid.Empty)
+                        ids.Add(objId);
+                }
+            }
+            return ids;
+        }
+
         public static PluginExtractResult ExtractAssembly(
             IOrganizationService orgService,
             Guid pluginAssemblyId,
@@ -89,20 +142,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 
             var name = assembly.GetAttributeValue<string>("name")?.Trim() ?? pluginAssemblyId.ToString("D");
             var version = assembly.GetAttributeValue<string>("version");
-            var sourceType = assembly.GetAttributeValue<OptionSetValue>("sourcetype")?.Value ?? 0;
+            var sourceType = assembly.GetAttributeValue<OptionSetValue>("sourcetype")?.Value ?? SourceTypeDatabase;
             var isolationMode = assembly.GetAttributeValue<OptionSetValue>("isolationmode")?.Value ?? 2;
             var packageRef = assembly.GetAttributeValue<EntityReference>("packageid");
+
+            // P1-03: Distinguish storage (SourceType: 0=Database, 2=Normal, 4=FileStore) from package association (packageid).
+            var hasPackageRef = packageRef != null && packageRef.Id != Guid.Empty;
+            var isPackage = hasPackageRef || sourceType == SourceTypeFileStore;
 
             byte[] primaryDllBytes;
             string primaryDllFileName;
             byte[]? nupkgBytes = null;
             IReadOnlyList<NugetDependency> nugetDeps = [];
 
-            if (sourceType == 2 && packageRef != null && packageRef.Id != Guid.Empty)
+            if (isPackage)
             {
-                var pkg = orgService.Retrieve("pluginpackage", packageRef.Id, new ColumnSet("pluginpackageid", "name", "content", "version"));
-                var pkgBase64 = pkg?.GetAttributeValue<string>("content") ?? "";
-                nupkgBytes = string.IsNullOrWhiteSpace(pkgBase64) ? [] : Convert.FromBase64String(pkgBase64);
+                if (!hasPackageRef)
+                    throw new InvalidOperationException(
+                        $"PluginAssembly '{name}' has sourcetype={sourceType} (FileStore/Package) but is missing packageid reference.");
+
+                var pkg = orgService.Retrieve("pluginpackage", packageRef!.Id, new ColumnSet("pluginpackageid", "name", "content", "version"))
+                    ?? throw new InvalidOperationException($"Referenced pluginpackage '{packageRef.Id:D}' for assembly '{name}' was not found.");
+                var pkgBase64 = pkg.GetAttributeValue<string>("content") ?? "";
+                if (string.IsNullOrWhiteSpace(pkgBase64))
+                    throw new InvalidOperationException($"PluginPackage '{packageRef.Id:D}' for assembly '{name}' has empty content.");
+
+                nupkgBytes = Convert.FromBase64String(pkgBase64);
                 var unpacked = UnpackNupkg(nupkgBytes, name);
                 primaryDllBytes = unpacked.PrimaryDllBytes;
                 primaryDllFileName = unpacked.PrimaryDllFileName;
@@ -112,7 +177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             {
                 var dllBase64 = assembly.GetAttributeValue<string>("content") ?? "";
                 primaryDllBytes = string.IsNullOrWhiteSpace(dllBase64) ? [] : Convert.FromBase64String(dllBase64);
-                primaryDllFileName = $"{name}.dll";
+                primaryDllFileName = $"{SanitizeArtifactFileName(name)}.dll";
             }
 
             var types = LoadPluginTypesWithSteps(orgService, pluginAssemblyId, allowedStepIds);
@@ -122,7 +187,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 Name: name,
                 Version: version,
                 SourceType: sourceType,
-                IsPackage: sourceType == 2,
+                IsPackage: isPackage,
                 IsolationMode: isolationMode,
                 PrimaryDllBytes: primaryDllBytes,
                 PrimaryDllFileName: primaryDllFileName,
@@ -133,7 +198,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 
         /// <summary>
         /// Pure-C# extraction of a Dataverse Plugin Package (.nupkg ZIP):
-        /// parses .nuspec &lt;dependency&gt; elements and extracts the primary plugin .dll from lib/.
+        /// parses .nuspec &lt;dependency&gt; elements and extracts the primary plugin .dll from lib/
+        /// with ambiguity detection (P1-03) and decompressed size limit (P2-07).
         /// </summary>
         public static (byte[] PrimaryDllBytes, string PrimaryDllFileName, IReadOnlyList<NugetDependency> Dependencies) UnpackNupkg(
             byte[] nupkgBytes,
@@ -172,15 +238,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 primaryDll = libDlls.FirstOrDefault(e =>
                     string.Equals(Path.GetFileNameWithoutExtension(e.Name), expectedAssemblyName.Trim(), StringComparison.OrdinalIgnoreCase));
             }
-            primaryDll ??= libDlls.FirstOrDefault();
 
             if (primaryDll == null)
-                return ([], $"{expectedAssemblyName ?? "plugin"}.dll", deps);
+            {
+                if (libDlls.Count == 1)
+                {
+                    primaryDll = libDlls[0];
+                }
+                else if (libDlls.Count > 1)
+                {
+                    var names = string.Join(", ", libDlls.Select(d => d.FullName));
+                    throw new InvalidOperationException(
+                        $"Ambiguous plugin package: {libDlls.Count} DLLs found under lib/ ({names}) and none matched expected assembly '{expectedAssemblyName ?? "(none)"}'.");
+                }
+            }
 
-            using var dllStream = primaryDll.Open();
-            using var ms = new MemoryStream();
-            dllStream.CopyTo(ms);
-            return (ms.ToArray(), primaryDll.Name, deps);
+            if (primaryDll == null)
+                return ([], $"{SanitizeArtifactFileName(expectedAssemblyName ?? "plugin")}.dll", deps);
+
+            var safeFileName = SanitizeArtifactFileName(Path.GetFileName(primaryDll.Name));
+            var dllBytes = ReadEntryWithCap(primaryDll, MaxUnpackedDllBytes);
+            return (dllBytes, safeFileName, deps);
         }
 
         public static PluginScaffoldPlan GenerateScaffoldPlan(
@@ -191,7 +269,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             ArgumentNullException.ThrowIfNull(extracted);
 
             var projectType = extracted.IsPackage ? "Package" : "Server";
-            var projectCmd = $"devkit new-project --type {projectType} --name \"{extracted.Name}\" --solution \"{solutionPath}\" --out \"{outputDirectory}\"";
+            var projectName = extracted.Name;
+            var projectCmd = $"devkit new-project --type {projectType} --name \"{projectName}\" --solution \"{solutionPath}\" --out \"{outputDirectory}\"";
 
             var itemCommands = new List<string>();
             var attrsByType = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
@@ -200,8 +279,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             {
                 if (type.IsWorkflowActivity)
                 {
-                    itemCommands.Add($"devkit new-item --type Workflow --name \"{type.ShortClassName}\"");
-                    var groupName = string.IsNullOrWhiteSpace(type.WorkflowActivityGroupName) ? extracted.Name : type.WorkflowActivityGroupName!;
+                    // P1-04: Always include --project so non-interactive devkit new-item succeeds
+                    itemCommands.Add($"devkit new-item --type Workflow --name \"{type.ShortClassName}\" --project \"{projectName}\"");
+                    var groupName = string.IsNullOrWhiteSpace(type.WorkflowActivityGroupName) ? projectName : type.WorkflowActivityGroupName!;
                     attrsByType[type.TypeName] =
                     [
                         $"[CrmPluginRegistration(\"{EscapeCSharp(type.ShortClassName)}\", \"{EscapeCSharp(type.ShortClassName)}\", \"\", \"{EscapeCSharp(groupName)}\", IsolationModeEnum.Sandbox)]"
@@ -212,8 +292,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 var attrs = new List<string>();
                 foreach (var step in type.Steps)
                 {
+                    // P1-04: Always include --project matching NewItemCommandArgs.Project
                     itemCommands.Add(
-                        $"devkit new-item --type Plugin --name \"{type.ShortClassName}\" --entity \"{step.PrimaryEntity}\" --message \"{step.MessageName}\" --stage {step.StageName} --execution {step.ExecutionModeName} --order {step.Rank}");
+                        $"devkit new-item --type Plugin --name \"{type.ShortClassName}\" --project \"{projectName}\" --entity \"{step.PrimaryEntity}\" --message \"{step.MessageName}\" --stage {step.StageName} --execution {step.ExecutionModeName} --order {step.Rank}");
                     attrs.Add(BuildCrmPluginRegistrationAttribute(step, extracted.IsolationMode));
                 }
 
@@ -262,23 +343,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             string solutionPath)
         {
             ArgumentNullException.ThrowIfNull(extracted);
-            Directory.CreateDirectory(workspaceDirectory);
+            if (string.IsNullOrWhiteSpace(workspaceDirectory))
+                throw new ArgumentException("workspaceDirectory is required.", nameof(workspaceDirectory));
+
+            var canonicalRoot = Path.GetFullPath(workspaceDirectory);
+            Directory.CreateDirectory(canonicalRoot);
+
+            var safeDllName = SanitizeArtifactFileName(extracted.PrimaryDllFileName);
+            var safeAsmName = SanitizeArtifactFileName(extracted.Name);
 
             if (extracted.PrimaryDllBytes.Length > 0)
-                File.WriteAllBytes(Path.Combine(workspaceDirectory, extracted.PrimaryDllFileName), extracted.PrimaryDllBytes);
+            {
+                if (extracted.PrimaryDllBytes.Length > MaxUnpackedDllBytes)
+                    throw new InvalidOperationException($"Primary DLL '{safeDllName}' exceeds max allowed size ({MaxUnpackedDllBytes} bytes).");
+                File.WriteAllBytes(ResolveCanonicalChildPath(canonicalRoot, safeDllName), extracted.PrimaryDllBytes);
+            }
 
             if (extracted.NupkgBytes is { Length: > 0 })
-                File.WriteAllBytes(Path.Combine(workspaceDirectory, $"{extracted.Name}.nupkg"), extracted.NupkgBytes);
+            {
+                if (extracted.NupkgBytes.Length > MaxUnpackedDllBytes)
+                    throw new InvalidOperationException($"Plugin package '{safeAsmName}.nupkg' exceeds max allowed size ({MaxUnpackedDllBytes} bytes).");
+                File.WriteAllBytes(ResolveCanonicalChildPath(canonicalRoot, $"{safeAsmName}.nupkg"), extracted.NupkgBytes);
+            }
 
-            var plan = GenerateScaffoldPlan(extracted, solutionPath, workspaceDirectory);
-            var planJsonPath = Path.Combine(workspaceDirectory, "registration-plan.json");
+            var plan = GenerateScaffoldPlan(extracted, solutionPath, canonicalRoot);
+            var planJsonPath = ResolveCanonicalChildPath(canonicalRoot, "registration-plan.json");
             File.WriteAllText(planJsonPath, JsonSerializer.Serialize(new
             {
                 extracted.AssemblyId,
                 extracted.Name,
                 extracted.Version,
+                extracted.SourceType,
                 extracted.IsPackage,
-                extracted.PrimaryDllFileName,
+                PrimaryDllFileName = safeDllName,
                 extracted.NugetDependencies,
                 extracted.Types,
                 plan
@@ -287,14 +384,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var md = new StringBuilder();
             md.AppendLine($"# Plugin Reverse Plan — `{extracted.Name}`");
             md.AppendLine();
-            md.AppendLine($"- **Source Type:** {(extracted.IsPackage ? "Plugin Package (.nupkg)" : "Plugin Assembly (.dll)")}");
-            md.AppendLine($"- **Primary DLL:** `{extracted.PrimaryDllFileName}` ({extracted.PrimaryDllBytes.Length} bytes)");
+            md.AppendLine($"- **Source Type:** {(extracted.IsPackage ? $"Plugin Package (.nupkg, sourcetype={extracted.SourceType})" : $"Plugin Assembly (.dll, sourcetype={extracted.SourceType})")}");
+            md.AppendLine($"- **Primary DLL:** `{safeDllName}` ({extracted.PrimaryDllBytes.Length} bytes)");
             md.AppendLine($"- **Types:** {extracted.Types.Count}");
             if (extracted.NugetDependencies.Count > 0)
                 md.AppendLine($"- **NuGet Dependencies (.nuspec):** {string.Join(", ", extracted.NugetDependencies.Select(d => $"{d.Id} ({d.Version})"))}");
             md.AppendLine();
             md.AppendLine("## Steps");
-            md.AppendLine($"1. Decompile: `ilspycmd -p -o decompiled \"{extracted.PrimaryDllFileName}\"`");
+            md.AppendLine($"1. Decompile: `ilspycmd -p -o decompiled \"{safeDllName}\"`");
             md.AppendLine($"2. Scaffold project: `{plan.ProjectCommand}`");
             if (plan.ItemCommands.Count > 0)
             {
@@ -304,9 +401,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             }
             md.AppendLine("4. Copy decompiled logic + `[CrmPluginRegistration]` attributes, run `SmartGuidScanner`, re-sign with a new `.snk` key, `dotnet build`, and deploy with `devkit server`.");
 
-            var mdPath = Path.Combine(workspaceDirectory, "REA-PLUGIN-PLAN.md");
+            var reviewNotes = extracted.Types
+                .SelectMany(t => t.Steps)
+                .SelectMany(s => (s.ManualReviewNotes ?? []).Select(n => $"- `{s.Name}`: {n}"))
+                .ToList();
+            if (reviewNotes.Count > 0)
+            {
+                md.AppendLine();
+                md.AppendLine("## Manual Review Required");
+                foreach (var note in reviewNotes)
+                    md.AppendLine(note);
+            }
+
+            var mdPath = ResolveCanonicalChildPath(canonicalRoot, "REA-PLUGIN-PLAN.md");
             File.WriteAllText(mdPath, md.ToString(), new UTF8Encoding(false));
             return mdPath;
+        }
+
+        internal static string SanitizeArtifactFileName(string rawName)
+        {
+            if (string.IsNullOrWhiteSpace(rawName))
+                throw new ArgumentException("Artifact filename cannot be empty.", nameof(rawName));
+            var trimmed = rawName.Trim();
+            if (trimmed.Contains('/') || trimmed.Contains('\\') || trimmed.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(trimmed))
+                throw new InvalidOperationException($"Unsafe artifact filename '{rawName}'.");
+            return trimmed;
+        }
+
+        internal static string ResolveCanonicalChildPath(string canonicalRoot, string fileName)
+        {
+            var safe = SanitizeArtifactFileName(fileName);
+            var full = Path.GetFullPath(Path.Combine(canonicalRoot, safe));
+            var prefix = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+                ? canonicalRoot
+                : canonicalRoot + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Path '{full}' escapes workspace root '{canonicalRoot}'.");
+            return full;
+        }
+
+        private static byte[] ReadEntryWithCap(ZipArchiveEntry entry, int maxBytes)
+        {
+            using var stream = entry.Open();
+            using var ms = new MemoryStream();
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                total += read;
+                if (total > maxBytes)
+                    throw new InvalidOperationException($"Unpacked ZIP entry '{entry.FullName}' exceeds maximum allowed size ({maxBytes} bytes).");
+                ms.Write(buffer, 0, read);
+            }
+            return ms.ToArray();
         }
 
         private static List<PluginTypeRegistration> LoadPluginTypesWithSteps(
@@ -333,7 +481,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 NoLock = true,
                 ColumnSet = new ColumnSet(
                     "sdkmessageprocessingstepid", "plugintypeid", "name", "stage", "mode",
-                    "rank", "filteringattributes", "configuration", "statecode", "sdkmessageid", "sdkmessagefilterid"),
+                    "rank", "filteringattributes", "configuration", "statecode",
+                    "sdkmessageid", "sdkmessagefilterid",
+                    "sdkmessageprocessingstepsecureconfigid", "impersonatinguserid"),
                 Criteria = new FilterExpression
                 {
                     Conditions = { new ConditionExpression("plugintypeid", ConditionOperator.In, typeIds) }
@@ -367,6 +517,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 var primaryEntity = s.GetAttributeValue<AliasedValue>("flt.primaryobjecttypecode")?.Value as string ?? "none";
                 var secondaryEntity = s.GetAttributeValue<AliasedValue>("flt.secondaryobjecttypecode")?.Value as string;
 
+                var secureConfigRef = s.GetAttributeValue<EntityReference>("sdkmessageprocessingstepsecureconfigid");
+                var impersonatingRef = s.GetAttributeValue<EntityReference>("impersonatinguserid");
+                var reviewNotes = new List<string>();
+
+                var stageName = MapStageName(stage, out var isKnownStage);
+                if (!isKnownStage)
+                    reviewNotes.Add($"Unrecognized stage value ({stage}); verify pipeline stage manually before registration.");
+                if (secureConfigRef != null && secureConfigRef.Id != Guid.Empty)
+                    reviewNotes.Add($"Step has Secure Configuration ({secureConfigRef.Id:D}); secret value is intentionally omitted and must be re-entered manually on target.");
+                if (impersonatingRef != null && impersonatingRef.Id != Guid.Empty)
+                    reviewNotes.Add($"Step impersonates user '{impersonatingRef.Name ?? impersonatingRef.Id.ToString("D")}'; re-map impersonating user on target.");
+
                 var spec = new PluginStepSpec(
                     StepId: s.Id,
                     Name: s.GetAttributeValue<string>("name") ?? $"{messageName} of {primaryEntity}",
@@ -374,14 +536,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                     PrimaryEntity: primaryEntity,
                     SecondaryEntity: secondaryEntity,
                     Stage: stage,
-                    StageName: MapStageName(stage),
+                    StageName: stageName,
                     Mode: mode,
                     ExecutionModeName: mode == 1 ? "Asynchronous" : "Synchronous",
                     Rank: s.GetAttributeValue<int?>("rank") ?? 1,
                     FilteringAttributes: s.GetAttributeValue<string>("filteringattributes"),
                     UnsecureConfiguration: s.GetAttributeValue<string>("configuration"),
                     StateCode: s.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 0,
-                    Images: imagesByStep.TryGetValue(s.Id, out var imgs) ? imgs : []);
+                    Images: imagesByStep.TryGetValue(s.Id, out var imgs) ? imgs : [],
+                    HasSecureConfiguration: secureConfigRef != null && secureConfigRef.Id != Guid.Empty,
+                    SecureConfigurationId: secureConfigRef?.Id,
+                    ImpersonatingUserId: impersonatingRef?.Id,
+                    ImpersonatingUserName: impersonatingRef?.Name,
+                    ManualReviewNotes: reviewNotes.Count > 0 ? reviewNotes : null);
 
                 if (!stepsByType.TryGetValue(ptId, out var list))
                 {
@@ -417,7 +584,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var imgQuery = new QueryExpression("sdkmessageprocessingstepimage")
             {
                 NoLock = true,
-                ColumnSet = new ColumnSet("sdkmessageprocessingstepimageid", "sdkmessageprocessingstepid", "name", "entityalias", "imagetype", "attributes"),
+                ColumnSet = new ColumnSet(
+                    "sdkmessageprocessingstepimageid", "sdkmessageprocessingstepid",
+                    "name", "entityalias", "imagetype", "attributes", "messagepropertyname"),
                 Criteria = new FilterExpression
                 {
                     Conditions = { new ConditionExpression("sdkmessageprocessingstepid", ConditionOperator.In, stepIds.Cast<object>().ToArray()) }
@@ -439,7 +608,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                     EntityAlias: img.GetAttributeValue<string>("entityalias") ?? "PreImage",
                     ImageType: imgType,
                     ImageTypeName: imgType switch { 0 => "PreImage", 1 => "PostImage", 2 => "Both", _ => "PreImage" },
-                    Attributes: img.GetAttributeValue<string>("attributes"));
+                    Attributes: img.GetAttributeValue<string>("attributes"),
+                    MessagePropertyName: img.GetAttributeValue<string>("messagepropertyname"));
 
                 if (!result.TryGetValue(stepId, out var list))
                 {
@@ -452,13 +622,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             return result;
         }
 
-        private static string MapStageName(int stage) => stage switch
+        private static string MapStageName(int stage, out bool isKnown)
         {
-            10 => "PreValidation",
-            20 => "PreOperation",
-            40 => "PostOperation",
-            _ => "PostOperation"
-        };
+            switch (stage)
+            {
+                case 10: isKnown = true; return "PreValidation";
+                case 20: isKnown = true; return "PreOperation";
+                case 40: isKnown = true; return "PostOperation";
+                default: isKnown = false; return $"UnknownStage_{stage}";
+            }
+        }
 
         private static string EscapeCSharp(string value) =>
             value.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");

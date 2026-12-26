@@ -88,7 +88,7 @@ public sealed class PluginReversePipelineTests
                 {
                     ["name"] = "Contoso.Plugins",
                     ["version"] = "2.1.0.0",
-                    ["sourcetype"] = new OptionSetValue(2),
+                    ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeFileStore),
                     ["isolationmode"] = new OptionSetValue(2),
                     ["packageid"] = new EntityReference("pluginpackage", packageId)
                 };
@@ -153,7 +153,8 @@ public sealed class PluginReversePipelineTests
                         ["name"] = "PreImage",
                         ["entityalias"] = "PreImage",
                         ["imagetype"] = new OptionSetValue(0),
-                        ["attributes"] = "name,revenue"
+                        ["attributes"] = "name,revenue",
+                        ["messagepropertyname"] = "Target"
                     }
                 ]);
             }
@@ -165,11 +166,12 @@ public sealed class PluginReversePipelineTests
         Assert.AreEqual("Contoso.Plugins.dll", extracted.PrimaryDllFileName);
         Assert.HasCount(2, extracted.NugetDependencies);
         Assert.HasCount(2, extracted.Types);
+        Assert.AreEqual("Target", extracted.Types[1].Steps[0].Images[0].MessagePropertyName);
 
         var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, "Contoso.sln", "./src");
         StringAssert.Contains(plan.ProjectCommand, "devkit new-project --type Package --name \"Contoso.Plugins\"");
-        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Plugin --name \"PostAccountUpdate\" --entity \"account\" --message \"Update\" --stage PostOperation --execution Synchronous --order 2")));
-        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Workflow --name \"CalculateTaxActivity\"")));
+        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Plugin --name \"PostAccountUpdate\" --project \"Contoso.Plugins\" --entity \"account\" --message \"Update\" --stage PostOperation --execution Synchronous --order 2")));
+        Assert.IsTrue(plan.ItemCommands.Any(c => c.Contains("devkit new-item --type Workflow --name \"CalculateTaxActivity\" --project \"Contoso.Plugins\"")));
 
         var pluginAttr = plan.RegistrationAttributesByType["Contoso.Plugins.PostAccountUpdate"][0];
         StringAssert.Contains(pluginAttr, "StageEnum.PostOperation");
@@ -315,5 +317,84 @@ public sealed class PluginReversePipelineTests
         Assert.HasCount(1, extracted.Types[0].Steps);
         Assert.AreEqual(inSolutionStepId, extracted.Types[0].Steps[0].StepId);
         Assert.AreEqual("Create", extracted.Types[0].Steps[0].MessageName);
+
+        // P1-05: Empty allowedStepIds set returns 0 steps (distinct from null = unfiltered)
+        var emptyExtracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId, new System.Collections.Generic.HashSet<Guid>());
+        Assert.HasCount(0, emptyExtracted.Types[0].Steps);
+    }
+
+    [TestMethod]
+    public void Phase7Audit_MultiDllAmbiguity_MissingPackageRef_SecureConfig_Impersonation_UnknownStage_And_PathSafety()
+    {
+        // P1-03: Ambiguous multi-DLL nupkg throws when no DLL matches expected name
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var s = archive.CreateEntry("lib/net462/Alpha.dll").Open()) s.Write([1, 2]);
+            using (var s = archive.CreateEntry("lib/net462/Beta.dll").Open()) s.Write([3, 4]);
+        }
+        Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.UnpackNupkg(ms.ToArray(), "UnmatchedAssembly"));
+
+        // P1-03: SourceType=4 without packageid throws
+        var asmId = Guid.NewGuid();
+        var typeId = Guid.NewGuid();
+        var stepId = Guid.NewGuid();
+        var secCfgId = Guid.NewGuid();
+        var impUserId = Guid.NewGuid();
+        using var fakeMissingPkg = new FakeSdkClient();
+        fakeMissingPkg.OnRetrieve = (_, id, _) => new Entity("pluginassembly", id)
+        {
+            ["name"] = "BrokenPkg",
+            ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeFileStore)
+        };
+        Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.ExtractAssembly(fakeMissingPkg.Client, asmId));
+
+        // P1-06: Secure config, impersonating user, unknown stage (30) flagged in ManualReviewNotes without leaking secret
+        using var fakeStep = new FakeSdkClient();
+        fakeStep.OnRetrieve = (_, id, _) => new Entity("pluginassembly", id)
+        {
+            ["name"] = "Contoso.Normal",
+            ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeNormal), // 2=Normal (not package when packageid is null!)
+            ["content"] = Convert.ToBase64String(new byte[] { 0x4D, 0x5A })
+        };
+        fakeStep.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+                return new EntityCollection([new Entity("plugintype", typeId) { ["typename"] = "Contoso.Normal.Handler" }]);
+            if (qe.EntityName == "sdkmessageprocessingstep")
+                return new EntityCollection([new Entity("sdkmessageprocessingstep", stepId)
+                {
+                    ["plugintypeid"] = new EntityReference("plugintype", typeId),
+                    ["name"] = "SensitiveStep",
+                    ["stage"] = new OptionSetValue(30), // unrecognized stage
+                    ["mode"] = new OptionSetValue(0),
+                    ["rank"] = 1,
+                    ["sdkmessageprocessingstepsecureconfigid"] = new EntityReference("sdkmessageprocessingstepsecureconfig", secCfgId),
+                    ["impersonatinguserid"] = new EntityReference("systemuser", impUserId) { Name = "Service Admin" },
+                    ["msg.name"] = new AliasedValue("sdkmessage", "name", "Update"),
+                    ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                }]);
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = stepId }]);
+            return new EntityCollection();
+        };
+
+        var solSteps = PluginReversePipeline.LoadSolutionStepIds(fakeStep.Client, Guid.NewGuid());
+        Assert.IsTrue(solSteps.Contains(stepId));
+
+        var extracted = PluginReversePipeline.ExtractAssembly(fakeStep.Client, asmId, solSteps);
+        Assert.IsFalse(extracted.IsPackage, "SourceType=2 (Normal) without packageid must NOT be treated as a Package.");
+        var step = extracted.Types[0].Steps[0];
+        Assert.IsTrue(step.HasSecureConfiguration);
+        Assert.AreEqual(secCfgId, step.SecureConfigurationId);
+        Assert.AreEqual(impUserId, step.ImpersonatingUserId);
+        Assert.AreEqual("UnknownStage_30", step.StageName);
+        Assert.IsNotNull(step.ManualReviewNotes);
+        Assert.IsGreaterThanOrEqualTo(3, step.ManualReviewNotes!.Count);
+
+        // P2-07: Reject path traversal artifact names
+        Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.SanitizeArtifactFileName("../evil.dll"));
+        Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.SanitizeArtifactFileName("/etc/passwd"));
     }
 }
