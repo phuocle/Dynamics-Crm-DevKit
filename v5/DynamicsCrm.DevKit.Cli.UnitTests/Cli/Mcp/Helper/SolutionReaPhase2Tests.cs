@@ -355,9 +355,13 @@ public sealed class SolutionReaPhase2Tests
             Assert.IsTrue(loaded.TryResolve(oldViewId, out var resolved));
             Assert.AreEqual(newViewId, resolved);
 
-            // Verify canonical JSON schema
+            // Verify canonical schema v2 JSON format
             using var doc = JsonDocument.Parse(File.ReadAllText(mapPath));
-            var entry = doc.RootElement.GetProperty(oldViewId.ToString("D").ToLowerInvariant());
+            Assert.AreEqual(IdMapStore.CurrentSchemaVersion, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+            var entries = doc.RootElement.GetProperty("entries");
+            Assert.AreEqual(1, entries.GetArrayLength());
+            var entry = entries[0];
+            Assert.AreEqual(oldViewId.ToString("D").ToLowerInvariant(), entry.GetProperty("oldGuid").GetString());
             Assert.AreEqual(newViewId.ToString("D").ToLowerInvariant(), entry.GetProperty("newGuid").GetString());
             Assert.AreEqual("savedquery", entry.GetProperty("componentType").GetString());
             Assert.AreEqual("account", entry.GetProperty("logicalName").GetString());
@@ -368,6 +372,95 @@ public sealed class SolutionReaPhase2Tests
             Assert.AreEqual(1, count);
             StringAssert.Contains(rewritten, newViewId.ToString("D").ToLowerInvariant());
             StringAssert.Contains(rewritten, untouchedId.ToString("D"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public void IdMapStore_R4_01_PersistsTableScopedEntriesAcrossSaveLoad_HandlesReverseOrder_LegacyV1_Ambiguity_And_CorruptSchema()
+    {
+        var sharedOldId = Guid.NewGuid();
+        var queueNewId = Guid.NewGuid();
+        var slaNewId = Guid.NewGuid();
+        var uniqueOldId = Guid.NewGuid();
+        var uniqueNewId = Guid.NewGuid();
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_idmap_r401_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // 1. Forward order: queue then sla with SAME oldGuid, DIFFERENT newGuid -> Save -> Load
+            var mapForward = Path.Combine(tempDir, "forward.json");
+            var store1 = new IdMapStore();
+            store1.Record(sharedOldId, queueNewId, "queue", "SupportQueue");
+            store1.Record(sharedOldId, slaNewId, "sla", "GoldSLA");
+            store1.Record(uniqueOldId, uniqueNewId, "template", "WelcomeEmail");
+            Assert.AreEqual(3, store1.Count);
+            store1.SaveToFile(mapForward);
+
+            var loaded1 = IdMapStore.LoadFromFileStrict(mapForward);
+            Assert.AreEqual(3, loaded1.Count);
+            Assert.IsTrue(loaded1.TryResolveForTable("queue", sharedOldId, out var rQueue1));
+            Assert.AreEqual(queueNewId, rQueue1);
+            Assert.IsTrue(loaded1.TryResolveForTable("sla", sharedOldId, out var rSla1));
+            Assert.AreEqual(slaNewId, rSla1);
+            Assert.IsTrue(loaded1.TryResolveForTable("template", uniqueOldId, out var rTpl1));
+            Assert.AreEqual(uniqueNewId, rTpl1);
+
+            // 2. Reverse insertion order: sla then queue -> Save -> Load -> both still intact
+            var mapReverse = Path.Combine(tempDir, "reverse.json");
+            var store2 = new IdMapStore();
+            store2.Record(sharedOldId, slaNewId, "sla", "GoldSLA");
+            store2.Record(sharedOldId, queueNewId, "queue", "SupportQueue");
+            store2.SaveToFile(mapReverse);
+
+            var loaded2 = IdMapStore.LoadFromFileStrict(mapReverse);
+            Assert.AreEqual(2, loaded2.Count);
+            Assert.IsTrue(loaded2.TryResolveForTable("queue", sharedOldId, out var rQueue2));
+            Assert.AreEqual(queueNewId, rQueue2);
+            Assert.IsTrue(loaded2.TryResolveForTable("sla", sharedOldId, out var rSla2));
+            Assert.AreEqual(slaNewId, rSla2);
+
+            // 3. Ambiguous generic resolution & RewriteGuidsInText MUST NOT arbitrarily pick one table's GUID
+            Assert.IsTrue(loaded1.IsAmbiguous(sharedOldId));
+            Assert.IsFalse(loaded1.TryResolve(sharedOldId, out _), "Ambiguous oldGuid without table context must return false.");
+            Assert.IsFalse(loaded1.Entries.ContainsKey(sharedOldId.ToString("D")));
+            Assert.IsTrue(loaded1.TryResolve(uniqueOldId, out var rUnique));
+            Assert.AreEqual(uniqueNewId, rUnique);
+
+            var text = $"ambig={sharedOldId:D};unique={uniqueOldId:D}";
+            var rewritten = loaded1.RewriteGuidsInText(text, out var replaced);
+            Assert.AreEqual(1, replaced, "Only unambiguous GUID may be rewritten in text.");
+            StringAssert.Contains(rewritten, $"ambig={sharedOldId:D}");
+            StringAssert.Contains(rewritten, $"unique={uniqueNewId:D}");
+
+            // 4. Legacy v1 format compatibility
+            var legacyPath = Path.Combine(tempDir, "legacy-v1.json");
+            File.WriteAllText(legacyPath, $$"""
+                {
+                  "{{uniqueOldId:D}}": { "newGuid": "{{uniqueNewId:D}}", "componentType": "queue", "logicalName": "LegacyQ" }
+                }
+                """);
+            var loadedLegacy = IdMapStore.LoadFromFileStrict(legacyPath);
+            Assert.AreEqual(1, loadedLegacy.Count);
+            Assert.IsTrue(loadedLegacy.TryResolveForTable("queue", uniqueOldId, out var rLegacy));
+            Assert.AreEqual(uniqueNewId, rLegacy);
+
+            // 5. Corrupted JSON, empty file, unsupported schemaVersion, malformed entry -> throw
+            var corruptPath = Path.Combine(tempDir, "corrupt.json");
+            File.WriteAllText(corruptPath, "{ not valid json");
+            Assert.Throws<JsonException>(() => IdMapStore.LoadFromFile(corruptPath));
+
+            var emptyPath = Path.Combine(tempDir, "empty.json");
+            File.WriteAllText(emptyPath, "   ");
+            Assert.Throws<InvalidDataException>(() => IdMapStore.LoadFromFileStrict(emptyPath));
+
+            Assert.Throws<InvalidDataException>(() => IdMapStore.ParseJson("{\"schemaVersion\":99,\"entries\":[]}"));
+            Assert.Throws<InvalidDataException>(() => IdMapStore.ParseJson("{\"schemaVersion\":2,\"entries\":[{\"oldGuid\":\"not-a-guid\",\"newGuid\":\"11111111-1111-1111-1111-111111111111\",\"componentType\":\"queue\"}]}"));
+            Assert.Throws<InvalidDataException>(() => IdMapStore.ParseJson("[]"));
         }
         finally
         {

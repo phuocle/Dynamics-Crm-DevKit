@@ -223,7 +223,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var matches = GuidRegex.Matches(lines[i]);
                 foreach (Match match in matches)
                 {
-                    if (idMap.Entries.TryGetValue(match.Value, out var entry))
+                    if (idMap.TryGetUnambiguousEntry(match.Value, out var entry) && entry != null)
                     {
                         hits.Add(new GuidScanHit(
                             FilePath: filePath,

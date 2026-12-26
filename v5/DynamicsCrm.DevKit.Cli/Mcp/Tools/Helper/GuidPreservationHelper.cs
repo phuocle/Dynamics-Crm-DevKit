@@ -24,12 +24,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         string? LogicalName = null);
 
+    internal sealed record IdMapPersistedEntry(
+        [property: JsonPropertyName("oldGuid")] string OldGuid,
+        [property: JsonPropertyName("newGuid")] string NewGuid,
+        [property: JsonPropertyName("componentType")] string ComponentType,
+        [property: JsonPropertyName("logicalName")]
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? LogicalName = null);
+
     /// <summary>
-    /// Canonical id-map.json store for Solution REA:
-    /// { "&lt;oldGuid&gt;": { "newGuid": "&lt;newGuid&gt;", "componentType": "...", "logicalName": "..." } }
+    /// Canonical id-map.json store for Solution REA.
+    /// Schema v2 persists full table-scoped provenance:
+    /// { "schemaVersion": 2, "entries": [ { "oldGuid": "...", "newGuid": "...", "componentType": "...", "logicalName": "..." } ] }
+    /// Backward-compatible with legacy v1 map files: { "&lt;oldGuid&gt;": { "newGuid": "...", "componentType": "...", "logicalName": "..." } }.
     /// </summary>
     internal sealed class IdMapStore
     {
+        public const int CurrentSchemaVersion = 2;
+
         private static readonly JsonSerializerOptions SerializerOptions = new()
         {
             WriteIndented = true,
@@ -40,9 +52,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
             RegexOptions.Compiled);
 
-        private readonly Dictionary<string, IdMapEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(string ComponentType, string OldGuid), IdMapEntry> _entriesByTable =
             new(TableGuidKeyComparer.Instance);
+        private readonly Dictionary<string, List<IdMapEntry>> _entriesByOldGuid =
+            new(StringComparer.OrdinalIgnoreCase);
 
         private sealed class TableGuidKeyComparer : IEqualityComparer<(string ComponentType, string OldGuid)>
         {
@@ -56,9 +69,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     StringComparer.OrdinalIgnoreCase.GetHashCode(obj.OldGuid ?? ""));
         }
 
-        public int Count => _entries.Count;
+        public int Count => _entriesByTable.Count;
 
-        public IReadOnlyDictionary<string, IdMapEntry> Entries => _entries;
+        /// <summary>
+        /// Unambiguous oldGuid -> IdMapEntry view. Entries whose oldGuid maps to multiple distinct
+        /// newGuids across different tables are intentionally excluded so callers never pick an arbitrary table.
+        /// </summary>
+        public IReadOnlyDictionary<string, IdMapEntry> Entries
+        {
+            get
+            {
+                var result = new Dictionary<string, IdMapEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in _entriesByOldGuid)
+                {
+                    if (TryGetUnambiguousEntry(kv.Key, out var entry) && entry != null)
+                        result[kv.Key] = entry;
+                }
+                return result;
+            }
+        }
+
+        public IReadOnlyList<IdMapPersistedEntry> AllEntries =>
+            _entriesByTable
+                .OrderBy(kv => kv.Key.ComponentType, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(kv => kv.Key.OldGuid, StringComparer.OrdinalIgnoreCase)
+                .Select(kv => new IdMapPersistedEntry(
+                    OldGuid: kv.Key.OldGuid,
+                    NewGuid: kv.Value.NewGuid,
+                    ComponentType: kv.Value.ComponentType,
+                    LogicalName: kv.Value.LogicalName))
+                .ToList();
 
         public void Record(Guid oldId, Guid newId, string componentType, string? logicalName = null)
         {
@@ -72,15 +112,69 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 newId.ToString("D").ToLowerInvariant(),
                 normalizedType,
                 string.IsNullOrWhiteSpace(logicalName) ? null : logicalName.Trim());
-            _entries[key] = entry;
+
             _entriesByTable[(normalizedType, key)] = entry;
+
+            if (!_entriesByOldGuid.TryGetValue(key, out var list))
+            {
+                list = [];
+                _entriesByOldGuid[key] = list;
+            }
+            var existingIdx = list.FindIndex(e => string.Equals(e.ComponentType, normalizedType, StringComparison.OrdinalIgnoreCase));
+            if (existingIdx >= 0)
+                list[existingIdx] = entry;
+            else
+                list.Add(entry);
+        }
+
+        public bool IsAmbiguous(Guid oldId)
+        {
+            if (oldId == Guid.Empty) return false;
+            return IsAmbiguous(oldId.ToString("D"));
+        }
+
+        internal bool IsAmbiguous(string oldGuid)
+        {
+            if (string.IsNullOrWhiteSpace(oldGuid) || !_entriesByOldGuid.TryGetValue(oldGuid.Trim(), out var list) || list.Count <= 1)
+                return false;
+            var firstNew = list[0].NewGuid;
+            for (var i = 1; i < list.Count; i++)
+            {
+                if (!string.Equals(list[i].NewGuid, firstNew, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public bool TryGetUnambiguousEntry(string oldGuid, out IdMapEntry? entry)
+        {
+            entry = null;
+            if (string.IsNullOrWhiteSpace(oldGuid)) return false;
+            if (!_entriesByOldGuid.TryGetValue(oldGuid.Trim(), out var list) || list.Count == 0)
+                return false;
+            if (list.Count == 1)
+            {
+                entry = list[0];
+                return true;
+            }
+            // Multiple tables share oldGuid: only unambiguous if every table maps to the exact same newGuid
+            var firstNew = list[0].NewGuid;
+            for (var i = 1; i < list.Count; i++)
+            {
+                if (!string.Equals(list[i].NewGuid, firstNew, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+            entry = list[0];
+            return true;
         }
 
         public bool TryResolve(Guid oldId, out Guid newId)
         {
             newId = Guid.Empty;
             if (oldId == Guid.Empty) return false;
-            if (_entries.TryGetValue(oldId.ToString("D"), out var entry) && Guid.TryParse(entry.NewGuid, out var parsed))
+            if (TryGetUnambiguousEntry(oldId.ToString("D"), out var entry) &&
+                entry != null &&
+                Guid.TryParse(entry.NewGuid, out var parsed))
             {
                 newId = parsed;
                 return true;
@@ -89,7 +183,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         /// <summary>
-        /// R3-02: Resolves a source GUID strictly within the specified Dataverse table / componentType
+        /// R3-02 / R4-01: Resolves a source GUID strictly within the specified Dataverse table / componentType
         /// so identical GUIDs across different tables never collide or masquerade as verified provenance.
         /// </summary>
         public bool TryResolveForTable(string componentType, Guid oldId, out Guid newId)
@@ -109,7 +203,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public string RewriteGuidsInText(string text, out int replacementCount)
         {
             var count = 0;
-            if (string.IsNullOrEmpty(text) || _entries.Count == 0)
+            if (string.IsNullOrEmpty(text) || _entriesByTable.Count == 0)
             {
                 replacementCount = 0;
                 return text;
@@ -117,7 +211,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             var rewritten = GuidRegex.Replace(text, match =>
             {
-                if (_entries.TryGetValue(match.Value, out var entry))
+                if (TryGetUnambiguousEntry(match.Value, out var entry) && entry != null)
                 {
                     count++;
                     return entry.NewGuid;
@@ -131,8 +225,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         public string ToJson()
         {
-            var sorted = new SortedDictionary<string, IdMapEntry>(_entries, StringComparer.OrdinalIgnoreCase);
-            return JsonSerializer.Serialize(sorted, SerializerOptions);
+            var payload = new
+            {
+                schemaVersion = CurrentSchemaVersion,
+                entries = AllEntries
+            };
+            return JsonSerializer.Serialize(payload, SerializerOptions);
         }
 
         public void SaveToFile(string filePath)
@@ -148,7 +246,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             var tmpPath = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                File.WriteAllText(tmpPath, ToJson());
+                File.WriteAllText(tmpPath, ToJson(), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 File.Move(tmpPath, fullPath, overwrite: true);
             }
             finally
@@ -159,29 +257,116 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         public static IdMapStore LoadFromFile(string filePath)
         {
-            var store = new IdMapStore();
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-                return store;
+                return new IdMapStore();
+
+            return LoadFromFileStrict(filePath);
+        }
+
+        public static IdMapStore LoadFromFileStrict(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+                throw new ArgumentException("IdMap file path is required.", nameof(filePath));
+            if (!File.Exists(filePath))
+                throw new FileNotFoundException($"IdMap file '{filePath}' does not exist.", filePath);
 
             var json = File.ReadAllText(filePath);
             if (string.IsNullOrWhiteSpace(json))
-                return store;
+                throw new InvalidDataException($"IdMap file '{filePath}' is empty.");
 
-            var dict = JsonSerializer.Deserialize<Dictionary<string, IdMapEntry>>(json);
-            if (dict == null) return store;
+            return ParseJson(json);
+        }
 
-            foreach (var kv in dict)
+        public static IdMapStore ParseJson(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                throw new InvalidDataException("IdMap JSON content cannot be empty.");
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("IdMap JSON root must be a JSON object.");
+
+            var store = new IdMapStore();
+
+            if (root.TryGetProperty("schemaVersion", out var versionEl))
             {
-                if (Guid.TryParse(kv.Key, out var oldId) &&
-                    kv.Value != null &&
-                    Guid.TryParse(kv.Value.NewGuid, out var newId) &&
-                    !string.IsNullOrWhiteSpace(kv.Value.ComponentType))
+                if (versionEl.ValueKind != JsonValueKind.Number || !versionEl.TryGetInt32(out var version))
+                    throw new InvalidDataException($"Invalid IdMap schemaVersion '{versionEl.GetRawText()}'. Expected integer {CurrentSchemaVersion}.");
+                if (version != CurrentSchemaVersion)
+                    throw new InvalidDataException($"Unsupported IdMap schemaVersion '{version}'. Supported version is {CurrentSchemaVersion}.");
+                if (!root.TryGetProperty("entries", out var entriesEl) || entriesEl.ValueKind != JsonValueKind.Array)
+                    throw new InvalidDataException("IdMap schemaVersion 2 requires an 'entries' JSON array.");
+
+                var index = 0;
+                foreach (var item in entriesEl.EnumerateArray())
                 {
-                    store.Record(oldId, newId, kv.Value.ComponentType, kv.Value.LogicalName);
+                    if (item.ValueKind != JsonValueKind.Object)
+                        throw new InvalidDataException($"IdMap entries[{index}] must be a JSON object.");
+
+                    var oldRaw = GetRequiredString(item, "oldGuid", $"entries[{index}].oldGuid");
+                    var newRaw = GetRequiredString(item, "newGuid", $"entries[{index}].newGuid");
+                    var componentType = GetRequiredString(item, "componentType", $"entries[{index}].componentType");
+                    var logicalName = GetOptionalString(item, "logicalName", $"entries[{index}].logicalName");
+
+                    if (!Guid.TryParse(oldRaw, out var oldId) || oldId == Guid.Empty)
+                        throw new InvalidDataException($"IdMap entries[{index}].oldGuid '{oldRaw}' is not a valid non-empty GUID.");
+                    if (!Guid.TryParse(newRaw, out var newId) || newId == Guid.Empty)
+                        throw new InvalidDataException($"IdMap entries[{index}].newGuid '{newRaw}' is not a valid non-empty GUID.");
+
+                    if (store.TryResolveForTable(componentType, oldId, out var existingNewId) && existingNewId != newId)
+                        throw new InvalidDataException(
+                            $"Conflicting duplicate IdMap entry for ({componentType}, {oldId:D}): '{existingNewId:D}' vs '{newId:D}'.");
+
+                    store.Record(oldId, newId, componentType, logicalName);
+                    index++;
                 }
+
+                return store;
+            }
+
+            // Legacy v1 format: { "<oldGuid>": { "newGuid": "...", "componentType": "...", "logicalName": "..." } }
+            foreach (var prop in root.EnumerateObject())
+            {
+                if (!Guid.TryParse(prop.Name, out var oldId) || oldId == Guid.Empty)
+                    throw new InvalidDataException($"Legacy IdMap key '{prop.Name}' is not a valid non-empty GUID.");
+                if (prop.Value.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException($"Legacy IdMap entry '{prop.Name}' must be a JSON object.");
+
+                var newRaw = GetRequiredString(prop.Value, "newGuid", $"{prop.Name}.newGuid");
+                var componentType = GetRequiredString(prop.Value, "componentType", $"{prop.Name}.componentType");
+                var logicalName = GetOptionalString(prop.Value, "logicalName", $"{prop.Name}.logicalName");
+
+                if (!Guid.TryParse(newRaw, out var newId) || newId == Guid.Empty)
+                    throw new InvalidDataException($"Legacy IdMap entry '{prop.Name}.newGuid' ('{newRaw}') is not a valid non-empty GUID.");
+
+                if (store.TryResolveForTable(componentType, oldId, out var existingNewId) && existingNewId != newId)
+                    throw new InvalidDataException(
+                        $"Conflicting duplicate legacy IdMap entry for ({componentType}, {oldId:D}): '{existingNewId:D}' vs '{newId:D}'.");
+
+                store.Record(oldId, newId, componentType, logicalName);
             }
 
             return store;
+        }
+
+        private static string GetRequiredString(JsonElement obj, string propName, string path)
+        {
+            if (!obj.TryGetProperty(propName, out var prop) || prop.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException($"IdMap field '{path}' must be a non-empty string.");
+            var val = prop.GetString();
+            if (string.IsNullOrWhiteSpace(val))
+                throw new InvalidDataException($"IdMap field '{path}' cannot be empty or whitespace.");
+            return val.Trim();
+        }
+
+        private static string? GetOptionalString(JsonElement obj, string propName, string path)
+        {
+            if (!obj.TryGetProperty(propName, out var prop) || prop.ValueKind == JsonValueKind.Null)
+                return null;
+            if (prop.ValueKind != JsonValueKind.String)
+                throw new InvalidDataException($"IdMap field '{path}' must be a string or null.");
+            return prop.GetString();
         }
     }
 
