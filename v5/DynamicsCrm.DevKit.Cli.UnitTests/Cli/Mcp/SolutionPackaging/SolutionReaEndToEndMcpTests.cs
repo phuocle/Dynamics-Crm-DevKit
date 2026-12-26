@@ -1284,4 +1284,190 @@ public sealed class SolutionReaEndToEndMcpTests
         Assert.IsTrue(rInspect.IsError == true);
         StringAssert.Contains(rInspect.Content[0].ToString(), "exceeds maximum allowed size");
     }
+
+    [TestMethod]
+    public async Task ReaReplayConfig_R3_12_SeedOnlyScopeReadsAndWritesOnlySeedTables_NeverPullsEnterpriseConfigOrder()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var seedId = Guid.NewGuid();
+        var queriedDataTables = new List<string>();
+        var createdTables = new List<string>();
+        var srcSdkCalls = 0;
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            srcSdkCalls++;
+            if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } };
+            throw new InvalidOperationException();
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            srcSdkCalls++;
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = "1.0.0.0" }]);
+            queriedDataTables.Add(qe.EntityName);
+            if (qe.EntityName == "con_customseed")
+                return new EntityCollection([new Entity("con_customseed", seedId) { ["con_name"] = "Seed1" }]);
+            return new EntityCollection();
+        };
+
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req => req switch
+        {
+            WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            _ => throw new InvalidOperationException()
+        };
+        dstFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+            return new EntityCollection();
+        };
+        dstFake.OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+            new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+            new System.ServiceModel.FaultReason("Does Not Exist"));
+        dstFake.OnCreate = e => { createdTables.Add(e.LogicalName); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+
+        var confirmCount = 0;
+        var tool = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => { confirmCount++; return AcceptConfirm("confirmFullTableReplay"); }
+        };
+
+        // 1. Empty tables=[] with omitted seed_tables -> rejected BEFORE any Dataverse I/O
+        var rEmpty = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject
+            {
+                ["source_env"] = "PROD",
+                ["target_env"] = "DEV2",
+                ["source_solution"] = "ContosoManaged",
+                ["tables"] = new JsonArray()
+            });
+        Assert.IsTrue(rEmpty.IsError == true);
+        StringAssert.Contains(rEmpty.Content[0].ToString(), "At least one table");
+        Assert.AreEqual(0, srcSdkCalls, "Empty table scope must fail BEFORE any Dataverse call.");
+        Assert.AreEqual(0, confirmCount);
+
+        // 2. Seed-only (seed_tables supplied, tables omitted) -> reads & writes ONLY con_customseed (never queue/sla/routingrule/etc.)
+        var rSeedOnly = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            solution_name: "ContosoUnmanaged",
+            payload: new JsonObject
+            {
+                ["source_env"] = "PROD",
+                ["target_env"] = "DEV2",
+                ["source_solution"] = "ContosoManaged",
+                ["seed_tables"] = new JsonArray("con_customseed")
+            });
+        Assert.IsFalse(rSeedOnly.IsError == true, rSeedOnly.Content[0].ToString());
+        Assert.AreEqual(1, confirmCount);
+        CollectionAssert.AreEqual(new[] { "con_customseed" }, queriedDataTables);
+        CollectionAssert.AreEqual(new[] { "con_customseed" }, createdTables);
+    }
+
+    [TestMethod]
+    public async Task ReaValidation_R3_13_R3_14_RejectsMalformedPayloadBeforeAnyIo_And_IndependentUnsupportedConfirmationChecks()
+    {
+        var anyDataverseCalls = 0;
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = _ => { anyDataverseCalls++; throw new InvalidOperationException(); };
+        srcFake.OnRetrieve = (_, _, _) => { anyDataverseCalls++; throw new InvalidOperationException(); };
+        srcFake.OnRetrieveMultiple = _ => { anyDataverseCalls++; throw new InvalidOperationException(); };
+
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = _ => { anyDataverseCalls++; throw new InvalidOperationException(); };
+        dstFake.OnRetrieve = (_, _, _) => { anyDataverseCalls++; throw new InvalidOperationException(); };
+        dstFake.OnRetrieveMultiple = _ => { anyDataverseCalls++; throw new InvalidOperationException(); };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+
+        var confirmCallbacks = 0;
+        var tool = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => { confirmCallbacks++; return AcceptConfirm("confirmMiniSolutionImport"); }
+        };
+
+        var unusedOutDir = Path.Combine(Path.GetTempPath(), "devkit-rea-r3-13-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // 1. Malformed connection_reference_map (string instead of JSON object) -> blocked BEFORE I/O and BEFORE creating output_dir
+            var rBadMapType = await tool.InvokeAsync(resource: "solution", action: "rea_canvas_app",
+                target: "con_app", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["mode"] = "deploy",
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["source_solution"] = "ContosoManaged",
+                    ["output_dir"] = unusedOutDir,
+                    ["connection_reference_map"] = "not-an-object"
+                });
+            Assert.IsTrue(rBadMapType.IsError == true);
+            StringAssert.Contains(rBadMapType.Content[0].ToString(), "connection_reference_map must be a JSON object");
+            Assert.AreEqual(0, anyDataverseCalls);
+            Assert.AreEqual(0, confirmCallbacks);
+            Assert.IsFalse(Directory.Exists(unusedOutDir), "Filesystem writes must NOT occur when payload validation fails.");
+
+            // 2. Malformed connection_reference_map entry value (number instead of string) -> blocked BEFORE I/O
+            var rBadMapVal = await tool.InvokeAsync(resource: "solution", action: "rea_canvas_app",
+                target: "con_app", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["mode"] = "deploy",
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["source_solution"] = "ContosoManaged",
+                    ["connection_reference_map"] = new JsonObject { ["con_old"] = 42 }
+                });
+            Assert.IsTrue(rBadMapVal.IsError == true);
+            StringAssert.Contains(rBadMapVal.Content[0].ToString(), "must be a non-empty string value");
+            Assert.AreEqual(0, anyDataverseCalls);
+
+            // 3. Missing/non-existent id_map_path in rea_canvas_app deploy -> blocked BEFORE I/O
+            var rBadIdMap = await tool.InvokeAsync(resource: "solution", action: "rea_canvas_app",
+                target: "con_app", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["mode"] = "deploy",
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["source_solution"] = "ContosoManaged",
+                    ["id_map_path"] = Path.Combine(unusedOutDir, "missing-id-map.json")
+                });
+            Assert.IsTrue(rBadIdMap.IsError == true);
+            StringAssert.Contains(rBadIdMap.Content[0].ToString(), "id_map_path");
+            Assert.AreEqual(0, anyDataverseCalls);
+
+            // 4. rea_scan_guids validates missing id_map_path BEFORE checking Directory.Exists(directory)
+            var rScanNoIdMap = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = unusedOutDir });
+            Assert.IsTrue(rScanNoIdMap.IsError == true);
+            StringAssert.Contains(rScanNoIdMap.Content[0].ToString(), "payload.id_map_path is required");
+            Assert.AreEqual(0, anyDataverseCalls);
+        }
+        finally
+        {
+            try { if (Directory.Exists(unusedOutDir)) Directory.Delete(unusedOutDir, recursive: true); } catch { }
+        }
+    }
 }
