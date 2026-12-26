@@ -91,13 +91,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 3 — Mini Unmanaged Solution ZIP Engine (Core Reusable Infrastructure)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/`
-    - `MiniSolutionZipBuilder.cs`
-    - `MiniSolutionImporter.cs`
-    - `SolutionXmlTemplates.cs`
-  - Unit tests: `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/MiniSolutionZipBuilderTests.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/SolutionXmlTemplates.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/MiniSolutionZipBuilder.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/MiniSolutionImporter.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/DataverseMutationExecutor.cs` (`ExecuteApprovedMiniSolutionImport`)
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/MiniSolutionZipBuilderTests.cs`
 - **Requirements:**
   1. Build a deterministic, pure-C# (`System.IO.Compression.ZipArchive`, cross-platform) builder that generates a valid Dataverse **Unmanaged Solution `.zip`** (`<Managed>0</Managed>`) containing:
      - `[Content_Types].xml`
