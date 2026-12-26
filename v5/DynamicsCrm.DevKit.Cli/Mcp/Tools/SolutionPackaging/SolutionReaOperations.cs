@@ -335,6 +335,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         sourceSolutionName = srcSolutionName,
                         sourceVersion = srcVersion,
                         targetSolutionName,
+                        targetExistedAtPreflight = dstSol != null,
+                        allowReuseUnmanaged,
                         createdAtUtc = DateTimeOffset.UtcNow
                     }, new JsonSerializerOptions { WriteIndented = true }));
 
@@ -454,8 +456,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
                     return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_canvas_app' deploy.");
-                if (string.IsNullOrWhiteSpace(sourceSol) && string.IsNullOrWhiteSpace(checkpointDir))
-                    return McpToolResults.Error("payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required for 'rea_canvas_app' deploy.");
+                if (string.IsNullOrWhiteSpace(checkpointDir))
+                    return McpToolResults.Error("A verified payload.checkpoint_dir (created by 'rea_preflight') is required for 'rea_canvas_app' deploy.");
                 if (LooksLikeRawConnectionString(targetEnv))
                     return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
                 if (!TryReadStringDictionary(payload, "connection_reference_map", out connRefMap, out var connRefErr))
@@ -573,8 +575,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
                     return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_pcf' deploy.");
-                if (string.IsNullOrWhiteSpace(sourceSol) && string.IsNullOrWhiteSpace(checkpointDir))
-                    return McpToolResults.Error("payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required for 'rea_pcf' deploy.");
+                if (string.IsNullOrWhiteSpace(checkpointDir))
+                    return McpToolResults.Error("A verified payload.checkpoint_dir (created by 'rea_preflight') is required for 'rea_pcf' deploy.");
                 if (LooksLikeRawConnectionString(targetEnv))
                     return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
             }
@@ -863,8 +865,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
                     return McpToolResults.Error("payload.target_env and solution_name (or payload.target_solution) are required for 'rea_connector' deploy.");
-                if (string.IsNullOrWhiteSpace(sourceSol) && string.IsNullOrWhiteSpace(checkpointDir))
-                    return McpToolResults.Error("payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required for 'rea_connector' deploy.");
+                if (string.IsNullOrWhiteSpace(checkpointDir))
+                    return McpToolResults.Error("A verified payload.checkpoint_dir (created by 'rea_preflight') is required for 'rea_connector' deploy.");
                 if (LooksLikeRawConnectionString(targetEnv))
                     return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
             }
@@ -927,14 +929,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 return McpToolResults.Error("payload.target_env is required for 'rea_replay_config'.");
             if (string.IsNullOrWhiteSpace(targetSol))
                 return McpToolResults.Error("solution_name (or payload.target_solution) is required for 'rea_replay_config'.");
-            if (string.IsNullOrWhiteSpace(sourceSol) && string.IsNullOrWhiteSpace(checkpointDir))
-                return McpToolResults.Error("payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required for 'rea_replay_config'.");
+            if (string.IsNullOrWhiteSpace(checkpointDir))
+                return McpToolResults.Error("A verified payload.checkpoint_dir (created by 'rea_preflight') is required for 'rea_replay_config'.");
 
-            // R3-01: Distinguish omitted vs empty [] vs non-empty record_ids BEFORE any Dataverse/filesystem I/O
+            // R3-01 / R4-02: Distinguish omitted vs null vs empty [] vs non-empty record_ids BEFORE any Dataverse/filesystem I/O
             var filterIds = new HashSet<Guid>();
             var hasExplicitRecordFilter = false;
-            if (payload.TryGetNode("record_ids", out var recordIdsNode) && recordIdsNode != null)
+            if (payload.TryGetNode("record_ids", out var recordIdsNode))
             {
+                if (recordIdsNode == null)
+                    return McpToolResults.Error(
+                        "payload.record_ids cannot be null. Supply a non-empty JSON array of valid GUIDs, or omit payload.record_ids to request a confirmed full-table replay.");
                 if (recordIdsNode is not JsonArray recordIdsArr)
                     return McpToolResults.Error("payload.record_ids must be a non-empty JSON array of record GUIDs.");
                 if (recordIdsArr.Count == 0)
@@ -992,23 +997,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
             var dstConn = await connections.ResolveAsync(targetEnv, cancellationToken).ConfigureAwait(false);
 
-            // R2-03 / R3-03: Enforce unified mandatory preflight guardrails
+            // R2-03 / R3-03 / R4-03: Enforce unified mandatory preflight guardrails
             var guardError = ValidateMutationPreflightGuard(
                 srcConn, dstConn, sourceEnv ?? connections.StartupEnvId, targetEnv, sourceSol, targetSol, checkpointDir);
             if (guardError != null)
                 return guardError;
 
-            // R3-01: When record_ids is omitted (full-table replay), require explicit interactive confirmation before any reads/writes
+            // R3-01 / R4-02: Full-table replay (omitted record_ids) ALWAYS requires explicit interactive approval;
+            // BypassElicitation MUST NOT auto-approve unrestricted full-table replay.
             if (!hasExplicitRecordFilter)
             {
                 var confirmBlocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    dstConn.Context.BypassElicitation,
-                    $"Replay ALL records across table(s) [{string.Join(", ", allTables)}] from '{sourceEnv ?? connections.StartupEnvId}' to '{targetEnv}' (no payload.record_ids filter supplied)?",
+                    bypassWhenUnsupported: false,
+                    $"FULL-TABLE REPLAY: Replay ALL records across table(s) [{string.Join(", ", allTables)}] from '{sourceEnv ?? connections.StartupEnvId}' to '{targetEnv}' (target solution '{targetSol}', no payload.record_ids filter supplied)?",
                     "confirmFullTableReplay",
-                    "Yes, replay all records in the selected table(s)",
-                    $"Full-table config replay on '{targetEnv}' ({string.Join(", ", allTables)})",
-                    cancelledResult: new { status = "not_confirmed", action = "rea_replay_config", tables = allTables },
+                    "Yes, explicitly approve full-table replay for all selected table(s)",
+                    $"Full-table config replay from '{sourceEnv ?? connections.StartupEnvId}' to '{targetEnv}' ({targetSol}: {string.Join(", ", allTables)})",
+                    cancelledResult: new { status = "not_confirmed", action = "rea_replay_config", sourceEnv = sourceEnv ?? connections.StartupEnvId, targetEnv, targetSolution = targetSol, tables = allTables },
                     cancellationToken: cancellationToken).ConfigureAwait(false);
                 if (confirmBlocked != null)
                     return confirmBlocked;
@@ -1109,73 +1115,82 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 return McpToolResults.Error(
                     $"source_env '{sourceEnv}' and target_env '{targetEnv}' share the same host '{srcConn.EnvironmentHost}'. Refusing mutation.");
 
-            // Validate checkpoint manifest binding if checkpointDir is provided
-            string? boundSrcSolId = null;
-            string? boundSrcSolName = null;
-            string? boundSrcVersion = null;
-            string? manifestPath = null;
-            if (!string.IsNullOrWhiteSpace(checkpointDir))
+            // R4-03: Mandatory verified checkpoint manifest binding (cannot bypass preflight with only source_solution)
+            if (string.IsNullOrWhiteSpace(checkpointDir))
+                return McpToolResults.Error(
+                    "A verified payload.checkpoint_dir (created by 'rea_preflight') is required before any Solution REA mutation.");
+
+            var manifestPath = Path.Combine(Path.GetFullPath(checkpointDir), "manifest.json");
+            if (!File.Exists(manifestPath))
+                return McpToolResults.Error(
+                    $"Checkpoint manifest '{manifestPath}' was not found. Run 'rea_preflight' with this checkpoint_dir before mutating.");
+
+            JsonDocument doc;
+            try
             {
-                manifestPath = Path.Combine(Path.GetFullPath(checkpointDir), "manifest.json");
-                if (!File.Exists(manifestPath))
+                doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            }
+            catch (Exception ex)
+            {
+                return McpToolResults.Error($"Checkpoint manifest '{manifestPath}' is invalid JSON: {ex.Message}");
+            }
+
+            string? boundSrcSolId;
+            string? boundSrcSolName;
+            string? boundSrcVersion;
+            using (doc)
+            {
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return McpToolResults.Error($"Checkpoint manifest '{manifestPath}' must be a JSON object.");
+
+                var boundSrcOrg = root.TryGetProperty("sourceOrgId", out var p1) && p1.ValueKind == JsonValueKind.String ? p1.GetString() : null;
+                var boundDstOrg = root.TryGetProperty("targetOrgId", out var p2) && p2.ValueKind == JsonValueKind.String ? p2.GetString() : null;
+                var boundDstName = root.TryGetProperty("targetSolutionName", out var p3) && p3.ValueKind == JsonValueKind.String ? p3.GetString() : null;
+                boundSrcSolId = root.TryGetProperty("sourceSolutionId", out var p4) && p4.ValueKind == JsonValueKind.String ? p4.GetString() : null;
+                boundSrcSolName = root.TryGetProperty("sourceSolutionName", out var p5) && p5.ValueKind == JsonValueKind.String ? p5.GetString() : null;
+                boundSrcVersion = root.TryGetProperty("sourceVersion", out var p6) && p6.ValueKind == JsonValueKind.String ? p6.GetString() : null;
+
+                if (string.IsNullOrWhiteSpace(boundSrcOrg) || string.IsNullOrWhiteSpace(boundDstOrg) ||
+                    string.IsNullOrWhiteSpace(boundSrcSolId) || string.IsNullOrWhiteSpace(boundSrcSolName) ||
+                    string.IsNullOrWhiteSpace(boundSrcVersion) || string.IsNullOrWhiteSpace(boundDstName))
+                {
                     return McpToolResults.Error(
-                        $"Checkpoint manifest '{manifestPath}' was not found. Run 'rea_preflight' with this checkpoint_dir before mutating.");
-
-                JsonDocument doc;
-                try
-                {
-                    doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
-                }
-                catch (Exception ex)
-                {
-                    return McpToolResults.Error($"Checkpoint manifest '{manifestPath}' is invalid JSON: {ex.Message}");
+                        $"Checkpoint manifest '{manifestPath}' is missing required identity/solution/version binding fields.");
                 }
 
-                using (doc)
+                // R4-03: Enforce explicit unmanaged target reuse policy recorded at preflight
+                var targetExistedAtPreflight = root.TryGetProperty("targetExistedAtPreflight", out var p7) && p7.ValueKind == JsonValueKind.True;
+                var allowReuseUnmanaged = root.TryGetProperty("allowReuseUnmanaged", out var p8) && p8.ValueKind == JsonValueKind.True;
+                if (targetExistedAtPreflight && !allowReuseUnmanaged)
                 {
-                    var root = doc.RootElement;
-                    var boundSrcOrg = root.TryGetProperty("sourceOrgId", out var p1) ? p1.GetString() : null;
-                    var boundDstOrg = root.TryGetProperty("targetOrgId", out var p2) ? p2.GetString() : null;
-                    var boundDstName = root.TryGetProperty("targetSolutionName", out var p3) ? p3.GetString() : null;
-                    boundSrcSolId = root.TryGetProperty("sourceSolutionId", out var p4) ? p4.GetString() : null;
-                    boundSrcSolName = root.TryGetProperty("sourceSolutionName", out var p5) ? p5.GetString() : null;
-                    boundSrcVersion = root.TryGetProperty("sourceVersion", out var p6) ? p6.GetString() : null;
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' indicates unmanaged target solution '{boundDstName}' already existed at preflight without explicit allow_reuse_unmanaged=true. Re-run 'rea_preflight' with allow_reuse_unmanaged=true.");
+                }
 
-                    if (string.IsNullOrWhiteSpace(boundSrcOrg) || string.IsNullOrWhiteSpace(boundDstOrg) ||
-                        string.IsNullOrWhiteSpace(boundSrcSolId) || string.IsNullOrWhiteSpace(boundSrcSolName) ||
-                        string.IsNullOrWhiteSpace(boundSrcVersion) || string.IsNullOrWhiteSpace(boundDstName))
-                    {
-                        return McpToolResults.Error(
-                            $"Checkpoint manifest '{manifestPath}' is missing required identity/solution/version binding fields.");
-                    }
+                if (!string.Equals(boundSrcOrg, srcOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(boundDstOrg, dstOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' org binding does not match live source/target OrganizationId. Refusing mutation.");
+                }
 
-                    if (!string.Equals(boundSrcOrg, srcOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase) ||
-                        !string.Equals(boundDstOrg, dstOrgId.ToString("D"), StringComparison.OrdinalIgnoreCase))
-                    {
-                        return McpToolResults.Error(
-                            $"Checkpoint manifest '{manifestPath}' org binding does not match live source/target OrganizationId. Refusing mutation.");
-                    }
+                if (!string.Equals(boundDstName, targetSolutionName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' is bound to targetSolutionName '{boundDstName}', not '{targetSolutionName}'.");
+                }
 
-                    if (!string.Equals(boundDstName, targetSolutionName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return McpToolResults.Error(
-                            $"Checkpoint manifest '{manifestPath}' is bound to targetSolutionName '{boundDstName}', not '{targetSolutionName}'.");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(sourceSolutionName) &&
-                        !string.Equals(boundSrcSolName, sourceSolutionName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return McpToolResults.Error(
-                            $"Checkpoint manifest '{manifestPath}' is bound to sourceSolutionName '{boundSrcSolName}', not '{sourceSolutionName}'.");
-                    }
+                if (!string.IsNullOrWhiteSpace(sourceSolutionName) &&
+                    !string.Equals(boundSrcSolName, sourceSolutionName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' is bound to sourceSolutionName '{boundSrcSolName}', not '{sourceSolutionName}'.");
                 }
             }
 
-            // R3-03: Verify live source Managed Solution (existence, non-system, ismanaged=true, and manifest ID/version parity)
-            var effectiveSourceSol = !string.IsNullOrWhiteSpace(sourceSolutionName) ? sourceSolutionName.Trim() : boundSrcSolName?.Trim();
-            if (string.IsNullOrWhiteSpace(effectiveSourceSol))
-                return McpToolResults.Error(
-                    "payload.source_solution or a verified payload.checkpoint_dir (from rea_preflight) is required before any Solution REA mutation.");
+            // R3-03 / R4-03: Verify live source Managed Solution (existence, non-system, ismanaged=true, and manifest ID/version parity)
+            var effectiveSourceSol = boundSrcSolName!.Trim();
 
             if (SystemSolutions.Contains(effectiveSourceSol))
                 return McpToolResults.Error($"System solution '{effectiveSourceSol}' cannot be used as a Solution REA source.");
