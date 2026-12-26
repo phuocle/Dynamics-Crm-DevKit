@@ -55,6 +55,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             "id"
         };
 
+        public const long MaxTotalDecompressedBytes = 50L * 1024 * 1024; // 50 MB safety cap across all .msapp entries (R2-11)
+
         private static readonly HashSet<string> ProtectedUiTextKeys = new(StringComparer.OrdinalIgnoreCase)
         {
             "Text",
@@ -63,7 +65,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             "HintText",
             "DisplayName",
             "Description",
-            "InvariantScript"
+            "InvariantScript",
+            "Rules"
         };
 
         public static MsappRewriteResult Rewrite(
@@ -85,6 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             var rewrittenConnRefs = RewriteJsonDocument(connectionReferencesJson, opts, isMetadataJson: true, out var connCount);
             totalReplacements += connCount;
 
+            long totalDecompressed = 0;
             using var inputStream = new MemoryStream(msappBytes);
             using var sourceArchive = new ZipArchive(inputStream, ZipArchiveMode.Read);
             using var outputStream = new MemoryStream();
@@ -97,14 +101,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
 
                     if (ShouldRewriteEntry(normalizedName))
                     {
-                        byte[] originalBytes;
-                        using (var src = sourceEntry.Open())
-                        using (var buf = new MemoryStream())
-                        {
-                            src.CopyTo(buf);
-                            originalBytes = buf.ToArray();
-                        }
-
+                        var originalBytes = ReadEntryWithTotalCap(sourceEntry, ref totalDecompressed, MaxTotalDecompressedBytes);
                         var originalText = Encoding.UTF8.GetString(originalBytes);
                         var isControlJson = normalizedName.StartsWith("Controls/", StringComparison.OrdinalIgnoreCase);
                         var updatedText = RewriteJsonDocument(originalText, opts, isMetadataJson: !isControlJson, out var entryCount);
@@ -127,7 +124,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                     {
                         using var src = sourceEntry.Open();
                         using var dest = targetEntry.Open();
-                        src.CopyTo(dest);
+                        CopyWithTotalCap(src, dest, sourceEntry.FullName, ref totalDecompressed, MaxTotalDecompressedBytes);
                     }
                 }
             }
@@ -138,6 +135,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                 RewrittenConnectionReferencesJson: rewrittenConnRefs,
                 TotalReplacements: totalReplacements,
                 ModifiedEntries: modifiedEntries.ToArray());
+        }
+
+        private static byte[] ReadEntryWithTotalCap(ZipArchiveEntry entry, ref long totalBytes, long maxBytes)
+        {
+            using var src = entry.Open();
+            using var buf = new MemoryStream();
+            CopyWithTotalCap(src, buf, entry.FullName, ref totalBytes, maxBytes);
+            return buf.ToArray();
+        }
+
+        private static void CopyWithTotalCap(Stream src, Stream dest, string entryName, ref long totalBytes, long maxBytes)
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                totalBytes += read;
+                if (totalBytes > maxBytes)
+                    throw new InvalidOperationException(
+                        $"Decompressed .msapp archive exceeds maximum allowed size ({maxBytes} bytes) while reading '{entryName}'.");
+                dest.Write(buffer, 0, read);
+            }
         }
 
         private static bool ShouldRewriteEntry(string normalizedPath)
@@ -170,7 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             if (root == null)
                 return json;
 
-            RewriteNode(root, parentKey: null, opts, isMetadataJson, ref replacementCount);
+            RewriteNode(root, parentKey: null, opts, isMetadataJson, insideProtectedSubtree: false, ref replacementCount);
             if (replacementCount == 0)
                 return json;
 
@@ -182,6 +201,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             string? parentKey,
             MsappRewriteOptions opts,
             bool isMetadataJson,
+            bool insideProtectedSubtree,
             ref int replacementCount)
         {
             if (node is JsonObject obj)
@@ -196,8 +216,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                     if (child == null)
                         continue;
 
+                    var isChildProtected = insideProtectedSubtree || ProtectedUiTextKeys.Contains(key);
                     var targetKey = key;
-                    if (isMetadataJson && opts.ConnectionReferenceNameMap != null)
+                    if (!isChildProtected && isMetadataJson && opts.ConnectionReferenceNameMap != null)
                     {
                         foreach (var kv in opts.ConnectionReferenceNameMap)
                         {
@@ -206,6 +227,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                                 !string.Equals(kv.Key.Trim(), kv.Value.Trim(), StringComparison.OrdinalIgnoreCase))
                             {
                                 targetKey = kv.Value.Trim();
+                                // P1-07: Guard against silently overwriting an existing key on rename collision
+                                if (obj.ContainsKey(targetKey))
+                                    throw new InvalidOperationException(
+                                        $"ConnectionReferenceNameMap rename collision: target key '{targetKey}' already exists in JSON object.");
+
                                 obj.Remove(key);
                                 obj[targetKey] = child;
                                 replacementCount++;
@@ -216,16 +242,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
 
                     if (child is JsonValue val && val.TryGetValue<string>(out var strVal))
                     {
-                        var updated = RewriteScalarString(targetKey, strVal, opts, isMetadataJson, out var c);
-                        if (c > 0)
+                        if (!isChildProtected)
                         {
-                            obj[targetKey] = JsonValue.Create(updated);
-                            replacementCount += c;
+                            var updated = RewriteScalarString(targetKey, strVal, opts, isMetadataJson, out var c);
+                            if (c > 0)
+                            {
+                                obj[targetKey] = JsonValue.Create(updated);
+                                replacementCount += c;
+                            }
                         }
                     }
                     else
                     {
-                        RewriteNode(child, targetKey, opts, isMetadataJson, ref replacementCount);
+                        RewriteNode(child, targetKey, opts, isMetadataJson, isChildProtected, ref replacementCount);
                     }
                 }
             }
@@ -237,16 +266,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                     if (item == null) continue;
                     if (item is JsonValue val && val.TryGetValue<string>(out var strVal))
                     {
-                        var updated = RewriteScalarString(parentKey, strVal, opts, isMetadataJson, out var c);
-                        if (c > 0)
+                        if (!insideProtectedSubtree)
                         {
-                            arr[i] = JsonValue.Create(updated);
-                            replacementCount += c;
+                            var updated = RewriteScalarString(parentKey, strVal, opts, isMetadataJson, out var c);
+                            if (c > 0)
+                            {
+                                arr[i] = JsonValue.Create(updated);
+                                replacementCount += c;
+                            }
                         }
                     }
                     else
                     {
-                        RewriteNode(item, parentKey, opts, isMetadataJson, ref replacementCount);
+                        RewriteNode(item, parentKey, opts, isMetadataJson, insideProtectedSubtree, ref replacementCount);
                     }
                 }
             }
@@ -263,9 +295,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             if (string.IsNullOrEmpty(value))
                 return value;
 
-            var isProtectedUiText = !string.IsNullOrWhiteSpace(propertyName) && ProtectedUiTextKeys.Contains(propertyName);
+            // P1-07: Always protect UI display text & Power Fx formulas regardless of isMetadataJson
+            if (!string.IsNullOrWhiteSpace(propertyName) && ProtectedUiTextKeys.Contains(propertyName))
+                return value;
+
             var allowEnvRewrite = isMetadataJson ||
-                                  (!isProtectedUiText && !string.IsNullOrWhiteSpace(propertyName) && EnvironmentReferenceKeys.Contains(propertyName));
+                                  (!string.IsNullOrWhiteSpace(propertyName) && EnvironmentReferenceKeys.Contains(propertyName));
 
             var current = value;
 
@@ -299,7 +334,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                             string.Equals(kv.Key.Trim(), kv.Value.Trim(), StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        // Exact match or structured key match for connection reference logical names
                         if (string.Equals(current, kv.Key.Trim(), StringComparison.OrdinalIgnoreCase))
                         {
                             current = kv.Value.Trim();
@@ -307,13 +341,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                         }
                     }
                 }
-            }
 
-            // Explicit IdMap GUID remapping (36-char GUIDs only) is safe even in Controls JSON except display labels
-            if (!isProtectedUiText && opts.IdMap != null && opts.IdMap.Count > 0)
-            {
-                current = opts.IdMap.RewriteGuidsInText(current, out var guidCount);
-                replacementCount += guidCount;
+                // P1-07: Only remap IdMap GUIDs inside allowlisted reference/metadata properties
+                if (opts.IdMap != null && opts.IdMap.Count > 0)
+                {
+                    current = opts.IdMap.RewriteGuidsInText(current, out var guidCount);
+                    replacementCount += guidCount;
+                }
             }
 
             return current;

@@ -123,7 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
         public static IReadOnlyList<string> ValidateManifestAssets(string manifestXml, IReadOnlyList<PcfAssetFile> assets)
         {
             if (string.IsNullOrWhiteSpace(manifestXml))
-                return [];
+                return ["<empty ControlManifest.xml>"];
 
             var declared = new List<string>();
             try
@@ -136,23 +136,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
                     {
                         if (el.Name.LocalName is "code" or "css" or "resx")
                         {
-                            var path = el.Attribute("path")?.Value?.Trim().Replace('\\', '/').TrimStart('/');
+                            var path = NormalizeManifestRelativePath(el.Attribute("path")?.Value);
                             if (!string.IsNullOrWhiteSpace(path))
                                 declared.Add(path);
                         }
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                return [];
+                // P2-05: Never return empty list on malformed XML — block packaging explicitly
+                return [$"<malformed ControlManifest.xml: {ex.Message}>"];
             }
 
             if (declared.Count == 0)
                 return [];
 
             var available = new HashSet<string>(
-                assets.Select(a => a.RelativePath.Replace('\\', '/').TrimStart('/')),
+                assets.Select(a => NormalizeManifestRelativePath(a.RelativePath))
+                      .Where(p => !string.IsNullOrWhiteSpace(p)),
                 StringComparer.OrdinalIgnoreCase);
 
             var missing = new List<string>();
@@ -165,14 +167,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
                 if ((req.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) || req.EndsWith(".tsx", StringComparison.OrdinalIgnoreCase)) && hasBundleJs)
                     continue;
 
-                var fileName = Path.GetFileName(req);
+                // P2-05: Require exact normalized relative path or exact directory-prefixed suffix (no loose basename match in wrong folder)
                 var found = available.Contains(req) ||
-                            available.Any(a => a.EndsWith("/" + req, StringComparison.OrdinalIgnoreCase) ||
-                                               string.Equals(Path.GetFileName(a), fileName, StringComparison.OrdinalIgnoreCase));
+                            available.Any(a => a.EndsWith("/" + req, StringComparison.OrdinalIgnoreCase));
                 if (!found)
                     missing.Add(req);
             }
             return missing;
+        }
+
+        private static string NormalizeManifestRelativePath(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return "";
+            var norm = raw.Trim().Replace('\\', '/');
+            while (norm.StartsWith("./", StringComparison.Ordinal))
+                norm = norm[2..];
+            return norm.TrimStart('/');
         }
 
         private static PcfExtractResult BuildExtractResult(IOrganizationService orgService, Entity row)

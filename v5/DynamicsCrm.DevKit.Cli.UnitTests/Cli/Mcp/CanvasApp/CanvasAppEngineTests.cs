@@ -358,5 +358,49 @@ public sealed class CanvasAppEngineTests
         Assert.AreEqual("Launch(\"https://src-org.crm.dynamics.com\")", doc.RootElement.GetProperty("InvariantScript").GetString());
         Assert.AreEqual("https://dst-org.crm.dynamics.com", doc.RootElement.GetProperty("instanceUrl").GetString());
         Assert.AreEqual("con_dst_\"quoted\"", doc.RootElement.GetProperty("connectionReferenceLogicalName").GetString());
+
+        // P1-07 (Re-Audit): Nested Rules & metadata Label/Text remain protected, arbitrary GUID outside allowlist untouched, key rename collision throws
+        var oldGuid = Guid.NewGuid();
+        var newGuid = Guid.NewGuid();
+        var idMap = new IdMapStore();
+        idMap.Record(oldGuid, newGuid, "workflow", "FlowA");
+
+        var nestedJson = $$"""
+            {
+              "Rules": [
+                { "Property": "Text", "InvariantScript": "\"https://src-org.crm.dynamics.com\"", "url": "https://src-org.crm.dynamics.com", "workflowId": "{{oldGuid:D}}" }
+              ],
+              "Label": "https://src-org.crm.dynamics.com",
+              "customNote": "Unrelated GUID {{oldGuid:D}}",
+              "workflowId": "{{oldGuid:D}}"
+            }
+            """;
+        var optsWithMap = new MsappRewriteOptions(
+            SourceInstanceUrl: "https://src-org.crm.dynamics.com",
+            TargetInstanceUrl: "https://dst-org.crm.dynamics.com",
+            IdMap: idMap);
+        var rewrittenNested = MsappRewriter.RewriteJsonDocument(nestedJson, optsWithMap, isMetadataJson: false, out var nestedCount);
+        Assert.AreEqual(1, nestedCount, "Only allowlisted top-level workflowId should be rewritten.");
+        using var nestedDoc = System.Text.Json.JsonDocument.Parse(rewrittenNested!);
+        Assert.AreEqual("https://src-org.crm.dynamics.com", nestedDoc.RootElement.GetProperty("Rules")[0].GetProperty("url").GetString());
+        Assert.AreEqual(oldGuid.ToString("D"), nestedDoc.RootElement.GetProperty("Rules")[0].GetProperty("workflowId").GetString());
+        Assert.AreEqual("https://src-org.crm.dynamics.com", nestedDoc.RootElement.GetProperty("Label").GetString());
+        Assert.AreEqual($"Unrelated GUID {oldGuid:D}", nestedDoc.RootElement.GetProperty("customNote").GetString());
+        Assert.AreEqual(newGuid.ToString("D"), nestedDoc.RootElement.GetProperty("workflowId").GetString());
+
+        // Metadata JSON must STILL protect Label/DisplayName
+        var metaWithLabel = "{\"Label\":\"https://src-org.crm.dynamics.com\",\"instanceUrl\":\"https://src-org.crm.dynamics.com\"}";
+        var rewrittenMeta = MsappRewriter.RewriteJsonDocument(metaWithLabel, optsWithMap, isMetadataJson: true, out var metaCount);
+        Assert.AreEqual(1, metaCount);
+        using var metaDoc = System.Text.Json.JsonDocument.Parse(rewrittenMeta!);
+        Assert.AreEqual("https://src-org.crm.dynamics.com", metaDoc.RootElement.GetProperty("Label").GetString());
+        Assert.AreEqual("https://dst-org.crm.dynamics.com", metaDoc.RootElement.GetProperty("instanceUrl").GetString());
+
+        // Key rename collision throws InvalidOperationException instead of silently overwriting
+        var collidingMeta = "{\"con_old\":{\"a\":1},\"con_new\":{\"b\":2}}";
+        var collideOpts = new MsappRewriteOptions(
+            ConnectionReferenceNameMap: new Dictionary<string, string> { ["con_old"] = "con_new" });
+        Assert.Throws<InvalidOperationException>(() =>
+            MsappRewriter.RewriteJsonDocument(collidingMeta, collideOpts, isMetadataJson: true, out _));
     }
 }

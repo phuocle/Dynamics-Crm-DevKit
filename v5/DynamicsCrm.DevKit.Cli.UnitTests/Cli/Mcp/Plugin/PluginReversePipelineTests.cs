@@ -393,8 +393,56 @@ public sealed class PluginReversePipelineTests
         Assert.IsNotNull(step.ManualReviewNotes);
         Assert.IsGreaterThanOrEqualTo(3, step.ManualReviewNotes!.Count);
 
+        // R2-09: UnknownStage_30 must be omitted from CLI ItemCommands and [CrmPluginRegistration] attributes
+        var unknownPlan = PluginReversePipeline.GenerateScaffoldPlan(extracted, "Contoso.sln", ".");
+        Assert.AreEqual(0, unknownPlan.ItemCommands.Count, "UnknownStage_30 must NOT emit devkit new-item command.");
+        Assert.AreEqual(0, unknownPlan.RegistrationAttributesByType.Count, "UnknownStage_30 must NOT emit StageEnum.UnknownStage_30.");
+
         // P2-07: Reject path traversal artifact names
         Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.SanitizeArtifactFileName("../evil.dll"));
         Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.SanitizeArtifactFileName("/etc/passwd"));
+
+        // R2-09: 0-DLL .nupkg throws instead of returning empty DLL
+        using (var emptyPkgMs = new MemoryStream())
+        {
+            using (var arc = new ZipArchive(emptyPkgMs, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var s = arc.CreateEntry("Contoso.nuspec").Open();
+                s.Write(Encoding.UTF8.GetBytes("<package><metadata><id>Contoso</id></metadata></package>"));
+            }
+            Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.UnpackNupkg(emptyPkgMs.ToArray(), "Contoso"));
+        }
+
+        // R2-09: Multi-TFM .nupkg deterministically selects net462 over net48
+        using (var multiTfmMs = new MemoryStream())
+        {
+            using (var arc = new ZipArchive(multiTfmMs, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using (var s = arc.CreateEntry("lib/net48/Contoso.Plugins.dll").Open()) s.Write(Encoding.UTF8.GetBytes("NET48"));
+                using (var s = arc.CreateEntry("lib/net462/Contoso.Plugins.dll").Open()) s.Write(Encoding.UTF8.GetBytes("NET462"));
+            }
+            var unpacked = PluginReversePipeline.UnpackNupkg(multiTfmMs.ToArray(), "Contoso.Plugins");
+            Assert.AreEqual("NET462", Encoding.UTF8.GetString(unpacked.PrimaryDllBytes));
+        }
+
+        // R2-09: LoadSolutionStepIds pages across MoreRecords=true
+        var page1Step = Guid.NewGuid();
+        var page2Step = Guid.NewGuid();
+        using (var fakePaged = new FakeSdkClient())
+        {
+            fakePaged.OnRetrieveMultiple = q =>
+            {
+                var qe = (QueryExpression)q;
+                if (qe.PageInfo.PageNumber == 1)
+                    return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = page1Step }])
+                    { MoreRecords = true, PagingCookie = "cookie1" };
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = page2Step }])
+                { MoreRecords = false };
+            };
+            var pagedIds = PluginReversePipeline.LoadSolutionStepIds(fakePaged.Client, Guid.NewGuid());
+            Assert.IsTrue(pagedIds.Contains(page1Step));
+            Assert.IsTrue(pagedIds.Contains(page2Step));
+            Assert.HasCount(2, pagedIds);
+        }
     }
 }

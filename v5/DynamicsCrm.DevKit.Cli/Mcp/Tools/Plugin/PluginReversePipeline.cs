@@ -101,6 +101,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             {
                 NoLock = true,
                 ColumnSet = new ColumnSet("objectid"),
+                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 },
                 Criteria = new FilterExpression
                 {
                     Conditions =
@@ -111,16 +112,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 }
             };
 
-            var rows = orgService.RetrieveMultiple(query)?.Entities;
             var ids = new HashSet<Guid>();
-            if (rows != null)
+            while (true)
             {
-                foreach (var row in rows)
+                var page = orgService.RetrieveMultiple(query);
+                if (page?.Entities != null)
                 {
-                    var objId = row.GetAttributeValue<Guid>("objectid");
-                    if (objId != Guid.Empty)
-                        ids.Add(objId);
+                    foreach (var row in page.Entities)
+                    {
+                        var objId = row.GetAttributeValue<Guid>("objectid");
+                        if (objId != Guid.Empty)
+                            ids.Add(objId);
+                    }
                 }
+                if (page == null || !page.MoreRecords)
+                    break;
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
             }
             return ids;
         }
@@ -216,8 +224,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
             if (nuspecEntry != null)
             {
-                using var stream = nuspecEntry.Open();
-                var doc = XDocument.Load(stream);
+                // R2-11: Cap .nuspec decompressed size (5 MB) before XML parsing
+                var nuspecBytes = ReadEntryWithCap(nuspecEntry, 5 * 1024 * 1024);
+                using var ms = new MemoryStream(nuspecBytes, writable: false);
+                var doc = XDocument.Load(ms);
                 foreach (var dep in doc.Descendants().Where(e => e.Name.LocalName == "dependency"))
                 {
                     var id = dep.Attribute("id")?.Value?.Trim();
@@ -232,11 +242,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                             e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 .ToList();
 
+            // R2-09: Never silently return an empty DLL when the package contains 0 DLLs under lib/
+            if (libDlls.Count == 0)
+                throw new InvalidOperationException(
+                    $"Plugin package for '{expectedAssemblyName ?? "(unknown)"}' contains no DLL entries under lib/.");
+
             ZipArchiveEntry? primaryDll = null;
             if (!string.IsNullOrWhiteSpace(expectedAssemblyName))
             {
-                primaryDll = libDlls.FirstOrDefault(e =>
-                    string.Equals(Path.GetFileNameWithoutExtension(e.Name), expectedAssemblyName.Trim(), StringComparison.OrdinalIgnoreCase));
+                var matched = libDlls
+                    .Where(e => string.Equals(Path.GetFileNameWithoutExtension(e.Name), expectedAssemblyName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (matched.Count == 1)
+                {
+                    primaryDll = matched[0];
+                }
+                else if (matched.Count > 1)
+                {
+                    // R2-09: Deterministic TFM preference for Dataverse plug-ins (net462 -> net472 -> net48 -> netstandard2.0 -> net46)
+                    primaryDll = SelectPreferredTfmEntry(matched);
+                    if (primaryDll == null)
+                    {
+                        var names = string.Join(", ", matched.Select(d => d.FullName));
+                        throw new InvalidOperationException(
+                            $"Ambiguous multi-TFM plugin package: multiple '{expectedAssemblyName}' DLLs found ({names}) with no preferred Dataverse target framework.");
+                    }
+                }
             }
 
             if (primaryDll == null)
@@ -245,7 +277,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 {
                     primaryDll = libDlls[0];
                 }
-                else if (libDlls.Count > 1)
+                else
                 {
                     var names = string.Join(", ", libDlls.Select(d => d.FullName));
                     throw new InvalidOperationException(
@@ -253,12 +285,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 }
             }
 
-            if (primaryDll == null)
-                return ([], $"{SanitizeArtifactFileName(expectedAssemblyName ?? "plugin")}.dll", deps);
-
             var safeFileName = SanitizeArtifactFileName(Path.GetFileName(primaryDll.Name));
             var dllBytes = ReadEntryWithCap(primaryDll, MaxUnpackedDllBytes);
             return (dllBytes, safeFileName, deps);
+        }
+
+        private static readonly string[] PreferredPluginTfms = ["net462", "net472", "net48", "netstandard2.0", "net46"];
+
+        private static ZipArchiveEntry? SelectPreferredTfmEntry(List<ZipArchiveEntry> candidates)
+        {
+            foreach (var tfm in PreferredPluginTfms)
+            {
+                var matches = candidates.Where(e =>
+                {
+                    var parts = e.FullName.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    return parts.Length >= 3 &&
+                           string.Equals(parts[0], "lib", StringComparison.OrdinalIgnoreCase) &&
+                           string.Equals(parts[1], tfm, StringComparison.OrdinalIgnoreCase);
+                }).ToList();
+                if (matches.Count == 1)
+                    return matches[0];
+            }
+            return null;
         }
 
         public static PluginScaffoldPlan GenerateScaffoldPlan(
@@ -292,6 +340,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 var attrs = new List<string>();
                 foreach (var step in type.Steps)
                 {
+                    // R2-09: Skip CLI command and [CrmPluginRegistration] for unrecognized stages (TaskNewItem rejects non-standard stages)
+                    if (step.Stage is not (10 or 20 or 40))
+                        continue;
+
                     // P1-04: Always include --project matching NewItemCommandArgs.Project
                     itemCommands.Add(
                         $"devkit new-item --type Plugin --name \"{type.ShortClassName}\" --project \"{projectName}\" --entity \"{step.PrimaryEntity}\" --message \"{step.MessageName}\" --stage {step.StageName} --execution {step.ExecutionModeName} --order {step.Rank}");

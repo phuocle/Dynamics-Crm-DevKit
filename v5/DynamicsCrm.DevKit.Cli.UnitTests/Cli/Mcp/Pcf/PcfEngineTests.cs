@@ -322,5 +322,15 @@ public sealed class PcfEngineTests
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+
+        // P2-05 (Re-Audit): Malformed XML returns non-empty error list (never empty!)
+        var malformedResult = PcfExtractor.ValidateManifestAssets("<manifest><unclosed>", [bundleAsset]);
+        Assert.HasCount(1, malformedResult);
+        StringAssert.Contains(malformedResult[0], "malformed ControlManifest.xml");
+
+        // P2-05 (Re-Audit): Same basename in wrong folder (other/styles.css) does NOT satisfy css/styles.css
+        var wrongFolderAsset = new PcfAssetFile("cc_Contoso.TagPicker/other/styles.css", "other/styles.css", 2, Encoding.UTF8.GetBytes("body{}"));
+        var missingWrongDir = PcfExtractor.ValidateManifestAssets(manifest, [bundleAsset, wrongFolderAsset]);
+        CollectionAssert.AreEqual(new[] { "css/styles.css" }, missingWrongDir.ToArray());
     }
 }
