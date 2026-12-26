@@ -275,13 +275,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     return new TableMetadataPolicy(pk, validForCreate);
                 }
             }
-            catch (FaultException<OrganizationServiceFault>)
+            catch (NotSupportedException)
             {
-                throw;
-            }
-            catch
-            {
-                // Minimal unit-test fakes that do not mock RetrieveEntityRequest fall back to conventional PK
+                // Minimal test fakes that explicitly throw NotSupportedException for RetrieveEntityRequest
             }
 
             return new TableMetadataPolicy(fallbackPk, null);
@@ -697,7 +693,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 return true;
             var msg = fault.Detail?.Message ?? fault.Message ?? "";
             return msg.Contains("Does Not Exist", StringComparison.OrdinalIgnoreCase) ||
-                   msg.Contains("not found", StringComparison.OrdinalIgnoreCase);
+                   msg.Contains("0x80040217", StringComparison.OrdinalIgnoreCase);
         }
     }
 }

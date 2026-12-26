@@ -325,7 +325,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                             $"Unmanaged solution '{targetSolutionName}' already exists on '{targetEnv}' with no existing checkpoint manifest. Pass payload.allow_reuse_unmanaged=true to reuse it explicitly.");
 
                     Directory.CreateDirectory(checkpointDir);
-                    File.WriteAllText(manifestPath, JsonSerializer.Serialize(new
+                    WriteFileAtomic(manifestPath, JsonSerializer.Serialize(new
                     {
                         sourceEnv,
                         targetEnv,
@@ -336,7 +336,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         sourceVersion = srcVersion,
                         targetSolutionName,
                         createdAtUtc = DateTimeOffset.UtcNow
-                    }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+                    }, new JsonSerializerOptions { WriteIndented = true }));
 
                     var idMapPath = Path.Combine(checkpointDir, "id-map.json");
                     if (!File.Exists(idMapPath))
@@ -344,7 +344,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
                     if (!File.Exists(progressPath))
                     {
-                        File.WriteAllText(progressPath, JsonSerializer.Serialize(new
+                        WriteFileAtomic(progressPath, JsonSerializer.Serialize(new
                         {
                             preflight = new
                             {
@@ -353,7 +353,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                                 updatedAtUtc = DateTimeOffset.UtcNow
                             },
                             batches = new Dictionary<string, object>()
-                        }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+                        }, new JsonSerializerOptions { WriteIndented = true }));
                     }
                 }
             }
@@ -520,7 +520,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy CanvasApp '{extracted.Name}'.");
 
-            RecordProgressBatch(checkpointDir, $"canvas_app:{extracted.Name}", "done");
+            if (!TryRecordProgressBatch(checkpointDir, $"canvas_app:{extracted.Name}", "done", out var cpErr))
+            {
+                return McpToolResults.Partial(
+                    $"Deployed {extracted.Kind} '{extracted.Name}' into '{targetSol}', but failed to persist checkpoint progress: {cpErr}",
+                    new { status = "checkpoint_write_failed", action = "rea_canvas_app", deployRes, checkpointError = cpErr });
+            }
+
             return McpToolResults.Success(
                 $"Deployed {extracted.Kind} '{extracted.Name}' as Unmanaged into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
@@ -621,7 +627,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy PCF '{extracted.Name}'.");
 
-            RecordProgressBatch(checkpointDir, $"pcf:{extracted.Name}", "done");
+            if (!TryRecordProgressBatch(checkpointDir, $"pcf:{extracted.Name}", "done", out var cpErr))
+            {
+                return McpToolResults.Partial(
+                    $"Deployed PCF '{extracted.Name}' into '{targetSol}', but failed to persist checkpoint progress: {cpErr}",
+                    new { status = "checkpoint_write_failed", action = "rea_pcf", deployRes, checkpointError = cpErr });
+            }
+
             return McpToolResults.Success(
                 $"Deployed PCF '{extracted.Name}' as Unmanaged into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
@@ -842,7 +854,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!deployRes.Success)
                 return McpToolResults.Error(deployRes.ImportResult.ErrorMessage ?? $"Failed to deploy Custom Connector '{extracted.Name}'.");
 
-            RecordProgressBatch(checkpointDir, $"connector:{extracted.Name}", "done");
+            if (!TryRecordProgressBatch(checkpointDir, $"connector:{extracted.Name}", "done", out var cpErr))
+            {
+                return McpToolResults.Partial(
+                    $"Deployed Custom Connector '{extracted.Name}' into '{targetSol}', but failed to persist checkpoint progress: {cpErr}",
+                    new { status = "checkpoint_write_failed", action = "rea_connector", deployRes, checkpointError = cpErr });
+            }
+
             return McpToolResults.Success(
                 $"Deployed Custom Connector '{extracted.Name}' into '{targetSol}' (tempDeleted={deployRes.ImportResult.TempSolutionDeleted}).",
                 deployRes);
@@ -953,8 +971,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 activateParentsAfterChildren: payload.GetBool("activate_parents", true),
                 cancellationToken: cancellationToken);
 
+            string? idMapSaveError = null;
             if (!string.IsNullOrWhiteSpace(idMapPath))
-                idMap.SaveToFile(idMapPath);
+            {
+                try
+                {
+                    idMap.SaveToFile(idMapPath);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    idMapSaveError = $"Failed to save id-map.json at '{idMapPath}': {ex.Message}";
+                }
+            }
 
             // R2-10 / R3-02: Never return MCP Success or mark progress done when any table had failures or unresolved collisions
             var totalFailures = results.Sum(r => r.FailedCount);
@@ -963,10 +991,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 return McpToolResults.Error(
                     $"Config replay completed with {totalFailures} error(s) and {totalCollisions} unresolved GUID collision(s) across {results.Count} table(s) (created={results.Sum(r => r.CreatedCount)}, skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
-                    details: new { action = "rea_replay_config", tables = results });
+                    details: new { action = "rea_replay_config", tables = results, idMapSaveError });
             }
 
-            RecordProgressBatch(checkpointDir, "replay_config", "done");
+            if (!TryRecordProgressBatch(checkpointDir, "replay_config", "done", out var cpErr) || idMapSaveError != null)
+            {
+                var combinedErr = string.Join("; ", new[] { idMapSaveError, cpErr }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                return McpToolResults.Partial(
+                    $"Replayed {results.Sum(r => r.CreatedCount)} record(s) across {results.Count} table(s) on target, but failed to persist checkpoint state: {combinedErr}",
+                    new { status = "checkpoint_write_failed", action = "rea_replay_config", tables = results, checkpointError = combinedErr });
+            }
+
             return McpToolResults.Success(
                 $"Replayed {results.Sum(r => r.CreatedCount)} record(s) across {results.Count} table(s) (skippedExisting={results.Sum(r => r.SkippedExistingCount)}).",
                 new { action = "rea_replay_config", tables = results });
@@ -1163,17 +1198,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             return all;
         }
 
-        private static void RecordProgressBatch(string? checkpointDir, string batchKey, string status)
+        private static bool TryRecordProgressBatch(string? checkpointDir, string batchKey, string status, out string? error)
         {
+            error = null;
             if (string.IsNullOrWhiteSpace(checkpointDir))
-                return;
+                return true;
+
             try
             {
-                var progressPath = Path.Combine(Path.GetFullPath(checkpointDir), "progress.json");
-                if (!File.Exists(progressPath))
-                    return;
+                var fullDir = Path.GetFullPath(checkpointDir);
+                var progressPath = Path.Combine(fullDir, "progress.json");
+                JsonObject node;
+                if (File.Exists(progressPath))
+                {
+                    node = JsonNode.Parse(File.ReadAllText(progressPath)) as JsonObject
+                        ?? throw new InvalidOperationException($"Checkpoint progress file '{progressPath}' is not a valid JSON object.");
+                }
+                else
+                {
+                    Directory.CreateDirectory(fullDir);
+                    node = new JsonObject();
+                }
 
-                var node = JsonNode.Parse(File.ReadAllText(progressPath)) as JsonObject ?? new JsonObject();
                 if (node["batches"] is not JsonObject batches)
                 {
                     batches = new JsonObject();
@@ -1184,11 +1230,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     ["status"] = status,
                     ["updatedAtUtc"] = DateTimeOffset.UtcNow.ToString("O")
                 };
-                File.WriteAllText(progressPath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+
+                WriteFileAtomic(progressPath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                return true;
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Best-effort progress flush
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static void WriteFileAtomic(string filePath, string content)
+        {
+            var fullPath = Path.GetFullPath(filePath);
+            var dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+                Directory.CreateDirectory(dir);
+            var tmpPath = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tmpPath, content, new UTF8Encoding(false));
+                File.Move(tmpPath, fullPath, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
             }
         }
 

@@ -742,9 +742,12 @@ public sealed class SolutionReaEndToEndMcpTests
 
         var createdOnDst = new HashSet<Guid>();
         using var dstFake = new FakeSdkClient();
-        dstFake.OnExecute = req => req is WhoAmIRequest
-            ? new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } }
-            : throw new InvalidOperationException($"Unexpected dst Execute: {req.GetType().Name}");
+        dstFake.OnExecute = req => req switch
+        {
+            WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            _ => throw new InvalidOperationException($"Unexpected dst Execute: {req.GetType().Name}")
+        };
         dstFake.OnRetrieve = (entity, id, _) =>
         {
             if (createdOnDst.Contains(id))
@@ -881,6 +884,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req =>
         {
             if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } };
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
             if (req is SetStateRequest) { dstSetStates++; return new SetStateResponse(); }
             throw new InvalidOperationException();
         };
@@ -997,5 +1001,131 @@ public sealed class SolutionReaEndToEndMcpTests
         Assert.AreEqual(1, confirmCallbacks);
         Assert.AreEqual(2, dstCreates);
         Assert.AreEqual(0, resolver.ActiveLeases);
+    }
+
+    [TestMethod]
+    public async Task ReaReplayConfig_R3_04_CheckpointWriteFailureReturnsPartial_And_RetryIsIdempotent()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var q1 = Guid.NewGuid();
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req => req is WhoAmIRequest
+            ? new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } }
+            : throw new InvalidOperationException();
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = "1.0.0.0" }]);
+            if (qe.EntityName == "queue")
+                return new EntityCollection([new Entity("queue", q1) { ["name"] = "Q1" }]);
+            return new EntityCollection();
+        };
+
+        var dstCreated = new Dictionary<Guid, Entity>();
+        var dstCreateCalls = 0;
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req => req switch
+        {
+            WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            _ => throw new InvalidOperationException()
+        };
+        dstFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+            return new EntityCollection();
+        };
+        dstFake.OnRetrieve = (entity, id, _) =>
+        {
+            if (dstCreated.TryGetValue(id, out var existing))
+                return existing;
+            throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                new System.ServiceModel.FaultReason("Does Not Exist"));
+        };
+        dstFake.OnCreate = e =>
+        {
+            dstCreateCalls++;
+            var id = e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
+            dstCreated[id] = new Entity(e.LogicalName, id) { ["name"] = e.GetAttributeValue<string>("name") };
+            return id;
+        };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+        var tool = new ManageAdminTool(resolver);
+
+        var cpDir = Path.Combine(Path.GetTempPath(), "devkit-rea-r3-04-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cpDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(cpDir, "manifest.json"), JsonSerializer.Serialize(new
+            {
+                sourceEnv = "PROD",
+                targetEnv = "DEV2",
+                sourceOrgId = srcOrgId.ToString("D"),
+                targetOrgId = dstOrgId.ToString("D"),
+                sourceSolutionId = srcSolId.ToString("D"),
+                sourceSolutionName = "ContosoManaged",
+                sourceVersion = "1.0.0.0",
+                targetSolutionName = "ContosoUnmanaged"
+            }));
+            // Corrupt progress.json so TryRecordProgressBatch MUST fail instead of silently swallowing
+            File.WriteAllText(Path.Combine(cpDir, "progress.json"), "{ invalid-json");
+            var idMapPath = Path.Combine(cpDir, "id-map.json");
+
+            var rPartial = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["checkpoint_dir"] = cpDir,
+                    ["id_map_path"] = idMapPath,
+                    ["tables"] = new JsonArray("queue"),
+                    ["record_ids"] = new JsonArray(q1.ToString("D"))
+                });
+
+            Assert.IsTrue(rPartial.IsError == true, "McpToolResults.Partial sets IsError=true so callers do not treat checkpoint failure as full success.");
+            StringAssert.Contains(rPartial.Content[0].ToString(), "[Partial]");
+            var partialJson = rPartial.StructuredContent?.GetRawText() ?? "";
+            StringAssert.Contains(partialJson, "checkpoint_write_failed");
+            StringAssert.Contains(rPartial.Content[0].ToString(), "failed to persist checkpoint");
+            Assert.AreEqual(1, dstCreateCalls);
+            Assert.IsTrue(File.Exists(idMapPath), "id-map.json must still be persisted atomically.");
+
+            // Repair progress.json and retry — id-map.json ensures 0 duplicate creates
+            File.WriteAllText(Path.Combine(cpDir, "progress.json"), "{\"batches\":{}}");
+            var rRetry = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["checkpoint_dir"] = cpDir,
+                    ["id_map_path"] = idMapPath,
+                    ["tables"] = new JsonArray("queue"),
+                    ["record_ids"] = new JsonArray(q1.ToString("D"))
+                });
+
+            Assert.IsFalse(rRetry.IsError == true, rRetry.Content[0].ToString());
+            Assert.AreEqual(1, dstCreateCalls, "Retry after partial checkpoint failure must NOT create duplicate records.");
+            StringAssert.Contains(File.ReadAllText(Path.Combine(cpDir, "progress.json")), "\"replay_config\"");
+        }
+        finally
+        {
+            try { Directory.Delete(cpDir, recursive: true); } catch { }
+        }
     }
 }

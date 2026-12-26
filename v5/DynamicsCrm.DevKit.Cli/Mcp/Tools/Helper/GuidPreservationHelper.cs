@@ -334,7 +334,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             if (string.IsNullOrWhiteSpace(message)) return false;
             return message.Contains("Does Not Exist", StringComparison.OrdinalIgnoreCase) ||
-                   message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
                    message.Contains("0x80040217", StringComparison.OrdinalIgnoreCase);
         }
     }
