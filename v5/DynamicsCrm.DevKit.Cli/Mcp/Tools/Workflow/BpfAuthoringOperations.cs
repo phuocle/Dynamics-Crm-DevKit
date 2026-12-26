@@ -603,8 +603,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             var seen = new HashSet<Guid>();
 
             var rawIds = payload.GetStringArray("role_ids");
-            if (rawIds != null)
+            if (rawIds != null && rawIds.Length > 0)
             {
+                var parsedIds = new List<Guid>();
+                var parsedSet = new HashSet<Guid>();
                 foreach (var raw in rawIds)
                 {
                     if (!Guid.TryParse(raw?.Trim(), out var rid) || rid == Guid.Empty)
@@ -612,6 +614,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         error = $"Invalid GUID '{raw}' in payload.role_ids.";
                         return [];
                     }
+                    if (parsedSet.Add(rid))
+                        parsedIds.Add(rid);
+                }
+
+                // R2-06: Verify EVERY requested role_id actually exists in Dataverse before any write
+                var idQuery = new QueryExpression("role")
+                {
+                    NoLock = true,
+                    ColumnSet = new ColumnSet("roleid", "name"),
+                    Criteria = new FilterExpression
+                    {
+                        Conditions = { new ConditionExpression("roleid", ConditionOperator.In, parsedIds.Cast<object>().ToArray()) }
+                    }
+                };
+                var foundRows = orgService.RetrieveMultiple(idQuery)?.Entities;
+                var foundIds = new HashSet<Guid>(foundRows?.Select(r => r.Id) ?? []);
+                var missingIds = parsedIds.Where(id => !foundIds.Contains(id)).ToArray();
+                if (missingIds.Length > 0)
+                {
+                    error = $"Security role ID(s) not found in Dataverse: {string.Join(", ", missingIds.Select(id => id.ToString("D")))}. Refusing partial role mutation.";
+                    return [];
+                }
+
+                foreach (var rid in parsedIds)
+                {
                     if (seen.Add(rid))
                         result.Add(rid);
                 }
@@ -637,6 +664,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         }
                     };
                     var roles = orgService.RetrieveMultiple(query)?.Entities;
+                    var foundNames = new HashSet<string>(
+                        roles?.Select(r => r.GetAttributeValue<string>("name") ?? "").Where(n => !string.IsNullOrWhiteSpace(n)) ?? [],
+                        StringComparer.OrdinalIgnoreCase);
+                    var missingNames = names.Where(n => !foundNames.Contains(n)).ToArray();
+                    if (missingNames.Length > 0)
+                    {
+                        error = $"Security role name(s) not found in Dataverse: {string.Join(", ", missingNames)}. Refusing partial role mutation.";
+                        return [];
+                    }
+
                     if (roles != null)
                     {
                         foreach (var role in roles)

@@ -218,6 +218,8 @@ public sealed class BpfAuthoringOperationsTests
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
+            if (qe.EntityName == "role")
+                return new EntityCollection([new Entity("role", roleId) { ["name"] = "Salesperson" }]);
             if (qe.EntityName == "privilege")
                 return new EntityCollection(privEntities);
             return new EntityCollection();
@@ -310,6 +312,8 @@ public sealed class BpfAuthoringOperationsTests
         fake.OnRetrieveMultiple = query =>
         {
             var qe = (QueryExpression)query;
+            if (qe.EntityName == "role")
+                return new EntityCollection([new Entity("role", roleId) { ["name"] = "Salesperson" }]);
             if (qe.EntityName == "privilege")
                 return new EntityCollection(returnIncompletePrivs ? fullPrivs.Take(5).ToArray() : fullPrivs);
             return new EntityCollection();
@@ -338,6 +342,21 @@ public sealed class BpfAuthoringOperationsTests
             McpPayload.From(new JsonObject { ["backing_entity"] = "account", ["role_ids"] = new JsonArray(roleId.ToString("D")) }),
             CancellationToken.None);
         Assert.IsTrue(r3.IsError == true);
+
+        // 3b. R2-06: One valid role_id + one missing role_id -> error & zero writes
+        var missingRoleId = Guid.NewGuid();
+        var r3b = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", bpfId.ToString("D"), null, null, null,
+            McpPayload.From(new JsonObject { ["role_ids"] = new JsonArray(roleId.ToString("D"), missingRoleId.ToString("D")) }),
+            CancellationToken.None);
+        Assert.IsTrue(r3b.IsError == true);
+        StringAssert.Contains(r3b.Content[0].ToString(), missingRoleId.ToString("D"));
+
+        // 3c. R2-06: One valid role_name + one missing role_name -> error & zero writes
+        var r3c = await BpfAuthoringOperations.RunAsync(conn, "assign_roles", bpfId.ToString("D"), null, null, null,
+            McpPayload.From(new JsonObject { ["role_names"] = new JsonArray("Salesperson", "NonExistentRole") }),
+            CancellationToken.None);
+        Assert.IsTrue(r3c.IsError == true);
+        StringAssert.Contains(r3c.Content[0].ToString(), "NonExistentRole");
 
         // 4. Incomplete privilege set (only 5 of 6 found) — P2-02
         returnIncompletePrivs = true;
