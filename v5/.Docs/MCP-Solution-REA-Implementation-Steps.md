@@ -139,13 +139,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 5 — PCF Engine (`customcontrol` + `bundle.js`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetCustomControlsTool.cs`
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/`
-    - `PcfExtractor.cs` (extracts `customcontrol.manifest` + all related webresources `/cc_<prefix>.<Namespace>.<Name>/*`: `bundle.js`, `.css`, `.resx`, icons)
-    - `PcfRepackager.cs` (**Mode 1 — Repackage Unmanaged:** rebuilds `ControlManifest.xml` + `bundle.js` + assets → deploys via `MiniSolutionZipBuilder`)
-    - `PcfReverseHelper.cs` (**Mode 2 — Optional `--decompile-pcf`:** detects `.js.map`, invokes webpack unbundler e.g. `webcrack`/`wakaru` if available, emits AI-ready workspace with `ControlManifest.Input.xml` + `.css` + `.resx` + unbundled business logic separated from `node_modules`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetCustomControlsTool.cs` (`get_custom_control_bundle_info`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfExtractor.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfRepackager.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfReverseHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Pcf/PcfEngineTests.cs`
 - **Requirements:**
   1. **Mode 1 (Default, ~95–100% fidelity):** Repackages original `bundle.js` + `manifest` + resources as an Unmanaged PCF control on `env_target`.
   2. **Mode 2 (Optional REA to TS/React):** Prepares a clean DevKit/PAC PCF TypeScript project skeleton with the exact manifest contract so the AI agent can reconstruct `init`, `updateView`, `getOutputs`, `destroy` + React components cleanly, then run `npm run build`.
