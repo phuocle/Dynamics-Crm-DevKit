@@ -338,10 +338,10 @@
         </tr>
         <tr>
           <td><strong>BPF (<code>category = 4</code>)</strong></td>
-          <td>Mini Unmanaged ZIP + BPF Role assignment</td>
+          <td>Dataverse SDK (<code>workflow</code> create/update + activate) + BPF Role assignment</td>
           <td><span class="badge red">Read/Validate</span></td>
           <td><span class="badge green">90–95%</span></td>
-          <td>Import qua Unmanaged Solution ZIP giúp Dataverse tự sinh backing table &amp; <code>processstage</code> an toàn.</td>
+          <td>Tạo trực tiếp qua SDK <code>IOrganizationService</code> + add vào Unmanaged Solution + Activate (tự sinh backing table &amp; <code>processstage</code>).</td>
         </tr>
         <tr>
           <td><strong>Custom Page (<code>2</code>), Canvas App (<code>0</code>), Component Library (<code>1</code>)</strong></td>
@@ -419,10 +419,10 @@
 
   <section id="bpf">
     <h2>6. Business Process Flow (BPF — <code>category = 4</code>)</h2>
-    <p>Hiện tại <code>BpfGraphOperations.cs</code> mới hỗ trợ <strong>Read</strong> (parse stages, steps, branches, security roles), <strong>Validate</strong>, và <strong>Lifecycle</strong> (<code>activate</code>/<code>deactivate</code>/<code>delete</code>); cố tình chặn trực tiếp <code>create</code>/<code>update</code>/<code>undo</code> vì BPF tạo kèm <strong>backing table</strong> (<code>&lt;prefix&gt;_&lt;bpfname&gt;</code>) rất nhạy cảm.</p>
-    <h3>Giải pháp nâng cấp cho DevKit MCP &amp; REA</h3>
+    <p>Hiện tại <code>BpfGraphOperations.cs</code> mới hỗ trợ <strong>Read</strong> (parse stages, steps, branches, security roles), <strong>Validate</strong>, và <strong>Lifecycle</strong> (<code>activate</code>/<code>deactivate</code>/<code>delete</code>); chủ động chặn <code>create</code>/<code>update</code>/<code>undo</code>.</p>
+    <h3>Giải pháp nâng cấp cho DevKit MCP &amp; REA (Làm trực tiếp bằng Dataverse SDK)</h3>
     <ul>
-      <li><strong>Clone / Create Unmanaged BPF qua Mini Unmanaged Solution ZIP:</strong> Xuất <code>Workflows/&lt;bpf&gt;.xaml</code> + khai báo <code>&lt;Workflow&gt;</code> (<code>&lt;Category&gt;4&lt;/Category&gt;</code>, <code>&lt;PrimaryEntity&gt;</code>, <code>&lt;UniqueName&gt;</code>) trong <code>customizations.xml</code> với <code>&lt;Managed&gt;0&lt;/Managed&gt;</code> rồi gọi <code>ImportSolutionRequest</code>. Dataverse sẽ tự tạo sạch sẽ backing entity + <code>processstage</code>.</li>
+      <li><strong>Create / Update / Clone BPF trực tiếp qua SDK (<code>IOrganizationService</code>):</strong> Tạo record <code>workflow</code> (<code>category = 4</code>, <code>type = 1</code>, <code>businessprocesstype = 0</code>, <code>primaryentity</code>, <code>uniquename</code>, <code>xaml</code>, <code>clientdata</code>, hỗ trợ giữ nguyên <code>workflowid</code>) → add vào Unmanaged Solution đích (<code>componenttype = 29</code>) → <code>SetState</code> Activate để Dataverse tự sinh backing entity (<code>&lt;prefix&gt;_&lt;bpfname&gt;</code>) và <code>processstage</code>. Không cần đi vòng qua Mini Solution ZIP.</li>
       <li><strong>Bổ sung BPF Security Role Write:</strong> Thêm action gán/gỡ bộ 6 privilege (<code>prvCreate/Read/Write/Delete/Append/AppendTo</code>) trên backing entity của BPF cho các Security Role tương ứng.</li>
       <li><strong>Giữ an toàn cho <code>undo</code> sau <code>delete</code>:</strong> Tiếp tục chặn <code>undo</code> sau delete vì backing table &amp; runtime instances đã bị xóa vật lý.</li>
     </ul>
@@ -458,7 +458,7 @@
   <section id="levers">
     <h2>8. 7 Đòn bẩy kỹ thuật đẩy tỷ lệ revert lên ~97–99%</h2>
     <ol>
-      <li><strong>Mini Unmanaged Solution ZIP Engine (<code>ImportSolutionRequest</code>):</strong> Một cơ chế chính thức giải quyết cùng lúc 4 loại khó nhất: <em>Custom Page / Canvas App / Component Library</em>, <em>BPF</em>, <em>PCF</em>, và <em>Custom Connector</em>.</li>
+      <li><strong>Mini Unmanaged Solution ZIP Engine (<code>ImportSolutionRequest</code>) + Auto-Delete Temp Solution:</strong> Dùng cho đúng 3 nhóm binary/package mà SDK <code>Create</code> thuần không đủ: <em>Custom Page / Canvas App / Component Library</em>, <em>PCF</em>, và <em>Custom Connector</em>. <strong>Quy tắc dọn dẹp bắt buộc:</strong> sau khi import unmanaged mini solution tạm (<code>devkit_rea_tmp_*</code>) thành công → add component vào Unmanaged Solution đích rồi <strong>tự động xóa luôn mini solution tạm</strong> (xóa unmanaged solution chỉ xóa vỏ container, giữ nguyên component) để env đích sạch 100%.</li>
       <li><strong>Preserve Original GUIDs khi Create:</strong> Ưu tiên giữ nguyên <code>Id</code> gốc cho <code>systemform</code>, <code>savedquery</code>, <code>role</code>, <code>workflow</code>, <code>webresource</code>, config data → giảm ~80% lỗi vỡ cross-reference và hardcoded GUID.</li>
       <li><strong>Hỗ trợ Plugin Package (<code>pluginpackage</code>, <code>.nupkg</code>, <code>sourcetype=2</code>):</strong> Lấy sẵn <code>.nuspec</code> + DLL sạch không dính ILMerge.</li>
       <li><strong>Tách đúng Solution Layer Delta (<code>msdyn_componentlayer</code>):</strong> Chỉ extract phần customization thuộc đúng Managed Solution nguồn, không kéo rác từ các solution khác cài chung trên <code>env_source</code>.</li>
@@ -498,13 +498,13 @@
     <p>Toàn bộ thiết kế chi tiết cho AI thực thi từng bước không mất ngữ cảnh đã được viết song song bằng tiếng Anh tại <code>v5/.Docs/MCP-Solution-REA-Implementation-Steps.md</code>:</p>
     <pre>Phase 1: ClassicWorkflowOperations — bổ sung trigger keys + unit tests
 Phase 2: Solution Layer Delta (msdyn_componentlayer) + Preserve-GUID helper
-Phase 3: Mini Unmanaged Solution ZIP Builder &amp; Importer (core reusable engine)
+Phase 3: Mini Unmanaged Solution ZIP Builder &amp; Importer + Auto-Delete Temp Solution (CanvasApp / PCF / CustomConnector)
 Phase 4: CanvasApp Engine (Custom Page + Canvas App + Component Library: .msapp download/inspect/repack)
 Phase 5: PCF Engine (Mode 1 Repackage Unmanaged + Mode 2 Unbundle/Reverse TS/React)
-Phase 6: BPF Unmanaged Cloning (via Mini ZIP) + BPF Security Role assignment
+Phase 6: BPF (category=4) SDK Authoring/Cloning (IOrganizationService) + BPF Security Role assignment
 Phase 7: Plugin Assembly (.dll) &amp; Plugin Package (.nupkg) Extract/Decompile/CLI Scaffold + Smart GUID Scanner
 Phase 8: Enterprise Config Components (SLA, Routing, ConvertRule, Queue, EmailTemplate, CustomConnector) + Seed Data
-Phase 9: Built-in MCP Prompt "solution_rea" (DevKitPrompts.cs) + Embedded Resource "docs://solution_rea_guide" (5-phase checkpointed pipeline: .solution-rea/&lt;name&gt;/ + id-map.json + progress.json + Diff Report)</pre>
+Phase 9: Built-in MCP Prompt "solution_rea" (DevKitPrompts.cs) + Embedded Resource "docs://solution_rea_guide" (Pre-Flight Fast-Fail + 5-phase checkpointed pipeline)</pre>
   </section>
 
   <footer>

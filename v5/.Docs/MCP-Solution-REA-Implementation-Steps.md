@@ -35,12 +35,12 @@ When executing any phase below in a fresh or resumed session:
 - **CLI Scaffolding:** `devkit new-project`, `devkit new-item`, `devkit deploy` for Plugins, Custom Workflow Activities, Custom APIs, Web Resources, Proxy Types.
 
 ### Key Target Architecture Principle
-1. **Use high-level DevKit MCP CRUD tools** for standard metadata/UI/logic components, **preserving original GUIDs** on `Create` whenever Dataverse permits.
-2. **Use a unified Mini Unmanaged Solution ZIP Engine (`ImportSolutionRequest`)** for platform-provisioned components where direct `IOrganizationService.Create` fails or corrupts internal state:
+1. **Use high-level DevKit MCP CRUD / SDK tools** for standard metadata, UI, and automation components (including **BPF `category = 4`** via SDK `workflow` Create/Update + Activate), **preserving original GUIDs** on `Create` whenever Dataverse permits.
+2. **Use a unified Mini Unmanaged Solution ZIP Engine (`ImportSolutionRequest`)** ONLY for platform-provisioned binary/package components where direct `IOrganizationService.Create` is insufficient:
    - Canvas Apps (`0`), Component Libraries (`1`), Custom Pages (`2`)
-   - Business Process Flows (`category = 4`)
    - PCF Controls (`customcontrol`)
    - Custom Connectors (`connector`)
+   - **Mandatory Auto-Cleanup Rule:** Whenever a temporary unmanaged mini solution container (e.g. `devkit_rea_tmp_<id>`) is imported, immediately attach the imported component(s) to the target Unmanaged Solution (`AddSolutionComponentRequest`) and **auto-delete the temporary unmanaged solution container** (`Delete("solution", tempSolutionId)`) so `env_target` has zero leftover temporary solutions (deleting an unmanaged solution only removes the container, never the components).
 3. **Use Local Checkpointed Blueprints (`.solution-rea/<solution_name>/`)** with `id-map.json` and `progress.json` so AI agents never overflow context or lose state across turns.
 
 ---
@@ -98,14 +98,17 @@ When executing any phase below in a fresh or resumed session:
 - **Requirements:**
   1. Build a deterministic, pure-C# (`System.IO.Compression.ZipArchive`, cross-platform) builder that generates a valid Dataverse **Unmanaged Solution `.zip`** (`<Managed>0</Managed>`) containing:
      - `[Content_Types].xml`
-     - `solution.xml` (bound to target `Publisher` prefix/optionvalueprefix & target `Solution` unique name + version)
+     - `solution.xml` (bound to target `Publisher` prefix/optionvalueprefix & temporary or target `Solution` unique name + version)
      - `customizations.xml` (minimal valid `<ImportExportXml>` containing only the requested component section(s))
-     - Component payload files (`CanvasApps/*`, `Controls/*`, `Workflows/*`, `Connectors/*`).
+     - Component payload files (`CanvasApps/*`, `Controls/*`, `Connectors/*`).
   2. Provide `MiniSolutionImporter.ImportAsync(...)` wrapping `ImportSolutionRequest` (with `OverwriteUnmanagedCustomizations = true`, `PublishWorkflows = false` by default, `HoldingSolution = false`) + structured import job result/error extraction from `importjob`.
-  3. Enforce strict XML escaping and path-traversal guards (no `..`, normalized `/` ZIP entry paths).
+  3. **Mandatory Auto-Cleanup of Temporary Mini Solution:** When `MiniSolutionImporter` uses a temporary unmanaged solution container (e.g. `devkit_rea_tmp_<shortGuid>`), after `ImportSolutionRequest` succeeds it MUST:
+     - Add the imported component(s) to the real target Unmanaged Solution via `SolutionComponentCreateHelper.AddExistingComponent` (if not already present), and
+     - **Automatically delete the temporary unmanaged `solution` record** (`service.Delete("solution", tempSolutionId)`) so no orphan temporary solutions remain on `env_target` (in Dataverse, deleting an unmanaged solution only removes the container and preserves all components). Also verify deletion on readback and surface a warning if cleanup fails.
+  4. Enforce strict XML escaping and path-traversal guards (no `..`, normalized `/` ZIP entry paths).
 - **Acceptance Criteria:**
   - Generated ZIP passes structural validation (`[Content_Types].xml`, `solution.xml` `<Managed>0</Managed>`, valid XML, forward-slash ZIP entries on both Linux and Windows).
-  - Unit tests verify ZIP layout for all 4 component families (CanvasApp, PCF, BPF, CustomConnector).
+  - Unit tests verify ZIP layout for all 3 component families (CanvasApp/CustomPage, PCF, CustomConnector) AND verify temporary unmanaged solution auto-deletion after import.
 
 ---
 
@@ -150,18 +153,21 @@ When executing any phase below in a fresh or resumed session:
 
 ---
 
-### Phase 6 — BPF Unmanaged Cloning & Security Role Assignment
+### Phase 6 — BPF (`category = 4`) SDK Authoring, Cloning & Security Role Assignment
 - [ ] **Status:** Not started
 - **Target Files:**
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfCloneOperations.cs`
+  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfAuthoringOperations.cs`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs`
 - **Requirements:**
-  1. Keep `undo` after BPF `delete` **blocked** (backing table & instances are permanently deleted by Dataverse).
-  2. Add safe Unmanaged BPF creation/cloning via `MiniSolutionZipBuilder` (`Workflows/<bpf>.xaml` + `<Workflow><Category>4</Category>...</Workflow>` in `customizations.xml`, `<Managed>0</Managed>`) so Dataverse cleanly provisions `<prefix>_<bpfname>` backing table and `processstage` rows.
+  1. Keep `undo` after BPF `delete` **blocked** (backing table & runtime instances are permanently deleted by Dataverse).
+  2. Implement **SDK-native BPF Create / Update / Clone** directly via `IOrganizationService` (no Mini Solution ZIP needed):
+     - Create `workflow` record (`category = 4`, `type = 1`, `businessprocesstype = 0`, `primaryentity`, `uniquename`, `name`, `description`, `xaml`, `clientdata`, optional preserved `workflowid`).
+     - Add to target Unmanaged Solution via `SolutionComponentCreateHelper.AddExistingComponent(componentType: 29, workflowId, solutionName)`.
+     - Validate graph via existing `BpfGraphOperations` before writing, and support `activate` (`SetStateRequest`) so Dataverse automatically provisions the `<prefix>_<bpfname>` backing entity and `processstage` rows.
   3. Add BPF Security Role assignment action to grant/revoke the 6 backing-entity privileges (`prvCreate`, `prvRead`, `prvWrite`, `prvDelete`, `prvAppend`, `prvAppendTo`) on the BPF's backing table.
 - **Acceptance Criteria:**
-  - Unit tests verify BPF Mini Solution ZIP generation (valid category 4 workflow + XAML entry), role privilege mapping, and that `undo` after `delete` remains safely blocked.
+  - Unit tests verify SDK `workflow` (`category = 4`) create/update payload construction, solution component linking, role privilege mapping, and that `undo` after `delete` remains safely blocked.
 
 ---
 
@@ -256,7 +262,7 @@ When executing any phase below in a fresh or resumed session:
   6. Views → Charts → Forms & Dialogs (`formtype=8`) → Dashboards
   7. Security Roles → Field Security Profiles
   8. Custom APIs → Plugins & Custom Workflow Activities (`devkit deploy`)
-  9. Business Rules → Classic Custom Actions → Classic Workflows → BPF (Mini ZIP + Roles) → Cloud Flows (Draft)
+  9. Business Rules → Classic Custom Actions → Classic Workflows → BPF (SDK + Roles) → Cloud Flows (Draft)
   10. SiteMap → Model-Driven Apps → Ribbon / Commands → Enterprise Config (SLA/Routing/Queues/EmailTemplates) → Optional Seed Data
   11. `PublishAll` → Run `SmartGuidScanner` check → Generate `99-diff-and-gap-report.md`.
 - **Resumability Rule:**
