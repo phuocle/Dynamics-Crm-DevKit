@@ -568,4 +568,212 @@ public sealed class SolutionReaEndToEndMcpTests
             try { Directory.Delete(outsideDir, recursive: true); } catch { }
         }
     }
+
+    [TestMethod]
+    public async Task ReaRemainingRoutes_AllEightActions_And_InspectMetadataFacade_EndToEnd()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var solId = Guid.NewGuid();
+        var formId = Guid.NewGuid();
+        var asmId = Guid.NewGuid();
+        var typeId = Guid.NewGuid();
+        var stepInSol = Guid.NewGuid();
+        var stepOutside = Guid.NewGuid();
+        var queue1Id = Guid.NewGuid();
+        var queue2Id = Guid.NewGuid();
+        var appId = Guid.NewGuid();
+        var pcfId = Guid.NewGuid();
+        var msappBytes = BuildValidMsappZip();
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+                return new WhoAmIResponse { Results = { ["OrganizationId"] = srcOrgId } };
+            if (req is InitializeFileBlocksDownloadRequest)
+                return new InitializeFileBlocksDownloadResponse
+                {
+                    Results = { ["FileContinuationToken"] = "tok2", ["FileSizeInBytes"] = (long)msappBytes.Length, ["FileName"] = "p.msapp" }
+                };
+            if (req is DownloadBlockRequest)
+                return new DownloadBlockResponse { Results = { ["Data"] = msappBytes } };
+            throw new InvalidOperationException($"Unexpected src Execute: {req.GetType().Name}");
+        };
+        srcFake.OnRetrieve = (entity, id, _) => entity switch
+        {
+            "pluginassembly" => new Entity("pluginassembly", id)
+            {
+                ["name"] = "Contoso.ReaPlugin",
+                ["version"] = "1.0.0.0",
+                ["sourcetype"] = new OptionSetValue(0),
+                ["isolationmode"] = new OptionSetValue(2),
+                ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("MZ_DLL"))
+            },
+            "canvasapp" => new Entity("canvasapp", id)
+            {
+                ["name"] = "con_page_meta",
+                ["displayname"] = "Meta Page",
+                ["canvasapptype"] = new OptionSetValue(2)
+            },
+            "customcontrol" => new Entity("customcontrol", id)
+            {
+                ["name"] = "con_Contoso.Widget",
+                ["version"] = "1.0.0",
+                ["manifest"] = "<manifest><control namespace=\"Contoso\" constructor=\"Widget\" version=\"1.0.0\"><resources><code path=\"index.ts\" order=\"1\"/></resources></control></manifest>"
+            },
+            _ => throw new InvalidOperationException($"Unexpected src Retrieve: {entity}")
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "msdyn_componentlayer")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("msdyn_componentlayer", Guid.NewGuid())
+                    {
+                        ["msdyn_order"] = 1,
+                        ["msdyn_solutionname"] = "ContosoManaged",
+                        ["msdyn_changes"] = "{\"ChangedProperties\":[\"formxml\"]}"
+                    }
+                ]);
+            }
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true }]);
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection([new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = stepInSol }]);
+            if (qe.EntityName == "plugintype")
+                return new EntityCollection([new Entity("plugintype", typeId) { ["typename"] = "Contoso.ReaPlugin.OnUpdate" }]);
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstep", stepInSol)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", typeId),
+                        ["name"] = "StepInSol",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["configuration"] = "secret-ish-unsecure",
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Update"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    },
+                    new Entity("sdkmessageprocessingstep", stepOutside)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", typeId),
+                        ["name"] = "StepOutside",
+                        ["stage"] = new OptionSetValue(40),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 2,
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Create"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+                    }
+                ]);
+            }
+            if (qe.EntityName == "queue")
+            {
+                if (qe.PageInfo.PageNumber == 1)
+                    return new EntityCollection([new Entity("queue", queue1Id) { ["name"] = "Queue Page 1" }]) { MoreRecords = true, PagingCookie = "p1" };
+                return new EntityCollection([new Entity("queue", queue2Id) { ["name"] = "Queue Page 2" }]) { MoreRecords = false };
+            }
+            if (qe.EntityName == "webresource")
+            {
+                return new EntityCollection([new Entity("webresource", Guid.NewGuid())
+                {
+                    ["name"] = "cc_Contoso.Widget/bundle.js",
+                    ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("console.log('widget');"))
+                }]);
+            }
+            return new EntityCollection();
+        };
+
+        var createdOnDst = new HashSet<Guid>();
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req => req is WhoAmIRequest
+            ? new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } }
+            : throw new InvalidOperationException($"Unexpected dst Execute: {req.GetType().Name}");
+        dstFake.OnRetrieve = (entity, id, _) =>
+        {
+            if (createdOnDst.Contains(id))
+                return new Entity(entity, id);
+            throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                new System.ServiceModel.FaultReason("Does Not Exist"));
+        };
+        dstFake.OnCreate = e =>
+        {
+            var id = e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
+            createdOnDst.Add(id);
+            return id;
+        };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com");
+        using var dstDryBundle = Bundle("DEV2_DRY", dstFake, dryRun: true, host: "dev2-dry.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle,
+            ["DEV2_DRY"] = dstDryBundle
+        });
+        var adminTool = new ManageAdminTool(resolver);
+
+        // 6/8: rea_layer_delta via ManageAdminTool
+        var rDelta = await adminTool.InvokeAsync(resource: "solution", action: "rea_layer_delta",
+            target: formId.ToString("D"), solution_name: "ContosoManaged",
+            payload: new JsonObject { ["source_env"] = "PROD", ["component_type"] = 60 });
+        Assert.IsFalse(rDelta.IsError == true, rDelta.Content[0].ToString());
+        StringAssert.Contains(rDelta.StructuredContent?.GetRawText() ?? "", "formxml");
+
+        // 7/8: rea_plugin via ManageAdminTool (missing solution_name rejected; with solution_name scoped to type=92 & unsecure config redacted by default)
+        var rPluginNoSol = await adminTool.InvokeAsync(resource: "solution", action: "rea_plugin",
+            target: asmId.ToString("D"), payload: new JsonObject { ["source_env"] = "PROD" });
+        Assert.IsTrue(rPluginNoSol.IsError == true);
+        StringAssert.Contains(rPluginNoSol.Content[0].ToString(), "source_solution");
+
+        var rPluginOk = await adminTool.InvokeAsync(resource: "solution", action: "rea_plugin",
+            target: asmId.ToString("D"), solution_name: "ContosoManaged",
+            payload: new JsonObject { ["source_env"] = "PROD" });
+        Assert.IsFalse(rPluginOk.IsError == true, rPluginOk.Content[0].ToString());
+        var pluginJson = rPluginOk.StructuredContent?.GetRawText() ?? "";
+        StringAssert.Contains(pluginJson, "StepInSol");
+        Assert.IsFalse(pluginJson.Contains("StepOutside", StringComparison.Ordinal), "Step outside solution must be excluded.");
+        Assert.IsFalse(pluginJson.Contains("secret-ish-unsecure", StringComparison.Ordinal), "UnsecureConfiguration must be redacted by default.");
+
+        // 8/8: rea_replay_config via ManageAdminTool (dry-run blocked; paged replay with record_ids filter succeeds; idempotent re-run skips)
+        var rReplayDry = await adminTool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_DRY", ["tables"] = new JsonArray("queue") });
+        Assert.IsTrue(rReplayDry.IsError == true);
+        Assert.AreEqual(0, createdOnDst.Count);
+
+        var rReplayOk = await adminTool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+            payload: new JsonObject
+            {
+                ["source_env"] = "PROD",
+                ["target_env"] = "DEV2",
+                ["tables"] = new JsonArray("queue"),
+                ["record_ids"] = new JsonArray(queue2Id.ToString("D"))
+            });
+        Assert.IsFalse(rReplayOk.IsError == true, rReplayOk.Content[0].ToString());
+        Assert.IsTrue(createdOnDst.Contains(queue2Id), "Page-2 record matched by record_ids must be replayed.");
+        Assert.IsFalse(createdOnDst.Contains(queue1Id), "Record outside record_ids filter must not be replayed.");
+
+        // InspectMetadataTool facade: pages detail & custom_controls bundle_info
+        var inspectTool = new InspectMetadataTool(resolver);
+        var rPageDetail = await inspectTool.InvokeAsync(
+            resource: "pages", name: appId.ToString("D"), env: "PROD",
+            options: new JsonObject { ["action"] = "detail" });
+        Assert.IsFalse(rPageDetail.IsError == true, rPageDetail.Content[0].ToString());
+        StringAssert.Contains(rPageDetail.StructuredContent?.GetRawText() ?? "", "con_page_meta");
+
+        var rBundleInfo = await inspectTool.InvokeAsync(
+            resource: "custom_controls", name: pcfId.ToString("D"), env: "PROD",
+            options: new JsonObject { ["action"] = "bundle_info" });
+        Assert.IsFalse(rBundleInfo.IsError == true, rBundleInfo.Content[0].ToString());
+        StringAssert.Contains(rBundleInfo.StructuredContent?.GetRawText() ?? "", "con_Contoso.Widget");
+
+        Assert.AreEqual(0, resolver.ActiveLeases);
+    }
 }

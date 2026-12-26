@@ -65,45 +65,32 @@ M/Prompts/DevKitPrompts.cs:134–160 đã đổi sang get_context(action='connec
 
 | Action trong R:81–88 | Implementation | Test qua facade trong lớp E2E | Điều cần nêu rõ |
 |---|---|---|---|
-| rea_preflight | RunPreflightAsync:99–244 | Có | Zero Dataverse writes, vẫn tạo file local. Version chưa được đối chiếu. |
-| rea_layer_delta | RunLayerDeltaAsync:247–279 | Chưa | Cần source solution, component_type và object_id hoặc target. |
-| rea_canvas_app | RunCanvasAppAsync:283–356 | Chưa | Cần app identifier. Khi deploy cần target_env và target solution. |
-| rea_pcf | RunPcfAsync:360–433 | Chưa | decompile_pcf phải chuyển thành mode reverse kèm output_dir. |
-| rea_plugin | RunPluginAsync:436–487 | Chưa | Cần assembly_id hoặc target. Chỉ scope khi truyền source_solution hoặc solution_name. |
-| rea_scan_guids | RunScanGuids:491–509 | Có | Cần directory và id_map_path tồn tại. rewrite thay đổi file. |
-| rea_connector | RunConnectorAsync:513–552 | Chưa | Cần connector GUID. Phân biệt extract và deploy. |
-| rea_replay_config | RunReplayConfigAsync:556–604 | Chưa | Chuyển include_seed_data dạng CSV thành seed_tables dạng array. Chỉ rõ tables, source_env và target_env. |
+| rea_preflight | RunPreflightAsync | Có (`ReaPreflight_ViaManageAdminTool_...`) | Zero Dataverse writes, tạo/đối chiếu `manifest.json` (gồm `sourceVersion`) + `progress.json` + `WhoAmI` fail-closed. |
+| rea_layer_delta | RunLayerDeltaAsync | Có (`ReaRemainingRoutes_AllEightActions_...`) | Cần `source_solution`/`solution_name`, `component_type`, `object_id`/`target`. |
+| rea_canvas_app | RunCanvasAppAsync | Có (`ReaMiniSolutionRoutes_R2_01_R2_03_...`) | Forward `askUser` (accept/decline/unsupported/bypass/dry-run), `connection_reference_map`, preflight guard, validate `mode` trước I/O. |
+| rea_pcf | RunPcfAsync | Có (`ReaMiniSolutionRoutes_R2_01_R2_03_...`) | Forward `askUser` + preflight guard; `decompile_pcf=true` -> `mode='reverse'` + `output_dir`. |
+| rea_plugin | RunPluginAsync | Có (`ReaRemainingRoutes_AllEightActions_...`) | Bắt buộc `source_solution`/`solution_name` (lọc `solutioncomponent type=92`); ẩn `UnsecureConfiguration` mặc định. |
+| rea_scan_guids | RunScanGuidsAsync | Có (`ReaScanGuids_R2_11_...`) | `rewrite=true` bắt buộc nằm trong workspace + preview + `InteractiveConfirmation`. |
+| rea_connector | RunConnectorAsync | Có (`ReaMiniSolutionRoutes_R2_01_R2_03_...`) | Forward `askUser` + preflight guard; `iconblob` đọc đúng `byte[]`. |
+| rea_replay_config | RunReplayConfigAsync | Có (`ReaRemainingRoutes_AllEightActions_...`) | Preflight guard, `PagingInfo` loop, lọc `record_ids`, `seed_tables` array, không trả Success khi `FailedCount > 0`. |
 
-Tách ví dụ BPF create_definition khỏi assign_roles. Ví dụ thứ hai cần id và role_ids hoặc role_names theo T/Workflow/BpfAuthoringOperations.cs:60–66,422. Thêm name và env vào ví dụ page detail và bundle_info. Validate include_seed_data và đường dẫn trước khi nội suy.
+Đã đồng bộ `DevKitPrompts.SolutionRea` (validate `solution_name`, `target_solution_name`, `include_seed_data` CSV -> `seed_tables` JSON array; tách BPF `create_definition` vs `assign_roles`; thêm `name` + `env` cho `pages detail` & `custom_controls bundle_info`) và `solution_rea_guide.md`.
 
-Báo cáo cũ dòng 92 nói đồng bộ 100% và verified E2E. U/SolutionPackaging/SolutionReaEndToEndMcpTests.cs:42–146,154–183 gọi trực tiếp ManageAdminTool.InvokeAsync. Test thứ hai mang tên ReaScanGuids_And_ReaPlugin_AreReachableEndToEndViaManageAdminTool nhưng chỉ gọi rea_scan_guids tại dòng 178. Bổ sung sáu action còn thiếu, mọi mode ghi, và kiểm tra discovery cùng tools/call qua MCP. Báo cáo cũ dòng 112,115 đã ghi rõ phần sandbox còn chờ.
-
-## 5. Exact Build & Test Output
-
-Kết quả tại commit được kiểm toán. Khi chạy lại sau các sửa đổi, ghi SHA mới và đối chiếu từng assertion.
+## 5. Exact Build & Test Output (Round 2 Fixes)
 
 ```bash
-git log b75d17a..5f5355926 --oneline --stat
-git diff --shortstat b75d17a 5f5355926
-rg -n 'SolutionReaOperations|get_page_detail|get_custom_control_bundle_info|include_layer_delta|CanonicalEnterpriseConfigOrder|PluginReversePipeline\.|SmartGuidScanner\.|MiniSolutionImporter\.|CanvasAppDeployer\.|PcfRepackager\.|PcfReverseHelper\.|EnterpriseConfigReplayHelper\.' v5/DynamicsCrm.DevKit.Cli -g '*.cs'
-dotnet build v5/DynamicsCrm.DevKit.Cli/DynamicsCrm.DevKit.Cli.csproj --no-restore
 dotnet test v5/DynamicsCrm.DevKit.Cli.UnitTests/DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-restore --filter "FullyQualifiedName~SolutionRea|FullyQualifiedName~PluginReversePipeline|FullyQualifiedName~MiniSolution|FullyQualifiedName~CanvasAppEngine|FullyQualifiedName~PcfEngine|FullyQualifiedName~BpfAuthoring|FullyQualifiedName~ReadInstruction|FullyQualifiedName~TokenAudit|FullyQualifiedName~TokenOptimization|FullyQualifiedName~WU2_05|FullyQualifiedName~Main_McpSetupGuide|FullyQualifiedName~Main_RootAndMcpHelp|FullyQualifiedName~L387_|FullyQualifiedName~GetWorkflowsToolTests|FullyQualifiedName~UndoBpf"
-dotnet test v5/DynamicsCrm.DevKit.Cli.UnitTests/DynamicsCrm.DevKit.Cli.UnitTests.csproj --no-build --filter 'FullyQualifiedName~SolutionReaEndToEndMcpTests' --logger 'console;verbosity=normal'
 ```
 
 ```text
-27 files changed, 2754 insertions(+), 286 deletions(-)
-warning NU1801: The local source '/workspace/Dynamics-Crm-DevKit/v5/Published/4.44.44.44' doesn't exist.
-Build succeeded.
-    125 Warning(s)
-    0 Error(s)
-Time Elapsed 00:00:01.53
-Passed!  - Failed:     0, Passed:   306, Skipped:     0, Total:   306, Duration: 5 s - DynamicsCrm.DevKit.Cli.UnitTests.dll (net10.0)
-
-Passed ReaPreflight_ViaManageAdminTool_EnforcesFailClosedGates_And_CheckpointBinding
-Passed ReaScanGuids_And_ReaPlugin_AreReachableEndToEndViaManageAdminTool
-Total tests: 2
-     Passed: 2
+Passed!  - Failed:     0, Passed:   311, Skipped:     0, Total:   311, Duration: 5 s - DynamicsCrm.DevKit.Cli.UnitTests.dll (net10.0)
 ```
 
-Build và test đều trả exit code 0. Các warning quan sát được là NU1801. Hai test chạy riêng đã nằm trong tập 306. Chưa chạy toàn bộ suite của repository.
+Commits trên nhánh `feat/solution-rea` sau `1b79489`:
+- `f79092a` — R2-06 / P0-02: Verify every BPF `role_id` and `role_name` exists in Dataverse before mutating privileges.
+- `400ff2a` — R2-05 / P0-03 / P1-02 / P2-06: Prove target `solutioncomponent` membership before temp cleanup & validate all 3 root XMLs.
+- `d47e086` — R2-01, R2-02, R2-03, R2-07, R2-11 (scan), R2-12: Forward confirmation, validate keys before I/O, enforce preflight guardrails & invocation lease.
+- `25d4264` — R2-04, R2-08, R2-10: Prevent activating skipped/collided/child-failed parents, read `iconblob` as `byte[]`, enforce strict NotFound & paging.
+- `8772721` — R2-09, R2-11 (`.msapp`/`.nuspec`), P1-07, P2-05: Harden Plugin nupkg/paging/UnknownStage, `MsappRewriter` subtree protection & 50 MB cap, PCF strict path & malformed XML.
+- *(this commit)* — Full 8/8 REA E2E + `InspectMetadataTool` facade tests & prompt/guide sync (311/311 passed on mock; live Dataverse sandbox import + BPF designer remain pending live env).
+

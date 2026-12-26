@@ -146,18 +146,64 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
             var dstEnv = target_env.Trim();
             var srcSol = solution_name.Trim();
             var effectiveTarget = string.IsNullOrWhiteSpace(target_solution_name) ? srcSol : target_solution_name.Trim();
-            var seedLine = string.IsNullOrWhiteSpace(include_seed_data)
-                ? "   - Seed data: none (skip optional config seed tables).\n"
-                : $"   - Seed data tables (preserve record GUIDs via `manage_admin(resource='solution', action='rea_replay_config')`): {include_seed_data.Trim()}.\n";
+
+            if (!IsSafeIdentifierToken(srcSol) || !IsSafeIdentifierToken(effectiveTarget))
+                throw new System.ArgumentException("solution_name and target_solution_name must contain only letters, digits, underscores, dots, or hyphens.");
+
+            string seedLine;
+            if (string.IsNullOrWhiteSpace(include_seed_data))
+            {
+                seedLine = "   - Seed data: none (skip optional config seed tables).\n";
+            }
+            else
+            {
+                var parsedTables = include_seed_data.Split(',', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);
+                foreach (var t in parsedTables)
+                {
+                    if (!IsSafeLogicalName(t))
+                        throw new System.ArgumentException($"Invalid table logical name '{t}' in include_seed_data. Use comma-separated Dataverse logical names (letters, digits, underscores).");
+                }
+                var seedArrayJson = System.Text.Json.JsonSerializer.Serialize(parsedTables);
+                seedLine = $"   - Seed data tables: pass `seed_tables: {seedArrayJson}` to `manage_admin(resource='solution', action='rea_replay_config', payload={{\"source_env\":\"{srcEnv}\",\"target_env\":\"{dstEnv}\",\"seed_tables\":{seedArrayJson}}})`.\n";
+            }
+
+            var pcfModeNote = decompile_pcf
+                ? "   - PCF Mode 2 requested (`decompile_pcf=true`): call `manage_admin(resource='solution', action='rea_pcf', target='<control_name>', payload={\"mode\":\"reverse\",\"source_env\":\"" + srcEnv + "\",\"output_dir\":\".solution-rea/" + srcSol + "/08-pcf/<control_name>\"})`.\n"
+                : "";
 
             return
                 $"Convert Managed Solution '{srcSol}' from '{srcEnv}' into Unmanaged Solution '{effectiveTarget}' on '{dstEnv}' (decompile_pcf={decompile_pcf}):\n" +
                 "1. Call read_instruction(name='docs://solution_rea_guide', section='preflight_gate, checkpoint_layout, replay_order, hard_limitations') to load the full REA specification.\n" +
                 $"2. Execute the Mandatory Pre-Flight Fast-Fail Gate (0 writes): call get_context(action='connections') and manage_admin(resource='solution', action='rea_preflight', target='{srcSol}', solution_name='{effectiveTarget}', payload={{\"source_env\":\"{srcEnv}\",\"target_env\":\"{dstEnv}\",\"checkpoint_dir\":\".solution-rea/{srcSol}\"}}). Stop immediately if preflight fails (ismanaged=true, distinct org IDs, target not dry-run, no managed collision).\n" +
                 $"3. Inspect inventory via inspect_metadata(resource='solution_components', name='{srcSol}', env='{srcEnv}', options={{\"include_layer_delta\":true}}) and resume from `.solution-rea/{srcSol}/progress.json` + `id-map.json`.\n" +
-                "4. Replay onto target_env strictly in topological order using public MCP routes: `manage_admin(resource='solution', action='rea_layer_delta'|'rea_canvas_app'|'rea_pcf'|'rea_plugin'|'rea_scan_guids'|'rea_connector'|'rea_replay_config')`, `inspect_metadata(resource='pages'|'custom_controls', options={'action':'detail'|'bundle_info'})`, and `manage_logic(resource='bpf', action='create_definition'|'assign_roles', name=..., entity_name=..., payload={'uniquename':...,'xaml':...})`.\n" +
+                $"4. Replay onto target_env strictly in topological order using public MCP routes: `manage_admin(resource='solution', action='rea_layer_delta'|'rea_canvas_app'|'rea_pcf'|'rea_plugin'|'rea_scan_guids'|'rea_connector'|'rea_replay_config')`, `inspect_metadata(resource='pages', name='<page_name>', env='{srcEnv}', options={{\"action\":\"detail\"}})`, `inspect_metadata(resource='custom_controls', name='<control_name>', env='{srcEnv}', options={{\"action\":\"bundle_info\"}})`, and BPF via `manage_logic(resource='bpf', action='create_definition', name=..., entity_name=..., payload={{\"uniquename\":...,\"xaml\":...}})` followed by `manage_logic(resource='bpf', action='assign_roles', id='<bpf_id>', payload={{\"role_ids\":[...]}})`.\n" +
+                pcfModeNote +
                 seedLine +
                 $"5. Publish customizations via manage_admin(resource='publish', action='publish', env='{dstEnv}'), verify source vs target inventory, and write `.solution-rea/{srcSol}/99-diff-and-gap-report.md` including the manual post-deploy checklist.";
+        }
+
+        private static bool IsSafeIdentifierToken(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Contains("..", System.StringComparison.Ordinal))
+                return false;
+            foreach (var ch in value)
+            {
+                if (!(char.IsLetterOrDigit(ch) || ch is '_' or '.' or '-'))
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool IsSafeLogicalName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            foreach (var ch in value)
+            {
+                if (!(char.IsLetterOrDigit(ch) || ch == '_'))
+                    return false;
+            }
+            return true;
         }
     }
 }
