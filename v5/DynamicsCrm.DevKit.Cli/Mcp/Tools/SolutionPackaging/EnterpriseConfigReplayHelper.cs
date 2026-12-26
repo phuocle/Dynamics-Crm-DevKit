@@ -50,7 +50,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int CollisionCount = 0,
         int FailedCount = 0,
         IReadOnlyList<Guid>? CreatedIds = null,
-        IReadOnlyList<Guid>? BlockedSourceIds = null);
+        IReadOnlyList<Guid>? BlockedSourceIds = null,
+        IReadOnlyList<Guid>? VerifiedExistingIds = null);
 
     internal sealed record TableMetadataPolicy(
         string PrimaryIdAttribute,
@@ -427,18 +428,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var activatedCount = 0;
             var createdIds = new List<Guid>();
             var blockedSourceIds = new List<Guid>();
+            var verifiedExistingIds = new List<Guid>();
 
             foreach (var src in sourceRecords)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    // R2-04 / R3-02: Separate table-scoped verified prior replay (IdMapStore provenance) from target GUID collision
+                    // R2-04 / R3-02 / R5-02: Separate table-scoped verified prior replay (IdMapStore provenance) from target GUID collision
                     if (skipExistingOnTarget)
                     {
-                        if (idMap != null && idMap.TryResolveForTable(entityLogicalName, src.Id, out _))
+                        if (idMap != null && idMap.TryResolveForTable(entityLogicalName, src.Id, out var existingTargetId))
                         {
                             skippedExistingCount++;
+                            if (existingTargetId != Guid.Empty)
+                                verifiedExistingIds.Add(existingTargetId);
                             continue;
                         }
                         if (src.Id != Guid.Empty && RecordExistsOnTarget(targetOrgService, entityLogicalName, src.Id, policy.PrimaryIdAttribute))
@@ -511,7 +515,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 CollisionCount: collisionCount,
                 FailedCount: failedCount,
                 CreatedIds: createdIds,
-                BlockedSourceIds: blockedSourceIds);
+                BlockedSourceIds: blockedSourceIds,
+                VerifiedExistingIds: verifiedExistingIds);
         }
 
         /// <summary>
@@ -536,8 +541,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var results = new List<ConfigReplayTableResult>();
             var resultIndexByTable = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var processed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // R2-04: Track ONLY parent IDs that were genuinely CREATED in this run
+            // R2-04: Track parent IDs genuinely CREATED in this run
             var newlyCreatedParentIds = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
+            // R5-02: Track parent IDs with verified IdMapStore provenance so failed activations are retried (only if still Draft on target)
+            var verifiedExistingParentIds = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
             // R3-02: Track collided/failed source IDs per table so child lookups cannot silently link to unverified parents
             var blockedSourceIdsByTable = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
 
@@ -563,43 +570,63 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 if (res.BlockedSourceIds is { Count: > 0 })
                     blockedSourceIdsByTable[table] = new HashSet<Guid>(res.BlockedSourceIds);
 
-                if (DeferredActivationParents.ContainsKey(table) && res.CreatedIds is { Count: > 0 })
+                if (DeferredActivationParents.ContainsKey(table))
                 {
-                    newlyCreatedParentIds[table] = res.CreatedIds.Where(id => id != Guid.Empty).ToList();
+                    if (res.CreatedIds is { Count: > 0 })
+                        newlyCreatedParentIds[table] = res.CreatedIds.Where(id => id != Guid.Empty).ToList();
+                    if (res.VerifiedExistingIds is { Count: > 0 })
+                        verifiedExistingParentIds[table] = res.VerifiedExistingIds.Where(id => id != Guid.Empty).ToList();
                 }
 
-                // After creating a child item table, activate ONLY newly created parent records whose children succeeded with 0 failures and 0 collisions
+                // After creating a child item table, activate newly created parents AND any verified-provenance Draft parents
+                // ONLY when child replay succeeded with 0 failures and 0 collisions
                 if (activateParentsAfterChildren)
                 {
                     foreach (var kv in DeferredActivationParents)
                     {
-                        if (string.Equals(kv.Value.ChildTable, table, StringComparison.OrdinalIgnoreCase) &&
-                            newlyCreatedParentIds.TryGetValue(kv.Key, out var parentIds))
+                        if (!string.Equals(kv.Value.ChildTable, table, StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        var hasNew = newlyCreatedParentIds.TryGetValue(kv.Key, out var newParentIds) && newParentIds.Count > 0;
+                        var hasExisting = verifiedExistingParentIds.TryGetValue(kv.Key, out var existingParentIds) && existingParentIds.Count > 0;
+                        if (!hasNew && !hasExisting)
+                            continue;
+
+                        if (res.FailedCount > 0 || res.CollisionCount > 0)
                         {
-                            if (res.FailedCount > 0 || res.CollisionCount > 0)
-                            {
-                                // R2-04 / R3-02: Do not activate parents when child replay had failures OR unresolved collisions
-                                AppendParentWarning(
-                                    results,
-                                    resultIndexByTable,
-                                    kv.Key,
-                                    $"Skipped activating {parentIds.Count} newly created '{kv.Key}' parent(s) because child table '{table}' had {res.FailedCount} failure(s) and {res.CollisionCount} collision(s).",
-                                    incrementFailed: false);
-                            }
-                            else
+                            // R2-04 / R3-02 / R5-02: Do not activate parents when child replay had failures OR unresolved collisions
+                            var pendingCount = (newParentIds?.Count ?? 0) + (existingParentIds?.Count ?? 0);
+                            AppendParentWarning(
+                                results,
+                                resultIndexByTable,
+                                kv.Key,
+                                $"Skipped activating {pendingCount} '{kv.Key}' parent(s) because child table '{table}' had {res.FailedCount} failure(s) and {res.CollisionCount} collision(s).",
+                                incrementFailed: false);
+                        }
+                        else
+                        {
+                            if (hasNew)
                             {
                                 ActivateParentRecords(
-                                    context, targetOrgService, kv.Key, parentIds,
+                                    context, targetOrgService, kv.Key, newParentIds!,
                                     kv.Value.ActiveState, kv.Value.ActiveStatus,
-                                    results, resultIndexByTable, cancellationToken);
+                                    results, resultIndexByTable, cancellationToken, onlyIfNotAlreadyActive: false);
                             }
-                            newlyCreatedParentIds.Remove(kv.Key);
+                            if (hasExisting)
+                            {
+                                ActivateParentRecords(
+                                    context, targetOrgService, kv.Key, existingParentIds!,
+                                    kv.Value.ActiveState, kv.Value.ActiveStatus,
+                                    results, resultIndexByTable, cancellationToken, onlyIfNotAlreadyActive: true);
+                            }
                         }
+                        newlyCreatedParentIds.Remove(kv.Key);
+                        verifiedExistingParentIds.Remove(kv.Key);
                     }
                 }
             }
 
-            // Activate any remaining newly created parent tables that had no child items in recordsByTable
+            // Activate any remaining parent tables that had no child items in recordsByTable
             if (activateParentsAfterChildren)
             {
                 foreach (var kv in newlyCreatedParentIds)
@@ -608,7 +635,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     ActivateParentRecords(
                         context, targetOrgService, kv.Key, kv.Value,
                         policy.ActiveState, policy.ActiveStatus,
-                        results, resultIndexByTable, cancellationToken);
+                        results, resultIndexByTable, cancellationToken, onlyIfNotAlreadyActive: false);
+                }
+                foreach (var kv in verifiedExistingParentIds)
+                {
+                    var policy = DeferredActivationParents[kv.Key];
+                    ActivateParentRecords(
+                        context, targetOrgService, kv.Key, kv.Value,
+                        policy.ActiveState, policy.ActiveStatus,
+                        results, resultIndexByTable, cancellationToken, onlyIfNotAlreadyActive: true);
                 }
             }
 
@@ -641,7 +676,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             int activeStatus,
             List<ConfigReplayTableResult> results,
             Dictionary<string, int> resultIndexByTable,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool onlyIfNotAlreadyActive = false)
         {
             var activated = 0;
             var activationErrors = new List<string>();
@@ -650,6 +686,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    if (onlyIfNotAlreadyActive)
+                    {
+                        var existing = targetOrgService.Retrieve(parentEntity, pid, new ColumnSet("statecode"));
+                        if (existing == null)
+                        {
+                            activationErrors.Add($"Verified parent {parentEntity} '{pid:D}' was not found on target during activation readback.");
+                            continue;
+                        }
+                        var currentState = existing.GetAttributeValue<OptionSetValue>("statecode")?.Value;
+                        if (currentState == activeState)
+                            continue; // Already Active — 0 unnecessary mutations
+                    }
+
                     DataverseMutationExecutor.Execute(
                         context,
                         targetOrgService,

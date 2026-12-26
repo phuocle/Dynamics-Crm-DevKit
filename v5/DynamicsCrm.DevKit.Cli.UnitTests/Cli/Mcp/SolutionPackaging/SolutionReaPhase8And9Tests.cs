@@ -287,12 +287,17 @@ public sealed class SolutionReaPhase8And9Tests
         // P1-08: Verify canonical order queue -> template -> sla -> slaitem -> activate sla -> routingrule -> routingruleitem -> convertrule -> convertruleitem + custom seed + idempotent re-run
         var eventLog = new List<string>();
         var createdIds = new HashSet<Guid>();
+        var activatedIds = new HashSet<Guid>();
 
         using var fake = new FakeSdkClient();
         fake.OnRetrieve = (entity, id, _) =>
         {
             if (createdIds.Contains(id))
-                return new Entity(entity, id);
+            {
+                var row = new Entity(entity, id);
+                row["statecode"] = new OptionSetValue(activatedIds.Contains(id) ? 1 : 0);
+                return row;
+            }
             throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
                 new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
                 new System.ServiceModel.FaultReason("Does Not Exist"));
@@ -310,6 +315,7 @@ public sealed class SolutionReaPhase8And9Tests
                 return BuildMetadataResponse(rer.LogicalName);
             if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest ss)
             {
+                activatedIds.Add(ss.EntityMoniker.Id);
                 eventLog.Add($"activate:{ss.EntityMoniker.LogicalName}");
                 return new Microsoft.Crm.Sdk.Messages.SetStateResponse();
             }
@@ -881,6 +887,83 @@ public sealed class SolutionReaPhase8And9Tests
             Assert.AreEqual(1, creates);
             Assert.AreEqual(0, res.FailedCount);
             Assert.AreEqual(1, res.PreservedGuidCount);
+        }
+    }
+
+    [TestMethod]
+    public void Phase8Round5_R5_02_ActivationRetryOnDraftParents_And_ZeroMutationsWhenAlreadyActive()
+    {
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        foreach (var parentTable in new[] { "sla", "routingrule", "convertrule" })
+        {
+            var parentId = Guid.NewGuid();
+            var states = new Dictionary<Guid, int>();
+            var createCount = 0;
+            var setStateCount = 0;
+            var failFirstActivation = true;
+
+            using var fake = new FakeSdkClient
+            {
+                OnRetrieve = (entity, id, _) =>
+                {
+                    if (states.TryGetValue(id, out var st))
+                        return new Entity(entity, id) { ["statecode"] = new OptionSetValue(st) };
+                    throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                        new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                        new System.ServiceModel.FaultReason("Does Not Exist"));
+                },
+                OnCreate = e =>
+                {
+                    createCount++;
+                    states[e.Id] = 0; // Draft
+                    return e.Id;
+                },
+                OnExecute = req =>
+                {
+                    if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer)
+                        return BuildMetadataResponse(rer.LogicalName);
+                    if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest ss)
+                    {
+                        setStateCount++;
+                        if (failFirstActivation)
+                        {
+                            failFirstActivation = false;
+                            throw new InvalidOperationException("Transient activation failure");
+                        }
+                        states[ss.EntityMoniker.Id] = ss.State.Value;
+                        return new Microsoft.Crm.Sdk.Messages.SetStateResponse();
+                    }
+                    throw new InvalidOperationException();
+                }
+            };
+
+            var idMap = new IdMapStore();
+            var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+            {
+                [parentTable] = [new Entity(parentTable, parentId) { ["name"] = $"Test {parentTable}" }]
+            };
+
+            // Run 1: Create succeeds (1), SetState fails (1) -> FailedCount=1, record still Draft
+            var r1 = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
+            Assert.AreEqual(1, createCount, parentTable);
+            Assert.AreEqual(1, setStateCount, parentTable);
+            Assert.AreEqual(1, r1[0].FailedCount, parentTable);
+            Assert.AreEqual(0, states[parentId], $"{parentTable} must still be Draft after failed activation.");
+
+            // Run 2 (Retry): Create skipped (still 1), SetState retried (2) -> FailedCount=0, ActivatedCount=1, record now Active
+            var r2 = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
+            Assert.AreEqual(1, createCount, $"{parentTable} retry must NOT duplicate record.");
+            Assert.AreEqual(2, setStateCount, $"{parentTable} retry MUST retry failed activation.");
+            Assert.AreEqual(0, r2[0].FailedCount, parentTable);
+            Assert.AreEqual(1, r2[0].ActivatedCount, parentTable);
+            Assert.AreEqual(1, states[parentId], $"{parentTable} must now be Active.");
+
+            // Run 3 (Already Active): 0 Creates, 0 extra SetState calls!
+            var r3 = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
+            Assert.AreEqual(1, createCount, parentTable);
+            Assert.AreEqual(2, setStateCount, $"{parentTable} already Active must NOT trigger unnecessary SetState.");
+            Assert.AreEqual(0, r3[0].FailedCount, parentTable);
+            Assert.AreEqual(0, r3[0].ActivatedCount, parentTable);
         }
     }
 

@@ -282,6 +282,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (string.IsNullOrWhiteSpace(json))
                 throw new InvalidDataException("IdMap JSON content cannot be empty.");
 
+            if (HasDuplicateJsonProperties(json, out var dupKey))
+                throw new InvalidDataException($"Duplicate JSON property '{dupKey}' is not allowed in IdMap.");
+
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
@@ -367,6 +370,44 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (prop.ValueKind != JsonValueKind.String)
                 throw new InvalidDataException($"IdMap field '{path}' must be a string or null.");
             return prop.GetString();
+        }
+
+        /// <summary>
+        /// R5-07: Lightweight Utf8JsonReader scan rejecting duplicate property names within any JSON object.
+        /// </summary>
+        internal static bool HasDuplicateJsonProperties(string json, out string? duplicateKey)
+        {
+            duplicateKey = null;
+            if (string.IsNullOrWhiteSpace(json))
+                return false;
+
+            var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var objectKeyStack = new Stack<HashSet<string>>();
+
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+                    case JsonTokenType.StartObject:
+                        objectKeyStack.Push(new HashSet<string>(StringComparer.Ordinal));
+                        break;
+                    case JsonTokenType.EndObject:
+                        if (objectKeyStack.Count > 0)
+                            objectKeyStack.Pop();
+                        break;
+                    case JsonTokenType.PropertyName:
+                        var name = reader.GetString() ?? "";
+                        if (objectKeyStack.Count > 0 && !objectKeyStack.Peek().Add(name))
+                        {
+                            duplicateKey = name;
+                            return true;
+                        }
+                        break;
+                }
+            }
+
+            return false;
         }
     }
 

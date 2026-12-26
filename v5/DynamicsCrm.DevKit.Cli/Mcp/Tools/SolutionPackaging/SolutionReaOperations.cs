@@ -1041,6 +1041,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 ? idMapPath
                 : Path.Combine(Path.GetFullPath(checkpointDir), "id-map.json");
 
+            // R5-01: Reject directory path for id-map.json BEFORE any Dataverse mutation
+            if (Directory.Exists(effectiveIdMapPath))
+                return McpToolResults.Error(
+                    $"Cannot proceed with 'rea_replay_config': IdMap path '{effectiveIdMapPath}' points to a directory, not a file.",
+                    details: new { status = "invalid_id_map", action = "rea_replay_config", idMapPath = effectiveIdMapPath });
+
+            // R5-04: If progress.json indicates replay already ran, a missing id-map.json must fail closed instead of treating it as a brand-new run
+            if (!File.Exists(effectiveIdMapPath) &&
+                existingBatchStatus is "done" or "partial" or "checkpoint_failed")
+            {
+                return McpToolResults.Error(
+                    $"Cannot proceed with 'rea_replay_config': progress.json records batch status '{existingBatchStatus}', but IdMap file '{effectiveIdMapPath}' is missing. Restore id-map.json or reconcile target records and start a fresh checkpoint_dir.",
+                    details: new { status = "missing_id_map", action = "rea_replay_config", batchStatus = existingBatchStatus, idMapPath = effectiveIdMapPath });
+            }
+
             IdMapStore idMap;
             if (File.Exists(effectiveIdMapPath))
             {
@@ -1226,15 +1241,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 return McpToolResults.Error(
                     $"Checkpoint manifest '{manifestPath}' was not found. Run 'rea_preflight' with this checkpoint_dir before mutating.");
 
+            string manifestJson;
             JsonDocument doc;
             try
             {
-                doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+                manifestJson = File.ReadAllText(manifestPath);
+                if (IdMapStore.HasDuplicateJsonProperties(manifestJson, out var dupManifestKey))
+                    return McpToolResults.Error($"Checkpoint manifest '{manifestPath}' contains duplicate JSON property '{dupManifestKey}'. Re-run 'rea_preflight' to regenerate a clean manifest.");
+                doc = JsonDocument.Parse(manifestJson);
             }
             catch (Exception ex)
             {
                 return McpToolResults.Error($"Checkpoint manifest '{manifestPath}' is invalid JSON: {ex.Message}");
             }
+
+            // R5-04: Validate progress.json structure before mutating on all 4 mutating routes
+            if (!TryInspectProgressBatch(checkpointDir, batchKey: null, out _, out var progressGuardErr))
+                return McpToolResults.Error($"Invalid checkpoint progress file in '{checkpointDir}': {progressGuardErr}");
 
             string? boundSrcSolId;
             string? boundSrcSolName;
@@ -1260,9 +1283,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         $"Checkpoint manifest '{manifestPath}' is missing required identity/solution/version binding fields.");
                 }
 
-                // R4-03: Enforce explicit unmanaged target reuse policy recorded at preflight
-                var targetExistedAtPreflight = root.TryGetProperty("targetExistedAtPreflight", out var p7) && p7.ValueKind == JsonValueKind.True;
-                var allowReuseUnmanaged = root.TryGetProperty("allowReuseUnmanaged", out var p8) && p8.ValueKind == JsonValueKind.True;
+                // R4-03 / R5-03: Strictly require JSON boolean values for targetExistedAtPreflight and allowReuseUnmanaged
+                if (!root.TryGetProperty("targetExistedAtPreflight", out var p7) ||
+                    (p7.ValueKind != JsonValueKind.True && p7.ValueKind != JsonValueKind.False) ||
+                    !root.TryGetProperty("allowReuseUnmanaged", out var p8) ||
+                    (p8.ValueKind != JsonValueKind.True && p8.ValueKind != JsonValueKind.False))
+                {
+                    return McpToolResults.Error(
+                        $"Checkpoint manifest '{manifestPath}' is missing or has non-boolean 'targetExistedAtPreflight'/'allowReuseUnmanaged' policy fields. Re-run 'rea_preflight' to regenerate manifest.json.");
+                }
+
+                var targetExistedAtPreflight = p7.GetBoolean();
+                var allowReuseUnmanaged = p8.GetBoolean();
                 if (targetExistedAtPreflight && !allowReuseUnmanaged)
                 {
                     return McpToolResults.Error(
@@ -1379,9 +1411,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             return all;
         }
 
+        private static readonly HashSet<string> ValidProgressBatchStatuses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "pending", "running", "done", "partial", "checkpoint_failed", "recovery_required"
+        };
+
         private static bool TryInspectProgressBatch(
             string? checkpointDir,
-            string batchKey,
+            string? batchKey,
             out string? existingStatus,
             out string? error)
         {
@@ -1394,22 +1431,55 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 var fullDir = Path.GetFullPath(checkpointDir);
                 var progressPath = Path.Combine(fullDir, "progress.json");
+                if (Directory.Exists(progressPath))
+                {
+                    error = $"Checkpoint progress path '{progressPath}' points to a directory, not a file.";
+                    return false;
+                }
                 if (!File.Exists(progressPath))
                     return true;
 
-                var node = JsonNode.Parse(File.ReadAllText(progressPath)) as JsonObject;
+                var rawJson = File.ReadAllText(progressPath);
+                if (IdMapStore.HasDuplicateJsonProperties(rawJson, out var dupKey))
+                {
+                    error = $"Checkpoint progress file '{progressPath}' contains duplicate JSON property '{dupKey}'.";
+                    return false;
+                }
+
+                var node = JsonNode.Parse(rawJson) as JsonObject;
                 if (node == null)
                 {
                     error = $"Checkpoint progress file '{progressPath}' is not a valid JSON object.";
                     return false;
                 }
 
-                if (node["batches"] is JsonObject batches &&
-                    batches[batchKey] is JsonObject batchObj &&
-                    batchObj["status"] is JsonValue statusVal &&
-                    statusVal.TryGetValue<string>(out var statusStr))
+                if (node.TryGetPropertyValue("batches", out var batchesNode))
                 {
-                    existingStatus = statusStr;
+                    if (batchesNode is not JsonObject batches)
+                    {
+                        error = $"Checkpoint progress file '{progressPath}' has invalid 'batches' (expected a JSON object).";
+                        return false;
+                    }
+
+                    foreach (var kv in batches)
+                    {
+                        if (kv.Value is not JsonObject batchObj ||
+                            !batchObj.TryGetPropertyValue("status", out var statusNode) ||
+                            statusNode is not JsonValue statusVal ||
+                            !statusVal.TryGetValue<string>(out var statusStr) ||
+                            string.IsNullOrWhiteSpace(statusStr) ||
+                            !ValidProgressBatchStatuses.Contains(statusStr))
+                        {
+                            error = $"Checkpoint progress file '{progressPath}' has invalid status for batch '{kv.Key}'.";
+                            return false;
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(batchKey) &&
+                            string.Equals(kv.Key, batchKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            existingStatus = statusStr;
+                        }
+                    }
                 }
 
                 return true;

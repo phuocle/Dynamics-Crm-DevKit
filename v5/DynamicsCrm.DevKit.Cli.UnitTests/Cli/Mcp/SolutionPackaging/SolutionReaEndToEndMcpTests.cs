@@ -1099,11 +1099,13 @@ public sealed class SolutionReaEndToEndMcpTests
                 new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
                 new System.ServiceModel.FaultReason("Does Not Exist"));
         };
+        Action? onPostCreate = null;
         dstFake.OnCreate = e =>
         {
             dstCreateCalls++;
             var id = e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
             dstCreated[id] = new Entity(e.LogicalName, id) { ["name"] = e.GetAttributeValue<string>("name") };
+            onPostCreate?.Invoke();
             return id;
         };
 
@@ -1129,11 +1131,13 @@ public sealed class SolutionReaEndToEndMcpTests
                 sourceSolutionId = srcSolId.ToString("D"),
                 sourceSolutionName = "ContosoManaged",
                 sourceVersion = "1.0.0.0",
-                targetSolutionName = "ContosoUnmanaged"
+                targetSolutionName = "ContosoUnmanaged",
+                targetExistedAtPreflight = false,
+                allowReuseUnmanaged = false
             }));
-            // Make progress.json a directory so post-write TryRecordProgressBatch MUST fail (corrupt JSON is rejected pre-I/O by R4-04)
+            // Simulate post-write progress.json failure AFTER Create succeeds (pre-existing directory is rejected pre-I/O by R5-01)
             var progressPath = Path.Combine(cpDir, "progress.json");
-            Directory.CreateDirectory(progressPath);
+            onPostCreate = () => { if (!Directory.Exists(progressPath)) Directory.CreateDirectory(progressPath); };
             var idMapPath = Path.Combine(cpDir, "id-map.json");
 
             var rPartial = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
@@ -1757,6 +1761,7 @@ public sealed class SolutionReaEndToEndMcpTests
             }
         };
 
+        Action? onPostCreate = null;
         var dst = new FakeSdkClient
         {
             OnExecute = req =>
@@ -1792,6 +1797,7 @@ public sealed class SolutionReaEndToEndMcpTests
                 var copy = new Entity(entity.LogicalName, assignedId);
                 foreach (var kv in entity.Attributes) copy[kv.Key] = kv.Value;
                 createdRecords[(entity.LogicalName, assignedId)] = copy;
+                onPostCreate?.Invoke();
                 return assignedId;
             },
             OnUpdate = _ => dstUpdates++,
@@ -1812,10 +1818,10 @@ public sealed class SolutionReaEndToEndMcpTests
             ConfirmationHandler = (_, _) => { callbacks++; return Task.FromResult(new ElicitResult { Action = "accept" }); }
         };
 
-        // Case 1: IdMap save fails (path is an existing directory), progress.json writable -> NEVER mark 'done', mark 'checkpoint_failed'
+        // Case 1: Post-write IdMap save fails, progress.json writable -> NEVER mark 'done', mark 'checkpoint_failed'
         var cp1 = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
         var blockedIdMapDir = Path.Combine(cp1, "unwritable-idmap-dir");
-        Directory.CreateDirectory(blockedIdMapDir);
+        onPostCreate = () => { if (!Directory.Exists(blockedIdMapDir)) Directory.CreateDirectory(blockedIdMapDir); };
         try
         {
             var r1 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
@@ -1840,7 +1846,8 @@ public sealed class SolutionReaEndToEndMcpTests
                 "progress.json MUST NOT record 'done' when IdMap persistence failed: " + progressText);
             StringAssert.Contains(progressText, "checkpoint_failed");
 
-            // Case 1 retry without reconciled id-map: 0 duplicates created, fails closed with unresolved collision (never falsely marks 'done')
+            // Case 1 retry without reconciled id-map: 0 duplicates created, fails closed (R5-04 blocks missing id-map.json when progress recorded checkpoint_failed)
+            onPostCreate = null;
             var validIdMapPath = Path.Combine(cp1, "id-map.json");
             var rRetryNoProv = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
@@ -1853,17 +1860,18 @@ public sealed class SolutionReaEndToEndMcpTests
                     ["tables"] = new JsonArray("queue"),
                     ["record_ids"] = new JsonArray(qId.ToString("D"))
                 });
-            Assert.IsTrue(rRetryNoProv.IsError == true, "Without persisted IdMap provenance, retry must fail closed as unresolved collision rather than assuming ownership.");
+            Assert.IsTrue(rRetryNoProv.IsError == true, "Without persisted IdMap provenance, retry must fail closed rather than assuming ownership.");
             Assert.AreEqual(1, dstCreates, "Preserved-GUID retry must NOT create duplicate records.");
-            StringAssert.Contains(File.ReadAllText(Path.Combine(cp1, "progress.json")), "\"partial\"");
+            StringAssert.Contains(rRetryNoProv.StructuredContent?.GetRawText() ?? "", "missing_id_map");
         }
-        finally { try { Directory.Delete(cp1, recursive: true); } catch { } }
+        finally { onPostCreate = null; try { Directory.Delete(cp1, recursive: true); } catch { } }
 
-        // Case 2: Progress save fails (progress.json is a directory), IdMap writable -> IdMap persisted, Partial IsError=true
+        // Case 2: Post-write Progress save fails, IdMap writable -> IdMap persisted, Partial IsError=true
         createdRecords.Clear();
         var createsBeforeCase2 = dstCreates;
         var cp2 = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
-        Directory.CreateDirectory(Path.Combine(cp2, "progress.json"));
+        var cp2ProgressPath = Path.Combine(cp2, "progress.json");
+        onPostCreate = () => { if (!Directory.Exists(cp2ProgressPath)) Directory.CreateDirectory(cp2ProgressPath); };
         try
         {
             var idMap2 = Path.Combine(cp2, "id-map.json");
@@ -1885,9 +1893,15 @@ public sealed class SolutionReaEndToEndMcpTests
             Assert.IsTrue(File.Exists(idMap2), "id-map.json must be persisted even when progress.json fails.");
             Assert.AreEqual(createsBeforeCase2 + 1, dstCreates);
 
-            // Case 3: Both IdMap and progress.json fail
+            // Case 3: Both IdMap and progress.json fail post-write
+            createdRecords.Clear();
+            Directory.Delete(cp2ProgressPath, recursive: true);
             var blockedIdMapDir2 = Path.Combine(cp2, "blocked-idmap");
-            Directory.CreateDirectory(blockedIdMapDir2);
+            onPostCreate = () =>
+            {
+                if (!Directory.Exists(cp2ProgressPath)) Directory.CreateDirectory(cp2ProgressPath);
+                if (!Directory.Exists(blockedIdMapDir2)) Directory.CreateDirectory(blockedIdMapDir2);
+            };
             var r3 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
                 payload: new JsonObject
@@ -1903,7 +1917,9 @@ public sealed class SolutionReaEndToEndMcpTests
             StringAssert.Contains(r3.StructuredContent?.GetRawText() ?? "", "checkpoint_write_failed");
 
             // Case 6: Repair progress.json and retry with persisted id-map.json -> clean idempotent resume (0 new creates, progress='done')
-            Directory.Delete(Path.Combine(cp2, "progress.json"), recursive: true);
+            onPostCreate = null;
+            Directory.Delete(cp2ProgressPath, recursive: true);
+            var createsBeforeResume = dstCreates;
             var rResume = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
                 payload: new JsonObject
@@ -1916,10 +1932,10 @@ public sealed class SolutionReaEndToEndMcpTests
                     ["record_ids"] = new JsonArray(qId.ToString("D"))
                 });
             Assert.IsFalse(rResume.IsError == true, rResume.Content[0].ToString());
-            Assert.AreEqual(createsBeforeCase2 + 1, dstCreates, "Resuming with persisted id-map.json must create 0 duplicates.");
-            StringAssert.Contains(File.ReadAllText(Path.Combine(cp2, "progress.json")), "\"done\"");
+            Assert.AreEqual(createsBeforeResume, dstCreates, "Resuming with persisted id-map.json must create 0 duplicates.");
+            StringAssert.Contains(File.ReadAllText(cp2ProgressPath), "\"done\"");
         }
-        finally { try { Directory.Delete(cp2, recursive: true); } catch { } }
+        finally { onPostCreate = null; try { Directory.Delete(cp2, recursive: true); } catch { } }
 
         // Case 4 & 5: Corrupted progress.json and corrupted id-map.json block BEFORE any Dataverse I/O or confirmation
         var cpCorrupt = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
@@ -1962,12 +1978,12 @@ public sealed class SolutionReaEndToEndMcpTests
         }
         finally { try { Directory.Delete(cpCorrupt, recursive: true); } catch { } }
 
-        // Case 7: Platform-generated GUID (connector) + IdMap save fail -> 'recovery_required', subsequent retry BLOCKED (0 duplicates!)
+        // Case 7: Platform-generated GUID (connector) + post-write IdMap save fail -> 'recovery_required', subsequent retry BLOCKED (0 duplicates!)
         createdRecords.Clear();
         var createsBeforePlat = dstCreates;
         var cpPlat = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
         var blockedPlatIdMapDir = Path.Combine(cpPlat, "unwritable-plat-idmap");
-        Directory.CreateDirectory(blockedPlatIdMapDir);
+        onPostCreate = () => { if (!Directory.Exists(blockedPlatIdMapDir)) Directory.CreateDirectory(blockedPlatIdMapDir); };
         try
         {
             var rPlat = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
@@ -1988,6 +2004,7 @@ public sealed class SolutionReaEndToEndMcpTests
             StringAssert.Contains(File.ReadAllText(Path.Combine(cpPlat, "progress.json")), "recovery_required");
 
             // Blind retry MUST be blocked with 0 new Dataverse creates!
+            onPostCreate = null;
             var rBlockedRetry = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
                 payload: new JsonObject
@@ -2004,7 +2021,7 @@ public sealed class SolutionReaEndToEndMcpTests
             Assert.AreEqual(createsBeforePlat + 1, dstCreates, "Blind retry during recovery_required must NOT create duplicates.");
             Assert.AreEqual(0, dstUpdates + dstDeletes + dstSetStates);
         }
-        finally { try { Directory.Delete(cpPlat, recursive: true); } catch { } }
+        finally { onPostCreate = null; try { Directory.Delete(cpPlat, recursive: true); } catch { } }
     }
 
     private static string CreateVerifiedCheckpointDir(
@@ -2445,6 +2462,197 @@ public sealed class SolutionReaEndToEndMcpTests
         {
             try { Directory.Delete(cpDir, recursive: true); } catch { }
         }
+    }
+
+    [TestMethod]
+    public async Task ReaRound5_R5_02_R5_03_R5_04_R5_07_ActivationRetry_ManifestBooleans_ProgressSchema_And_DuplicateKeys()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var dstSolId = Guid.NewGuid();
+        var slaId = Guid.NewGuid();
+        var states = new Dictionary<Guid, int>();
+        var counters = new SdkMutationCounters();
+        var failFirstSetState = true;
+
+        var src = new FakeSdkClient
+        {
+            OnExecute = req => req is WhoAmIRequest ? new WhoAmIResponse { ["OrganizationId"] = srcOrgId } : new OrganizationResponse(),
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                    return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = "1.0.0.0" }]);
+                if (q is QueryExpression qe2 && qe2.EntityName == "sla")
+                    return new EntityCollection([new Entity("sla", slaId) { ["slaid"] = slaId, ["name"] = "Gold SLA" }]);
+                return new EntityCollection();
+            }
+        };
+
+        var dst = new FakeSdkClient
+        {
+            OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return new WhoAmIResponse { ["OrganizationId"] = dstOrgId };
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
+                counters.TrackExecute(req);
+                if (req is SetStateRequest ss)
+                {
+                    if (failFirstSetState)
+                    {
+                        failFirstSetState = false;
+                        throw new InvalidOperationException("Transient SLA activation failure");
+                    }
+                    states[ss.EntityMoniker.Id] = ss.State.Value;
+                    return new SetStateResponse();
+                }
+                return new OrganizationResponse();
+            },
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                    return new EntityCollection([new Entity("solution", dstSolId) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                return new EntityCollection();
+            },
+            OnRetrieve = (entity, id, _) =>
+            {
+                if (states.TryGetValue(id, out var st))
+                    return new Entity(entity, id) { ["statecode"] = new OptionSetValue(st) };
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            },
+            OnCreate = entity =>
+            {
+                counters.Create++;
+                var assigned = entity.Id != Guid.Empty ? entity.Id : Guid.NewGuid();
+                states[assigned] = 0; // Draft
+                return assigned;
+            },
+            OnUpdate = _ => counters.Update++,
+            OnDelete = (_, _) => counters.Delete++
+        };
+
+        using var srcBundle = Bundle("PROD", src, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dst, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+
+        var callbacks = 0;
+        var tool = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => AcceptConfirm("confirmFullTableReplay", () => callbacks++)
+        };
+
+        // 1. R5-03: Manifest with string "true" or missing targetExistedAtPreflight -> BLOCKED (0 mutations)
+        var cpBadManifest = Path.Combine(Path.GetTempPath(), "devkit-r5-manifest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cpBadManifest);
+        try
+        {
+            File.WriteAllText(Path.Combine(cpBadManifest, "manifest.json"), JsonSerializer.Serialize(new
+            {
+                sourceOrgId = srcOrgId.ToString("D"),
+                targetOrgId = dstOrgId.ToString("D"),
+                sourceSolutionId = srcSolId.ToString("D"),
+                sourceSolutionName = "ContosoManaged",
+                sourceVersion = "1.0.0.0",
+                targetSolutionName = "ContosoUnmanaged",
+                targetExistedAtPreflight = "true", // non-boolean string!
+                allowReuseUnmanaged = false
+            }));
+            var rStrFlag = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpBadManifest, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsTrue(rStrFlag.IsError == true);
+            StringAssert.Contains(rStrFlag.Content[0].ToString() ?? "", "non-boolean");
+            counters.AssertAllZero("R5-03 string boolean manifest");
+
+            // R5-07: Duplicate JSON property in manifest.json -> BLOCKED (0 mutations)
+            File.WriteAllText(Path.Combine(cpBadManifest, "manifest.json"),
+                $"{{\"sourceOrgId\":\"{srcOrgId:D}\",\"targetOrgId\":\"{dstOrgId:D}\",\"sourceSolutionId\":\"{srcSolId:D}\",\"sourceSolutionName\":\"ContosoManaged\",\"sourceVersion\":\"1.0.0.0\",\"targetSolutionName\":\"ContosoUnmanaged\",\"targetExistedAtPreflight\":true,\"targetExistedAtPreflight\":false,\"allowReuseUnmanaged\":false}}");
+            var rDupManifest = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpBadManifest, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsTrue(rDupManifest.IsError == true);
+            StringAssert.Contains(rDupManifest.Content[0].ToString() ?? "", "duplicate JSON property");
+            counters.AssertAllZero("R5-07 duplicate manifest property");
+        }
+        finally { try { Directory.Delete(cpBadManifest, recursive: true); } catch { } }
+
+        // 2. R5-04 + R5-01 + R5-07: Invalid progress.json structure, directory paths, and duplicate IdMap keys -> ALL blocked with 0 mutations
+        var cpBadProg = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
+        try
+        {
+            foreach (var badProgJson in new[]
+            {
+                "{\"batches\":[]}",
+                "{\"batches\":{\"replay_config\":{\"status\":123}}}",
+                "{\"batches\":{\"replay_config\":{\"status\":\"unknown_state\"}}}"
+            })
+            {
+                File.WriteAllText(Path.Combine(cpBadProg, "progress.json"), badProgJson);
+                var rBadProg = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                    solution_name: "ContosoUnmanaged",
+                    payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpBadProg, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+                Assert.IsTrue(rBadProg.IsError == true, $"Expected failure for progress.json: {badProgJson}");
+                counters.AssertAllZero($"R5-04 invalid progress {badProgJson}");
+            }
+            File.Delete(Path.Combine(cpBadProg, "progress.json"));
+
+            // R5-01 pre-check: directory at id-map.json or progress.json blocked BEFORE Create
+            var dirIdMap = Path.Combine(cpBadProg, "id-map.json");
+            Directory.CreateDirectory(dirIdMap);
+            var rDirIdMap = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpBadProg, ["id_map_path"] = dirIdMap, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsTrue(rDirIdMap.IsError == true);
+            StringAssert.Contains(rDirIdMap.Content[0].ToString() ?? "", "points to a directory");
+            counters.AssertAllZero("R5-01 directory id-map pre-check");
+            Directory.Delete(dirIdMap);
+
+            // R5-07: Duplicate 'entries' property in id-map.json -> rejected by IdMapStore.ParseJson
+            var dupIdMapJson = $"{{\"schemaVersion\":2,\"entries\":[{{\"oldGuid\":\"{slaId:D}\",\"newGuid\":\"{slaId:D}\",\"componentType\":\"sla\"}}],\"entries\":[]}}";
+            Assert.Throws<InvalidDataException>(() => IdMapStore.ParseJson(dupIdMapJson));
+        }
+        finally { try { Directory.Delete(cpBadProg, recursive: true); } catch { } }
+
+        // 3. R5-02 E2E via ManageAdminTool: First run Create=1, SetState=1 (fails) -> partial; Retry Create=1, SetState=2 (succeeds) -> done; Rerun Create=1, SetState=2 (0 unnecessary mutations!)
+        var cpRetry = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
+        var idMapRetry = Path.Combine(cpRetry, "id-map.json");
+        try
+        {
+            var rRun1 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpRetry, ["id_map_path"] = idMapRetry, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsTrue(rRun1.IsError == true, "First run must fail when SetState fails.");
+            Assert.AreEqual(1, counters.Create);
+            Assert.AreEqual(1, counters.SetState);
+            Assert.AreEqual(0, states[slaId], "SLA must still be Draft.");
+            StringAssert.Contains(File.ReadAllText(Path.Combine(cpRetry, "progress.json")), "\"partial\"");
+
+            // Retry: Create stays 1, SetState becomes 2, SLA becomes Active, progress becomes done
+            var rRun2 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpRetry, ["id_map_path"] = idMapRetry, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsFalse(rRun2.IsError == true, rRun2.Content[0].ToString());
+            Assert.AreEqual(1, counters.Create, "Retry must NOT duplicate SLA.");
+            Assert.AreEqual(2, counters.SetState, "Retry MUST retry failed SetState activation.");
+            Assert.AreEqual(1, states[slaId], "SLA must now be Active.");
+            StringAssert.Contains(File.ReadAllText(Path.Combine(cpRetry, "progress.json")), "\"done\"");
+
+            // Rerun when already Active: 0 Creates, 0 extra SetState calls!
+            var rRun3 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpRetry, ["id_map_path"] = idMapRetry, ["tables"] = new JsonArray("sla"), ["record_ids"] = new JsonArray(slaId.ToString("D")) });
+            Assert.IsFalse(rRun3.IsError == true, rRun3.Content[0].ToString());
+            Assert.AreEqual(1, counters.Create);
+            Assert.AreEqual(2, counters.SetState, "Already-Active SLA must NOT trigger unnecessary SetState.");
+            Assert.AreEqual(0, counters.Update + counters.Delete + counters.ImportSolution + counters.AddSolutionComponent);
+        }
+        finally { try { Directory.Delete(cpRetry, recursive: true); } catch { } }
     }
 
     private static Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse BuildMetadataResponse(string logicalName)
