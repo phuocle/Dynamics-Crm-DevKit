@@ -56,83 +56,139 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static StringComparison PathComparison =>
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+        private const int MaxSymlinkHops = 40;
+
         /// <summary>
-        /// Resolves symlinks / reparse points along the full path hierarchy (not just the final segment)
-        /// so boundary checks always compare physical filesystem locations (R3-06).
+        /// R4-06: Fail-closed top-down physical path resolution. Resolves EVERY symbolic link and reparse point
+        /// along all ancestor and leaf segments, detects symlink loops and broken links, and NEVER falls back
+        /// to the logical path on error.
         /// </summary>
-        internal static string ResolvePhysicalPath(string path)
+        internal static bool TryResolvePhysicalPath(string path, out string physicalPath, out string? error)
         {
-            var full = Path.GetFullPath(path);
+            physicalPath = "";
+            error = null;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                error = "Path is empty.";
+                return false;
+            }
+
             try
             {
-                if (File.Exists(full))
-                {
-                    var fi = new FileInfo(full);
-                    if (fi.LinkTarget != null)
-                    {
-                        var resolved = File.ResolveLinkTarget(full, returnFinalTarget: true);
-                        if (resolved != null)
-                            full = Path.GetFullPath(resolved.FullName);
-                    }
-                }
-                else if (Directory.Exists(full))
-                {
-                    var di = new DirectoryInfo(full);
-                    if (di.LinkTarget != null)
-                    {
-                        var resolved = Directory.ResolveLinkTarget(full, returnFinalTarget: true);
-                        if (resolved != null)
-                            full = Path.GetFullPath(resolved.FullName);
-                    }
-                }
-            }
-            catch
-            {
-                // Fall through to ancestor walk
-            }
+                var current = Path.GetFullPath(path);
+                var hops = 0;
 
-            // Walk ancestors to catch symlinked parent directories (e.g. /workspace/link_dir/file.cs)
-            var trailing = new Stack<string>();
-            var cursor = full;
-            while (!string.IsNullOrEmpty(cursor))
-            {
-                try
+                while (true)
                 {
-                    if (Directory.Exists(cursor))
+                    var root = Path.GetPathRoot(current);
+                    if (string.IsNullOrEmpty(root))
                     {
-                        var resolvedDir = Directory.ResolveLinkTarget(cursor, returnFinalTarget: true);
-                        if (resolvedDir != null)
+                        error = $"Cannot determine filesystem root for '{path}'.";
+                        return false;
+                    }
+
+                    var remainder = current.Substring(root.Length);
+                    var segments = remainder.Split(
+                        [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                        StringSplitOptions.RemoveEmptyEntries);
+                    var rebuilt = root;
+                    var restarted = false;
+
+                    for (var i = 0; i < segments.Length; i++)
+                    {
+                        rebuilt = Path.Combine(rebuilt, segments[i]);
+                        FileSystemInfo? info = null;
+                        if (File.Exists(rebuilt))
+                            info = new FileInfo(rebuilt);
+                        else if (Directory.Exists(rebuilt))
+                            info = new DirectoryInfo(rebuilt);
+                        else
                         {
-                            var basePath = Path.GetFullPath(resolvedDir.FullName);
-                            while (trailing.Count > 0)
-                                basePath = Path.Combine(basePath, trailing.Pop());
-                            return Path.GetFullPath(basePath);
+                            var fi = new FileInfo(rebuilt);
+                            if (fi.LinkTarget != null)
+                            {
+                                error = $"Broken or unresolvable symbolic link at '{rebuilt}'.";
+                                return false;
+                            }
+                            var di = new DirectoryInfo(rebuilt);
+                            if (di.LinkTarget != null)
+                            {
+                                error = $"Broken or unresolvable symbolic link at '{rebuilt}'.";
+                                return false;
+                            }
+                            error = $"Path segment '{rebuilt}' does not exist or is inaccessible.";
+                            return false;
+                        }
+
+                        if (info.LinkTarget != null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        {
+                            hops++;
+                            if (hops > MaxSymlinkHops)
+                            {
+                                error = $"Symbolic link loop detected while resolving '{path}' (exceeded {MaxSymlinkHops} hops).";
+                                return false;
+                            }
+
+                            var linkTarget = info.LinkTarget;
+                            if (string.IsNullOrWhiteSpace(linkTarget))
+                            {
+                                var resolved = info is DirectoryInfo
+                                    ? Directory.ResolveLinkTarget(rebuilt, returnFinalTarget: false)
+                                    : File.ResolveLinkTarget(rebuilt, returnFinalTarget: false);
+                                if (resolved == null)
+                                {
+                                    error = $"Unresolvable reparse point at '{rebuilt}'.";
+                                    return false;
+                                }
+                                linkTarget = resolved.FullName;
+                            }
+
+                            var parentDir = Path.GetDirectoryName(rebuilt) ?? root;
+                            var resolvedStep = Path.IsPathRooted(linkTarget)
+                                ? Path.GetFullPath(linkTarget)
+                                : Path.GetFullPath(Path.Combine(parentDir, linkTarget));
+
+                            var rest = segments.Skip(i + 1).ToArray();
+                            current = rest.Length > 0
+                                ? Path.GetFullPath(Path.Combine([resolvedStep, .. rest]))
+                                : resolvedStep;
+                            restarted = true;
+                            break;
                         }
                     }
-                }
-                catch
-                {
-                    // Ignore unresolvable intermediate segment and keep walking
-                }
 
-                var parent = Path.GetDirectoryName(cursor);
-                if (string.IsNullOrEmpty(parent) || string.Equals(parent, cursor, PathComparison))
-                    break;
-                var name = Path.GetFileName(cursor);
-                if (!string.IsNullOrEmpty(name))
-                    trailing.Push(name);
-                cursor = parent;
+                    if (!restarted)
+                    {
+                        physicalPath = Path.GetFullPath(rebuilt);
+                        return true;
+                    }
+                }
             }
+            catch (Exception ex)
+            {
+                error = $"Failed to resolve physical path for '{path}': {ex.Message}";
+                return false;
+            }
+        }
 
-            return full;
+        internal static string ResolvePhysicalPath(string path)
+        {
+            if (!TryResolvePhysicalPath(path, out var physical, out var error))
+                throw new InvalidOperationException(error ?? $"Failed to resolve physical path for '{path}'.");
+            return physical;
         }
 
         internal static bool IsPathInsideDirectory(string candidatePath, string boundaryRoot)
         {
             if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(boundaryRoot))
                 return false;
-            var physicalCandidate = ResolvePhysicalPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var physicalRoot = ResolvePhysicalPath(boundaryRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!TryResolvePhysicalPath(candidatePath, out var physicalCandidate, out _))
+                return false;
+            if (!TryResolvePhysicalPath(boundaryRoot, out var physicalRoot, out _))
+                return false;
+
+            physicalCandidate = physicalCandidate.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            physicalRoot = physicalRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             if (string.Equals(physicalCandidate, physicalRoot, PathComparison))
                 return true;
             return physicalCandidate.StartsWith(physicalRoot + Path.DirectorySeparatorChar, PathComparison);
@@ -174,8 +230,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             foreach (var file in files)
             {
-                // R3-06: Validate EVERY file's physical target stays inside rootDirectory (and workspaceRoot when provided)
-                var physicalFile = ResolvePhysicalPath(file);
+                // R3-06 / R4-06: Fail closed if physical path resolution fails or escapes rootDirectory / workspaceRoot
+                if (!TryResolvePhysicalPath(file, out var physicalFile, out var resolveErr))
+                {
+                    if (applyReplacements)
+                        throw new InvalidOperationException(
+                            $"Refusing to rewrite '{file}': cannot verify physical workspace boundary ({resolveErr}).");
+                    continue;
+                }
+
                 if (!IsPathInsideDirectory(physicalFile, physicalRootDir) ||
                     (physicalWorkspace != null && !IsPathInsideDirectory(physicalFile, physicalWorkspace)))
                 {
@@ -204,7 +267,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     var rewritten = idMap.RewriteGuidsInText(content, out var replacedCount);
                     if (replacedCount > 0 && !string.Equals(content, rewritten, StringComparison.Ordinal))
                     {
-                        File.WriteAllText(physicalFile, rewritten, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                        // R4-06: Re-verify physical workspace boundary immediately before file write
+                        if (!TryResolvePhysicalPath(file, out var verifiedWritePath, out var writeResolveErr) ||
+                            !IsPathInsideDirectory(verifiedWritePath, physicalRootDir) ||
+                            (physicalWorkspace != null && !IsPathInsideDirectory(verifiedWritePath, physicalWorkspace)))
+                        {
+                            throw new InvalidOperationException(
+                                $"Refusing to write '{file}': pre-write physical boundary check failed ({writeResolveErr ?? "target escaped boundary"}).");
+                        }
+                        File.WriteAllText(verifiedWritePath, rewritten, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                         filesModified++;
                     }
                 }

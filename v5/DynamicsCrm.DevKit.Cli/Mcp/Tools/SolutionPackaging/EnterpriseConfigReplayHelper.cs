@@ -257,39 +257,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
         internal static TableMetadataPolicy ResolveTableMetadataPolicy(IOrganizationService orgService, string entityLogicalName)
         {
+            ArgumentNullException.ThrowIfNull(orgService);
             var fallbackPk = $"{entityLogicalName}id";
-            try
-            {
-                var resp = DataverseMutationExecutor.ExecuteReadOnly(
-                    orgService,
-                    new RetrieveEntityRequest
-                    {
-                        LogicalName = entityLogicalName,
-                        EntityFilters = EntityFilters.Attributes
-                    }) as RetrieveEntityResponse;
 
-                var meta = resp?.EntityMetadata;
-                if (meta != null)
+            var resp = DataverseMutationExecutor.ExecuteReadOnly(
+                orgService,
+                new RetrieveEntityRequest
                 {
-                    var pk = string.IsNullOrWhiteSpace(meta.PrimaryIdAttribute) ? fallbackPk : meta.PrimaryIdAttribute;
-                    HashSet<string>? validForCreate = null;
-                    if (meta.Attributes is { Length: > 0 })
-                    {
-                        validForCreate = new HashSet<string>(
-                            meta.Attributes
-                                .Where(a => a.IsValidForCreate == true && !string.IsNullOrWhiteSpace(a.LogicalName))
-                                .Select(a => a.LogicalName!),
-                            StringComparer.OrdinalIgnoreCase);
-                    }
-                    return new TableMetadataPolicy(pk, validForCreate);
-                }
-            }
-            catch (NotSupportedException)
-            {
-                // Minimal test fakes that explicitly throw NotSupportedException for RetrieveEntityRequest
-            }
+                    LogicalName = entityLogicalName,
+                    EntityFilters = EntityFilters.Attributes
+                }) as RetrieveEntityResponse;
 
-            return new TableMetadataPolicy(fallbackPk, null);
+            var meta = resp?.EntityMetadata;
+            if (meta == null)
+                throw new InvalidOperationException(
+                    $"Cannot verify IsValidForCreate metadata policy for '{entityLogicalName}': RetrieveEntityRequest returned null EntityMetadata.");
+
+            if (meta.Attributes == null || meta.Attributes.Length == 0)
+                throw new InvalidOperationException(
+                    $"Cannot verify IsValidForCreate metadata policy for '{entityLogicalName}': EntityMetadata returned no attributes.");
+
+            var pk = string.IsNullOrWhiteSpace(meta.PrimaryIdAttribute) ? fallbackPk : meta.PrimaryIdAttribute;
+            var validForCreate = new HashSet<string>(
+                meta.Attributes
+                    .Where(a => a.IsValidForCreate == true && !string.IsNullOrWhiteSpace(a.LogicalName))
+                    .Select(a => a.LogicalName!),
+                StringComparer.OrdinalIgnoreCase);
+
+            return new TableMetadataPolicy(pk, validForCreate);
         }
 
         /// <summary>
@@ -310,8 +305,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             ArgumentNullException.ThrowIfNull(sourceRecord);
 
             var entityName = sourceRecord.LogicalName;
-            var primaryIdAttr = metadataPolicy?.PrimaryIdAttribute ?? $"{entityName}id";
-            var validForCreate = metadataPolicy?.ValidForCreateAttributes;
+            var effectivePolicy = metadataPolicy ?? ResolveTableMetadataPolicy(targetOrgService, entityName);
+            if (effectivePolicy.ValidForCreateAttributes == null)
+                throw new InvalidOperationException(
+                    $"Cannot prepare target record for '{entityName}': missing verified IsValidForCreate attribute allowlist.");
+
+            var primaryIdAttr = effectivePolicy.PrimaryIdAttribute;
+            var validForCreate = effectivePolicy.ValidForCreateAttributes;
             var target = new Entity(entityName);
 
             foreach (var kv in sourceRecord.Attributes)
@@ -320,7 +320,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     continue;
                 if (string.Equals(kv.Key, primaryIdAttr, StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (validForCreate != null && !validForCreate.Contains(kv.Key))
+                if (!validForCreate.Contains(kv.Key))
                     continue;
 
                 if (kv.Value is EntityReference er)
@@ -711,13 +711,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
         }
 
-        private static bool IsNotFoundFault(FaultException<OrganizationServiceFault> fault)
-        {
-            if (fault.Detail?.ErrorCode == ObjectDoesNotExistErrorCode)
-                return true;
-            var msg = fault.Detail?.Message ?? fault.Message ?? "";
-            return msg.Contains("Does Not Exist", StringComparison.OrdinalIgnoreCase) ||
-                   msg.Contains("0x80040217", StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool IsNotFoundFault(FaultException<OrganizationServiceFault> fault) =>
+            // R4-08: ONLY treat Dataverse ObjectDoesNotExist (-2147220969) as record absent
+            fault.Detail?.ErrorCode == ObjectDoesNotExistErrorCode;
     }
 }

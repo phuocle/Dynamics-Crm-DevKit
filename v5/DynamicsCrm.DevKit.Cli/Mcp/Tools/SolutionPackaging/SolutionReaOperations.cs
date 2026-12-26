@@ -733,10 +733,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!File.Exists(idMapPath))
                 return McpToolResults.Error($"payload.id_map_path '{idMapPath}' does not exist.");
 
-            var canonicalDir = SmartGuidScanner.ResolvePhysicalPath(directory);
+            if (!SmartGuidScanner.TryResolvePhysicalPath(directory, out var canonicalDir, out var dirResolveErr))
+                return McpToolResults.Error($"Cannot verify physical path for payload.directory '{directory}': {dirResolveErr}");
+
             string? verifiedWorkspaceRoot = null;
 
-            // R2-11 / R3-06: Enforce physical workspace boundary (fail closed if workspace cannot be verified) & confirmation before bulk rewrite
+            // R2-11 / R3-06 / R4-06: Enforce fail-closed physical workspace boundary & confirmation before bulk rewrite
             if (rewrite)
             {
                 var rootPath = Path.GetPathRoot(canonicalDir);
@@ -761,28 +763,45 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         "Refusing bulk GUID rewrite because workspace root could not be resolved to an existing directory.");
                 }
 
-                verifiedWorkspaceRoot = SmartGuidScanner.ResolvePhysicalPath(workspace);
+                if (!SmartGuidScanner.TryResolvePhysicalPath(workspace, out verifiedWorkspaceRoot, out var wsResolveErr))
+                {
+                    return McpToolResults.Error(
+                        $"Refusing bulk GUID rewrite because workspace physical path could not be verified: {wsResolveErr}");
+                }
+
                 if (!SmartGuidScanner.IsPathInsideDirectory(canonicalDir, verifiedWorkspaceRoot))
                 {
                     return McpToolResults.Error(
                         $"Refusing bulk GUID rewrite outside workspace boundary. Target '{canonicalDir}' is not inside workspace '{verifiedWorkspaceRoot}'.");
                 }
 
-                // R3-06: Pre-check that no candidate file under directory is a symlink escaping workspace before confirmation/rewrite
+                // R3-06 / R4-06: Pre-check that no candidate file/directory under directory is a broken/looping/escaping symlink BEFORE confirmation
                 var allowedExtsCheck = extensions != null
                     ? new HashSet<string>(extensions.Select(e => e.StartsWith('.') ? e : "." + e), StringComparer.OrdinalIgnoreCase)
                     : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cs", ".js", ".ts", ".xml", ".json", ".xaml" };
-                foreach (var candidateFile in Directory.EnumerateFiles(canonicalDir, "*", SearchOption.AllDirectories))
+                try
                 {
-                    if (!allowedExtsCheck.Contains(Path.GetExtension(candidateFile)))
-                        continue;
-                    var physicalFile = SmartGuidScanner.ResolvePhysicalPath(candidateFile);
-                    if (!SmartGuidScanner.IsPathInsideDirectory(physicalFile, canonicalDir) ||
-                        !SmartGuidScanner.IsPathInsideDirectory(physicalFile, verifiedWorkspaceRoot))
+                    foreach (var candidateFile in Directory.EnumerateFiles(canonicalDir, "*", SearchOption.AllDirectories))
                     {
-                        return McpToolResults.Error(
-                            $"Refusing bulk GUID rewrite: symlink/reparse target '{physicalFile}' for '{candidateFile}' resolves outside workspace boundary '{verifiedWorkspaceRoot}'.");
+                        if (!allowedExtsCheck.Contains(Path.GetExtension(candidateFile)))
+                            continue;
+                        if (!SmartGuidScanner.TryResolvePhysicalPath(candidateFile, out var physicalFile, out var fileResolveErr))
+                        {
+                            return McpToolResults.Error(
+                                $"Refusing bulk GUID rewrite: cannot verify physical path for '{candidateFile}': {fileResolveErr}");
+                        }
+                        if (!SmartGuidScanner.IsPathInsideDirectory(physicalFile, canonicalDir) ||
+                            !SmartGuidScanner.IsPathInsideDirectory(physicalFile, verifiedWorkspaceRoot))
+                        {
+                            return McpToolResults.Error(
+                                $"Refusing bulk GUID rewrite: symlink/reparse target '{physicalFile}' for '{candidateFile}' resolves outside workspace boundary '{verifiedWorkspaceRoot}'.");
+                        }
                     }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Error(
+                        $"Refusing bulk GUID rewrite: failed to enumerate/verify physical workspace files under '{canonicalDir}': {ex.Message}");
                 }
             }
 

@@ -198,8 +198,8 @@ public sealed class SolutionReaPhase8And9Tests
         };
         fake.OnExecute = req =>
         {
-            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
-                return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer)
+                return BuildMetadataResponse(rer.LogicalName);
             if (req is SetStateRequest)
             {
                 activatedCount++;
@@ -306,8 +306,8 @@ public sealed class SolutionReaPhase8And9Tests
         };
         fake.OnExecute = req =>
         {
-            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
-                return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer)
+                return BuildMetadataResponse(rer.LogicalName);
             if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest ss)
             {
                 eventLog.Add($"activate:{ss.EntityMoniker.LogicalName}");
@@ -412,7 +412,7 @@ public sealed class SolutionReaPhase8And9Tests
             fake.OnCreate = _ => { createCalls++; return Guid.NewGuid(); };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
                 throw new InvalidOperationException();
             };
@@ -444,7 +444,7 @@ public sealed class SolutionReaPhase8And9Tests
             };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
                 throw new InvalidOperationException();
             };
@@ -470,8 +470,8 @@ public sealed class SolutionReaPhase8And9Tests
                 new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Principal user is missing prvReadQueue privilege" },
                 new System.ServiceModel.FaultReason("Access Denied"));
             fake.OnCreate = _ => { createCalls++; return Guid.NewGuid(); };
-            fake.OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest
-                ? new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse()
+            fake.OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer
+                ? BuildMetadataResponse(rer.LogicalName)
                 : throw new InvalidOperationException();
 
             var res = EnterpriseConfigReplayHelper.ReplayTableRecords(
@@ -531,7 +531,7 @@ public sealed class SolutionReaPhase8And9Tests
             fake.OnCreate = e => { createdEntities.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
                 throw new InvalidOperationException();
             };
@@ -567,7 +567,7 @@ public sealed class SolutionReaPhase8And9Tests
             fake.OnCreate = e => { createdEntities.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
                 throw new InvalidOperationException();
             };
@@ -592,8 +592,8 @@ public sealed class SolutionReaPhase8And9Tests
         using (var fake = new FakeSdkClient())
         {
             fake.OnRetrieve = (entity, id, _) => new Entity(entity, id);
-            fake.OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest
-                ? new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse()
+            fake.OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer
+                ? BuildMetadataResponse(rer.LogicalName)
                 : throw new InvalidOperationException();
             var res = EnterpriseConfigReplayHelper.ReplayTableRecords(
                 ctx, fake.Client, "sla", [new Entity("sla", sharedGuid) { ["name"] = "SLA With Queue GUID" }], idMap);
@@ -660,8 +660,8 @@ public sealed class SolutionReaPhase8And9Tests
             fake.OnCreate = e => { created.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
-                    return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer)
+                    return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest)
                     return new Microsoft.Crm.Sdk.Messages.SetStateResponse();
                 throw new InvalidOperationException();
@@ -752,8 +752,8 @@ public sealed class SolutionReaPhase8And9Tests
             fake.OnCreate = e => { created.Add(e); return e.Id != Guid.Empty ? e.Id : Guid.NewGuid(); };
             fake.OnExecute = req =>
             {
-                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest)
-                    return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer)
+                    return BuildMetadataResponse(rer.LogicalName);
                 if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest) { setStateCalls++; return new Microsoft.Crm.Sdk.Messages.SetStateResponse(); }
                 throw new InvalidOperationException();
             };
@@ -780,5 +780,137 @@ public sealed class SolutionReaPhase8And9Tests
             Assert.AreEqual(1, res.First(r => r.EntityLogicalName == "sla").CollisionCount);
             Assert.AreEqual(1, res.First(r => r.EntityLogicalName == "slaitem").FailedCount);
         }
+    }
+
+    [TestMethod]
+    public void Phase8Round4_R4_08_MetadataPolicyFailClosed_And_StrictObjectDoesNotExistOnly()
+    {
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        var qId = Guid.NewGuid();
+        Entity MakeQueue() => new("queue", qId) { ["name"] = "Support" };
+
+        // 1-7: Metadata failures (null metadata, empty attributes, InvalidOperationException, NotSupportedException, FaultException, TimeoutException, HttpRequestException) MUST fail closed with 0 Creates
+        var metadataFailureCases = new (string Name, Func<OrganizationRequest, OrganizationResponse> Handler)[]
+        {
+            ("null_metadata", _ => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse()),
+            ("empty_attributes", req =>
+            {
+                var meta = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata();
+                typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("LogicalName")!.SetValue(meta, "queue");
+                typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("PrimaryIdAttribute")!.SetValue(meta, "queueid");
+                typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("Attributes")!.SetValue(meta, Array.Empty<Microsoft.Xrm.Sdk.Metadata.AttributeMetadata>());
+                var resp = new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = meta;
+                return resp;
+            }),
+            ("invalid_operation", _ => throw new InvalidOperationException("Metadata invalid state")),
+            ("not_supported", _ => throw new NotSupportedException("RetrieveEntityRequest not supported")),
+            ("fault_exception", _ => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Metadata denied" },
+                new System.ServiceModel.FaultReason("Metadata denied"))),
+            ("timeout", _ => throw new TimeoutException("Metadata timeout")),
+            ("http_request_error", _ => throw new System.Net.Http.HttpRequestException("Gateway 503"))
+        };
+
+        foreach (var (caseName, handler) in metadataFailureCases)
+        {
+            var creates = 0;
+            using var fake = new FakeSdkClient
+            {
+                OnExecute = handler,
+                OnCreate = _ => { creates++; return Guid.NewGuid(); }
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(ctx, fake.Client, "queue", [MakeQueue()]);
+            Assert.AreEqual(0, creates, $"Case '{caseName}' MUST fail closed with 0 Creates.");
+            Assert.AreEqual(1, res.FailedCount, $"Case '{caseName}' must report FailedCount=1.");
+        }
+
+        // 8: Permission denied on Retrieve -> 0 Creates, FailedCount=1
+        {
+            var creates = 0;
+            using var fake = new FakeSdkClient
+            {
+                OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer
+                    ? BuildMetadataResponse(rer.LogicalName)
+                    : throw new InvalidOperationException(),
+                OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220960, Message = "Access denied" },
+                    new System.ServiceModel.FaultReason("Access denied")),
+                OnCreate = _ => { creates++; return Guid.NewGuid(); }
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(ctx, fake.Client, "queue", [MakeQueue()]);
+            Assert.AreEqual(0, creates);
+            Assert.AreEqual(1, res.FailedCount);
+        }
+
+        // 9: Wrong fault code whose message contains "Does Not Exist" -> MUST NOT be treated as record absent (both EnterpriseConfigReplayHelper & GuidPreservationHelper)
+        {
+            var creates = 0;
+            using var fake = new FakeSdkClient
+            {
+                OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer
+                    ? BuildMetadataResponse(rer.LogicalName)
+                    : throw new InvalidOperationException(),
+                OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220891, Message = "Entity Does Not Exist in proxy cache" },
+                    new System.ServiceModel.FaultReason("Does Not Exist")),
+                OnCreate = _ => { creates++; return Guid.NewGuid(); }
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(ctx, fake.Client, "queue", [MakeQueue()]);
+            Assert.AreEqual(0, creates, "Non-ObjectDoesNotExist fault containing 'Does Not Exist' MUST NOT fall through to Create.");
+            Assert.AreEqual(1, res.FailedCount);
+
+            Assert.Throws<System.ServiceModel.FaultException<OrganizationServiceFault>>(() =>
+                GuidPreservationHelper.ResolveCreateId(fake.Client, "queue", qId));
+        }
+
+        // 10: Genuine Dataverse ObjectDoesNotExist (-2147220969) -> treated as absent, Create succeeds
+        {
+            var creates = 0;
+            using var fake = new FakeSdkClient
+            {
+                OnExecute = req => req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer
+                    ? BuildMetadataResponse(rer.LogicalName)
+                    : throw new InvalidOperationException(),
+                OnRetrieve = (_, _, _) => throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "queue With Id Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist")),
+                OnCreate = e => { creates++; return e.Id; }
+            };
+            var res = EnterpriseConfigReplayHelper.ReplayTableRecords(ctx, fake.Client, "queue", [MakeQueue()]);
+            Assert.AreEqual(1, creates);
+            Assert.AreEqual(0, res.FailedCount);
+            Assert.AreEqual(1, res.PreservedGuidCount);
+        }
+    }
+
+    private static Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse BuildMetadataResponse(
+        string logicalName,
+        params string[] extraValidForCreateAttrs)
+    {
+        var meta = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata();
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("LogicalName")!.SetValue(meta, logicalName);
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("PrimaryIdAttribute")!.SetValue(meta, $"{logicalName}id");
+
+        var defaults = new[]
+        {
+            "name", "title", "description", "subject", "body",
+            "slaid", "routingruleid", "convertruleid", "businessunitid",
+            "con_name", "con_queueid", "con_key", "con_value", "connectorid"
+        };
+        var attrs = defaults.Concat(extraValidForCreateAttrs)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(n =>
+            {
+                var a = new Microsoft.Xrm.Sdk.Metadata.StringAttributeMetadata { LogicalName = n };
+                typeof(Microsoft.Xrm.Sdk.Metadata.AttributeMetadata).GetProperty("IsValidForCreate")!.SetValue(a, (bool?)true);
+                return (Microsoft.Xrm.Sdk.Metadata.AttributeMetadata)a;
+            })
+            .ToArray();
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("Attributes")!.SetValue(meta, attrs);
+
+        var resp = new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+        resp.Results["EntityMetadata"] = meta;
+        return resp;
     }
 }

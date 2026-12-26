@@ -764,7 +764,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req => req switch
         {
             WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
-            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer => BuildMetadataResponse(rer.LogicalName),
             _ => throw new InvalidOperationException($"Unexpected dst Execute: {req.GetType().Name}")
         };
         dstFake.OnRetrieve = (entity, id, _) =>
@@ -911,7 +911,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req =>
         {
             if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } };
-            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest) return new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+            if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
             if (req is SetStateRequest) { dstSetStates++; return new SetStateResponse(); }
             throw new InvalidOperationException();
         };
@@ -1069,7 +1069,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req => req switch
         {
             WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
-            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer => BuildMetadataResponse(rer.LogicalName),
             _ => throw new InvalidOperationException()
         };
         dstFake.OnRetrieveMultiple = query =>
@@ -1359,7 +1359,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req => req switch
         {
             WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
-            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer => BuildMetadataResponse(rer.LogicalName),
             _ => throw new InvalidOperationException()
         };
         dstFake.OnRetrieveMultiple = query =>
@@ -1550,7 +1550,7 @@ public sealed class SolutionReaEndToEndMcpTests
         dstFake.OnExecute = req => req switch
         {
             WhoAmIRequest => new WhoAmIResponse { Results = { ["OrganizationId"] = dstOrgId } },
-            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest => new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse(),
+            Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer => BuildMetadataResponse(rer.LogicalName),
             SetStateRequest => new Func<SetStateResponse>(() => { dstSetStates++; return new SetStateResponse(); })(),
             _ => throw new InvalidOperationException()
         };
@@ -1750,6 +1750,7 @@ public sealed class SolutionReaEndToEndMcpTests
             OnExecute = req =>
             {
                 if (req is WhoAmIRequest) return new WhoAmIResponse { ["OrganizationId"] = dstOrgId };
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
                 if (req is SetStateRequest) { dstSetStates++; return new OrganizationResponse(); }
                 return new OrganizationResponse();
             },
@@ -2020,5 +2021,105 @@ public sealed class SolutionReaEndToEndMcpTests
             allowReuseUnmanaged
         }));
         return dir;
+    }
+
+    [TestMethod]
+    public async Task ReaScanGuids_R4_06_MultiHopNestedSymlink_BrokenSymlink_And_SymlinkLoop_FailClosed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "devkit-r4-06-" + Guid.NewGuid().ToString("N"));
+        var workspace = Path.Combine(root, "workspace");
+        var outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(workspace);
+        Directory.CreateDirectory(outside);
+
+        var oldGuid = Guid.NewGuid().ToString("D");
+        var newGuid = Guid.NewGuid().ToString("D");
+        var idMapPath = Path.Combine(workspace, "id-map.json");
+        var store = new IdMapStore();
+        store.Record(Guid.Parse(oldGuid), Guid.Parse(newGuid), "queue", "support");
+        store.SaveToFile(idMapPath);
+
+        var outsideFile = Path.Combine(outside, "secret.cs");
+        var originalOutsideContent = $"// secret {oldGuid}";
+        File.WriteAllText(outsideFile, originalOutsideContent);
+
+        using var fake = new FakeSdkClient();
+        using var bundle = Bundle("DEV2", fake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["DEV2"] = bundle });
+        var callbacks = 0;
+        var tool = new ManageAdminTool(resolver)
+        {
+            WorkspaceResolver = _ => Task.FromResult(workspace),
+            ConfirmationHandler = (_, _) => AcceptConfirm("confirmBulkGuidRewrite", () => callbacks++)
+        };
+
+        try
+        {
+            // 1. Multi-hop nested directory symlink: workspace/hop1 -> workspace/hop2 -> outside
+            var hop2 = Path.Combine(workspace, "hop2");
+            var hop1 = Path.Combine(workspace, "hop1");
+            Directory.CreateSymbolicLink(hop2, outside);
+            Directory.CreateSymbolicLink(hop1, hop2);
+
+            var rNested = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                payload: new JsonObject { ["directory"] = workspace, ["id_map_path"] = idMapPath, ["rewrite"] = true });
+            Assert.IsTrue(rNested.IsError == true, "Multi-hop nested directory symlink escaping workspace MUST fail closed.");
+            StringAssert.Contains(rNested.Content[0].ToString() ?? "", "outside workspace boundary");
+            Assert.AreEqual(0, callbacks, "Confirmation MUST NOT be invoked when boundary validation fails.");
+            Assert.AreEqual(originalOutsideContent, File.ReadAllText(outsideFile), "Outside file MUST remain untouched.");
+
+            Directory.Delete(hop1);
+            Directory.Delete(hop2);
+
+            // 2. Broken symlink -> TryResolvePhysicalPath returns false (never falls back to logical path)
+            var brokenLink = Path.Combine(workspace, "broken.cs");
+            File.CreateSymbolicLink(brokenLink, Path.Combine(outside, "does-not-exist.cs"));
+            Assert.IsFalse(SmartGuidScanner.TryResolvePhysicalPath(brokenLink, out _, out var brokenErr));
+            Assert.IsTrue((brokenErr ?? "").Contains("Broken or unresolvable", StringComparison.OrdinalIgnoreCase) ||
+                          (brokenErr ?? "").Contains("does not exist or is inaccessible", StringComparison.OrdinalIgnoreCase),
+                $"Expected broken symlink error, got: {brokenErr}");
+            File.Delete(brokenLink);
+
+            // 3. Symlink loop (loopA -> loopB -> loopA) -> TryResolvePhysicalPath fails closed with loop error
+            var loopA = Path.Combine(workspace, "loopA");
+            var loopB = Path.Combine(workspace, "loopB");
+            Directory.CreateSymbolicLink(loopA, loopB);
+            Directory.CreateSymbolicLink(loopB, loopA);
+            Assert.IsFalse(SmartGuidScanner.TryResolvePhysicalPath(loopA, out _, out var loopErr));
+            Assert.IsTrue((loopErr ?? "").Contains("loop", StringComparison.OrdinalIgnoreCase) ||
+                          (loopErr ?? "").Contains("Broken or unresolvable", StringComparison.OrdinalIgnoreCase),
+                $"Expected loop/unresolvable error, got: {loopErr}");
+            try { File.Delete(loopA); } catch { try { Directory.Delete(loopA); } catch { } }
+            try { File.Delete(loopB); } catch { try { Directory.Delete(loopB); } catch { } }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse BuildMetadataResponse(string logicalName)
+    {
+        var meta = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata();
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("LogicalName")!.SetValue(meta, logicalName);
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("PrimaryIdAttribute")!.SetValue(meta, $"{logicalName}id");
+
+        var defaults = new[]
+        {
+            "name", "title", "description", "subject", "body",
+            "slaid", "routingruleid", "convertruleid", "businessunitid",
+            "con_name", "con_queueid", "con_key", "con_value", "connectorid"
+        };
+        var attrs = defaults.Select(n =>
+        {
+            var a = new Microsoft.Xrm.Sdk.Metadata.StringAttributeMetadata { LogicalName = n };
+            typeof(Microsoft.Xrm.Sdk.Metadata.AttributeMetadata).GetProperty("IsValidForCreate")!.SetValue(a, (bool?)true);
+            return (Microsoft.Xrm.Sdk.Metadata.AttributeMetadata)a;
+        }).ToArray();
+        typeof(Microsoft.Xrm.Sdk.Metadata.EntityMetadata).GetProperty("Attributes")!.SetValue(meta, attrs);
+
+        var resp = new Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse();
+        resp.Results["EntityMetadata"] = meta;
+        return resp;
     }
 }

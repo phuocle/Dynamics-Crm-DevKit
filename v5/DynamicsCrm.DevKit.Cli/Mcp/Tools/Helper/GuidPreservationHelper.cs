@@ -501,25 +501,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             {
                 return false;
             }
-            catch (FaultException ex) when (IsNotFoundMessage(ex.Message))
-            {
-                return false;
-            }
         }
 
-        private static bool IsNotFoundFault(FaultException<OrganizationServiceFault> ex)
-        {
-            // Dataverse ObjectDoesNotExist = -2147220969 (0x80040217)
-            if (ex.Detail?.ErrorCode == -2147220969)
-                return true;
-            return IsNotFoundMessage(ex.Detail?.Message) || IsNotFoundMessage(ex.Message);
-        }
-
-        private static bool IsNotFoundMessage(string? message)
-        {
-            if (string.IsNullOrWhiteSpace(message)) return false;
-            return message.Contains("Does Not Exist", StringComparison.OrdinalIgnoreCase) ||
-                   message.Contains("0x80040217", StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool IsNotFoundFault(FaultException<OrganizationServiceFault> ex) =>
+            // R4-08: ONLY treat Dataverse ObjectDoesNotExist (-2147220969 / 0x80040217) as record absent
+            ex.Detail?.ErrorCode == -2147220969;
     }
 }
