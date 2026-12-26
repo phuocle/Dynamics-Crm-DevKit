@@ -37,6 +37,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             if (string.IsNullOrWhiteSpace(targetSolutionUniqueName))
                 throw new ArgumentException("targetSolutionUniqueName is required.", nameof(targetSolutionUniqueName));
 
+            // P2-05: Refuse packaging if ControlManifest.xml declares code/css/resx assets missing from extracted files
+            var missingAssets = PcfExtractor.ValidateManifestAssets(extracted.ManifestXml, extracted.Assets);
+            if (missingAssets.Count > 0)
+            {
+                var err = $"PCF '{extracted.Name}' cannot be packaged because ControlManifest.xml references missing asset(s): {string.Join(", ", missingAssets)}.";
+                return new PcfRepackageResult(
+                    Success: false,
+                    ControlName: extracted.Name,
+                    AssetCount: extracted.Assets.Count,
+                    HasBundleJs: extracted.BundleJs != null,
+                    ImportResult: new MiniSolutionImportResult(
+                        Success: false,
+                        ImportJobId: Guid.Empty,
+                        TempSolutionUniqueName: null,
+                        TempSolutionDeleted: false,
+                        TargetSolutionUniqueName: targetSolutionUniqueName,
+                        ComponentsAttachedToTarget: 0,
+                        ErrorMessage: err,
+                        ImportJobData: null,
+                        Warnings: [err]));
+            }
+
             var tempSolutionName = MiniSolutionZipBuilder.GenerateTempSolutionUniqueName();
             var metadata = new MiniSolutionMetadata(
                 UniqueName: tempSolutionName,

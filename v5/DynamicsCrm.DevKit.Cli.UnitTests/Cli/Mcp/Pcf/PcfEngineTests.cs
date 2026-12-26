@@ -256,4 +256,68 @@ public sealed class PcfEngineTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [TestMethod]
+    public async Task Phase5Audit_MissingManifestAssetBlocksRepackaging_And_SaveToDirectoryRejectsTraversal()
+    {
+        var manifest = """
+            <manifest>
+              <control namespace="Contoso" constructor="TagPicker" version="1.0.0">
+                <resources>
+                  <code path="bundle.js" order="1" />
+                  <css path="css/styles.css" order="1" />
+                </resources>
+              </control>
+            </manifest>
+            """;
+
+        // P2-05: Missing css/styles.css declared in manifest blocks Mode 1 packaging with zero writes
+        var bundleAsset = new PcfAssetFile("cc_Contoso.TagPicker/bundle.js", "bundle.js", 3, Encoding.UTF8.GetBytes("console.log(1);"));
+        var incomplete = new PcfExtractResult(
+            CustomControlId: Guid.NewGuid(),
+            Name: "con_Contoso.TagPicker",
+            CompatibleDataTypes: null,
+            Version: "1.0.0",
+            IsManaged: true,
+            ManifestXml: manifest,
+            Namespace: "Contoso",
+            Constructor: "TagPicker",
+            Assets: [bundleAsset],
+            BundleJs: bundleAsset);
+
+        var missing = PcfExtractor.ValidateManifestAssets(manifest, incomplete.Assets);
+        CollectionAssert.AreEqual(new[] { "css/styles.css" }, missing.ToArray());
+
+        var executeCalls = 0;
+        using var fake = new FakeSdkClient();
+        fake.OnExecute = _ => { executeCalls++; return new Microsoft.Crm.Sdk.Messages.ImportSolutionResponse(); };
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        var res = await PcfRepackager.DeployUnmanagedAsync(
+            ctx, fake.Client, incomplete, new MiniSolutionPublisher("contoso", "Contoso", "con", 10000), "ContosoUnmanaged");
+        Assert.IsFalse(res.Success);
+        StringAssert.Contains(res.ImportResult.ErrorMessage, "css/styles.css");
+        Assert.AreEqual(0, executeCalls);
+
+        // P2-07: Traversal path in asset throws InvalidOperationException
+        var malicious = new PcfExtractResult(
+            CustomControlId: Guid.NewGuid(),
+            Name: "con_Contoso.Evil",
+            CompatibleDataTypes: null,
+            Version: "1.0.0",
+            IsManaged: true,
+            ManifestXml: "<manifest/>",
+            Namespace: "Contoso",
+            Constructor: "Evil",
+            Assets: [new PcfAssetFile("evil", "../escape.js", 3, Encoding.UTF8.GetBytes("x"))],
+            BundleJs: null);
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_pcf_trav_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => PcfExtractor.SaveToDirectory(malicious, tempDir));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

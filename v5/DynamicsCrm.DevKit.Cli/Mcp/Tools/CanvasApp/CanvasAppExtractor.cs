@@ -45,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             0 => "canvas_app",
             1 => "component_library",
             2 => "custom_page",
-            3 => "generative_page",
+            3 => "unified_app",
             _ => $"unknown({canvasAppType})"
         };
 

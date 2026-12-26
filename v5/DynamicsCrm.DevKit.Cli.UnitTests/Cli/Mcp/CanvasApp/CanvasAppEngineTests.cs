@@ -323,4 +323,37 @@ public sealed class CanvasAppEngineTests
         Assert.IsTrue(checklist.Any(i => i.Contains("Cloud Flow", StringComparison.OrdinalIgnoreCase)));
         Assert.IsTrue(checklist.Any(i => i.Contains("PCF code component", StringComparison.OrdinalIgnoreCase)));
     }
+
+    [TestMethod]
+    public void Phase4Audit_JsonAwareRewriterPreservesUiLabelsAndEscaping_And_MapKindHandlesUnifiedApp()
+    {
+        // P2-04: canvasapptype 3 = unified_app
+        Assert.AreEqual("canvas_app", CanvasAppExtractor.MapKind(0));
+        Assert.AreEqual("component_library", CanvasAppExtractor.MapKind(1));
+        Assert.AreEqual("custom_page", CanvasAppExtractor.MapKind(2));
+        Assert.AreEqual("unified_app", CanvasAppExtractor.MapKind(3));
+        Assert.AreEqual("unknown(99)", CanvasAppExtractor.MapKind(99));
+
+        // P1-07: Controls JSON rewriter does NOT corrupt UI Label/Text/InvariantScript, and keeps valid JSON escaping
+        var controlJson = """
+            {
+              "Text": "Visit https://src-org.crm.dynamics.com for help",
+              "InvariantScript": "Launch(\"https://src-org.crm.dynamics.com\")",
+              "instanceUrl": "https://src-org.crm.dynamics.com",
+              "connectionReferenceLogicalName": "con_src_conn"
+            }
+            """;
+        var opts = new MsappRewriteOptions(
+            SourceInstanceUrl: "https://src-org.crm.dynamics.com",
+            TargetInstanceUrl: "https://dst-org.crm.dynamics.com",
+            ConnectionReferenceNameMap: new Dictionary<string, string> { ["con_src_conn"] = "con_dst_\"quoted\"" });
+
+        var rewritten = MsappRewriter.RewriteJsonDocument(controlJson, opts, isMetadataJson: false, out var count);
+        Assert.AreEqual(2, count);
+        using var doc = System.Text.Json.JsonDocument.Parse(rewritten!);
+        Assert.AreEqual("Visit https://src-org.crm.dynamics.com for help", doc.RootElement.GetProperty("Text").GetString());
+        Assert.AreEqual("Launch(\"https://src-org.crm.dynamics.com\")", doc.RootElement.GetProperty("InvariantScript").GetString());
+        Assert.AreEqual("https://dst-org.crm.dynamics.com", doc.RootElement.GetProperty("instanceUrl").GetString());
+        Assert.AreEqual("con_dst_\"quoted\"", doc.RootElement.GetProperty("connectionReferenceLogicalName").GetString());
+    }
 }

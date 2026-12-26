@@ -78,22 +78,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             return BuildExtractResult(orgService, row);
         }
 
+        public const int MaxAssetBytes = 50 * 1024 * 1024; // 50 MB safety cap (P2-07)
+
         public static string SaveToDirectory(PcfExtractResult extracted, string outputDirectory)
         {
             ArgumentNullException.ThrowIfNull(extracted);
             if (string.IsNullOrWhiteSpace(outputDirectory))
                 throw new ArgumentException("outputDirectory is required.", nameof(outputDirectory));
 
-            Directory.CreateDirectory(outputDirectory);
-            var manifestPath = Path.Combine(outputDirectory, "ControlManifest.xml");
+            var canonicalRoot = Path.GetFullPath(outputDirectory);
+            var rootPrefix = canonicalRoot.EndsWith(Path.DirectorySeparatorChar)
+                ? canonicalRoot
+                : canonicalRoot + Path.DirectorySeparatorChar;
+            Directory.CreateDirectory(canonicalRoot);
+
+            var manifestPath = Path.Combine(canonicalRoot, "ControlManifest.xml");
             File.WriteAllText(manifestPath, extracted.ManifestXml, new UTF8Encoding(false));
 
             foreach (var asset in extracted.Assets)
             {
                 var rel = asset.RelativePath.Replace('\\', '/').TrimStart('/');
-                if (string.IsNullOrWhiteSpace(rel) || rel.Contains(".."))
-                    continue;
-                var localPath = Path.Combine(outputDirectory, rel.Replace('/', Path.DirectorySeparatorChar));
+                if (string.IsNullOrWhiteSpace(rel) || rel.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(rel))
+                    throw new InvalidOperationException($"Unsafe PCF asset path '{asset.RelativePath}'.");
+                if (asset.Content.Length > MaxAssetBytes)
+                    throw new InvalidOperationException($"PCF asset '{rel}' exceeds maximum allowed size ({MaxAssetBytes} bytes).");
+
+                var localPath = Path.GetFullPath(Path.Combine(canonicalRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
+                if (!localPath.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"PCF asset path '{asset.RelativePath}' escapes target directory '{canonicalRoot}'.");
+
                 var dir = Path.GetDirectoryName(localPath);
                 if (!string.IsNullOrWhiteSpace(dir))
                     Directory.CreateDirectory(dir);
@@ -101,6 +114,65 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             }
 
             return manifestPath;
+        }
+
+        /// <summary>
+        /// Cross-checks &lt;resources&gt; entries (code, css, resx) in ControlManifest.xml against extracted assets (P2-05).
+        /// Returns relative paths declared in manifest that are missing from extracted assets.
+        /// </summary>
+        public static IReadOnlyList<string> ValidateManifestAssets(string manifestXml, IReadOnlyList<PcfAssetFile> assets)
+        {
+            if (string.IsNullOrWhiteSpace(manifestXml))
+                return [];
+
+            var declared = new List<string>();
+            try
+            {
+                var doc = XDocument.Parse(manifestXml);
+                var resources = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "resources");
+                if (resources != null)
+                {
+                    foreach (var el in resources.Elements())
+                    {
+                        if (el.Name.LocalName is "code" or "css" or "resx")
+                        {
+                            var path = el.Attribute("path")?.Value?.Trim().Replace('\\', '/').TrimStart('/');
+                            if (!string.IsNullOrWhiteSpace(path))
+                                declared.Add(path);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                return [];
+            }
+
+            if (declared.Count == 0)
+                return [];
+
+            var available = new HashSet<string>(
+                assets.Select(a => a.RelativePath.Replace('\\', '/').TrimStart('/')),
+                StringComparer.OrdinalIgnoreCase);
+
+            var missing = new List<string>();
+            var hasBundleJs = available.Any(a =>
+                string.Equals(a, "bundle.js", StringComparison.OrdinalIgnoreCase) ||
+                a.EndsWith("/bundle.js", StringComparison.OrdinalIgnoreCase));
+            foreach (var req in declared)
+            {
+                // PCF builds <code path="index.ts" /> into bundle.js at runtime
+                if ((req.EndsWith(".ts", StringComparison.OrdinalIgnoreCase) || req.EndsWith(".tsx", StringComparison.OrdinalIgnoreCase)) && hasBundleJs)
+                    continue;
+
+                var fileName = Path.GetFileName(req);
+                var found = available.Contains(req) ||
+                            available.Any(a => a.EndsWith("/" + req, StringComparison.OrdinalIgnoreCase) ||
+                                               string.Equals(Path.GetFileName(a), fileName, StringComparison.OrdinalIgnoreCase));
+                if (!found)
+                    missing.Add(req);
+            }
+            return missing;
         }
 
         private static PcfExtractResult BuildExtractResult(IOrganizationService orgService, Entity row)

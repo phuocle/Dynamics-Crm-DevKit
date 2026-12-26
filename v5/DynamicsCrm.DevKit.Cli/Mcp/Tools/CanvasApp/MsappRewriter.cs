@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
 {
@@ -24,12 +26,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
         string[] ModifiedEntries);
 
     /// <summary>
-    /// Rewrites environment-specific references inside a .msapp ZIP package and canvasapp metadata JSON
-    /// (environmentId, instanceUrl, IdMapStore GUIDs such as workflowId/viewId, connection reference names)
-    /// while preserving canvasapp.name intact for SiteMap and JS Xrm.Navigation.navigateTo callers.
+    /// JSON-aware rewriter for environment-specific references inside a .msapp ZIP package and canvasapp metadata JSON
+    /// (environmentId, instanceUrl, IdMapStore GUIDs such as workflowId/viewId, connection reference logical names).
+    /// Parses JSON structurally so UI labels, tooltips, and Power Fx expressions are never corrupted and JSON escaping
+    /// remains valid (P1-07). Preserves canvasapp.name intact for SiteMap and JS Xrm.Navigation.navigateTo callers.
     /// </summary>
     internal static class MsappRewriter
     {
+        // Properties that hold environment/connection/reference identifiers (safe to rewrite).
+        // UI display text properties (Text, Label, DisplayName, Tooltip, InvariantScript, Description) are excluded
+        // from URL/env/connRef string rewrites so Power Fx formulas and labels are never accidentally altered.
+        private static readonly HashSet<string> EnvironmentReferenceKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "environmentId",
+            "environment",
+            "instanceUrl",
+            "databaseDetails",
+            "connectionReferenceLogicalName",
+            "connectionId",
+            "connectionInstanceId",
+            "apiId",
+            "datasetName",
+            "dataSourceInfo",
+            "workflowId",
+            "viewId",
+            "url",
+            "endpoint",
+            "id"
+        };
+
+        private static readonly HashSet<string> ProtectedUiTextKeys = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Text",
+            "Label",
+            "Tooltip",
+            "HintText",
+            "DisplayName",
+            "Description",
+            "InvariantScript"
+        };
+
         public static MsappRewriteResult Rewrite(
             byte[] msappBytes,
             string? databaseReferencesJson,
@@ -43,10 +79,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             var totalReplacements = 0;
             var modifiedEntries = new List<string>();
 
-            var rewrittenDbRefs = RewriteText(databaseReferencesJson, opts, out var dbCount);
+            var rewrittenDbRefs = RewriteJsonDocument(databaseReferencesJson, opts, isMetadataJson: true, out var dbCount);
             totalReplacements += dbCount;
 
-            var rewrittenConnRefs = RewriteText(connectionReferencesJson, opts, out var connCount);
+            var rewrittenConnRefs = RewriteJsonDocument(connectionReferencesJson, opts, isMetadataJson: true, out var connCount);
             totalReplacements += connCount;
 
             using var inputStream = new MemoryStream(msappBytes);
@@ -61,20 +97,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
 
                     if (ShouldRewriteEntry(normalizedName))
                     {
-                        string originalText;
-                        using (var reader = new StreamReader(sourceEntry.Open(), Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
-                            originalText = reader.ReadToEnd();
+                        byte[] originalBytes;
+                        using (var src = sourceEntry.Open())
+                        using (var buf = new MemoryStream())
+                        {
+                            src.CopyTo(buf);
+                            originalBytes = buf.ToArray();
+                        }
 
-                        var updatedText = RewriteText(originalText, opts, out var entryCount);
-                        if (entryCount > 0)
+                        var originalText = Encoding.UTF8.GetString(originalBytes);
+                        var isControlJson = normalizedName.StartsWith("Controls/", StringComparison.OrdinalIgnoreCase);
+                        var updatedText = RewriteJsonDocument(originalText, opts, isMetadataJson: !isControlJson, out var entryCount);
+
+                        using var dest = targetEntry.Open();
+                        if (entryCount > 0 && updatedText != null)
                         {
                             totalReplacements += entryCount;
                             modifiedEntries.Add(normalizedName);
+                            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(updatedText);
+                            dest.Write(bytes, 0, bytes.Length);
                         }
-
-                        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(updatedText ?? "");
-                        using var dest = targetEntry.Open();
-                        dest.Write(bytes, 0, bytes.Length);
+                        else
+                        {
+                            // Preserve exact original bytes when no structural rewrite occurred
+                            dest.Write(originalBytes, 0, originalBytes.Length);
+                        }
                     }
                     else
                     {
@@ -103,48 +150,167 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
                    normalizedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string? RewriteText(string? text, MsappRewriteOptions opts, out int replacementCount)
+        internal static string? RewriteJsonDocument(string? json, MsappRewriteOptions opts, bool isMetadataJson, out int replacementCount)
         {
             replacementCount = 0;
-            if (string.IsNullOrEmpty(text))
-                return text;
+            if (string.IsNullOrWhiteSpace(json))
+                return json;
 
-            var current = text;
-
-            if (!string.IsNullOrWhiteSpace(opts.SourceEnvironmentId) &&
-                !string.IsNullOrWhiteSpace(opts.TargetEnvironmentId) &&
-                !string.Equals(opts.SourceEnvironmentId.Trim(), opts.TargetEnvironmentId.Trim(), StringComparison.OrdinalIgnoreCase))
+            JsonNode? root;
+            try
             {
-                current = ReplaceOrdinalIgnoreCase(current, opts.SourceEnvironmentId.Trim(), opts.TargetEnvironmentId.Trim(), out var c);
-                replacementCount += c;
+                root = JsonNode.Parse(json);
+            }
+            catch (JsonException)
+            {
+                // Non-JSON payload: leave untouched rather than risking blind string corruption
+                return json;
             }
 
-            if (!string.IsNullOrWhiteSpace(opts.SourceInstanceUrl) &&
-                !string.IsNullOrWhiteSpace(opts.TargetInstanceUrl))
-            {
-                var srcUrl = opts.SourceInstanceUrl.Trim().TrimEnd('/');
-                var dstUrl = opts.TargetInstanceUrl.Trim().TrimEnd('/');
-                if (!string.Equals(srcUrl, dstUrl, StringComparison.OrdinalIgnoreCase))
-                {
-                    current = ReplaceOrdinalIgnoreCase(current, srcUrl, dstUrl, out var c);
-                    replacementCount += c;
-                }
-            }
+            if (root == null)
+                return json;
 
-            if (opts.ConnectionReferenceNameMap != null)
+            RewriteNode(root, parentKey: null, opts, isMetadataJson, ref replacementCount);
+            if (replacementCount == 0)
+                return json;
+
+            return root.ToJsonString(new JsonSerializerOptions { WriteIndented = false });
+        }
+
+        private static void RewriteNode(
+            JsonNode node,
+            string? parentKey,
+            MsappRewriteOptions opts,
+            bool isMetadataJson,
+            ref int replacementCount)
+        {
+            if (node is JsonObject obj)
             {
-                foreach (var kv in opts.ConnectionReferenceNameMap)
+                var keys = new List<string>(obj.Count);
+                foreach (var kv in obj)
+                    keys.Add(kv.Key);
+
+                foreach (var key in keys)
                 {
-                    if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value) ||
-                        string.Equals(kv.Key.Trim(), kv.Value.Trim(), StringComparison.OrdinalIgnoreCase))
+                    var child = obj[key];
+                    if (child == null)
                         continue;
 
-                    current = ReplaceOrdinalIgnoreCase(current, kv.Key.Trim(), kv.Value.Trim(), out var c);
+                    var targetKey = key;
+                    if (isMetadataJson && opts.ConnectionReferenceNameMap != null)
+                    {
+                        foreach (var kv in opts.ConnectionReferenceNameMap)
+                        {
+                            if (!string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value) &&
+                                string.Equals(key, kv.Key.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                                !string.Equals(kv.Key.Trim(), kv.Value.Trim(), StringComparison.OrdinalIgnoreCase))
+                            {
+                                targetKey = kv.Value.Trim();
+                                obj.Remove(key);
+                                obj[targetKey] = child;
+                                replacementCount++;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (child is JsonValue val && val.TryGetValue<string>(out var strVal))
+                    {
+                        var updated = RewriteScalarString(targetKey, strVal, opts, isMetadataJson, out var c);
+                        if (c > 0)
+                        {
+                            obj[targetKey] = JsonValue.Create(updated);
+                            replacementCount += c;
+                        }
+                    }
+                    else
+                    {
+                        RewriteNode(child, targetKey, opts, isMetadataJson, ref replacementCount);
+                    }
+                }
+            }
+            else if (node is JsonArray arr)
+            {
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    var item = arr[i];
+                    if (item == null) continue;
+                    if (item is JsonValue val && val.TryGetValue<string>(out var strVal))
+                    {
+                        var updated = RewriteScalarString(parentKey, strVal, opts, isMetadataJson, out var c);
+                        if (c > 0)
+                        {
+                            arr[i] = JsonValue.Create(updated);
+                            replacementCount += c;
+                        }
+                    }
+                    else
+                    {
+                        RewriteNode(item, parentKey, opts, isMetadataJson, ref replacementCount);
+                    }
+                }
+            }
+        }
+
+        private static string RewriteScalarString(
+            string? propertyName,
+            string value,
+            MsappRewriteOptions opts,
+            bool isMetadataJson,
+            out int replacementCount)
+        {
+            replacementCount = 0;
+            if (string.IsNullOrEmpty(value))
+                return value;
+
+            var isProtectedUiText = !string.IsNullOrWhiteSpace(propertyName) && ProtectedUiTextKeys.Contains(propertyName);
+            var allowEnvRewrite = isMetadataJson ||
+                                  (!isProtectedUiText && !string.IsNullOrWhiteSpace(propertyName) && EnvironmentReferenceKeys.Contains(propertyName));
+
+            var current = value;
+
+            if (allowEnvRewrite)
+            {
+                if (!string.IsNullOrWhiteSpace(opts.SourceEnvironmentId) &&
+                    !string.IsNullOrWhiteSpace(opts.TargetEnvironmentId) &&
+                    !string.Equals(opts.SourceEnvironmentId.Trim(), opts.TargetEnvironmentId.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    current = ReplaceOrdinalIgnoreCase(current, opts.SourceEnvironmentId.Trim(), opts.TargetEnvironmentId.Trim(), out var c);
                     replacementCount += c;
+                }
+
+                if (!string.IsNullOrWhiteSpace(opts.SourceInstanceUrl) &&
+                    !string.IsNullOrWhiteSpace(opts.TargetInstanceUrl))
+                {
+                    var srcUrl = opts.SourceInstanceUrl.Trim().TrimEnd('/');
+                    var dstUrl = opts.TargetInstanceUrl.Trim().TrimEnd('/');
+                    if (!string.Equals(srcUrl, dstUrl, StringComparison.OrdinalIgnoreCase))
+                    {
+                        current = ReplaceOrdinalIgnoreCase(current, srcUrl, dstUrl, out var c);
+                        replacementCount += c;
+                    }
+                }
+
+                if (opts.ConnectionReferenceNameMap != null)
+                {
+                    foreach (var kv in opts.ConnectionReferenceNameMap)
+                    {
+                        if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value) ||
+                            string.Equals(kv.Key.Trim(), kv.Value.Trim(), StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        // Exact match or structured key match for connection reference logical names
+                        if (string.Equals(current, kv.Key.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            current = kv.Value.Trim();
+                            replacementCount++;
+                        }
+                    }
                 }
             }
 
-            if (opts.IdMap != null && opts.IdMap.Count > 0)
+            // Explicit IdMap GUID remapping (36-char GUIDs only) is safe even in Controls JSON except display labels
+            if (!isProtectedUiText && opts.IdMap != null && opts.IdMap.Count > 0)
             {
                 current = opts.IdMap.RewriteGuidsInText(current, out var guidCount);
                 replacementCount += guidCount;
@@ -160,16 +326,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.CanvasApp
             if (idx < 0) return input;
 
             var sb = new StringBuilder(input.Length);
-            var lastPos = 0;
+            var start = 0;
             while (idx >= 0)
             {
-                sb.Append(input, lastPos, idx - lastPos);
+                sb.Append(input, start, idx - start);
                 sb.Append(newValue);
                 count++;
-                lastPos = idx + oldValue.Length;
-                idx = input.IndexOf(oldValue, lastPos, StringComparison.OrdinalIgnoreCase);
+                start = idx + oldValue.Length;
+                idx = input.IndexOf(oldValue, start, StringComparison.OrdinalIgnoreCase);
             }
-            sb.Append(input, lastPos, input.Length - lastPos);
+            sb.Append(input, start, input.Length - start);
             return sb.ToString();
         }
     }
