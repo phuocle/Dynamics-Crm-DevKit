@@ -1402,7 +1402,7 @@ public sealed class SolutionReaEndToEndMcpTests
                     ["tables"] = new JsonArray()
                 });
             Assert.IsTrue(rEmpty.IsError == true);
-            StringAssert.Contains(rEmpty.Content[0].ToString(), "At least one table");
+            StringAssert.Contains(rEmpty.Content[0].ToString(), "payload.tables cannot be empty");
             Assert.AreEqual(0, srcSdkCalls, "Empty table scope must fail BEFORE any Dataverse call.");
             Assert.AreEqual(0, confirmCount);
 
@@ -2095,6 +2095,343 @@ public sealed class SolutionReaEndToEndMcpTests
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ReaValidation_R4_07_R4_09_StrictTableScopeValidation_And_PreSideEffectIdMapParsing()
+    {
+        var sdkCalls = 0;
+        var callbacks = 0;
+        var srcFake = new FakeSdkClient
+        {
+            OnExecute = _ => { sdkCalls++; throw new InvalidOperationException("Must not call SDK on invalid payload."); },
+            OnRetrieveMultiple = _ => { sdkCalls++; throw new InvalidOperationException("Must not call SDK on invalid payload."); },
+            OnRetrieve = (_, _, _) => { sdkCalls++; throw new InvalidOperationException("Must not call SDK on invalid payload."); }
+        };
+        var dstFake = new FakeSdkClient
+        {
+            OnExecute = _ => { sdkCalls++; throw new InvalidOperationException("Must not call SDK on invalid payload."); },
+            OnCreate = _ => { sdkCalls++; throw new InvalidOperationException("Must not call SDK on invalid payload."); }
+        };
+
+        using var srcBundle = Bundle("PROD", srcFake, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle
+        });
+        var tool = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => { callbacks++; return Task.FromResult(new ElicitResult { Action = "accept" }); }
+        };
+
+        var root = Path.Combine(Path.GetTempPath(), "devkit-r4-07-09-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // R4-07: Strict JSON scope validation cases -> ALL rejected with 0 SDK calls and 0 callbacks
+            var invalidTablePayloads = new (string CaseName, JsonObject Payload, string ExpectedError)[]
+            {
+                ("tables_null", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = null }, "payload.tables cannot be null"),
+                ("seed_tables_null", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["seed_tables"] = null }, "payload.seed_tables cannot be null"),
+                ("tables_empty_with_seed", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray(), ["seed_tables"] = new JsonArray("con_seed") }, "payload.tables cannot be empty"),
+                ("seed_tables_empty", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["seed_tables"] = new JsonArray() }, "payload.seed_tables cannot be empty"),
+                ("tables_number", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray(123) }, "every table name must be a string"),
+                ("tables_bool", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray(true) }, "every table name must be a string"),
+                ("tables_object", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray(new JsonObject()) }, "every table name must be a string"),
+                ("tables_null_item", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray((JsonNode?)null) }, "every table name must be a string"),
+                ("tables_whitespace", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray("   ") }, "Invalid Dataverse logical table name"),
+                ("tables_invalid_chars", new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = root, ["tables"] = new JsonArray("123bad!table") }, "Invalid Dataverse logical table name")
+            };
+
+            foreach (var (caseName, payload, expectedErr) in invalidTablePayloads)
+            {
+                var r = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                    solution_name: "ContosoUnmanaged", payload: payload);
+                Assert.IsTrue(r.IsError == true, $"Case '{caseName}' must fail.");
+                StringAssert.Contains(r.Content[0].ToString() ?? "", expectedErr, $"Case '{caseName}' error mismatch.");
+                Assert.AreEqual(0, sdkCalls, $"Case '{caseName}' must make 0 SDK calls.");
+                Assert.AreEqual(0, callbacks, $"Case '{caseName}' must make 0 confirmation callbacks.");
+            }
+
+            // R4-09: Invalid id_map_path (malformed JSON, empty file, unsupported schemaVersion) rejected BEFORE ResolveAsync, Extract, SaveToDirectory
+            var malformedIdMap = Path.Combine(root, "malformed.json");
+            var emptyIdMap = Path.Combine(root, "empty.json");
+            var badSchemaIdMap = Path.Combine(root, "bad-schema.json");
+            File.WriteAllText(malformedIdMap, "{ broken json");
+            File.WriteAllText(emptyIdMap, "   ");
+            File.WriteAllText(badSchemaIdMap, "{ \"schemaVersion\": 99, \"entries\": [] }");
+            var outDir = Path.Combine(root, "should-not-be-created");
+
+            foreach (var badPath in new[] { malformedIdMap, emptyIdMap, badSchemaIdMap })
+            {
+                var rCanvas = await tool.InvokeAsync(resource: "solution", action: "rea_canvas_app",
+                    target: "con_app", solution_name: "ContosoUnmanaged",
+                    payload: new JsonObject
+                    {
+                        ["mode"] = "deploy",
+                        ["source_env"] = "PROD",
+                        ["target_env"] = "DEV2",
+                        ["checkpoint_dir"] = root,
+                        ["id_map_path"] = badPath,
+                        ["output_dir"] = outDir
+                    });
+                Assert.IsTrue(rCanvas.IsError == true);
+                StringAssert.Contains(rCanvas.Content[0].ToString() ?? "", "Invalid payload.id_map_path");
+                Assert.AreEqual(0, sdkCalls, "Invalid IdMap must be rejected before any Dataverse SDK calls.");
+                Assert.AreEqual(0, callbacks);
+                Assert.IsFalse(Directory.Exists(outDir), "SaveToDirectory must NOT run when id_map_path is invalid.");
+
+                var rScan = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                    payload: new JsonObject { ["directory"] = root, ["id_map_path"] = badPath, ["rewrite"] = false });
+                Assert.IsTrue(rScan.IsError == true);
+                StringAssert.Contains(rScan.Content[0].ToString() ?? "", "Invalid payload.id_map_path");
+                Assert.AreEqual(0, callbacks);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private sealed class SdkMutationCounters
+    {
+        public int Create { get; set; }
+        public int Update { get; set; }
+        public int Delete { get; set; }
+        public int SetState { get; set; }
+        public int ImportSolution { get; set; }
+        public int AddSolutionComponent { get; set; }
+        public int Total => Create + Update + Delete + SetState + ImportSolution + AddSolutionComponent;
+
+        public void TrackExecute(OrganizationRequest req)
+        {
+            switch (req)
+            {
+                case SetStateRequest: SetState++; break;
+                case Microsoft.Crm.Sdk.Messages.ImportSolutionRequest: ImportSolution++; break;
+                case Microsoft.Crm.Sdk.Messages.AddSolutionComponentRequest: AddSolutionComponent++; break;
+            }
+        }
+
+        public void AssertAllZero(string context)
+        {
+            Assert.AreEqual(0, Create, $"{context}: expected Create=0");
+            Assert.AreEqual(0, Update, $"{context}: expected Update=0");
+            Assert.AreEqual(0, Delete, $"{context}: expected Delete=0");
+            Assert.AreEqual(0, SetState, $"{context}: expected SetState=0");
+            Assert.AreEqual(0, ImportSolution, $"{context}: expected ImportSolution=0");
+            Assert.AreEqual(0, AddSolutionComponent, $"{context}: expected AddSolutionComponent=0");
+        }
+    }
+
+    [TestMethod]
+    public async Task ReaEndToEnd_R4_01_R4_10_PersistedCrossTableIdMapResume_And_IndividualSdkMutationCounters()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var dstSolId = Guid.NewGuid();
+        var sharedId = Guid.NewGuid(); // Same source GUID in BOTH 'queue' and 'sla'
+        var slaItemId = Guid.NewGuid();
+        var createdStore = new Dictionary<(string, Guid), Entity>();
+        var counters = new SdkMutationCounters();
+
+        var src = new FakeSdkClient
+        {
+            OnExecute = req => req is WhoAmIRequest ? new WhoAmIResponse { ["OrganizationId"] = srcOrgId } : new OrganizationResponse(),
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                {
+                    var solName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString() ?? "";
+                    if (solName == "ContosoManaged")
+                        return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true, ["version"] = "1.0.0.0" }]);
+                    if (solName == "ContosoUnmanagedSrc")
+                        return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ContosoUnmanagedSrc", ["ismanaged"] = false, ["version"] = "1.0.0.0" }]);
+                    return new EntityCollection();
+                }
+                if (q is QueryExpression qe2 && qe2.EntityName == "queue")
+                    return new EntityCollection([new Entity("queue", sharedId) { ["queueid"] = sharedId, ["name"] = "Shared Queue" }]);
+                if (q is QueryExpression qe3 && qe3.EntityName == "sla")
+                    return new EntityCollection([new Entity("sla", sharedId) { ["slaid"] = sharedId, ["name"] = "Shared SLA" }]);
+                if (q is QueryExpression qe4 && qe4.EntityName == "slaitem")
+                    return new EntityCollection([new Entity("slaitem", slaItemId) { ["slaitemid"] = slaItemId, ["name"] = "SLA Item", ["slaid"] = new EntityReference("sla", sharedId) }]);
+                return new EntityCollection();
+            }
+        };
+
+        var dst = new FakeSdkClient
+        {
+            OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return new WhoAmIResponse { ["OrganizationId"] = dstOrgId };
+                if (req is Microsoft.Xrm.Sdk.Messages.RetrieveEntityRequest rer) return BuildMetadataResponse(rer.LogicalName);
+                counters.TrackExecute(req);
+                return new OrganizationResponse();
+            },
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                {
+                    var solName = qe.Criteria.Conditions.FirstOrDefault()?.Values.FirstOrDefault()?.ToString() ?? "";
+                    if (solName == "ContosoUnmanaged")
+                        return new EntityCollection([new Entity("solution", dstSolId) { ["uniquename"] = "ContosoUnmanaged", ["ismanaged"] = false }]);
+                    if (solName == "ManagedTarget")
+                        return new EntityCollection([new Entity("solution", Guid.NewGuid()) { ["uniquename"] = "ManagedTarget", ["ismanaged"] = true }]);
+                }
+                return new EntityCollection();
+            },
+            OnRetrieve = (entity, id, _) =>
+            {
+                if (createdStore.TryGetValue((entity, id), out var existing))
+                    return existing;
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            },
+            OnCreate = entity =>
+            {
+                counters.Create++;
+                var assigned = entity.Id != Guid.Empty ? entity.Id : Guid.NewGuid();
+                var copy = new Entity(entity.LogicalName, assigned);
+                foreach (var kv in entity.Attributes) copy[kv.Key] = kv.Value;
+                createdStore[(entity.LogicalName, assigned)] = copy;
+                return assigned;
+            },
+            OnUpdate = _ => counters.Update++,
+            OnDelete = (_, _) => counters.Delete++
+        };
+
+        using var srcBundle = Bundle("PROD", src, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dst, host: "dev2.crm.dynamics.com");
+        using var sameHostBundle = Bundle("DEV2_SAMEHOST", dst, host: "prod.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PROD"] = srcBundle,
+            ["DEV2"] = dstBundle,
+            ["DEV2_SAMEHOST"] = sameHostBundle
+        });
+
+        var callbacks = 0;
+        var tool = new ManageAdminTool(resolver)
+        {
+            ConfirmationHandler = (_, _) => AcceptConfirm("confirmFullTableReplay", () => callbacks++)
+        };
+
+        var cpDir = CreateVerifiedCheckpointDir(srcOrgId, dstOrgId, srcSolId, "ContosoManaged", "ContosoUnmanaged", "1.0.0.0");
+        var idMapPath = Path.Combine(cpDir, "id-map.json");
+        try
+        {
+            // R4-10: Negative preflight/validation tests with accepting handler, exact error reasons, 0 callbacks, and individual SDK counters all 0
+            var rSameHost = await tool.InvokeAsync(resource: "solution", action: "rea_preflight",
+                target: "ContosoManaged", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_SAMEHOST" });
+            Assert.IsTrue(rSameHost.IsError == true);
+            StringAssert.Contains(rSameHost.Content[0].ToString() ?? "", "same host");
+            Assert.AreEqual(0, callbacks);
+            counters.AssertAllZero("rea_preflight same host");
+
+            var rSrcUnmanaged = await tool.InvokeAsync(resource: "solution", action: "rea_preflight",
+                target: "ContosoUnmanagedSrc", solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsTrue(rSrcUnmanaged.IsError == true);
+            StringAssert.Contains(rSrcUnmanaged.Content[0].ToString() ?? "", "UNMANAGED");
+            Assert.AreEqual(0, callbacks);
+            counters.AssertAllZero("rea_preflight unmanaged source");
+
+            var rDstManaged = await tool.InvokeAsync(resource: "solution", action: "rea_preflight",
+                target: "ContosoManaged", solution_name: "ManagedTarget",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2" });
+            Assert.IsTrue(rDstManaged.IsError == true);
+            StringAssert.Contains(rDstManaged.Content[0].ToString() ?? "", "MANAGED");
+            Assert.AreEqual(0, callbacks);
+            counters.AssertAllZero("rea_preflight managed target");
+
+            // Distinct record_ids negative cases: syntax-invalid GUID, Guid.Empty, non-array, null
+            var recordIdNegatives = new (string Label, JsonNode? Node, string Expected)[]
+            {
+                ("syntax_invalid", new JsonArray("not-a-guid"), "Invalid GUID"),
+                ("guid_empty", new JsonArray(Guid.Empty.ToString("D")), "Invalid GUID"),
+                ("non_array", JsonValue.Create("single-guid"), "must be a non-empty JSON array"),
+                ("explicit_null", null, "cannot be null")
+            };
+            foreach (var (label, node, expected) in recordIdNegatives)
+            {
+                var rNeg = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                    solution_name: "ContosoUnmanaged",
+                    payload: new JsonObject
+                    {
+                        ["source_env"] = "PROD",
+                        ["target_env"] = "DEV2",
+                        ["checkpoint_dir"] = cpDir,
+                        ["tables"] = new JsonArray("queue"),
+                        ["record_ids"] = node
+                    });
+                Assert.IsTrue(rNeg.IsError == true, $"Case '{label}' must fail.");
+                StringAssert.Contains(rNeg.Content[0].ToString() ?? "", expected, $"Case '{label}' reason mismatch.");
+                Assert.AreEqual(0, callbacks, $"Case '{label}' must not prompt confirmation.");
+                counters.AssertAllZero($"record_ids:{label}");
+            }
+
+            // R4-01 E2E: Batch 1 replays BOTH 'queue' and 'sla' sharing the SAME source GUID -> persists v2 id-map.json
+            var rBatch1 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["checkpoint_dir"] = cpDir,
+                    ["id_map_path"] = idMapPath,
+                    ["tables"] = new JsonArray("queue", "sla"),
+                    ["record_ids"] = new JsonArray(sharedId.ToString("D"))
+                });
+            Assert.IsFalse(rBatch1.IsError == true, rBatch1.Content[0].ToString());
+            Assert.AreEqual(2, counters.Create, "Both queue and sla must be created.");
+            Assert.AreEqual(1, counters.SetState, "sla must be activated.");
+            Assert.AreEqual(0, counters.Update + counters.Delete + counters.ImportSolution + counters.AddSolutionComponent);
+
+            var persistedStore = IdMapStore.LoadFromFileStrict(idMapPath);
+            Assert.IsTrue(persistedStore.TryResolveForTable("queue", sharedId, out var qMapped) && qMapped == sharedId);
+            Assert.IsTrue(persistedStore.TryResolveForTable("sla", sharedId, out var sMapped) && sMapped == sharedId);
+
+            // Batch 2 (child-only resume using persisted id-map.json): slaitem resolves ('sla', sharedId) cleanly!
+            var rBatch2 = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["checkpoint_dir"] = cpDir,
+                    ["id_map_path"] = idMapPath,
+                    ["tables"] = new JsonArray("slaitem"),
+                    ["record_ids"] = new JsonArray(slaItemId.ToString("D"))
+                });
+            Assert.IsFalse(rBatch2.IsError == true, rBatch2.Content[0].ToString());
+            Assert.AreEqual(3, counters.Create, "slaitem must be created using persisted ('sla', sharedId) provenance.");
+            Assert.AreEqual(sharedId, createdStore[("slaitem", slaItemId)].GetAttributeValue<EntityReference>("slaid").Id);
+
+            // Re-running Batch 1 is 100% idempotent (0 new creates across BOTH queue and sla!)
+            var rBatch1Rerun = await tool.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD",
+                    ["target_env"] = "DEV2",
+                    ["checkpoint_dir"] = cpDir,
+                    ["id_map_path"] = idMapPath,
+                    ["tables"] = new JsonArray("queue", "sla"),
+                    ["record_ids"] = new JsonArray(sharedId.ToString("D"))
+                });
+            Assert.IsFalse(rBatch1Rerun.IsError == true, rBatch1Rerun.Content[0].ToString());
+            Assert.AreEqual(3, counters.Create, "Rerunning Batch 1 after persisted v2 IdMap reload must create 0 duplicates for both tables.");
+        }
+        finally
+        {
+            try { Directory.Delete(cpDir, recursive: true); } catch { }
         }
     }
 

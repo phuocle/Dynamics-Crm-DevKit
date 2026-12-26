@@ -452,6 +452,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var checkpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
             var idMapPath = payload.GetNullableString("id_map_path")?.Trim();
             IReadOnlyDictionary<string, string>? connRefMap = null;
+            IdMapStore? preloadedIdMap = null;
             if (mode == "deploy")
             {
                 if (string.IsNullOrWhiteSpace(targetEnv) || string.IsNullOrWhiteSpace(targetSol))
@@ -462,10 +463,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     return McpToolResults.Error("Raw connection strings or URLs are forbidden in target_env.");
                 if (!TryReadStringDictionary(payload, "connection_reference_map", out connRefMap, out var connRefErr))
                     return McpToolResults.Error(connRefErr!);
-                if (payload.TryGetNode("id_map_path", out var idMapNode) && idMapNode != null)
+                if (payload.TryGetNode("id_map_path", out var idMapNode))
                 {
-                    if (string.IsNullOrWhiteSpace(idMapPath) || !File.Exists(idMapPath))
-                        return McpToolResults.Error($"payload.id_map_path '{idMapPath ?? ""}' must point to an existing id-map.json file.");
+                    if (idMapNode == null || idMapNode is not JsonValue jv || !jv.TryGetValue<string>(out var rawIdMap) || string.IsNullOrWhiteSpace(rawIdMap))
+                        return McpToolResults.Error("payload.id_map_path must be a non-empty file path string pointing to an existing id-map.json file.");
+                    idMapPath = rawIdMap.Trim();
+                    if (!File.Exists(idMapPath))
+                        return McpToolResults.Error($"payload.id_map_path '{idMapPath}' must point to an existing id-map.json file.");
+                    try
+                    {
+                        preloadedIdMap = IdMapStore.LoadFromFileStrict(idMapPath);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        return McpToolResults.Error($"Invalid payload.id_map_path '{idMapPath}': {ex.Message}");
+                    }
                 }
             }
 
@@ -511,7 +523,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
 
             var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
-            var idMap = !string.IsNullOrWhiteSpace(idMapPath) ? IdMapStore.LoadFromFile(idMapPath) : null;
 
             var rewriteOpts = new MsappRewriteOptions(
                 SourceEnvironmentId: payload.GetNullableString("source_environment_id"),
@@ -519,7 +530,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 SourceInstanceUrl: payload.GetNullableString("source_instance_url"),
                 TargetInstanceUrl: payload.GetNullableString("target_instance_url"),
                 ConnectionReferenceNameMap: connRefMap,
-                IdMap: idMap);
+                IdMap: preloadedIdMap);
 
             // R2-01: Forward askUser confirmation handler
             var deployRes = await CanvasAppDeployer.DeployAsync(
@@ -733,6 +744,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!File.Exists(idMapPath))
                 return McpToolResults.Error($"payload.id_map_path '{idMapPath}' does not exist.");
 
+            IdMapStore idMap;
+            try
+            {
+                idMap = IdMapStore.LoadFromFileStrict(idMapPath);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return McpToolResults.Error($"Invalid payload.id_map_path '{idMapPath}': {ex.Message}");
+            }
+
             if (!SmartGuidScanner.TryResolvePhysicalPath(directory, out var canonicalDir, out var dirResolveErr))
                 return McpToolResults.Error($"Cannot verify physical path for payload.directory '{directory}': {dirResolveErr}");
 
@@ -805,7 +826,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
             }
 
-            var idMap = IdMapStore.LoadFromFile(idMapPath);
             var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot);
 
             if (!rewrite)
@@ -977,17 +997,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
             }
 
-            // R3-12: Distinguish seed-only replay (seed_tables provided, tables omitted) from enterprise config replay.
+            // R3-12 / R4-07: Strictly distinguish omitted vs null vs empty [] vs non-empty string arrays.
+            // Reject null, empty [], non-string elements (numbers/booleans/objects/null), whitespace, and invalid logical names.
             // Only default to CanonicalEnterpriseConfigOrder when BOTH tables and seed_tables are omitted.
-            var hasTablesKey = payload.TryGetNode("tables", out var tablesNode) && tablesNode != null;
-            var hasSeedTablesKey = payload.TryGetNode("seed_tables", out var seedTablesNode) && seedTablesNode != null;
-            if (hasTablesKey && tablesNode is not JsonArray)
-                return McpToolResults.Error("payload.tables must be a JSON array of table logical names.");
-            if (hasSeedTablesKey && seedTablesNode is not JsonArray)
-                return McpToolResults.Error("payload.seed_tables must be a JSON array of table logical names.");
-
-            var explicitTables = hasTablesKey ? (payload.GetStringArray("tables") ?? []) : [];
-            var seedTables = hasSeedTablesKey ? (payload.GetStringArray("seed_tables") ?? []) : [];
+            if (!TryReadStrictTableArray(payload, "tables", out var hasTablesKey, out var explicitTables, out var tablesErr))
+                return McpToolResults.Error(tablesErr!);
+            if (!TryReadStrictTableArray(payload, "seed_tables", out var hasSeedTablesKey, out var seedTables, out var seedTablesErr))
+                return McpToolResults.Error(seedTablesErr!);
 
             IReadOnlyList<string> requestedTables;
             if (hasTablesKey)
@@ -1005,8 +1021,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
 
             var allTables = requestedTables.Concat(seedTables)
-                .Where(t => !string.IsNullOrWhiteSpace(t))
-                .Select(t => t.Trim().ToLowerInvariant())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
@@ -1557,6 +1571,78 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 payload.GetNullableString("publisher_display_name") ?? fallbackPrefix,
                 fallbackPrefix,
                 10000);
+        }
+
+        /// <summary>
+        /// R4-07: Dedicated strict REA table array validator. Distinguishes omitted vs explicit null vs empty [],
+        /// rejects non-string elements (numbers/booleans/objects/null), whitespace, and invalid Dataverse logical names.
+        /// Does not alter McpPayload.GetStringArray for unrelated tools.
+        /// </summary>
+        private static bool TryReadStrictTableArray(
+            McpPayload payload,
+            string key,
+            out bool wasPresent,
+            out string[] tables,
+            out string? error)
+        {
+            wasPresent = false;
+            tables = [];
+            error = null;
+
+            if (!payload.TryGetNode(key, out var node))
+                return true;
+
+            wasPresent = true;
+            if (node == null)
+            {
+                error = $"payload.{key} cannot be null. Supply a non-empty JSON array of valid Dataverse table logical names, or omit payload.{key}.";
+                return false;
+            }
+            if (node is not JsonArray arr)
+            {
+                error = $"payload.{key} must be a non-empty JSON array of table logical names.";
+                return false;
+            }
+            if (arr.Count == 0)
+            {
+                error = $"payload.{key} cannot be empty ([]). Supply one or more valid Dataverse table logical names, or omit payload.{key}.";
+                return false;
+            }
+
+            var list = new List<string>(arr.Count);
+            foreach (var item in arr)
+            {
+                if (item is not JsonValue jv || !jv.TryGetValue<string>(out var raw))
+                {
+                    error = $"Invalid element '{item?.ToJsonString() ?? "null"}' in payload.{key}: every table name must be a string.";
+                    return false;
+                }
+                var trimmed = raw?.Trim() ?? "";
+                if (string.IsNullOrWhiteSpace(trimmed) || !IsValidDataverseLogicalName(trimmed))
+                {
+                    error = $"Invalid Dataverse logical table name '{raw ?? ""}' in payload.{key}.";
+                    return false;
+                }
+                list.Add(trimmed.ToLowerInvariant());
+            }
+
+            tables = list.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            return true;
+        }
+
+        private static bool IsValidDataverseLogicalName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 128)
+                return false;
+            if (!char.IsLetter(name[0]) && name[0] != '_')
+                return false;
+            for (var i = 1; i < name.Length; i++)
+            {
+                var c = name[i];
+                if (!char.IsLetterOrDigit(c) && c != '_')
+                    return false;
+            }
+            return true;
         }
     }
 }
