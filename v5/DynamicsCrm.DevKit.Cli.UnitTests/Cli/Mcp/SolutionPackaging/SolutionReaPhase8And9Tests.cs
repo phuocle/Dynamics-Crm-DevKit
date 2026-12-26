@@ -273,4 +273,113 @@ public sealed class SolutionReaPhase8And9Tests
         StringAssert.Contains(text, "auto-delete temp solution");
         StringAssert.Contains(text, "manage_logic(resource='bpf', action='create_definition')");
     }
+
+    [TestMethod]
+    public async Task Phase8Audit_EnterpriseBundleOrder_DeferredActivation_Idempotency_And_ConnectorExtendedGaps()
+    {
+        // P1-08: Verify canonical order queue -> template -> sla -> slaitem -> activate sla -> routingrule -> routingruleitem -> convertrule -> convertruleitem + custom seed + idempotent re-run
+        var eventLog = new List<string>();
+        var createdIds = new HashSet<Guid>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entity, id, _) =>
+        {
+            if (createdIds.Contains(id))
+                return new Entity(entity, id);
+            throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                new System.ServiceModel.FaultReason("Does Not Exist"));
+        };
+        fake.OnCreate = e =>
+        {
+            var id = e.Id != Guid.Empty ? e.Id : Guid.NewGuid();
+            createdIds.Add(id);
+            eventLog.Add($"create:{e.LogicalName}");
+            return id;
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is Microsoft.Crm.Sdk.Messages.SetStateRequest ss)
+            {
+                eventLog.Add($"activate:{ss.EntityMoniker.LogicalName}");
+                return new Microsoft.Crm.Sdk.Messages.SetStateResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        var bundle = new Dictionary<string, IReadOnlyList<Entity>>
+        {
+            ["convertruleitem"] = [new Entity("convertruleitem", Guid.NewGuid()) { ["name"] = "CR Item" }],
+            ["sla"] = [new Entity("sla", Guid.NewGuid()) { ["name"] = "Gold SLA" }],
+            ["queue"] = [new Entity("queue", Guid.NewGuid()) { ["name"] = "Support Queue" }],
+            ["slaitem"] = [new Entity("slaitem", Guid.NewGuid()) { ["name"] = "SLA Item 1" }],
+            ["template"] = [new Entity("template", Guid.NewGuid()) { ["title"] = "Welcome Email" }],
+            ["routingrule"] = [new Entity("routingrule", Guid.NewGuid()) { ["name"] = "Case Routing" }],
+            ["routingruleitem"] = [new Entity("routingruleitem", Guid.NewGuid()) { ["name"] = "Rule 1" }],
+            ["convertrule"] = [new Entity("convertrule", Guid.NewGuid()) { ["name"] = "Email to Case" }],
+            ["con_seedsetting"] = [new Entity("con_seedsetting", Guid.NewGuid()) { ["con_key"] = "MaxRetry" }]
+        };
+
+        var ctx = new McpExecutionContext(false, bypassElicitation: true);
+        var idMap = new IdMapStore();
+
+        var firstRun = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
+        Assert.HasCount(9, firstRun);
+
+        // Verify strict topological order + children created BEFORE parent activation
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                "create:queue",
+                "create:template",
+                "create:sla",
+                "create:slaitem",
+                "activate:sla",
+                "create:routingrule",
+                "create:routingruleitem",
+                "activate:routingrule",
+                "create:convertrule",
+                "create:convertruleitem",
+                "activate:convertrule",
+                "create:con_seedsetting"
+            },
+            eventLog);
+
+        // Idempotent second run must NOT duplicate any records
+        eventLog.Clear();
+        var secondRun = EnterpriseConfigReplayHelper.ReplayEnterpriseConfigBundle(ctx, fake.Client, bundle, idMap);
+        Assert.IsTrue(secondRun.All(r => r.CreatedCount == 0 && r.SkippedExistingCount == 1));
+        Assert.IsFalse(eventLog.Any(e => e.StartsWith("create:", StringComparison.Ordinal)));
+
+        // P2-08: Extended connector metadata columns extracted and surfaced in PostDeployChecklist
+        var connId = Guid.NewGuid();
+        using var fakeConn = new FakeSdkClient();
+        fakeConn.OnRetrieve = (entity, id, _) => new Entity("connector", id)
+        {
+            ["name"] = "con_custom_api",
+            ["displayname"] = "Custom API",
+            ["openapidefinition"] = "{\"swagger\":\"2.0\"}",
+            ["connectionparametersets"] = "{\"values\":[]}",
+            ["customcodeblobcontent"] = "public class Script {}",
+            ["scriptoperations"] = "[\"Op1\"]",
+            ["iconblob"] = "base64icon",
+            ["iconbrandcolor"] = "#0078D4",
+            ["capabilities"] = "[\"actions\"]"
+        };
+        var extracted = EnterpriseConfigReplayHelper.ExtractCustomConnector(fakeConn.Client, connId);
+        Assert.AreEqual("public class Script {}", extracted.CustomCodeBlobContent);
+        Assert.AreEqual("#0078D4", extracted.IconBrandColor);
+        Assert.AreEqual("[\"actions\"]", extracted.CapabilitiesJson);
+
+        // Dry-check checklist generation
+        fakeConn.OnRetrieveMultiple = _ => new EntityCollection();
+        fakeConn.OnExecute = req => req is Microsoft.Crm.Sdk.Messages.ImportSolutionRequest
+            ? new Microsoft.Crm.Sdk.Messages.ImportSolutionResponse()
+            : throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        var deployRes = await EnterpriseConfigReplayHelper.DeployCustomConnectorAsync(
+            ctx, fakeConn.Client, extracted, new MiniSolutionPublisher("contoso", "Contoso", "con", 10000), "ContosoUnmanaged");
+        Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("customcodeblobcontent")));
+        Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("connectionparametersets")));
+        Assert.IsTrue(deployRes.PostDeployChecklist.Any(c => c.Contains("capabilities")));
+    }
 }
