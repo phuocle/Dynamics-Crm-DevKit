@@ -566,6 +566,190 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Phase 1 (Solution REA) — Trigger & execution key parity + GetWorkflows detail
+    // ─────────────────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public async Task Create_ExportedXaml_WithAllTriggerAndExecutionKeys_PersistsAndReadsBack()
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "create",
+            name: "Account Trigger Parity",
+            entityName: "account",
+            payload: new JsonObject
+            {
+                ["xaml"] = ValidExportedXaml,
+                ["mode"] = "realtime",
+                ["scope"] = "business_unit",
+                ["ondemand"] = true,
+                ["triggeroncreate"] = true,
+                ["triggerondelete"] = false,
+                ["triggeronupdateattributelist"] = " Name, statecode, name , revenue ",
+                ["subprocess"] = true,
+                ["runas"] = "calling_user",
+                ["asyncautodelete"] = true,
+                ["syncworkflowlogonfailure"] = true
+            });
+
+        var data = ExpectSuccess(result);
+        Assert.HasCount(1, harness.CreatedEntities);
+        var created = harness.CreatedEntities[0];
+        Assert.IsTrue(created.GetAttributeValue<bool>("triggeroncreate"));
+        Assert.IsFalse(created.GetAttributeValue<bool>("triggerondelete"));
+        Assert.AreEqual("name,statecode,revenue", created.GetAttributeValue<string>("triggeronupdateattributelist"));
+        Assert.IsTrue(created.GetAttributeValue<bool>("subprocess"));
+        Assert.AreEqual(1, created.GetAttributeValue<OptionSetValue>("runas")?.Value);
+        Assert.IsTrue(created.GetAttributeValue<bool>("asyncautodelete"));
+        Assert.IsTrue(created.GetAttributeValue<bool>("syncworkflowlogonfailure"));
+
+        Assert.IsTrue(data.GetProperty("triggerOnCreate").GetBoolean());
+        Assert.IsFalse(data.GetProperty("triggerOnDelete").GetBoolean());
+        Assert.AreEqual("name,statecode,revenue", data.GetProperty("triggerOnUpdateAttributeList").GetString());
+        Assert.IsTrue(data.GetProperty("subprocess").GetBoolean());
+        Assert.AreEqual("calling_user", data.GetProperty("runAs").GetString());
+        Assert.IsTrue(data.GetProperty("asyncAutoDelete").GetBoolean());
+        Assert.IsTrue(data.GetProperty("syncWorkflowLogOnFailure").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task Update_DraftWorkflow_WithTriggerKeysAndClearUpdateAttributes_PersistsAndReadsBack()
+    {
+        using var harness = new WorkflowHarness { StateCode = 0, StatusCode = 1, RowVersion = "20" };
+        var result = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject
+            {
+                ["expected_version"] = "20",
+                ["triggeroncreate"] = true,
+                ["triggerondelete"] = true,
+                ["triggeronupdateattributelist"] = "name,telephone1",
+                ["subprocess"] = true,
+                ["runas"] = "0",
+                ["asyncautodelete"] = false,
+                ["syncworkflowlogonfailure"] = true
+            });
+
+        var data = ExpectSuccess(result);
+        Assert.HasCount(1, harness.UpdateRequests);
+        var target = harness.UpdateRequests[0].Target;
+        Assert.IsTrue(target.GetAttributeValue<bool>("triggeroncreate"));
+        Assert.IsTrue(target.GetAttributeValue<bool>("triggerondelete"));
+        Assert.AreEqual("name,telephone1", target.GetAttributeValue<string>("triggeronupdateattributelist"));
+        Assert.IsTrue(target.GetAttributeValue<bool>("subprocess"));
+        Assert.AreEqual(0, target.GetAttributeValue<OptionSetValue>("runas")?.Value);
+        Assert.IsFalse(target.GetAttributeValue<bool>("asyncautodelete"));
+        Assert.IsTrue(target.GetAttributeValue<bool>("syncworkflowlogonfailure"));
+
+        Assert.AreEqual("owner", data.GetProperty("runAs").GetString());
+        Assert.AreEqual("name,telephone1", data.GetProperty("triggerOnUpdateAttributeList").GetString());
+        Assert.IsTrue(data.GetProperty("syncWorkflowLogOnFailure").GetBoolean());
+
+        var clearResult = await harness.RunAsync(
+            "update",
+            id: harness.WorkflowId.ToString("D"),
+            payload: new JsonObject
+            {
+                ["triggeronupdateattributelist"] = ""
+            });
+        ExpectSuccess(clearResult);
+        Assert.HasCount(2, harness.UpdateRequests);
+        Assert.IsTrue(harness.UpdateRequests[1].Target.Contains("triggeronupdateattributelist"));
+        Assert.IsNull(harness.UpdateRequests[1].Target["triggeronupdateattributelist"]);
+    }
+
+    [TestMethod]
+    public async Task Validate_RejectsInvalidRunAsInvalidBoolAndInvalidUpdateAttributeList()
+    {
+        using var harness = new WorkflowHarness();
+
+        var badRunAs = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml, ["runas"] = "system_admin" });
+        Assert.IsTrue(badRunAs.IsError == true);
+        StringAssert.Contains(badRunAs.Content[0].ToString(), "Invalid workflow runas");
+
+        var badBool = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml, ["triggeroncreate"] = "not_a_bool" });
+        Assert.IsTrue(badBool.IsError == true);
+        StringAssert.Contains(badBool.Content[0].ToString(), "must be a boolean");
+
+        var badAttr = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml, ["triggeronupdateattributelist"] = "name,bad field!" });
+        Assert.IsTrue(badAttr.IsError == true);
+        StringAssert.Contains(badAttr.Content[0].ToString(), "Invalid attribute logical name");
+        Assert.AreEqual(0, harness.TotalWrites);
+    }
+
+    [TestMethod]
+    public async Task Create_ExportedXaml_OmittedTriggerKeys_PreservesBackwardCompatibleDefaults()
+    {
+        using var harness = new WorkflowHarness();
+        var result = await harness.RunAsync(
+            "create",
+            name: "Minimal Legacy Workflow",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = ValidExportedXaml });
+
+        ExpectSuccess(result);
+        var created = harness.CreatedEntities[0];
+        Assert.IsFalse(created.GetAttributeValue<bool>("subprocess"));
+        Assert.IsFalse(created.Contains("triggeroncreate"));
+        Assert.IsFalse(created.Contains("triggerondelete"));
+        Assert.IsFalse(created.Contains("triggeronupdateattributelist"));
+        Assert.IsFalse(created.Contains("runas"));
+        Assert.IsFalse(created.Contains("asyncautodelete"));
+        Assert.IsFalse(created.Contains("syncworkflowlogonfailure"));
+    }
+
+    [TestMethod]
+    public void GetWorkflowsTool_Detail_IncludesSyncWorkflowLogOnFailureAndRunAsFallback()
+    {
+        var wfId = Guid.NewGuid();
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = _ =>
+        {
+            var e = new Entity("workflow", wfId)
+            {
+                ["name"] = "Detail Trigger Test",
+                ["primaryentity"] = "account",
+                ["category"] = new OptionSetValue(0),
+                ["mode"] = new OptionSetValue(1),
+                ["scope"] = new OptionSetValue(4),
+                ["runas"] = new OptionSetValue(1),
+                ["triggeroncreate"] = true,
+                ["triggerondelete"] = false,
+                ["triggeronupdateattributelist"] = "name,revenue",
+                ["ondemand"] = true,
+                ["subprocess"] = true,
+                ["asyncautodelete"] = true,
+                ["syncworkflowlogonfailure"] = true,
+                ["xaml"] = ValidExportedXaml
+            };
+            return new EntityCollection([e]);
+        };
+
+        var tool = new DynamicsCrm.DevKit.Cli.Mcp.Tools.GetWorkflowsTool(fake.Client);
+        var result = tool.get_workflows(workflow_id: wfId.ToString("D"));
+        var data = ExpectSuccess(result);
+        var wf = data.GetProperty("workflows")[0];
+
+        Assert.AreEqual("Calling User", wf.GetProperty("runAs").GetString());
+        Assert.IsTrue(wf.GetProperty("triggerOnCreate").GetBoolean());
+        Assert.IsFalse(wf.GetProperty("triggerOnDelete").GetBoolean());
+        Assert.AreEqual("name,revenue", wf.GetProperty("triggerOnUpdateFields").GetString());
+        Assert.IsTrue(wf.GetProperty("subprocess").GetBoolean());
+        Assert.IsTrue(wf.GetProperty("asyncAutoDelete").GetBoolean());
+        Assert.IsTrue(wf.GetProperty("syncWorkflowLogOnFailure").GetBoolean());
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Helpers & test harness
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -633,6 +817,13 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
         private int _storedMode;
         private int _storedScope = 4;
         private bool? _storedOnDemand;
+        private bool? _storedSubprocess;
+        private bool? _storedTriggerOnCreate;
+        private bool? _storedTriggerOnDelete;
+        private string? _storedTriggerOnUpdateAttributeList;
+        private int? _storedRunAs;
+        private bool? _storedAsyncAutoDelete;
+        private bool? _storedSyncWorkflowLogOnFailure;
         private string? _storedEntity;
 
         internal WorkflowHarness(bool dryRun = false)
@@ -669,7 +860,7 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
 
                     if (id == CreatedWorkflowId)
                     {
-                        return new Entity("workflow", CreatedWorkflowId)
+                        var createdRow = new Entity("workflow", CreatedWorkflowId)
                         {
                             RowVersion = "1",
                             ["name"] = _storedName,
@@ -682,8 +873,16 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
                             ["mode"] = new OptionSetValue(_storedMode),
                             ["scope"] = new OptionSetValue(_storedScope),
                             ["ondemand"] = _storedOnDemand ?? false,
+                            ["subprocess"] = _storedSubprocess ?? false,
                             ["xaml"] = _storedXaml
                         };
+                        if (_storedTriggerOnCreate.HasValue) createdRow["triggeroncreate"] = _storedTriggerOnCreate.Value;
+                        if (_storedTriggerOnDelete.HasValue) createdRow["triggerondelete"] = _storedTriggerOnDelete.Value;
+                        if (_storedTriggerOnUpdateAttributeList != null) createdRow["triggeronupdateattributelist"] = _storedTriggerOnUpdateAttributeList;
+                        if (_storedRunAs.HasValue) createdRow["runas"] = new OptionSetValue(_storedRunAs.Value);
+                        if (_storedAsyncAutoDelete.HasValue) createdRow["asyncautodelete"] = _storedAsyncAutoDelete.Value;
+                        if (_storedSyncWorkflowLogOnFailure.HasValue) createdRow["syncworkflowlogonfailure"] = _storedSyncWorkflowLogOnFailure.Value;
+                        return createdRow;
                     }
 
                     if (id == WorkflowId)
@@ -691,7 +890,7 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
                         var version = int.TryParse(RowVersion, out var parsed)
                             ? (parsed + UpdateRequests.Count).ToString()
                             : RowVersion;
-                        return new Entity("workflow", WorkflowId)
+                        var existingRow = new Entity("workflow", WorkflowId)
                         {
                             RowVersion = version,
                             ["name"] = _storedName,
@@ -704,8 +903,16 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
                             ["mode"] = new OptionSetValue(_storedMode),
                             ["scope"] = new OptionSetValue(_storedScope),
                             ["ondemand"] = _storedOnDemand ?? OnDemand,
+                            ["subprocess"] = _storedSubprocess ?? false,
                             ["xaml"] = _storedXaml
                         };
+                        if (_storedTriggerOnCreate.HasValue) existingRow["triggeroncreate"] = _storedTriggerOnCreate.Value;
+                        if (_storedTriggerOnDelete.HasValue) existingRow["triggerondelete"] = _storedTriggerOnDelete.Value;
+                        if (_storedTriggerOnUpdateAttributeList != null) existingRow["triggeronupdateattributelist"] = _storedTriggerOnUpdateAttributeList;
+                        if (_storedRunAs.HasValue) existingRow["runas"] = new OptionSetValue(_storedRunAs.Value);
+                        if (_storedAsyncAutoDelete.HasValue) existingRow["asyncautodelete"] = _storedAsyncAutoDelete.Value;
+                        if (_storedSyncWorkflowLogOnFailure.HasValue) existingRow["syncworkflowlogonfailure"] = _storedSyncWorkflowLogOnFailure.Value;
+                        return existingRow;
                     }
 
                     throw new FaultException<OrganizationServiceFault>(
@@ -730,6 +937,13 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
                 _storedMode = entity.GetAttributeValue<OptionSetValue>("mode")?.Value ?? 0;
                 _storedScope = entity.GetAttributeValue<OptionSetValue>("scope")?.Value ?? 4;
                 _storedOnDemand = entity.GetAttributeValue<bool?>("ondemand");
+                _storedSubprocess = entity.GetAttributeValue<bool?>("subprocess");
+                _storedTriggerOnCreate = entity.GetAttributeValue<bool?>("triggeroncreate");
+                _storedTriggerOnDelete = entity.GetAttributeValue<bool?>("triggerondelete");
+                _storedTriggerOnUpdateAttributeList = entity.GetAttributeValue<string>("triggeronupdateattributelist");
+                _storedRunAs = entity.GetAttributeValue<OptionSetValue>("runas")?.Value;
+                _storedAsyncAutoDelete = entity.GetAttributeValue<bool?>("asyncautodelete");
+                _storedSyncWorkflowLogOnFailure = entity.GetAttributeValue<bool?>("syncworkflowlogonfailure");
                 return CreatedWorkflowId;
             };
 
@@ -763,6 +977,20 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
                         _storedXaml = updateReq.Target.GetAttributeValue<string>("xaml");
                     if (updateReq.Target.Contains("ondemand"))
                         _storedOnDemand = updateReq.Target.GetAttributeValue<bool>("ondemand");
+                    if (updateReq.Target.Contains("subprocess"))
+                        _storedSubprocess = updateReq.Target.GetAttributeValue<bool>("subprocess");
+                    if (updateReq.Target.Contains("triggeroncreate"))
+                        _storedTriggerOnCreate = updateReq.Target.GetAttributeValue<bool>("triggeroncreate");
+                    if (updateReq.Target.Contains("triggerondelete"))
+                        _storedTriggerOnDelete = updateReq.Target.GetAttributeValue<bool>("triggerondelete");
+                    if (updateReq.Target.Contains("triggeronupdateattributelist"))
+                        _storedTriggerOnUpdateAttributeList = updateReq.Target.GetAttributeValue<string>("triggeronupdateattributelist");
+                    if (updateReq.Target.Contains("runas"))
+                        _storedRunAs = updateReq.Target.GetAttributeValue<OptionSetValue>("runas")?.Value;
+                    if (updateReq.Target.Contains("asyncautodelete"))
+                        _storedAsyncAutoDelete = updateReq.Target.GetAttributeValue<bool>("asyncautodelete");
+                    if (updateReq.Target.Contains("syncworkflowlogonfailure"))
+                        _storedSyncWorkflowLogOnFailure = updateReq.Target.GetAttributeValue<bool>("syncworkflowlogonfailure");
                     return new UpdateResponse();
                 }
 

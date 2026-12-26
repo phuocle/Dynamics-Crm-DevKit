@@ -37,6 +37,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private const int BackgroundMode = 0;
         private const int RealTimeMode = 1;
         private const int OrganizationScope = 4;
+        private const int OwnerRunAs = 0;
+        private const int CallingUserRunAs = 1;
 
         private const string WfActivitiesNamespace = "http://schemas.microsoft.com/netfx/2009/xaml/activities";
         private const string DataverseWorkflowActivitiesPrefix = "clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities";
@@ -49,7 +51,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             "scope",
             "ondemand",
             "description",
-            "expected_version"
+            "expected_version",
+            "triggeroncreate",
+            "triggerondelete",
+            "triggeronupdateattributelist",
+            "subprocess",
+            "runas",
+            "asyncautodelete",
+            "syncworkflowlogonfailure"
         ];
 
         public static readonly string[] ExecuteKeys =
@@ -60,7 +69,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private static readonly ColumnSet WorkflowReadColumns = new(
             "name", "category", "type", "ismanaged", "primaryentity",
             "statecode", "statuscode", "mode", "scope", "ondemand",
-            "subprocess", "description", "versionnumber", "xaml");
+            "subprocess", "triggeroncreate", "triggerondelete", "triggeronupdateattributelist",
+            "runas", "asyncautodelete", "syncworkflowlogonfailure",
+            "description", "versionnumber", "xaml");
 
         private static readonly ColumnSet WorkflowExecuteColumns = new(
             "name", "category", "type", "ismanaged", "primaryentity",
@@ -136,6 +147,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (!TryParseScope(scopeRaw, out var parsedScope, out var scopeError))
                 return McpToolResults.Error(scopeError!);
 
+            if (!TryParseTriggerOptions(payload, out var triggerOptions, out var triggerError))
+                return McpToolResults.Error(triggerError!);
+
             // Path A: validate against an existing Draft classic workflow (update preview)
             if (hasId)
             {
@@ -200,6 +214,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         workflowMode = parsedMode.HasValue ? ModeLabel(parsedMode) : ModeLabel(Option(existing, "mode")),
                         scope = parsedScope.HasValue ? ScopeLabel(parsedScope) : ScopeLabel(Option(existing, "scope")),
                         onDemand = onDemand ?? existing.GetAttributeValue<bool?>("ondemand"),
+                        triggerOnCreate = triggerOptions.TriggerOnCreate ?? existing.GetAttributeValue<bool?>("triggeroncreate"),
+                        triggerOnDelete = triggerOptions.TriggerOnDelete ?? existing.GetAttributeValue<bool?>("triggerondelete"),
+                        triggerOnUpdateAttributeList = triggerOptions.HasTriggerOnUpdateAttributeList
+                            ? triggerOptions.TriggerOnUpdateAttributeList
+                            : existing.GetAttributeValue<string>("triggeronupdateattributelist"),
+                        subprocess = triggerOptions.Subprocess ?? existing.GetAttributeValue<bool?>("subprocess"),
+                        runAs = triggerOptions.RunAs.HasValue ? RunAsLabel(triggerOptions.RunAs) : RunAsLabel(Option(existing, "runas")),
+                        asyncAutoDelete = triggerOptions.AsyncAutoDelete ?? existing.GetAttributeValue<bool?>("asyncautodelete"),
+                        syncWorkflowLogOnFailure = triggerOptions.SyncWorkflowLogOnFailure ?? existing.GetAttributeValue<bool?>("syncworkflowlogonfailure"),
                         xamlParseStatus = xamlCheck?.ParseStatus,
                         stepCount = xamlCheck?.StepCount,
                         parseIssues = xamlCheck?.ParseIssues?.Count > 0 ? xamlCheck.ParseIssues : null
@@ -271,6 +294,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     workflowMode = ModeLabel(parsedMode ?? BackgroundMode),
                     scope = ScopeLabel(parsedScope ?? OrganizationScope),
                     onDemand = onDemand ?? false,
+                    triggerOnCreate = triggerOptions.TriggerOnCreate,
+                    triggerOnDelete = triggerOptions.TriggerOnDelete,
+                    triggerOnUpdateAttributeList = triggerOptions.TriggerOnUpdateAttributeList,
+                    subprocess = triggerOptions.Subprocess ?? false,
+                    runAs = RunAsLabel(triggerOptions.RunAs),
+                    asyncAutoDelete = triggerOptions.AsyncAutoDelete,
+                    syncWorkflowLogOnFailure = triggerOptions.SyncWorkflowLogOnFailure,
                     xamlParseStatus = xamlValidation.ParseStatus,
                     stepCount = xamlValidation.StepCount,
                     parseIssues = xamlValidation.ParseIssues?.Count > 0 ? xamlValidation.ParseIssues : null
@@ -441,9 +471,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (!TryParseScope(payload.GetNullableString("scope"), out var parsedScope, out var scopeError))
                 return McpToolResults.Error(scopeError!);
 
+            if (!TryParseTriggerOptions(payload, out var triggerOptions, out var triggerError))
+                return McpToolResults.Error(triggerError!);
+
             var modeValue = parsedMode ?? BackgroundMode;
             var scopeValue = parsedScope ?? OrganizationScope;
             var onDemand = payload.GetNullableBool("ondemand") ?? false;
+            var subprocess = triggerOptions.Subprocess ?? false;
             var description = payload.GetNullableString("description");
 
             var orgService = conn.OrgService;
@@ -473,6 +507,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         workflowMode = ModeLabel(modeValue),
                         scope = ScopeLabel(scopeValue),
                         onDemand,
+                        triggerOnCreate = triggerOptions.TriggerOnCreate,
+                        triggerOnDelete = triggerOptions.TriggerOnDelete,
+                        triggerOnUpdateAttributeList = triggerOptions.TriggerOnUpdateAttributeList,
+                        subprocess,
+                        runAs = RunAsLabel(triggerOptions.RunAs),
+                        asyncAutoDelete = triggerOptions.AsyncAutoDelete,
+                        syncWorkflowLogOnFailure = triggerOptions.SyncWorkflowLogOnFailure,
                         description,
                         solutionUniqueName,
                         xamlParseStatus = xamlValidation.ParseStatus,
@@ -492,11 +533,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 ["mode"] = new OptionSetValue(modeValue),
                 ["scope"] = new OptionSetValue(scopeValue),
                 ["ondemand"] = onDemand,
-                ["subprocess"] = false,
+                ["subprocess"] = subprocess,
                 ["xaml"] = trimmedXaml
             };
             if (!string.IsNullOrWhiteSpace(description))
                 entity["description"] = description;
+            if (triggerOptions.TriggerOnCreate.HasValue)
+                entity["triggeroncreate"] = triggerOptions.TriggerOnCreate.Value;
+            if (triggerOptions.TriggerOnDelete.HasValue)
+                entity["triggerondelete"] = triggerOptions.TriggerOnDelete.Value;
+            if (!string.IsNullOrEmpty(triggerOptions.TriggerOnUpdateAttributeList))
+                entity["triggeronupdateattributelist"] = triggerOptions.TriggerOnUpdateAttributeList;
+            if (triggerOptions.RunAs.HasValue)
+                entity["runas"] = new OptionSetValue(triggerOptions.RunAs.Value);
+            if (triggerOptions.AsyncAutoDelete.HasValue)
+                entity["asyncautodelete"] = triggerOptions.AsyncAutoDelete.Value;
+            if (triggerOptions.SyncWorkflowLogOnFailure.HasValue)
+                entity["syncworkflowlogonfailure"] = triggerOptions.SyncWorkflowLogOnFailure.Value;
 
             Guid createdId;
             try
@@ -554,6 +607,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var readMode = Option(after, "mode");
                 var readScope = Option(after, "scope");
                 var readOnDemand = after.GetAttributeValue<bool?>("ondemand");
+                var readSubprocess = after.GetAttributeValue<bool?>("subprocess");
+                var readTriggerOnCreate = after.GetAttributeValue<bool?>("triggeroncreate");
+                var readTriggerOnDelete = after.GetAttributeValue<bool?>("triggerondelete");
+                var readTriggerOnUpdateAttributes = after.GetAttributeValue<string>("triggeronupdateattributelist");
+                var readRunAs = Option(after, "runas");
+                var readAsyncAutoDelete = after.GetAttributeValue<bool?>("asyncautodelete");
+                var readSyncWorkflowLogOnFailure = after.GetAttributeValue<bool?>("syncworkflowlogonfailure");
 
                 var mismatchReasons = new List<string>();
                 if (readCategory != ClassicWorkflowCategory)
@@ -584,6 +644,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     workflowMode = ModeLabel(readMode),
                     scope = ScopeLabel(readScope),
                     onDemand = readOnDemand,
+                    subprocess = readSubprocess,
+                    triggerOnCreate = readTriggerOnCreate,
+                    triggerOnDelete = readTriggerOnDelete,
+                    triggerOnUpdateAttributeList = readTriggerOnUpdateAttributes,
+                    runAs = RunAsLabel(readRunAs),
+                    asyncAutoDelete = readAsyncAutoDelete,
+                    syncWorkflowLogOnFailure = readSyncWorkflowLogOnFailure,
                     version = readVersion,
                     xamlLength = readXaml?.Length ?? 0,
                     solutionUniqueName = solutionResult?.SolutionUniqueName,
@@ -662,17 +729,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (!TryParseScope(scopeRaw, out var parsedScope, out var scopeError))
                 return McpToolResults.Error(scopeError!);
 
+            if (!TryParseTriggerOptions(payload, out var triggerOptions, out var triggerError))
+                return McpToolResults.Error(triggerError!);
+
             var hasUpdatableField =
                 !string.IsNullOrWhiteSpace(xaml) ||
                 !string.IsNullOrWhiteSpace(name) ||
                 hasDescription ||
                 parsedMode.HasValue ||
                 parsedScope.HasValue ||
-                onDemand.HasValue;
+                onDemand.HasValue ||
+                triggerOptions.HasAny;
 
             if (!hasUpdatableField)
                 return McpToolResults.Error(
-                    "workflow 'update' requires at least one field to update (payload.xaml, name, payload.description, payload.mode, payload.scope, or payload.ondemand).");
+                    "workflow 'update' requires at least one field to update (payload.xaml, name, payload.description, payload.mode, payload.scope, payload.ondemand, or trigger/execution flags).");
 
             var orgService = conn.OrgService;
             var loadResult = LoadWorkflow(orgService, workflowId, WorkflowReadColumns, "workflow");
@@ -739,6 +810,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (parsedMode.HasValue) updatedFields.Add("mode");
             if (parsedScope.HasValue) updatedFields.Add("scope");
             if (onDemand.HasValue) updatedFields.Add("ondemand");
+            if (triggerOptions.TriggerOnCreate.HasValue) updatedFields.Add("triggeroncreate");
+            if (triggerOptions.TriggerOnDelete.HasValue) updatedFields.Add("triggerondelete");
+            if (triggerOptions.HasTriggerOnUpdateAttributeList) updatedFields.Add("triggeronupdateattributelist");
+            if (triggerOptions.Subprocess.HasValue) updatedFields.Add("subprocess");
+            if (triggerOptions.RunAs.HasValue) updatedFields.Add("runas");
+            if (triggerOptions.AsyncAutoDelete.HasValue) updatedFields.Add("asyncautodelete");
+            if (triggerOptions.SyncWorkflowLogOnFailure.HasValue) updatedFields.Add("syncworkflowlogonfailure");
             if (trimmedXaml != null) updatedFields.Add("xaml");
 
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
@@ -774,6 +852,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 target["scope"] = new OptionSetValue(parsedScope.Value);
             if (onDemand.HasValue)
                 target["ondemand"] = onDemand.Value;
+            if (triggerOptions.TriggerOnCreate.HasValue)
+                target["triggeroncreate"] = triggerOptions.TriggerOnCreate.Value;
+            if (triggerOptions.TriggerOnDelete.HasValue)
+                target["triggerondelete"] = triggerOptions.TriggerOnDelete.Value;
+            if (triggerOptions.HasTriggerOnUpdateAttributeList)
+                target["triggeronupdateattributelist"] = string.IsNullOrEmpty(triggerOptions.TriggerOnUpdateAttributeList)
+                    ? null
+                    : triggerOptions.TriggerOnUpdateAttributeList;
+            if (triggerOptions.Subprocess.HasValue)
+                target["subprocess"] = triggerOptions.Subprocess.Value;
+            if (triggerOptions.RunAs.HasValue)
+                target["runas"] = new OptionSetValue(triggerOptions.RunAs.Value);
+            if (triggerOptions.AsyncAutoDelete.HasValue)
+                target["asyncautodelete"] = triggerOptions.AsyncAutoDelete.Value;
+            if (triggerOptions.SyncWorkflowLogOnFailure.HasValue)
+                target["syncworkflowlogonfailure"] = triggerOptions.SyncWorkflowLogOnFailure.Value;
             if (trimmedXaml != null)
                 target["xaml"] = trimmedXaml;
 
@@ -816,6 +910,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var readMode = Option(after, "mode");
                 var readScope = Option(after, "scope");
                 var readOnDemand = after.GetAttributeValue<bool?>("ondemand");
+                var readSubprocess = after.GetAttributeValue<bool?>("subprocess");
+                var readTriggerOnCreate = after.GetAttributeValue<bool?>("triggeroncreate");
+                var readTriggerOnDelete = after.GetAttributeValue<bool?>("triggerondelete");
+                var readTriggerOnUpdateAttributes = after.GetAttributeValue<string>("triggeronupdateattributelist");
+                var readRunAs = Option(after, "runas");
+                var readAsyncAutoDelete = after.GetAttributeValue<bool?>("asyncautodelete");
+                var readSyncWorkflowLogOnFailure = after.GetAttributeValue<bool?>("syncworkflowlogonfailure");
 
                 var mismatchReasons = new List<string>();
                 if (readCategory != ClassicWorkflowCategory)
@@ -842,6 +943,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     workflowMode = ModeLabel(readMode),
                     scope = ScopeLabel(readScope),
                     onDemand = readOnDemand,
+                    subprocess = readSubprocess,
+                    triggerOnCreate = readTriggerOnCreate,
+                    triggerOnDelete = readTriggerOnDelete,
+                    triggerOnUpdateAttributeList = readTriggerOnUpdateAttributes,
+                    runAs = RunAsLabel(readRunAs),
+                    asyncAutoDelete = readAsyncAutoDelete,
+                    syncWorkflowLogOnFailure = readSyncWorkflowLogOnFailure,
                     updatedFields,
                     xamlLength = readXaml?.Length ?? 0,
                     solutionUniqueName = solutionResult?.SolutionUniqueName,
@@ -1518,6 +1626,142 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             4 => "organization",
             _ => null
         };
+
+        private static string? RunAsLabel(int? runAs) => runAs switch
+        {
+            OwnerRunAs => "owner",
+            CallingUserRunAs => "calling_user",
+            _ => null
+        };
+
+        private sealed record WorkflowTriggerOptions(
+            bool? TriggerOnCreate,
+            bool? TriggerOnDelete,
+            bool HasTriggerOnUpdateAttributeList,
+            string? TriggerOnUpdateAttributeList,
+            bool? Subprocess,
+            int? RunAs,
+            bool? AsyncAutoDelete,
+            bool? SyncWorkflowLogOnFailure)
+        {
+            public bool HasAny =>
+                TriggerOnCreate.HasValue ||
+                TriggerOnDelete.HasValue ||
+                HasTriggerOnUpdateAttributeList ||
+                Subprocess.HasValue ||
+                RunAs.HasValue ||
+                AsyncAutoDelete.HasValue ||
+                SyncWorkflowLogOnFailure.HasValue;
+        }
+
+        private static bool TryParseTriggerOptions(McpPayload payload, out WorkflowTriggerOptions options, out string? error)
+        {
+            options = new WorkflowTriggerOptions(null, null, false, null, null, null, null, null);
+            error = null;
+
+            if (!TryParseOptionalBool(payload, "triggeroncreate", out var triggerOnCreate, out error))
+                return false;
+            if (!TryParseOptionalBool(payload, "triggerondelete", out var triggerOnDelete, out error))
+                return false;
+            if (!TryParseOptionalBool(payload, "subprocess", out var subprocess, out error))
+                return false;
+            if (!TryParseOptionalBool(payload, "asyncautodelete", out var asyncAutoDelete, out error))
+                return false;
+            if (!TryParseOptionalBool(payload, "syncworkflowlogonfailure", out var syncWorkflowLogOnFailure, out error))
+                return false;
+
+            if (!TryParseRunAs(payload.GetNullableString("runas"), out var runAs, out error))
+                return false;
+
+            var hasUpdateAttributes = payload.HasKey("triggeronupdateattributelist");
+            string? normalizedUpdateAttributes = null;
+            if (hasUpdateAttributes)
+            {
+                var rawUpdateAttributes = payload.GetNullableString("triggeronupdateattributelist");
+                if (!TryNormalizeUpdateAttributeList(rawUpdateAttributes, out normalizedUpdateAttributes, out error))
+                    return false;
+            }
+
+            options = new WorkflowTriggerOptions(
+                triggerOnCreate,
+                triggerOnDelete,
+                hasUpdateAttributes,
+                normalizedUpdateAttributes,
+                subprocess,
+                runAs,
+                asyncAutoDelete,
+                syncWorkflowLogOnFailure);
+            return true;
+        }
+
+        private static bool TryParseOptionalBool(McpPayload payload, string key, out bool? value, out string? error)
+        {
+            value = null;
+            error = null;
+            try
+            {
+                value = payload.GetNullableBool(key);
+                return true;
+            }
+            catch (ArgumentException ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        private static bool TryParseRunAs(string? raw, out int? value, out string? error)
+        {
+            value = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(raw)) return true;
+
+            var normalized = raw.Trim().ToLowerInvariant().Replace("_", "").Replace("-", "").Replace(" ", "");
+            switch (normalized)
+            {
+                case "owner":
+                case "0":
+                    value = OwnerRunAs;
+                    return true;
+                case "callinguser":
+                case "1":
+                    value = CallingUserRunAs;
+                    return true;
+                default:
+                    error = $"Invalid workflow runas '{raw.Trim()}'. Valid values: 'owner' (0) or 'calling_user' (1).";
+                    return false;
+            }
+        }
+
+        private static bool TryNormalizeUpdateAttributeList(string? raw, out string? normalized, out string? error)
+        {
+            normalized = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(raw))
+                return true;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var cleaned = new List<string>();
+            foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var attr = part.Trim().ToLowerInvariant();
+                if (attr.Length == 0) continue;
+                for (var i = 0; i < attr.Length; i++)
+                {
+                    var ch = attr[i];
+                    if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_'))
+                    {
+                        error = $"Invalid attribute logical name '{part.Trim()}' in payload.triggeronupdateattributelist. Use comma-separated logical names (letters, digits, underscores).";
+                        return false;
+                    }
+                }
+                if (seen.Add(attr))
+                    cleaned.Add(attr);
+            }
+
+            normalized = cleaned.Count == 0 ? null : string.Join(",", cleaned);
+            return true;
+        }
 
         private static string CategoryLabel(int? category) => category switch
         {

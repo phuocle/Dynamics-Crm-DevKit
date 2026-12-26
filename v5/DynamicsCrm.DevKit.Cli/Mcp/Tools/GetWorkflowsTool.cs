@@ -241,6 +241,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <attribute name='subprocess'/>
     <attribute name='istransacted'/>
     <attribute name='asyncautodelete'/>
+    <attribute name='syncworkflowlogonfailure'/>
     <attribute name='statecode'/>
     <attribute name='statuscode'/>
     <attribute name='ismanaged'/>
@@ -298,6 +299,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var modeValue = e.GetAttributeValue<OptionSetValue>("mode")?.Value;
             var scopeValue = e.GetAttributeValue<OptionSetValue>("scope")?.Value;
+            var runAsValue = e.GetAttributeValue<OptionSetValue>("runas")?.Value;
             var isRealtime = modeValue == 1;
 
             var entry = new WorkflowEntry
@@ -316,7 +318,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 DeleteStage = isRealtime ? MapStage(e, "deletestage") : null,
                 Mode = NullIfEmpty(e.FormattedValues.Contains("mode") ? e.FormattedValues["mode"] : (modeValue == 1 ? "Realtime" : modeValue == 0 ? "Background" : null)),
                 Scope = NullIfEmpty(e.FormattedValues.Contains("scope") ? e.FormattedValues["scope"] : MapScope(scopeValue)),
-                RunAs = NullIfEmpty(e.FormattedValues.Contains("runas") ? e.FormattedValues["runas"] : null),
+                RunAs = NullIfEmpty(e.FormattedValues.Contains("runas") ? e.FormattedValues["runas"] : (runAsValue == 0 ? "Owner" : runAsValue == 1 ? "Calling User" : null)),
                 Rank = e.GetAttributeValue<int?>("rank"),
                 OnDemand = e.GetAttributeValue<bool>("ondemand"),
                 Subprocess = e.GetAttributeValue<bool>("subprocess"),
@@ -334,6 +336,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (includeDetail)
             {
+                entry.SyncWorkflowLogOnFailure = e.GetAttributeValue<bool?>("syncworkflowlogonfailure");
                 entry.CreatedBy = NullIfEmpty(e.GetAttributeValue<EntityReference>("createdby")?.Name);
                 entry.CreatedOn = e.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd");
             }

@@ -48,19 +48,20 @@ When executing any phase below in a fresh or resumed session:
 ## 2. Phase-by-Phase Implementation Plan
 
 ### Phase 1 — Classic Workflow Trigger Parity (`ClassicWorkflowOperations`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/ClassicWorkflowOperations.cs`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetWorkflowsTool.cs`
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` (server logic guide docs)
-  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` (workflow unit tests)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/WorkflowEntry.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/server_logic_guide.md`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/GetWorkflows/GetWorkflowsToolTests_ClassicWorkflow.cs`
 - **Requirements:**
   1. Extend `ClassicWorkflowOperations.AuthoringKeys` (keep all existing keys backward-compatible) with optional trigger & execution flags:
      - `triggeroncreate` (`bool`)
      - `triggerondelete` (`bool`)
      - `triggeronupdateattributelist` (`string` / comma-separated logical names)
      - `subprocess` (`bool`)
-     - `runas` (`int`: `0 = CallingUser`, `1 = Owner`)
+     - `runas` (`int` or string: `0` / `'owner'` = Owner, `1` / `'calling_user'` = CallingUser)
      - `asyncautodelete` (`bool`)
      - `syncworkflowlogonfailure` (`bool`)
   2. Include all of the above columns in `WorkflowReadColumns` and in `GetWorkflowsTool` detail output so `get_workflows` → `manage_logic(workflow: create)` round-trips losslessly.

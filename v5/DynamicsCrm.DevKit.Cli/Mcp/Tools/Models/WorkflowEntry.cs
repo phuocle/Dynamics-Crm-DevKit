@@ -76,6 +76,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("asyncAutoDelete")]
         public bool AsyncAutoDelete { get; set; }
 
+        [JsonPropertyName("syncWorkflowLogOnFailure")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? SyncWorkflowLogOnFailure { get; set; }
+
         [JsonPropertyName("status")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Status { get; set; }
