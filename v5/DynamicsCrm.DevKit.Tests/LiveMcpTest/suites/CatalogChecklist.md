@@ -2,7 +2,6 @@
 
 > Sinh trực tiếp từ `DynamicsCrm.DevKit.Cli/Mcp/McpInputSchemaEnricher.cs` sau khi hoàn thiện 65/75 hạng mục lõi Dataverse/CDS.
 > **Luật cho AI Tester:** Trước khi chốt `PASS` cho mỗi Suite, phải đối chiếu và đánh dấu `[x]` toàn bộ `resource` / `action` / `key` thuộc phạm vi Suite đó. Nếu không áp dụng trên org test, đánh dấu `[~]` và ghi rõ lý do (`EXPECTED_LIMIT`).
-esource / ction / key thuộc phạm vi Suite đó. Nếu không áp dụng trên org test, đánh dấu [~] và ghi rõ lý do (EXPECTED_LIMIT).
 
 ---
 
