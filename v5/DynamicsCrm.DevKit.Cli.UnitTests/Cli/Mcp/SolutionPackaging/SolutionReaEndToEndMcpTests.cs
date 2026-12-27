@@ -2655,6 +2655,248 @@ public sealed class SolutionReaEndToEndMcpTests
         finally { try { Directory.Delete(cpRetry, recursive: true); } catch { } }
     }
 
+    [TestMethod]
+    public async Task Pr186_01_BpfCreateDefinition_AttachesToTargetSolution_And_MatchesPromptAndGuide()
+    {
+        var solId = Guid.NewGuid();
+        var pubId = Guid.NewGuid();
+        var createdBpfId = Guid.NewGuid();
+        var createCount = 0;
+        var addSolutionRequests = new List<Microsoft.Crm.Sdk.Messages.AddSolutionComponentRequest>();
+
+        using var dst = new FakeSdkClient
+        {
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                {
+                    return new EntityCollection([new Entity("solution", solId)
+                    {
+                        ["uniquename"] = "ContosoUnmanaged",
+                        ["friendlyname"] = "Contoso Unmanaged",
+                        ["ismanaged"] = false,
+                        ["publisherid"] = new EntityReference("publisher", pubId)
+                    }]);
+                }
+                return new EntityCollection();
+            },
+            OnRetrieve = (entity, id, _) =>
+            {
+                if (entity == "publisher")
+                    return new Entity("publisher", id) { ["customizationprefix"] = "con", ["uniquename"] = "contoso", ["friendlyname"] = "Contoso" };
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            },
+            OnCreate = entity =>
+            {
+                createCount++;
+                return entity.Id != Guid.Empty ? entity.Id : createdBpfId;
+            },
+            OnExecute = req =>
+            {
+                if (req is Microsoft.Crm.Sdk.Messages.AddSolutionComponentRequest addReq)
+                {
+                    addSolutionRequests.Add(addReq);
+                    return new Microsoft.Crm.Sdk.Messages.AddSolutionComponentResponse();
+                }
+                throw new InvalidOperationException($"Unexpected Execute: {req.GetType().Name}");
+            }
+        };
+
+        using var dstBundle = Bundle("DEV2", dst, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["DEV2"] = dstBundle });
+        var logicTool = new ManageLogicTool(resolver);
+
+        var xaml = "<Activity xmlns=\"http://schemas.microsoft.com/netfx/2009/xaml/activities\"><Sequence DisplayName=\"BPF\" /></Activity>";
+        var res = await logicTool.InvokeAsync(
+            resource: "bpf",
+            action: "create_definition",
+            name: "Contoso Lead BPF",
+            entity_name: "lead",
+            solution_name: "ContosoUnmanaged",
+            env: "DEV2",
+            payload: new JsonObject { ["uniquename"] = "con_lead_bpf", ["xaml"] = xaml });
+
+        Assert.IsFalse(res.IsError == true, res.Content[0].ToString());
+        Assert.AreEqual(1, createCount, "BPF create_definition must invoke Create exactly once.");
+        Assert.HasCount(1, addSolutionRequests, "BPF create_definition with solution_name must invoke AddSolutionComponent exactly once.");
+        Assert.AreEqual(29, addSolutionRequests[0].ComponentType, "BPF ComponentType must be 29.");
+        Assert.AreEqual(createdBpfId, addSolutionRequests[0].ComponentId, "AddSolutionComponent must reference the created BPF ID.");
+        Assert.AreEqual("ContosoUnmanaged", addSolutionRequests[0].SolutionUniqueName);
+        StringAssert.Contains(res.StructuredContent?.GetRawText() ?? "", "\"addedToSolution\":true");
+
+        // Verify prompt and guide contain updated BPF contract
+        var promptText = DynamicsCrm.DevKit.Cli.Mcp.Prompts.DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged");
+        StringAssert.Contains(promptText, "action='create_definition', env='DEV2', solution_name='ContosoUnmanaged'");
+        StringAssert.Contains(promptText, "addedToSolution");
+        StringAssert.Contains(promptText, "solutionWarning");
+        StringAssert.Contains(promptText, "action='assign_roles'");
+
+        var guideRes = await new ReadInstructionTool().read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("replay_order"));
+        Assert.IsFalse(guideRes.IsError == true, guideRes.StructuredContent?.GetRawText());
+        var guideText = guideRes.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        StringAssert.Contains(guideText, "action='create_definition', env='<target_env>', solution_name='<target_sol>'");
+        StringAssert.Contains(guideText, "addedToSolution");
+        StringAssert.Contains(guideText, "solutionWarning");
+    }
+
+    [TestMethod]
+    public async Task Pr186_02_ReaPlugin_WritesDllWithOutputDir_SupportsMetadataOnly_And_MatchesPromptAndGuide()
+    {
+        var assemblyId = Guid.NewGuid();
+        var srcSolId = Guid.NewGuid();
+        var fixtureBytes = new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF };
+
+        using var src = new FakeSdkClient
+        {
+            OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName == "solution")
+                    return new EntityCollection([new Entity("solution", srcSolId) { ["uniquename"] = "ContosoManaged", ["ismanaged"] = true }]);
+                return new EntityCollection();
+            },
+            OnRetrieve = (entity, id, _) =>
+            {
+                if (entity == "pluginassembly" && id == assemblyId)
+                {
+                    return new Entity("pluginassembly", assemblyId)
+                    {
+                        ["name"] = "Contoso.Plugins",
+                        ["version"] = "1.0.0.0",
+                        ["isolationmode"] = new OptionSetValue(2),
+                        ["content"] = Convert.ToBase64String(fixtureBytes)
+                    };
+                }
+                throw new System.ServiceModel.FaultException<OrganizationServiceFault>(
+                    new OrganizationServiceFault { ErrorCode = -2147220969, Message = "Does Not Exist" },
+                    new System.ServiceModel.FaultReason("Does Not Exist"));
+            }
+        };
+
+        using var srcBundle = Bundle("PROD", src, host: "prod.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["PROD"] = srcBundle });
+        var adminTool = new ManageAdminTool(resolver);
+
+        var outDir = Path.Combine(Path.GetTempPath(), "devkit-pr186-02-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // 1. With output_dir -> DLL written to disk with exact fixture bytes
+            var rWithOut = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_plugin",
+                target: assemblyId.ToString("D"),
+                solution_name: "ContosoManaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["output_dir"] = outDir });
+            Assert.IsFalse(rWithOut.IsError == true, rWithOut.Content[0].ToString());
+            var dllPath = Path.Combine(outDir, "Contoso.Plugins.dll");
+            Assert.IsTrue(File.Exists(dllPath), $"Expected DLL to be written at '{dllPath}'.");
+            CollectionAssert.AreEqual(fixtureBytes, File.ReadAllBytes(dllPath));
+
+            // 2. Without output_dir -> metadata-only mode still succeeds without writing files
+            var rMetaOnly = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_plugin",
+                target: assemblyId.ToString("D"),
+                solution_name: "ContosoManaged",
+                payload: new JsonObject { ["source_env"] = "PROD" });
+            Assert.IsFalse(rMetaOnly.IsError == true, rMetaOnly.Content[0].ToString());
+            StringAssert.Contains(rMetaOnly.StructuredContent?.GetRawText() ?? "", "Contoso.Plugins");
+
+            // 3. Verify prompt and guide contain output_dir and primaryDllFileName guidance
+            var promptText = DynamicsCrm.DevKit.Cli.Mcp.Prompts.DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged");
+            StringAssert.Contains(promptText, "output_dir");
+            StringAssert.Contains(promptText, "09-plugins");
+            StringAssert.Contains(promptText, "primaryDllFileName");
+
+            var guideRes = await new ReadInstructionTool().read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("replay_order"));
+        Assert.IsFalse(guideRes.IsError == true, guideRes.StructuredContent?.GetRawText());
+        var guideText = guideRes.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+            StringAssert.Contains(guideText, "output_dir");
+            StringAssert.Contains(guideText, "09-plugins");
+            StringAssert.Contains(guideText, "primaryDllFileName");
+        }
+        finally
+        {
+            try { if (Directory.Exists(outDir)) Directory.Delete(outDir, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task Pr186_03_ReaScanGuids_ExcludesCustomAndDefaultIdMapFiles_InPreviewAndRewrite()
+    {
+        var guidA = Guid.NewGuid();
+        var guidB = Guid.NewGuid();
+        var guidAStr = guidA.ToString("D");
+        var guidBStr = guidB.ToString("D");
+
+        using var fake = new FakeSdkClient();
+        using var bundle = Bundle("DEV2", fake, host: "dev2.crm.dynamics.com");
+        var resolver = new MultiEnvResolver(new Dictionary<string, ConnectionBundle>(StringComparer.OrdinalIgnoreCase) { ["DEV2"] = bundle });
+
+        foreach (var mapFileName in new[] { "mapping.json", "id-map.json" })
+        {
+            var workspace = Path.Combine(Path.GetTempPath(), "devkit-pr186-03-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(workspace);
+            try
+            {
+                var configPath = Path.Combine(workspace, "config.js");
+                File.WriteAllText(configPath, $"const queueId = \"{guidAStr}\";\n");
+
+                var mapPath = Path.Combine(workspace, mapFileName);
+                var store = new IdMapStore();
+                store.Record(guidA, guidB, "queue", "support");
+                store.SaveToFile(mapPath);
+                var originalMapBytes = File.ReadAllBytes(mapPath);
+
+                var callbacks = 0;
+                var tool = new ManageAdminTool(resolver)
+                {
+                    WorkspaceResolver = _ => Task.FromResult(workspace),
+                    ConfirmationHandler = (_, _) => AcceptConfirm("confirmBulkGuidRewrite", () => callbacks++)
+                };
+
+                // 1. Preview (rewrite=false): reports ONLY config.js, NOT mapping.json / id-map.json
+                var rPreview = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                    payload: new JsonObject { ["directory"] = workspace, ["id_map_path"] = mapPath, ["rewrite"] = false });
+                Assert.IsFalse(rPreview.IsError == true, rPreview.Content[0].ToString());
+                var previewJson = rPreview.StructuredContent?.GetRawText() ?? "";
+                StringAssert.Contains(previewJson, "\"FilesWithHits\":1", $"Case '{mapFileName}': preview must report only config.js.");
+                StringAssert.Contains(previewJson, "config.js");
+                Assert.IsFalse(previewJson.Contains(mapFileName, StringComparison.OrdinalIgnoreCase),
+                    $"Case '{mapFileName}': preview must NOT list the active IdMap file.");
+                Assert.AreEqual(0, callbacks);
+
+                // 2. Rewrite (rewrite=true): modifies ONLY config.js, preserves map file byte-for-byte, calls confirmation once
+                var rRewrite = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
+                    payload: new JsonObject { ["directory"] = workspace, ["id_map_path"] = mapPath, ["rewrite"] = true });
+                Assert.IsFalse(rRewrite.IsError == true, rRewrite.Content[0].ToString());
+                var rewriteJson = rRewrite.StructuredContent?.GetRawText() ?? "";
+                StringAssert.Contains(rewriteJson, "\"FilesModified\":1", $"Case '{mapFileName}': rewrite must modify only config.js.");
+                Assert.AreEqual(1, callbacks, $"Case '{mapFileName}': confirmation handler must be invoked once.");
+
+                var rewrittenConfig = File.ReadAllText(configPath);
+                StringAssert.Contains(rewrittenConfig, guidBStr);
+                Assert.IsFalse(rewrittenConfig.Contains(guidAStr, StringComparison.OrdinalIgnoreCase));
+
+                // 3. Map file is byte-for-byte untouched and still resolves A -> B
+                CollectionAssert.AreEqual(originalMapBytes, File.ReadAllBytes(mapPath),
+                    $"Case '{mapFileName}': active IdMap file must remain byte-for-byte identical after rewrite.");
+                var reloaded = IdMapStore.LoadFromFileStrict(mapPath);
+                Assert.IsTrue(reloaded.TryResolveForTable("queue", guidA, out var resolved) && resolved == guidB,
+                    $"Case '{mapFileName}': reloaded IdMap must still resolve A -> B.");
+            }
+            finally
+            {
+                try { Directory.Delete(workspace, recursive: true); } catch { }
+            }
+        }
+    }
+
     private static Microsoft.Xrm.Sdk.Messages.RetrieveEntityResponse BuildMetadataResponse(string logicalName)
     {
         var meta = new Microsoft.Xrm.Sdk.Metadata.EntityMetadata();
