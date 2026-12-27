@@ -1,29 +1,29 @@
-﻿# Suite 4 — Mini App Logic & Automation (8 cases)
+# Suite 4 — Mini App Logic & Automation (8 cases)
 
 > **Folder đọc:** `suites/suite-04-logic-automation.md`  
 > **Folder lưu kết quả:** `results/<RUN_ID>/04.logic.md`  
-> **Mục tiêu End-to-End:** Bổ sung nghiệp vụ tự động hóa cho **`DevKit Project & Expense Tracker`** (Business Rule bắt buộc nhập lý do cho chi phí lớn, Classic Workflow, Custom API `dkt_ApproveProject`, BPF, và **1 Cloud Flow thật chạy trong Solution để chốt live `DEVKIT-RUNS-001`**).
+> **Mục tiêu End-to-End:** Bổ sung nghiệp vụ tự động hóa cho **`VN Family Calendar — Sinh Nhật & Ngày Giỗ`** (Business Rule bắt buộc nhập lý do cho khoản chi lớn, Classic Workflow, Custom API `pll_convert_lunar_solar` quy đổi Dương lịch ↔ Âm lịch UTC+7, ghi nhận kiến trúc C# Plugin cho quy đổi lịch trên `Pll.LiveMcpTest.slnx`, BPF, và **1 Cloud Flow thật chạy trong Solution `live_mcp_test` để chốt live `DEVKIT-RUNS-001`**).
 
 ---
 
 ### `S4-01` · `manage_logic(resource="business_rule")` — Bắt buộc nhập `Justification` khi `Amount > 5000`
-- **Mini App:** `validate` DSL trên `dkt_expense_<RUN_ID>` (nếu `dkt_amount > 5000` thì đặt `dkt_justification` = Required) → `create` → `detail` → `activate` *(giữ Active trên Mini App để anh Phước nhập thử `6000` trên Form thấy nó báo đỏ thật!)*.
+- **Mini App:** `validate` DSL trên `pll_event_expense` (nếu `pll_amount > 5000` thì đặt `pll_justification` = Required) → `create` → `detail` → `activate` *(giữ Active trên Mini App để anh Phước nhập thử `6000` trên Form thấy nó báo đỏ thật!)*.
 - **Negative `[Isolated]`:** `validate`/`create` với điều kiện **BPF stage** hoặc **cột bảng liên kết (related entity)** (nhánh `[B]`) → bị từ chối với **0 request ghi**.
 
 ### `S4-02` · `manage_logic(resource="workflow")` + `inspect_diagnostics(resource="workflow_log")`
-- **Mini App / Isolated:** `validate` → `create` classic workflow `dkt_wf_<RUN_ID>` trên `dkt_project_<RUN_ID>` → `activate` → `execute_workflow` trên `PRJ-EXT-02` → đọc `inspect_diagnostics(resource="workflow_log")` → `deactivate` → `delete` (nếu là workflow thử nghiệm).
+- **Mini App / Isolated:** `validate` → `create` classic workflow `pll_wf_sync_reminder_<RUN_ID>` trên `pll_family_event` → `activate` → `execute_workflow` trên `EVT-EXT-02` (`Giỗ Bà Ngoại`) → đọc `inspect_diagnostics(resource="workflow_log")` → `deactivate` → `delete` (nếu là workflow thử nghiệm).
 - **Negative `[Isolated]`:** `execute_workflow` trên workflow đang Draft → `[Error]`.
 
 ### `S4-03` · `manage_logic(resource="classic_action")`
 - **Calls & Keys:** `list` → `detail` (nếu có) → `validate` (xác minh hướng dẫn authoring qua solution, trạng thái activate/deactivate/delete theo hợp đồng `[P]`/`[C]`).
 - **Negative `[Isolated]`:** `delete` GUID sai → `[Error]`.
 
-### `S4-04` · `manage_logic(resource="custom_api")` — `dkt_ApproveProject_<RUN_ID>`
-- **Mini App:** `create` Custom API `dkt_ApproveProject_<RUN_ID>` (`solution_name="DevKitMiniApp_<RUN_ID>"`, input `ProjectId`, output `ApprovedStatus`) → `detail` → `update` *(giữ lại trong Solution, dọn ở 6B)*.
+### `S4-04` · `manage_logic(resource="custom_api")` — `pll_convert_lunar_solar` *(Quy đổi Dương lịch ↔ Âm lịch Việt Nam UTC+7)*
+- **Mini App:** `create` Custom API `pll_convert_lunar_solar` (`solution_name="live_mcp_test"`, input: `EventDay`, `EventMonth`, `TargetYear`, `IsLunar`, `IsLeapMonth`; output: `SolarDate`, `LunarLabel`) → `detail` → `update` *(giữ lại trong Solution `live_mcp_test`, dọn ở 6B; logic chuyển đổi Dương lịch ↔ Âm lịch thật triển khai bằng C# Plugin trong `Pll.LiveMcpTest.slnx` theo quy ước `AGENTS.md` §5 vì Power Fx Formula không hỗ trợ thuật toán thiên văn Âm lịch)*.
 - **Negative `[Isolated]`:** `create` trên `env="dry-test"` → `not_executed` (0 write).
 
-### `S4-05` · `manage_logic(resource="flow")` — Cloud Flow thật trong `DevKitMiniApp_<RUN_ID>`
-- **Mini App:** `validate_definition` → `create_definition` (hoặc bật 1 Cloud Flow đơn giản nằm trong `DevKitMiniApp_<RUN_ID>`, trigger khi tạo `dkt_expense_<RUN_ID>` hoặc manual) → tạo thêm 1 khoản chi `EXP-FLOW-TEST` (hoặc trigger flow) để phát sinh **ít nhất 1 lần chạy thật** → ghi lại `flow_id` + UTC timestamp.
+### `S4-05` · `manage_logic(resource="flow")` — Cloud Flow thật trong `live_mcp_test`
+- **Mini App:** `validate_definition` → `create_definition` (hoặc bật 1 Cloud Flow đơn giản nằm trong `live_mcp_test`, trigger khi tạo `pll_event_expense` hoặc manual để nhắc chuẩn bị lễ/tiệc) → tạo thêm 1 khoản chi `EXP-FLOW-TEST` (hoặc trigger flow) để phát sinh **ít nhất 1 lần chạy thật** → ghi lại `flow_id` + UTC timestamp.
 - **Negative `[Isolated]`:** `validate_definition` với JSON hỏng → `[Error]` trước khi ghi.
 
 ### `S4-06` · **CHECKPOINT TRỌNG ĐIỂM — Chốt live `DEVKIT-RUNS-001` (`flowrun` vs `flowsession`)**
@@ -39,5 +39,4 @@
 
 ### `S4-08` · `inspect_automation(resource="plugins")` & `messages`
 - **Calls & Keys:** `plugins(active_only=true, include_images=true, max_records=10)` và `messages(include_custom_actions=true, max_records=10)`.
-- **Readback / Assert:** thấy cả Custom API `dkt_ApproveProject_<RUN_ID>` mới tạo trong `messages` (nếu published).
-
+- **Readback / Assert:** thấy cả Custom API `pll_convert_lunar_solar` mới tạo trong `messages` (nếu published), và nếu đã deploy C# Plugin quy đổi Âm/Dương từ `Pll.LiveMcpTest.slnx` thì xác nhận step xuất hiện trong `plugins`.

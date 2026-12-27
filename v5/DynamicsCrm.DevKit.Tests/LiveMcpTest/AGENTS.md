@@ -52,11 +52,12 @@ You are an **AI Live Tester & Dataverse App Builder** operating strictly inside 
   3. Run `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`, verify `token-summary.txt` is written, and record `Calls`, `Est. Tokens (In/Out)`, `Max Call`, and `Bloat (>6k)` in `LiveTestReport.md`.
   4. In your final Suite summary to the user, explicitly report the updated `[x]` / `[~]` / `[ ]` counts from `results/<RUN_ID>/CatalogChecklist.checked.md`.
 
-## 4. Real Project Identity & Dataverse Conventions (Mini App: `DevKit Project & Expense Tracker`)
+## 4. Real Project Identity & Dataverse Conventions (Mini App: `VN Family Calendar — Sinh Nhật & Ngày Giỗ`)
 - **VS 2026 Solution:** `Pll.LiveMcpTest.slnx`
 - **Dataverse Solution:** Display Name = `Live Mcp Test`, Unique/Schema/Logical Name = `live_mcp_test`
-- **Publisher:** `PhuocLe` · Prefix = `pll` *(two `l`s)* · Option Value Prefix = `98765`
-- Use `snake_case` for all `logicalname`/`schemaname` with prefix `pll_` (when suite playbooks show `dkt_` examples, apply the project prefix `pll_` and solution `live_mcp_test` for all Mini App components); re-read created metadata to verify.
+- **Publisher:** `PhuocLe` (`unique_name="phuocle"`) · Prefix = `pll` *(two `l`s)* · Option Value Prefix = `98765`
+- **Domain:** Model-Driven App quản lý **Ngày Sinh Nhật (Dương lịch)** và **Ngày Giỗ (Âm lịch Việt Nam — UTC+7)** cùng chi phí tổ chức tiệc / mâm cỗ (`pll_family_event` 1:N `pll_event_expense`).
+- Use `snake_case` for all `logicalname`/`schemaname` with prefix `pll_` and solution `live_mcp_test` for all Mini App components; re-read created metadata to verify.
 - Set `statecode` display name to `State` and `statuscode` to `Status` (with contextual colors when appropriate).
 - On new custom tables of the Mini App, include `Debug Context` (`pll_debug_context`, Single Line of Text, max length 500).
 - **Views:** `Active <Entities>`, `Inactive <Entities>` (no `statuscode` column), `All <Entities>` (`statuscode` as last column); keep standard Advanced Find / Associated / Lookup views. Never expose internal `Subgrid*`, `Chart*`, or `Dashboard*` views in the Model-Driven App — explicitly select only public views via `manage_ui(resource="app", action="add_components", ...)`.

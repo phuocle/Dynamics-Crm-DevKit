@@ -1,10 +1,11 @@
 # LiveMcpTest — Standalone End-to-End Live Test Workspace
 
-Mở trực tiếp thư mục này (`DynamicsCrm.DevKit.Tests/LiveMcpTest`) trong **1 cửa sổ Antigravity riêng** để test live **14 MCP tool** của `DynamicsCrm.DevKit` (Mini App **`DevKit Project & Expense Tracker`** + các `[Isolated]` exception cases) hoàn toàn độc lập với mã nguồn `v5`.
+Mở trực tiếp thư mục này (`DynamicsCrm.DevKit.Tests/LiveMcpTest`) trong **1 cửa sổ Antigravity riêng** để test live **14 MCP tool** của `DynamicsCrm.DevKit` (Mini App **`VN Family Calendar — Quản Lý Ngày Sinh Nhật & Ngày Giỗ`** + các `[Isolated]` exception cases) hoàn toàn độc lập với mã nguồn `v5`.
 
 - **VS 2026 Solution:** `Pll.LiveMcpTest.slnx`
 - **Dataverse Solution:** `Live Mcp Test` (`live_mcp_test`)
-- **Publisher:** `PhuocLe` · Prefix: `pll` · Option Value Prefix: `98765`
+- **Publisher:** `PhuocLe` (`phuocle`) · Prefix: `pll` · Option Value Prefix: `98765`
+- **Nghiệp vụ:** Quản lý **Ngày Sinh Nhật (Dương lịch)**, **Ngày Giỗ (Âm lịch Việt Nam UTC+7)** và chi phí tổ chức tiệc / mâm cỗ.
 
 ---
 
