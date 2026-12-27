@@ -43,15 +43,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string rootDirectory,
             IdMapStore idMap,
             IEnumerable<string>? extensions = null,
-            string? workspaceRoot = null) =>
-            ProcessDirectory(rootDirectory, idMap, applyReplacements: false, extensions, workspaceRoot);
+            string? workspaceRoot = null,
+            string? excludedFilePhysicalPath = null) =>
+            ProcessDirectory(rootDirectory, idMap, applyReplacements: false, extensions, workspaceRoot, excludedFilePhysicalPath);
 
         public static GuidScanReport RewriteDirectory(
             string rootDirectory,
             IdMapStore idMap,
             IEnumerable<string>? extensions = null,
-            string? workspaceRoot = null) =>
-            ProcessDirectory(rootDirectory, idMap, applyReplacements: true, extensions, workspaceRoot);
+            string? workspaceRoot = null,
+            string? excludedFilePhysicalPath = null) =>
+            ProcessDirectory(rootDirectory, idMap, applyReplacements: true, extensions, workspaceRoot, excludedFilePhysicalPath);
 
         internal static StringComparison PathComparison =>
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -199,7 +201,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             IdMapStore idMap,
             bool applyReplacements,
             IEnumerable<string>? extensions,
-            string? workspaceRoot)
+            string? workspaceRoot,
+            string? excludedFilePhysicalPath = null)
         {
             ArgumentNullException.ThrowIfNull(idMap);
             if (string.IsNullOrWhiteSpace(rootDirectory) || !Directory.Exists(rootDirectory))
@@ -207,6 +210,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             var physicalRootDir = ResolvePhysicalPath(rootDirectory);
             var physicalWorkspace = !string.IsNullOrWhiteSpace(workspaceRoot) ? ResolvePhysicalPath(workspaceRoot) : null;
+            var physicalExcluded = !string.IsNullOrWhiteSpace(excludedFilePhysicalPath) ? ResolvePhysicalPath(excludedFilePhysicalPath) : null;
             if (physicalWorkspace != null && !IsPathInsideDirectory(physicalRootDir, physicalWorkspace))
             {
                 throw new InvalidOperationException(
@@ -238,6 +242,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                             $"Refusing to rewrite '{file}': cannot verify physical workspace boundary ({resolveErr}).");
                     continue;
                 }
+
+                // PR186-03: Never scan or rewrite the active IdMap file itself (even when given a custom filename)
+                if (physicalExcluded != null && string.Equals(physicalFile, physicalExcluded, PathComparison))
+                    continue;
 
                 if (!IsPathInsideDirectory(physicalFile, physicalRootDir) ||
                     (physicalWorkspace != null && !IsPathInsideDirectory(physicalFile, physicalWorkspace)))

@@ -756,6 +756,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             if (!SmartGuidScanner.TryResolvePhysicalPath(directory, out var canonicalDir, out var dirResolveErr))
                 return McpToolResults.Error($"Cannot verify physical path for payload.directory '{directory}': {dirResolveErr}");
+            if (!SmartGuidScanner.TryResolvePhysicalPath(idMapPath, out var canonicalIdMapPath, out var idMapResolveErr))
+                return McpToolResults.Error($"Cannot verify physical path for payload.id_map_path '{idMapPath}': {idMapResolveErr}");
 
             string? verifiedWorkspaceRoot = null;
 
@@ -826,7 +828,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 }
             }
 
-            var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot);
+            var preview = SmartGuidScanner.ScanDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot, canonicalIdMapPath);
 
             if (!rewrite)
             {
@@ -868,7 +870,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (blocked != null)
                 return blocked;
 
-            var report = SmartGuidScanner.RewriteDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot);
+            var report = SmartGuidScanner.RewriteDirectory(canonicalDir, idMap, extensions, verifiedWorkspaceRoot, canonicalIdMapPath);
             return McpToolResults.Success(
                 $"SmartGuidScanner (rewrite): {report.TotalHits} hit(s) across {report.FilesWithHits}/{report.FilesScanned} file(s), modified={report.FilesModified}.",
                 report);
