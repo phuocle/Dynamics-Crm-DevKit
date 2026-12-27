@@ -93,6 +93,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 () => Task.FromResult(InstructionResources.SchemaToolsGuide())),
             new("server_logic_guide", "Dataverse Server Logic & Automation Guide", "docs://server_logic_guide",
                 () => Task.FromResult(InstructionResources.ServerLogicGuide())),
+            new("solution_rea_guide", "Dataverse Solution REA (Managed to Unmanaged) Guide", "docs://solution_rea_guide",
+                () => Task.FromResult(InstructionResources.SolutionReaGuide())),
         ];
 
         [McpServerTool(Name = "read_instruction", Title = "Read specific instruction section(s)",

@@ -67,10 +67,10 @@ public sealed class Wave2Phase2UxAndOpsTests
     public void WU2_05_PromptCatalog_ExposesStandardPlaybooks()
     {
         var prompts = McpServerHost.GetPromptCatalog();
-        Assert.AreEqual(8, prompts.Count);
+        Assert.AreEqual(9, prompts.Count);
         var names = prompts.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         CollectionAssert.AreEquivalent(
-            new[] { "debug_plugin_error", "dynamic_ribbon_flyout", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "scaffold_dialog", "security_troubleshoot" },
+            new[] { "debug_plugin_error", "dynamic_ribbon_flyout", "entity_erd", "impact_analysis", "pre_release_audit", "scaffold_mda_module", "scaffold_dialog", "security_troubleshoot", "solution_rea" },
             names.ToArray());
 
         StringAssert.Contains(DevKitPrompts.ImpactAnalysis("account", "cr_price"), "resource='impact'");

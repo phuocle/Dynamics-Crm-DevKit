@@ -129,7 +129,7 @@ public sealed class ProgramMainExtraCoverageTests
 
         var (promptsExit, promptsOutput) = await RunCliAsync("mcp", "--plain", "--prompts");
         Assert.AreEqual(0, promptsExit);
-        StringAssert.Contains(promptsOutput, "DevKit MCP Prompts (8)");
+        StringAssert.Contains(promptsOutput, "DevKit MCP Prompts (9)");
         Assert.IsFalse(promptsOutput.Contains("| DynamicsCrm.DevKit.Cli "));
     }
 
@@ -142,7 +142,7 @@ public sealed class ProgramMainExtraCoverageTests
         StringAssert.Contains(rootOutput, "devkit <command> --help");
         StringAssert.Contains(rootOutput, "Search starts at the resolved --json file's directory");
         StringAssert.Contains(rootOutput, "MCP .env mode searches upward from the server's working directory.");
-        StringAssert.Contains(rootOutput, "MCP server (14 tools, 4 resources, 8 prompts)");
+        StringAssert.Contains(rootOutput, "MCP server (14 tools, 4 resources, 9 prompts)");
         StringAssert.Contains(rootOutput, "devkit mcp --prompts");
         StringAssert.Contains(rootOutput, "One server in .env mode can serve multiple env groups.");
         StringAssert.Contains(rootOutput, "--plain, --dry-run, --bypass-elicitation and --as-user");

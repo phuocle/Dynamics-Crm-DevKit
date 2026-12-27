@@ -94,6 +94,57 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
+        public CallToolResult get_custom_control_bundle_info(string nameOrId)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(nameOrId))
+                    return Error("nameOrId is required.", "Pass a customcontrol GUID or exact registered PCF name.");
+
+                var extracted = Guid.TryParse(nameOrId.Trim(), out var id) && id != Guid.Empty
+                    ? Pcf.PcfExtractor.Extract(_orgService, id)
+                    : Pcf.PcfExtractor.ExtractByName(_orgService, nameOrId.Trim());
+
+                var analysis = Pcf.PcfReverseHelper.AnalyzeBundle(extracted);
+
+                return Success(
+                    $"Extracted PCF '{extracted.Name}' ({extracted.Assets.Count} asset(s), recommended: {analysis.RecommendedStrategy}).",
+                    new
+                    {
+                        resource = "custom_controls",
+                        mode = "bundle_info",
+                        id = extracted.CustomControlId,
+                        name = extracted.Name,
+                        @namespace = extracted.Namespace,
+                        constructor = extracted.Constructor,
+                        version = extracted.Version,
+                        isManaged = extracted.IsManaged,
+                        assets = extracted.Assets.Select(a => new
+                        {
+                            webResourceName = a.WebResourceName,
+                            relativePath = a.RelativePath,
+                            bytes = a.Content.Length
+                        }).ToArray(),
+                        bundleAnalysis = new
+                        {
+                            hasBundleJs = analysis.HasBundleJs,
+                            bundleBytes = analysis.BundleBytes,
+                            hasSourceMap = analysis.HasSourceMap,
+                            hasInlineSourceMap = analysis.HasInlineSourceMap,
+                            isWebpackBundle = analysis.IsWebpackBundle,
+                            isHeavilyObfuscated = analysis.IsHeavilyObfuscated,
+                            recommendedStrategy = analysis.RecommendedStrategy,
+                            obfuscationSignals = analysis.ObfuscationSignals,
+                            notes = analysis.Notes
+                        }
+                    });
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
+        }
+
     internal sealed record CustomControlsResult(
         [property: JsonPropertyName("totalCount")] int TotalCount,
         [property: JsonPropertyName("customControls")] CustomControlDefinition[] CustomControls,

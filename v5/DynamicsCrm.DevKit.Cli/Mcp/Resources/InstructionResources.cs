@@ -46,5 +46,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
         public static string ServerLogicGuide() => ReadInstruction("server_logic_guide.md");
 
         public static string SqlInstructions() => ReadInstruction("instructions_for_sql.md");
+
+        public static string SolutionReaGuide() => ReadInstruction("solution_rea_guide.md");
     }
 }

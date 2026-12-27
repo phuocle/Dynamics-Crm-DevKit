@@ -43,7 +43,7 @@ public sealed class ReadInstructionToolTests
     [TestMethod]
     public async Task AllGuides_EveryH2HasValidUniqueSnakeCaseKey_AndNoReservedKeys()
     {
-        Assert.AreEqual(14, ReadInstructionTool.GuideEntries.Length);
+        Assert.AreEqual(15, ReadInstructionTool.GuideEntries.Length);
         Assert.IsTrue(ReadInstructionTool.GuideEntries.Any(e => e.Name == "instructions_for_dialogxml"));
 
         var fenceRegex = new Regex(@"^\s*(`{3,}|~{3,})", RegexOptions.CultureInvariant);

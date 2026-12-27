@@ -48,19 +48,20 @@ When executing any phase below in a fresh or resumed session:
 ## 2. Phase-by-Phase Implementation Plan
 
 ### Phase 1 — Classic Workflow Trigger Parity (`ClassicWorkflowOperations`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/ClassicWorkflowOperations.cs`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetWorkflowsTool.cs`
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` (server logic guide docs)
-  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` (workflow unit tests)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/WorkflowEntry.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/server_logic_guide.md`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/GetWorkflows/GetWorkflowsToolTests_ClassicWorkflow.cs`
 - **Requirements:**
   1. Extend `ClassicWorkflowOperations.AuthoringKeys` (keep all existing keys backward-compatible) with optional trigger & execution flags:
      - `triggeroncreate` (`bool`)
      - `triggerondelete` (`bool`)
      - `triggeronupdateattributelist` (`string` / comma-separated logical names)
      - `subprocess` (`bool`)
-     - `runas` (`int`: `0 = CallingUser`, `1 = Owner`)
+     - `runas` (`int` or string: `0` / `'owner'` = Owner, `1` / `'calling_user'` = CallingUser)
      - `asyncautodelete` (`bool`)
      - `syncworkflowlogonfailure` (`bool`)
   2. Include all of the above columns in `WorkflowReadColumns` and in `GetWorkflowsTool` detail output so `get_workflows` → `manage_logic(workflow: create)` round-trips losslessly.
@@ -72,11 +73,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 2 — Solution Layer Delta (`msdyn_componentlayer`) & GUID Preservation Helper
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetSolutionComponentsTool.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SolutionLayerDeltaHelper.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/GuidPreservationHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Models/SolutionComponentEntry.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SolutionLayerDeltaHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/GuidPreservationHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Helper/SolutionReaPhase2Tests.cs`
 - **Requirements:**
   1. **Solution Layer Delta:** Add an optional inspection mode/helper querying `msdyn_componentlayer` (filtered by `msdyn_solutionname` and `msdyn_componentid`) so REA extracts **only** the customizations belonging to the target Managed Solution (avoiding pollution from other solutions installed on `env_source`).
   2. **Preserve Original GUIDs:** For components that support explicit `Id` on `Create` (`systemform`, `savedquery`, `role`, `workflow`, `webresource`, custom config records), support passing optional `preserve_id` / explicit GUID when the target ID does not already exist in `env_target`.
@@ -88,13 +91,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 3 — Mini Unmanaged Solution ZIP Engine (Core Reusable Infrastructure)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/`
-    - `MiniSolutionZipBuilder.cs`
-    - `MiniSolutionImporter.cs`
-    - `SolutionXmlTemplates.cs`
-  - Unit tests: `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/MiniSolutionZipBuilderTests.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/SolutionXmlTemplates.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/MiniSolutionZipBuilder.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/MiniSolutionImporter.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/DataverseMutationExecutor.cs` (`ExecuteApprovedMiniSolutionImport`)
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/MiniSolutionZipBuilderTests.cs`
 - **Requirements:**
   1. Build a deterministic, pure-C# (`System.IO.Compression.ZipArchive`, cross-platform) builder that generates a valid Dataverse **Unmanaged Solution `.zip`** (`<Managed>0</Managed>`) containing:
      - `[Content_Types].xml`
@@ -113,15 +116,14 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 4 — CanvasApp Engine (Custom Page `2`, Canvas App `0`, Component Library `1`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPagesTool.cs`
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/`
-    - `CanvasAppExtractor.cs` (downloads `canvasapp.document` via `InitializeFileBlocksDownload` / `DownloadBlock`)
-    - `MsappInspector.cs` (reads `.msapp` ZIP: `Properties.json`, `Header.json`, `References/DataSources.json`, `Controls/*.json` / screen list)
-    - `MsappRewriter.cs` (rewrites `databasereferences`, `connectionreferences`, `environmentId`, `workflowId`, `viewId` while **preserving `canvasapp.name`**)
-    - `CanvasAppDeployer.cs` (packages `.msapp` + `*.meta.xml` via `MiniSolutionZipBuilder` → `ImportSolutionRequest`)
-  - Wire into MCP tool router (e.g., `manage_ui` or `manage_app` resource `page`/`canvas_app`).
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPagesTool.cs` (`get_page_detail`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/CanvasAppExtractor.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/MsappInspector.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/MsappRewriter.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/CanvasApp/CanvasAppDeployer.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CanvasApp/CanvasAppEngineTests.cs`
 - **Requirements:**
   1. Support all 3 `canvasapptype` values (`0 = canvas_app`, `1 = component_library`, `2 = custom_page`) with one shared engine.
   2. Never use raw `IOrganizationService.Create("canvasapp")` for deployment — always deploy via `MiniSolutionZipBuilder` (`ImportSolutionRequest`).
@@ -137,13 +139,13 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 5 — PCF Engine (`customcontrol` + `bundle.js`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetCustomControlsTool.cs`
-  - New folder: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/`
-    - `PcfExtractor.cs` (extracts `customcontrol.manifest` + all related webresources `/cc_<prefix>.<Namespace>.<Name>/*`: `bundle.js`, `.css`, `.resx`, icons)
-    - `PcfRepackager.cs` (**Mode 1 — Repackage Unmanaged:** rebuilds `ControlManifest.xml` + `bundle.js` + assets → deploys via `MiniSolutionZipBuilder`)
-    - `PcfReverseHelper.cs` (**Mode 2 — Optional `--decompile-pcf`:** detects `.js.map`, invokes webpack unbundler e.g. `webcrack`/`wakaru` if available, emits AI-ready workspace with `ControlManifest.Input.xml` + `.css` + `.resx` + unbundled business logic separated from `node_modules`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetCustomControlsTool.cs` (`get_custom_control_bundle_info`)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfExtractor.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfRepackager.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Pcf/PcfReverseHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Pcf/PcfEngineTests.cs`
 - **Requirements:**
   1. **Mode 1 (Default, ~95–100% fidelity):** Repackages original `bundle.js` + `manifest` + resources as an Unmanaged PCF control on `env_target`.
   2. **Mode 2 (Optional REA to TS/React):** Prepares a clean DevKit/PAC PCF TypeScript project skeleton with the exact manifest contract so the AI agent can reconstruct `init`, `updateView`, `getOutputs`, `destroy` + React components cleanly, then run `npm run build`.
@@ -154,11 +156,12 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 6 — BPF (`category = 4`) SDK Authoring, Cloning & Security Role Assignment
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfAuthoringOperations.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfGraphOperations.cs` (existing guards preserved)
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Workflow/BpfAuthoringOperations.cs`
   - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageLogicTool.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Workflow/BpfAuthoringOperationsTests.cs`
 - **Requirements:**
   1. Keep `undo` after BPF `delete` **blocked** (backing table & runtime instances are permanently deleted by Dataverse).
   2. Implement **SDK-native BPF Create / Update / Clone** directly via `IOrganizationService` (no Mini Solution ZIP needed):
@@ -172,11 +175,11 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 7 — Plugin Assembly (`.dll`) & Plugin Package (`.nupkg`) Pipeline + Smart GUID Scanner
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/GetPluginsTool.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Plugin/PluginReversePipeline.cs`
-  - New helper: `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SmartGuidScanner.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Plugin/PluginReversePipeline.cs`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/SmartGuidScanner.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/Plugin/PluginReversePipelineTests.cs`
 - **Requirements:**
   1. Support **both** legacy `pluginassembly` (`sourcetype = 0`, Base64 `.dll`) and modern **`pluginpackage`** (`sourcetype = 2`, Base64 `.nupkg` containing `.nuspec` + clean primary `.dll`).
   2. Extract full registration graph: `plugintype.typename`, `isworkflowactivity`, `sdkmessageprocessingstep` (message, primary/secondary entity, stage, mode, filtering attributes, rank, unsecure/secure config, impersonation, state), and `sdkmessageprocessingstepimage` (Pre/Post images, alias, attributes).
@@ -189,10 +192,10 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 8 — Enterprise Config Components & Optional Seed Data
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/` (Custom Connector support)
-  - Documented recipes / helpers for standard config tables
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Tools/SolutionPackaging/EnterpriseConfigReplayHelper.cs`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/SolutionReaPhase8And9Tests.cs`
 - **Requirements:**
   1. **Custom Connector (`connector`, componenttype 372):** Extract `openapidefinition`, `connectionparameters`, `iconblob`, `policytemplateinstances`, `scriptoperations` → deploy Unmanaged via `MiniSolutionZipBuilder` (flag OAuth Client Secret as manual post-step).
   2. **Standard Enterprise Config Entities:** Support extract + replay (preserving GUIDs where possible + activating after create) for:
@@ -208,12 +211,12 @@ When executing any phase below in a fresh or resumed session:
 ---
 
 ### Phase 9 — Built-in MCP Prompt (`solution_rea`) + Embedded Guide (`docs://solution_rea_guide`)
-- [ ] **Status:** Not started
+- [x] **Status:** Completed (`feat/solution-rea`)
 - **Architecture Decision:** **Do NOT use an external client-specific Skill.** Ship this workflow natively inside `DynamicsCrm.DevKit.Cli` as a built-in `[McpServerPrompt]` + embedded `docs://` instruction resource so it works out-of-the-box on every MCP client (Claude Code, Claude Desktop, VS Code Copilot, Cursor, Windsurf, Antigravity, Codex) with zero extra setup.
 - **Target Files:**
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — add `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
-  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/` — add embedded resource `docs://solution_rea_guide` (registered in `ReadInstructionTool` / MCP resources so clients without MCP Prompt UI can also invoke it via `read_instruction`)
-  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/` — add unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Prompts/DevKitPrompts.cs` — `[McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]`
+  - `v5/DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/solution_rea_guide.md` + `InstructionResources.cs` + `ReadInstructionTool.cs` + `ManageAdminTool.cs` — embedded resource `docs://solution_rea_guide`
+  - `v5/DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/SolutionPackaging/SolutionReaPhase8And9Tests.cs` — unit tests verifying prompt registration, typed parameters, and `docs://solution_rea_guide` retrieval.
 - **Prompt Signature (Typed Parameters — matching `DevKitPrompts.cs` conventions):**
   - `source_env` (`string`, required): Source `.env` connection alias or ID (e.g. `'PROD'`, `'UAT'`) from `connection_list()` / `get_context(action='connections')` — **never** pass raw connection strings.
   - `target_env` (`string`, required): Target `.env` connection alias or ID (e.g. `'DEV2'`, `'SANDBOX'`) where the new Unmanaged Solution will be created.

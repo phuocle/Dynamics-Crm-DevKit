@@ -19,12 +19,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
         private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name", "option_value", "lcids"];
-        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type"];
-        private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type"];
+        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type", "include_layer_delta"];
+        private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type", "action"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
         private static readonly string[] ComponentLayerOptionKeys = SolutionLayerInspector.OptionKeys;
         private static readonly string[] VirtualProviderOptionKeys = VirtualProviderInspector.OptionKeys;
-        private static readonly string[] PageOptionKeys = ["kind", "solution_name"];
+        private static readonly string[] PageOptionKeys = ["kind", "solution_name", "action"];
         private static readonly string[] ImpactOptionKeys = ["include_sdk_dependencies", "include_forms", "include_views", "include_formulas", "include_plugins", "include_workflows", "max_items_per_category"];
         private static readonly string[] EnvDiffOptionKeys = ["compare_env", "scope", "target", "include_active_layers"];
 
@@ -198,25 +198,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             name ?? "",
                             payload.GetBool("include_active_layers", false),
                             payload.GetBool("active_layers_only", false),
-                            solutionComponentTypes),
+                            solutionComponentTypes,
+                            payload.GetBool("include_layer_delta", false)),
 
-                        "pages" => new GetPagesTool(conn.OrgService).get_pages(
-                            name ?? "",
-                            payload.GetString("kind", "all"),
-                            payload.GetString("solution_name", ""),
-                            max_records ?? 100),
+                        "pages" => string.Equals(payload.GetString("action", ""), "detail", StringComparison.OrdinalIgnoreCase)
+                            ? new GetPagesTool(conn.OrgService).get_page_detail(name ?? "")
+                            : new GetPagesTool(conn.OrgService).get_pages(
+                                name ?? "",
+                                payload.GetString("kind", "all"),
+                                payload.GetString("solution_name", ""),
+                                max_records ?? 100),
 
                         "impact" => ImpactAnalysisTool.Inspect(conn, name, filter, payload, cancellationToken),
 
                         "virtual_providers" => await VirtualProviderInspector.InspectAsync(
                             conn, name, filter, max_records, payload, cancellationToken).ConfigureAwait(false),
 
-                        _ => new GetCustomControlsTool(conn.OrgService) { EnvironmentLabel = conn.EnvFolderName }.get_custom_controls(
-                            name ?? "",
-                            payload.GetString("name_match", "contains"),
-                            payload.GetString("kind", ""),
-                            payload.GetString("data_type", ""),
-                            max_records)
+                        _ => string.Equals(payload.GetString("action", ""), "bundle_info", StringComparison.OrdinalIgnoreCase)
+                            ? new GetCustomControlsTool(conn.OrgService) { EnvironmentLabel = conn.EnvFolderName }.get_custom_control_bundle_info(name ?? "")
+                            : new GetCustomControlsTool(conn.OrgService) { EnvironmentLabel = conn.EnvFolderName }.get_custom_controls(
+                                name ?? "",
+                                payload.GetString("name_match", "contains"),
+                                payload.GetString("kind", ""),
+                                payload.GetString("data_type", ""),
+                                max_records)
                     };
                 }
                 catch (ArgumentException ex)

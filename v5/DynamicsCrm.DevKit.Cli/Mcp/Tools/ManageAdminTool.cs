@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         internal Func<CancellationToken, Task<string>>? WorkspaceResolver { get; init; }
         internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? UserSettingsConfirmation { get; init; }
+        internal Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ConfirmationHandler { get; init; }
         private static readonly string[] RoleKeys =
         [
             "user_id", "team_id", "user_ids", "team_ids", "continue_on_error", "max_parallelism",
@@ -120,7 +121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- sharepoint_site, document_location: list (default) | detail | validate | create | update | delete\n" +
             "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
             "- publisher: list (default) | detail | create | update | delete | undo\n" +
-            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer\n" +
+            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer | rea_preflight | rea_layer_delta | rea_canvas_app | rea_pcf | rea_plugin | rea_scan_guids | rea_connector | rea_replay_config\n" +
             "- connection_ref: list (default) | detail | create | update | bind | unbind | delete | undo\n" +
             "- audit: status (default) | set_org | set_table | set_column | set_retention | list_partitions | delete_record_history | purge_logs\n" +
             "- diagnostics: cleanup (preview by default) | cancel_job | pause_job | resume_job | retry_job | list_schedules | create_schedule | cancel_schedule\n" +
@@ -132,6 +133,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; currency, service_endpoint, sharepoint; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
+            "- docs://solution_rea_guide | sections: preflight_gate, checkpoint_layout, replay_order, hard_limitations\n" +
             "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -168,6 +170,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return await new UserSettingsWorkflow(conn, request, workspace, cancellationToken,
                         UserSettingsConfirmation ?? InteractiveConfirmation.FormHandler(server)).Run().ConfigureAwait(false);
                 }, cancellationToken);
+            }
+            if (normalizedResource == "solution" && SolutionPackaging.SolutionReaOperations.Handles(normalizedAction))
+            {
+                if (payload != null && payload.Select(pair => McpPayload.NormalizeKey(pair.Key)).Distinct().Count() != payload.Count)
+                    return Task.FromResult(Error($"Do not supply duplicate aliases for the same '{normalizedAction}' payload key."));
+                var reaKeyError = p.ValidateAllowedKeys(
+                    SolutionPackaging.SolutionReaOperations.AllowedPayloadKeys(normalizedAction),
+                    $"manage_admin(solution:{normalizedAction})",
+                    "docs://solution_rea_guide",
+                    ["resource", "action", "target", "entity_name", "solution_name", "env"]);
+                if (reaKeyError != null)
+                    return Task.FromResult(reaKeyError);
+
+                return SolutionPackaging.SolutionReaOperations.RunAsync(
+                    connections, normalizedAction, target, solution_name, p, env,
+                    ConfirmationHandler ?? InteractiveConfirmation.FormHandler(server),
+                    () => WorkspaceResolver != null ? WorkspaceResolver(cancellationToken) : WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                    cancellationToken);
             }
             var allowedKeys = normalizedResource switch
             {
