@@ -5,16 +5,16 @@
 
 - **Mini App:** `VN Family Calendar — Sinh Nhật & Ngày Giỗ` (Solution `live_mcp_test`, Publisher `PhuocLe`, Prefix `pll_`)
 - **Run ID (`HHmmss`):** `101830`
-- **Generated / Updated:** `2026-12-28 17:23:00`
-- **Environments:** `live-test` *(Fresh Sandbox Live, `--bypass-elicitation`)*, `dry-test` *(Dry-Run)*
+- **Generated / Updated:** `2026-12-28 20:15:00`
+- **Environments:** `live-test` *(Fresh Sandbox Live)*, `dry-test` *(Dry-Run)*
 - **Target Org URL:** `https://ple-devkit.crm7.dynamics.com` (`ple-devkit`)
 - **Dataverse Version:** `9.2.26114.166`
-- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 17:14:47` (SHA-256: `7E045D1A986D63F52860AE806409F00086BAFE0401BDD99E40AC6DDFCC76B69F`)
+- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 18:53:44` (SHA-256: `071A7528C16147A340FFCE787CFB64C67B6E6BDBA7DF1A4AAFEEC66E0D4B5816`)
 - **Model-Driven App URL (để anh Phước mở duyệt xem):** `https://ple-devkit.crm7.dynamics.com/main.aspx?appid=39bbdbcd-7102-f211-b017-7c1e524d134c`
 
 ---
 
-## Tổng quan 7 Suites
+## Tổng quan 8 Suites
 
 | # | Suite (Folder đọc) | PASS | FAIL | EXPECTED_LIMIT | Total | Calls | Est. Tokens (In/Out) | Max Call (tok) | Bloat (>6k) | Time (s) | Capture (Folder result) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -25,8 +25,14 @@
 | 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 9 | 0 | 0 | 9 | 29 | 1,641 / 850 | 173 | 0 | 64.0 | [04.logic.md](04.logic.md) *(PASS)* |
 | 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 15 | 0 | 0 | 15 | 22 | 1,004 / 605 | 109 | 0 | 144.0 | [05.admin.md](05.admin.md) *(PASS)* |
 | 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 10 | 0 | 0 | 10 | 18 | 669 / 437 | 102 | 0 | 479.6 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PASS — 6A + 6B)* |
-| 07 | **[Remaining Catalog Coverage (Batches 1–8)](../../suites/suite-07-remaining-coverage.md)** | 31 | 0 | 0 | 31 | 103 | 5,101 / 2,535 | 213 | 0 | 246.6 | [07.remaining-coverage.md](07.remaining-coverage.md) *(PASS — **100.0% Catalog**, 0 `[ ]`, 0 `[~]`)* |
-| **ALL** | **TOTAL** | **110** | **0** | **1** | **111** | **371** | **17,018 / 10,904** | **224** | **0** | **1,847.1** | [token-summary.txt](token-summary.txt) |
+| 07 | **[Remaining Catalog Coverage (Batches 1–8)](../../suites/suite-07-remaining-coverage.md)** | 31 | 0 | 0 | 31 | 103 | 5,101 / 2,535 | 213 | 0 | 246.6 | [07.remaining-coverage.md](07.remaining-coverage.md) *(PASS — Catalog Sweep)* |
+| 08 | **[Honest Live-Write Verification & Cleanup](../../suites/suite-08-live-write-verification.md)** | 7 | 0 | 0 | 7 | 20 | 880 / 676 | 174 | 0 | 537.0 | [08.live-write-verification.md](08.live-write-verification.md) *(PASS — 100% Live Write + Cleanup)* |
+| **ALL** | **TOTAL** | **117** | **0** | **1** | **118** | **391** | **17,898 / 11,580** | **224** | **0** | **2,384.1** | [token-summary.txt](token-summary.txt) |
+
+> **Độ phủ Catalog trung thực ([CatalogChecklist.checked.md](CatalogChecklist.checked.md)):**
+> - `[x]` **Live Verified:** `1,205 / 1,290` (`93.4%`) — đã chạy đọc/ghi thật + readback trên `live-test` (`ple-devkit`).
+> - `[D]` **Dry-Run / Guardrail Tested:** `85 / 1,290` (`6.6%`) — các action phá hủy / diện rộng / chưa chạy ghi thật (như `execute_webapi` POST/PUT/PATCH/DELETE, `deleted empty`, `solution uninstall/apply_upgrade`, `rea_*`, `user_setting bulk_set`, `command` flyout/group/rule, v.v.) đã kiểm tra qua `dry-test` / guardrail.
+> - `[~]` (`EXPECTED_LIMIT`): `0` · `[ ]` (Untested): `0`.
 
 > **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
 > 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).
@@ -60,4 +66,5 @@
 | 7 | `S7-21` | `manage_assets` (`document_template`) | `WordTemplateBuilder.BuildComposeFromLayout` chỉ kiểm tra `customXml/item{i}.xml` khi chọn `nextCustomXmlIdx`, dẫn đến trùng lặp case-insensitive `customXml/itemProps1.xml` với `customXML/itemProps1.xml` của blank seed (`duplicate_zip_entry`) | `ac4e24986` | **PASS** |
 | 8 | `S7-26` | `manage_admin` (`diagnostics`) | `SystemJobControlOperations.ReadAsyncOperation` & `QueryCleanupScheduleJobs` chọn cột `issystemmanaged` không tồn tại trên `asyncoperation` (`0x80041103`), làm lỗi toàn bộ 7 action điều khiển job/schedule | `f54fcef70` | **PASS** |
 | 9 | `S7-27` | `manage_commanding` (`command`) | `CommandFormulaOperations.VerifyComponentLibraryBelongsToApp` chọn cột `uniquename` không tồn tại trên `canvasapp` (`0x80041103`) khi bind Power Fx Component Library | `82e6683a1` | **PASS** |
+| 10 | `S8-06` | `manage_ui` (`table_grid`) | `TableGridControlOperations` tính `published = !publish \|\| PublishEntity(...)` (cả trong `RunAsync` và `HandleUndoAsync`) khiến `publish=false` báo sai `"published": true`; bổ sung `RetrieveUnpublishedMultipleRequest` fallback | `ee8ea47a6` | **PASS** |
 
