@@ -488,8 +488,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 typeNameFilter = $"\n      <filter><condition attribute='typename' operator='like' value='%{EscapeXml(typeName.Trim())}%'/></filter>";
 
             var entityFilter = "";
+            var filterLinkType = "outer";
             if (objectTypeCode.HasValue)
+            {
+                filterLinkType = "inner";
                 entityFilter = $"\n      <filter><condition attribute='primaryobjecttypecode' operator='eq' value='{objectTypeCode.Value}'/></filter>";
+            }
 
             // Resolve message name to sdkmessageid if provided
             var messageFilter = "";
@@ -537,7 +541,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <link-entity name='sdkmessage' from='sdkmessageid' to='sdkmessageid' alias='m'>
       <attribute name='name'/>
     </link-entity>
-    <link-entity name='sdkmessagefilter' from='sdkmessagefilterid' to='sdkmessagefilterid' link-type='outer' alias='mf'>
+    <link-entity name='sdkmessagefilter' from='sdkmessagefilterid' to='sdkmessagefilterid' link-type='{filterLinkType}' alias='mf'>
       <attribute name='primaryobjecttypecode'/>{entityFilter}
     </link-entity>{secureConfigJoin}
     <filter type='and'>
