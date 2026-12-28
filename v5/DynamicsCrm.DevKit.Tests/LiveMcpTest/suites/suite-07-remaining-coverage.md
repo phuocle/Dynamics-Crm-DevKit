@@ -1,0 +1,78 @@
+# Suite 7 — Remaining Catalog Coverage (Batch 1: 10 cases)
+
+> **Folder đọc:** `suites/suite-07-remaining-coverage.md`  
+> **Folder lưu kết quả:** `results/<RUN_ID>/07.remaining-coverage.md`  
+> **Mục tiêu:** Phủ nốt toàn bộ 4 `resource` còn lại chưa chạy ở Suites 0–6 (`manage_ui.table_grid`, `manage_data.deleted`, `manage_data.demo`, `manage_admin.search_index`) cùng các `export_format`, `method`, `detail_level`, `action` và `options/payload keys` còn lại trong `CatalogChecklist.remaining.md` — **không để lại rác trên Dataverse**.
+
+---
+
+### `S7-01` · `query_data` — Full `export_format` Matrix (`auto`, `none`, `csv`, `json`, `import_json`)
+- **Calls:** Chạy FetchXML nhẹ trên `systemuser` (`max_records=2`, có `<order>`) với lần lượt `export_format="csv"`, `"json"`, `"import_json"`, `"none"`, `"auto"`.
+- **Assert:** `csv`/`json`/`import_json` ghi file vào `.devkit/<env>/exports/` và trả `exportPath`; `none`/`auto` trả inline.
+
+### `S7-02` · `execute_webapi` — Remaining HTTP Methods (`PATCH`, `PUT`, `DELETE`)
+- **Calls:** Chạy `PATCH` và `DELETE` trên `env="dry-test"` (`statusText="Not executed"`), và kiểm tra guardrail `PUT` trên single-property endpoint (`Only verified Dataverse row CRUD endpoints are allowed`).
+
+### `S7-03` · `inspect_metadata` — `detail_level="standard"`, `names`, `table_type` & Full `impact` Flags
+- **Calls:** `tables(detail_level="standard", options={names:["account","contact"], table_type:"standard"})` và `impact(name="account", options={include_sdk_dependencies:true, include_formulas:true, include_plugins:true, include_workflows:true, max_items_per_category:5})`.
+
+### `S7-04` · `inspect_automation` — Step Filters (`message_name`, `stage`, `mode`, `type_name`, `include_config`), `workflows` & `flows` Filters
+- **Calls:** `plugins(entity_name="account", options={message_name:"Update", stage:"preoperation", mode:"sync", type_name:"Plugin", include_config:true})`, `workflows(options={mode:"background", trigger_field:"name"})`, `flows(options={status_filter:"active", owner_filter:"DEVKIT"})`.
+
+### `S7-05` · `inspect_diagnostics` — Filter Options on `audit`, `plugin_traces`, `health_check`
+- **Calls:** `audit(options={from_date, to_date, operation:"create", user_filter:"DEVKIT"})`, `plugin_traces(options={type_name:"Plugin", message_name:"Update"})`, `health_check(options={checks:["active_layers","env_vars"], severity_filter:"warning"})`.
+
+### `S7-06` · `manage_data(resource="deleted")` — Recycle Bin (`status` & `set_retention`)
+- **Calls:** `status` trên `live-test`, `set_retention(retention_days=30)` trên `dry-test` (`no_changes` / `not_executed`).
+
+### `S7-07` · `manage_data(resource="demo")` — Demo Data Generator (`generate` on `dry-test`)
+- **Calls:** `generate` trên `account` (`env="dry-test"`, `payload={count:2, from_date:"2026-01-01", to_date:"2026-12-31", fields:"name,telephone1", seed:42}`).
+- **Assert:** Trả `status="not_executed"` với 2 bản ghi mẫu sinh deterministic theo `seed=42`.
+
+### `S7-08` · `manage_admin(resource="search_index")` — `search_status`, `reindex` & `set_find_columns`
+- **Calls:** `search_status` trên `live-test`; `reindex(entity_name="account")` trên `dry-test` (xác nhận `[Blocked]` `unsupported`); `set_find_columns(entity_name="account", payload={add_columns:["accountnumber"]})` trên `dry-test`.
+
+### `S7-09` · `manage_ui(resource="table_grid")` — `detail` & `bind_control` (Dry-Run)
+- **Calls:** `detail(entity_name="account")` trên `live-test`; `bind_control(entity_name="account", payload={custom_control_name:"MscrmControls.Grid.GridControl", form_factors:[0]})` trên `dry-test` (`status="not_executed"`).
+
+### `S7-10` · `manage_commanding(ribbon)` (`buttons`, `rebuild_cache`) & `manage_admin(role)` (`compare`, `list_bu_roles`, `get_misc_privileges`)
+- **Calls:** `ribbon buttons` trên `account` (`live-test`), `ribbon rebuild_cache` trên `account` (`dry-test`); `role compare` (`App Opener` vs `Basic User`, `only_differences=true`), `list_bu_roles(target="App Opener")`, `get_misc_privileges(target="App Opener")`.
+
+---
+
+## Batch 2 — Org-Level Admin Toggles (Turn ON & Verify — Kept ON)
+
+### `S7-11` · `manage_admin(resource="audit")` — Turn ON Org Auditing (`set_org`, `set_retention` Dry-Run)
+- **Calls:** `set_org(is_audit_enabled=true, is_user_access_audit_enabled=true, is_read_audit_enabled=true)` → `status` xác nhận `isAuditEnabled=True` → `set_retention(retention_days=90)` trên `dry-test` (`not_executed`). *(Giữ ON trên org Sandbox theo yêu cầu.)*
+
+### `S7-12` · `manage_admin(resource="hierarchy")` — Turn ON Position Hierarchy (`configure_model`, `list_positions`)
+- **Calls:** `configure_model(enabled=true, use_position_hierarchy=true, max_depth=3)` → xác nhận `disabled → position` → `list_positions`. *(Giữ ON trên org Sandbox.)*
+
+### `S7-13` · `manage_data(resource="deleted")` — Turn ON Recycle Bin (`turn="on"`, `list`)
+- **Calls:** `turn(turn="on")` → xác nhận bật Soft-Delete (`retention=30 days`) → `list(entity_name="account")` trả về các bản ghi đã xóa có thể khôi phục (`canRestore=true`). *(Giữ ON trên org Sandbox.)*
+
+### `S7-14` · `manage_admin(resource="env_setting")` — Turn ON `plugin_trace_log="all"` & Setting Definition (`list_definitions`, `set`)
+- **Calls:** `list(filter="trace")` → `set(target="plugin_trace_log", value="all")` (`off → all`); `list_definitions(filter="Grid")` → `set(target="setting:EnableNLGridSearch", value=true)`. *(Giữ ON trên org Sandbox.)*
+
+### `S7-15` · `manage_admin(resource="user_setting")` — `list_currencies`, `preview`, `validate`, `bulk_compare`
+- **Calls:** `list_currencies` (`USD`), `preview(all_users=true, operation="apply_preset", preset="vi-VN")`, `validate(all_users=true)`, `bulk_compare(all_users=true, preset="vi-VN")`.
+
+### `S7-16` · `manage_admin(search_index, set_org)` + `query_data` (`search`, `suggest`, `autocomplete`) — 100% Section 3 Coverage
+- **Calls:** `manage_admin(resource="search_index", action="status")` → `set_org(enabled=true)` (giữ ON trên Sandbox) → `status(custom_only=true)` (`12` custom indexed tables) → `query_data(mode="search_status")` (`provisioned`) → `query_data(mode="search", query="account")` & `entities="account", orderby="name asc", skip=0, max_records=10` → `query_data(mode="suggest", query="acc")` & `fuzzy=true` → `query_data(mode="autocomplete", query="acc")` & `fuzzy=true`.
+- **Assert:** Dataverse Search bật `isExternalSearchIndexEnabled=true` và `search`, `suggest`, `autocomplete` trả `PASS` trực tiếp trên `live-test`, đưa mục `3. query_data` lên **100% `[x]`** (0 `[~]`).
+
+---
+
+## Batch 3 — 100% Coverage for Sections 5, 6 & 7 (Clear ALL `[~]` Expected Limits)
+
+### `S7-17` · `inspect_metadata` — 100% Remaining Options (`option_value`, `provider_id`, `data_source_id`, `active_layers_only`, `data_type`, `solution_name`, `target`)
+- **Calls:** `tables(get_labels, option_value=1)`, `virtual_providers(detail, provider_id, data_source_id)`, `solution_components(active_layers_only=true)`, `custom_controls(data_type="SingleLine.Text")`, `pages(solution_name="Default")`, `env_diff(compare_env="dry-test", scope="table", target="account")`.
+- **Assert:** Section `5. inspect_metadata` đạt **100% `[x]`**.
+
+### `S7-18` · `inspect_automation` — 100% Remaining Options (`download`, `package_id`, `package_name`, `include_definition`, `run_id`, `action_name`)
+- **Calls:** `plugins(download=true)` tải `Pll.LiveMcpTest.Server.dll` (`126,976` bytes); `plugins(download=true, package_id / package_name)` xác nhận guardrail không có `.nupkg`; `flows(include_definition=true)` đọc định nghĩa trigger/actions; `flows(action="action_io", run_id, action_name)` xác nhận guardrail `external_channel_required`.
+- **Assert:** Section `6. inspect_automation` đạt **100% `[x]`**.
+
+### `S7-19` · `inspect_diagnostics` — Clear `[~] import_log` & 100% Remaining Options (+ `manage_data.import` `validate`/`submit` Dry-Run)
+- **Calls:** `import_log(import_file_id, import_id, line_number, error_number)` trên `importfile` thật (`Sample Data Account`); `audit(action="list", action_code="1")` & `audit(record_id, attribute_name="name")`; `plugin_traces(mode="sync", pluginstepid)`; `system_jobs(name_filter="System")`; `solution_history(page=1, solution_name="Default")`, `solution_history(action="import_log", import_job_id, async_operation_id)` & `cursor`; `record_access(user_id)`; `workflow_log(workflow_id, instance_id)`; `manage_data(import, validate)` (`live-test`) + `submit(csv_content, target_entity_name)` (`dry-test`).
+- **Assert:** Section `7. inspect_diagnostics` đạt **100% `[x]`**, toàn bộ catalog đạt **`[~] = 0`**!
