@@ -49,7 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "calculated_definition", "rollup_definition", "cascade_preset", "cascade_assign",
             "cascade_delete", "cascade_merge", "cascade_reparent",
             "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name",
-            "ime_mode", "true_color", "false_color", "true_description", "false_description",
+            "visualization", "ime_mode", "true_color", "false_color", "true_description", "false_description",
             "source_type", "prompt_definition", "publish"
         ];
 
@@ -155,6 +155,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide", TopLevelKeys);
             if (keyError != null)
                 return keyError;
+
+            string? visualization = null;
+            if (normalizedResource == "column" && p.HasKey("visualization"))
+            {
+                visualization = ColumnVisualization.Parse(p.GetNullableString("visualization"));
+                if (visualization == null || p.HasDuplicateKey("visualization"))
+                    return Error("Invalid payload.visualization.",
+                        $"Pass one of {string.Join(", ", ColumnVisualization.Names)}. Omit visualization to keep the current setting.");
+            }
 
             // Route by key presence so even a null or malformed batch cannot fall through to table creation.
             var hasStatusTransitions = p.TryGetNode("status_transitions", out var statusTransitionsNode);
@@ -413,6 +422,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 CascadeUnshare = p.GetString("cascade_unshare"),
                                 EnforceStateTransitions = p.GetNullableBool("enforce_state_transitions"),
                                 ExternalName = p.GetString("external_name"),
+                                Visualization = visualization,
                                 ImeModeValue = p.GetString("ime_mode"),
                                 TrueColor = p.GetString("true_color"),
                                 FalseColor = p.GetString("false_color"),

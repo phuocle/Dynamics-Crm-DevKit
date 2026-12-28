@@ -475,6 +475,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["max_value"] = Prop("number", null),
                     ["precision"] = Int(),
                     ["format"] = StrEnum(null, ["Text", "Email", "Url", "Phone", "TextArea", "TickerSymbol", "RichText", "Json", "PhoneticGuide", "VersionNumber", "None", "Duration", "TimeZone", "Language", "Locale", "DateOnly", "DateAndTime"]),
+                    ["visualization"] = StrEnum("Column visualization. None clears it. Omit to keep the current setting.", Tools.Schema.ColumnVisualization.Names),
                     ["ime_mode"] = StrEnum("column (string/memo/datetime/decimal/double/money only; omit = unchanged)", ["Auto", "Inactive", "Active", "Disabled"]),
                     ["behavior"] = StrEnum(null, ["UserLocal", "DateOnly", "TimeZoneIndependent"]),
                     ["precision_source"] = IntEnum("money: 0 attr, 1 org, 2 currency", [0, 1, 2]),

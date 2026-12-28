@@ -291,6 +291,17 @@ Optional column payload fields include string `description`, `external_name` (Vi
 | datetime format | DateOnly, DateAndTime (default) |
 | datetime behavior | UserLocal (default), DateOnly, TimeZoneIndependent |
 
+### Column Visualization
+
+Use `payload.visualization` on create, update or upsert. The values are `None`, `HeatMap`, `LineChart`, `RadialDial` and `StarRating`. Omit the key to keep the current renderer. Set it to `None` to clear the renderer without changing `format` or the numeric bounds.
+
+```json
+{"resource":"column","action":"update","entity_name":"account","name":"prefix_score",
+ "payload":{"visualization":"StarRating"}}
+```
+
+Read `table.attributes[].visualization` with `inspect_metadata(resource='tables', detail_level='full')`. Dataverse stores the renderer in a separate `controlconfiguration` row. Unknown or duplicate configurations appear as `Unknown` and cannot be overwritten. If a renderer write fails after column creation, retry the visualization with `action='update'`.
+
 ### Money Precision Source
 | Value | Meaning |
 |-------|---------|
