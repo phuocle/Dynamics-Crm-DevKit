@@ -1,0 +1,38 @@
+﻿=== DEVKIT MCP LIVE TEST TOKEN SUMMARY (est. chars / 4) ===
+ResultsDir: E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest\results\101830
+Generated:  2026-12-28 10:22:44
+
+--- BY SUITE ---
+
+Suite           Calls InTokens OutTokens TotalTok MaxCall BloatCnt
+-----           ----- -------- --------- -------- ------- --------
+00.preflight.md    63     1334      2468     3802     177        0
+
+GRAND TOTAL: 63 calls | In: 1,334 tok | Out: 2,468 tok | Total: 3,802 tok | Bloat (>=6,000 tok): 0
+
+--- TOP 10 HEAVIEST MCP CALLS ---
+
+File            Call    Tool             InTokens OutTokens TotalTok OutKB Rating
+----            ----    ----             -------- --------- -------- ----- ------
+00.preflight.md Call 1  get_context            10       167      177   0.7 OK    
+00.preflight.md Call 2  get_context             9       142      151   0.6 OK    
+00.preflight.md Call 44 query_data             39        92      131   0.4 OK    
+00.preflight.md Call 45 query_data             48        81      129   0.3 OK    
+00.preflight.md Call 3  get_context             6       122      128   0.5 OK    
+00.preflight.md Call 24 inspect_metadata       19        81      100   0.3 OK    
+00.preflight.md Call 53 query_data             26        72       98   0.3 OK    
+00.preflight.md Call 49 query_data             50        43       93   0.2 OK    
+00.preflight.md Call 47 query_data             52        36       88   0.1 OK    
+00.preflight.md Call 4  get_context            39        48       87   0.2 OK
+
+--- BY TOOL ---
+
+Tool                Calls TotalTok AvgTok MaxTok
+----                ----- -------- ------ ------
+query_data             16     1171     73    131
+inspect_metadata       14      867     62    100
+get_context             6      656    109    177
+inspect_diagnostics     9      331     37     49
+read_instruction        5      304     61     74
+inspect_automation      9      257     29     45
+execute_webapi          4      216     54     68

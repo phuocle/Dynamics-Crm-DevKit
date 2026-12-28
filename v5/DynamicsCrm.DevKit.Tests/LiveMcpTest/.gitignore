@@ -4,8 +4,7 @@
 !.env.example
 .devkit/
 
-# Live test run outputs & exported solution ZIPs
-results/
+# Live test temporary captures & exported solution ZIPs
 captures/
 *.zip
 
