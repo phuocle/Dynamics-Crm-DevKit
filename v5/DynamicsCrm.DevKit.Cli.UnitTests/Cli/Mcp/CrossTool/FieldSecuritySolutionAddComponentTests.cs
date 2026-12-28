@@ -59,7 +59,7 @@ public sealed class FieldSecuritySolutionAddComponentTests
         Assert.AreEqual(70, add.ComponentType);
         Assert.AreEqual("CoreApp", add.SolutionUniqueName);
         Assert.IsFalse(add.AddRequiredComponents);
-        Assert.IsTrue(add.DoNotIncludeSubcomponents);
+        Assert.IsFalse(add.DoNotIncludeSubcomponents); // ComponentType 70 (FieldSecurityProfile) is not an Entity root; Dataverse rejects DoNotIncludeSubcomponents=true.
         Assert.AreEqual(data.GetProperty("profileId").GetGuid(), add.ComponentId);
     }
 

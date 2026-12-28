@@ -3,12 +3,15 @@ using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.ServiceModel;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -226,7 +229,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 if (action == "set" && setting!.RequiresEnabled is { } required)
                     columns.AddColumn(required.Column);
 
-                var organization = orgService.Retrieve("organization", organizationId, columns);
+                var organization = action == "list"
+                    ? RetrieveOrganizationForList(orgService, organizationId, columns)
+                    : orgService.Retrieve("organization", organizationId, columns);
                 if (action != "set")
                 {
                     if (action == "list")
@@ -323,6 +328,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return McpToolResults.ThrowExceptionFriendly(ex);
+            }
+        }
+
+        private static Entity RetrieveOrganizationForList(IOrganizationService orgService, Guid organizationId, ColumnSet requestedColumns)
+        {
+            try
+            {
+                return orgService.Retrieve("organization", organizationId, requestedColumns);
+            }
+            catch (FaultException<OrganizationServiceFault> ex) when (ex.Detail?.ErrorCode == unchecked((int)0x80041103))
+            {
+                var metaResp = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = "organization",
+                    EntityFilters = EntityFilters.Attributes,
+                    RetrieveAsIfPublished = true
+                });
+                var validAttrs = new HashSet<string>(
+                    metaResp.EntityMetadata?.Attributes?.Select(a => a.LogicalName).Where(n => !string.IsNullOrEmpty(n)) ?? Array.Empty<string>(),
+                    StringComparer.OrdinalIgnoreCase);
+                var safeCols = requestedColumns.Columns.Where(validAttrs.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                return safeCols.Length > 0
+                    ? orgService.Retrieve("organization", organizationId, new ColumnSet(safeCols))
+                    : new Entity("organization", organizationId);
             }
         }
 

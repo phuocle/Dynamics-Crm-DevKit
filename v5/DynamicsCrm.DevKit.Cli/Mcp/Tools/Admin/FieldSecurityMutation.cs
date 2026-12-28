@@ -208,7 +208,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                         FieldSecurityProfileComponentType,
                         resolvedSolution.UniqueName,
                         addRequiredComponents: false,
-                        doNotIncludeSubcomponents: true);
+                        doNotIncludeSubcomponents: false);
                     if (!addResult.IsAddToSolution)
                         return McpToolResults.Partial(
                             $"Created the Field Security Profile, but could not add it to solution '{resolvedSolution.UniqueName}': {addResult.AddToSolutionWarning}",
@@ -341,7 +341,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 bool? addedToSolution = null;
                 if (!string.IsNullOrWhiteSpace(resolvedSolution))
                 {
-                    var addResult = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, newProfileId, FieldSecurityProfileComponentType, resolvedSolution, false, true);
+                    var addResult = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, newProfileId, FieldSecurityProfileComponentType, resolvedSolution, addRequiredComponents: false, doNotIncludeSubcomponents: false);
                     addedToSolution = addResult.IsAddToSolution;
                     if (!addResult.IsAddToSolution) warnings.Add($"Solution attach warning: {addResult.AddToSolutionWarning}");
                 }
