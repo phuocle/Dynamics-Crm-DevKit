@@ -27,9 +27,6 @@ lcov.info
 # DevKit MCP working directory
 .devkit/
 
-# Tool test data
-DynamicsCrm.DevKit.Tool/Test/
-
 # Environment secrets
 .env
 
