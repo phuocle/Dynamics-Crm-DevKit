@@ -517,6 +517,32 @@ public sealed class ManageDocumentTemplateTests
         Assert.IsNotNull(service.GetRecord("documenttemplate", Guid.Parse(createdId)));
     }
 
+    [TestMethod]
+    public void WordTemplateBuilder_ComposeFromBlankSeed_AvoidsDuplicateItemPropsZipEntry()
+    {
+        var meta = BuildAccountMetadata();
+        var blank = WordTemplateBuilder.BuildBlank(meta, null);
+        Assert.IsTrue(blank.PackageBytes.Length > 0);
+
+        var composed = WordTemplateBuilder.BuildComposeFromLayout(
+            blank.PackageBytes,
+            meta,
+            [new DocumentTemplateMapping("W01", "name", null, null)],
+            null);
+
+        Assert.IsTrue(composed.ReadyForUpload);
+        var validation = OfficePackageValidator.ValidatePackage(
+            composed.PackageBytes,
+            DocumentTemplateType.Word,
+            "composed.docx",
+            "account",
+            requireCrmBinding: true);
+        Assert.IsTrue(
+            validation.Valid,
+            "Expected composed Word template built from blank seed to pass validation without duplicate_zip_entry, but got: " +
+            string.Join("; ", validation.Issues.Select(i => $"{i.Code}:{i.Part}:{i.Message}")));
+    }
+
     // ── Minimal Fake IOrganizationServiceAsync2 ─────────────────────────────
 
     private sealed class FakeAsyncOrgService : IOrganizationServiceAsync2

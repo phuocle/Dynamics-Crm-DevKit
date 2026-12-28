@@ -269,9 +269,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                 .Where(e => !string.IsNullOrEmpty(e.Name))
                 .ToDictionary(e => e.FullName.Replace('\\', '/'), e => e, StringComparer.OrdinalIgnoreCase);
 
-            // Pick a free customXml index so non-CRM customXml parts are preserved untouched.
+            // Pick a free customXml index so non-CRM / existing Dataverse customXML parts (e.g. customXML/item.xml + customXML/itemProps1.xml) are never collided with.
             var nextCustomXmlIdx = 1;
-            while (existingEntries.ContainsKey($"customXml/item{nextCustomXmlIdx}.xml"))
+            while (existingEntries.ContainsKey($"customXml/item{nextCustomXmlIdx}.xml")
+                   || existingEntries.ContainsKey($"customXml/itemProps{nextCustomXmlIdx}.xml")
+                   || existingEntries.ContainsKey($"customXml/_rels/item{nextCustomXmlIdx}.xml.rels"))
                 nextCustomXmlIdx++;
             var customXmlPart = $"customXml/item{nextCustomXmlIdx}.xml";
             var customXmlPropsPart = $"customXml/itemProps{nextCustomXmlIdx}.xml";
