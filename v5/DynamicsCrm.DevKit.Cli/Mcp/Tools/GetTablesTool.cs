@@ -214,6 +214,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? $"filter '{attributeFilter}' matched no attributes. Did you mean: {string.Join(", ", suggestions)}?"
                     : $"filter '{attributeFilter}' matched no attributes. Try a broader filter or omit filter to list all attributes.";
             }
+            if (detailLevel == "full" && attrCount > 0 && _orgService != null)
+            {
+                try
+                {
+                    var renderers = ColumnVisualization.Read(_orgService, logicalName);
+                    var byName = table.Attributes.ToDictionary(a => a.LogicalName, StringComparer.OrdinalIgnoreCase);
+                    foreach (var attribute in metadata.Attributes)
+                    {
+                        if (attribute.MetadataId is Guid id && byName.TryGetValue(attribute.LogicalName, out var entry))
+                            entry.Visualization = renderers.GetValueOrDefault(id)?.Name ?? ColumnVisualization.None;
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    structured.Hint = $"{structured.Hint} Could not read column visualizations for '{logicalName}': {ex.Message}".TrimStart();
+                }
+            }
             if (table.TableType == "Virtual" && metadata.MetadataId is Guid tableId && tableId != Guid.Empty && _orgService != null)
             {
                 try
