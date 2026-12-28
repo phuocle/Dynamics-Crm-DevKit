@@ -6,19 +6,23 @@
 
 ---
 
-### `S2-01` · `manage_assets(resource="webresource")` + `manage_ui(resource="form")` — Form `Family Event` & `Event Expense` + Subgrid + Event
+### `S2-01` · DevKit CLI (`Pll.LiveMcpTest.slnx`) + `manage_assets(resource="webresource")` + `manage_ui(resource="form")` — Form `Family Event` & `Event Expense` + Subgrid + Event
+- **BẮT BUỘC — KHÔNG đi đường tắt viết file JS rời hoặc chỉ upload 1 file thiếu dependencies:**
+  1. Kiểm tra `devkit --help` / `devkit new-project --help` / `devkit new-item --help`, khởi tạo VS 2026 Solution **`Pll.LiveMcpTest.slnx`**, project **Shared** (`Pll.LiveMcpTest.Shared`, sinh `DynamicsCrm.DevKit.Cli.json`) và project **WebResource** (`Pll.LiveMcpTest.WebResource`) ngay trong workspace `LiveMcpTest`.
+  2. Dùng `devkit new-item --type JsForm --entity pll_family_event --project Pll.LiveMcpTest.WebResource --plain` sinh đủ 3 file (`pll_family_event.js`, `pll_family_event.form.js`, `pll_family_event.d.ts`) kèm `lib/devkit.js`. Viết code trong `entities/pll_family_event.js` đúng chuẩn `AGENTS.md` §5 (`formFamily_Event`, `LiveMcpTest.FormFamily_Event`, `form.UiAddLoaded(UiAddLoaded)`, `form.Body.pll_is_lunar.AddOnChange(...)` ẩn/hiện `pll_is_leap_month`).
+  3. Cấu hình **`DynamicsCrm.DevKit.Cli.json`** (`webresources` profile `DEBUG`: `solution: "live_mcp_test"`, `dependencies`: `pll_/entities/[entity].js` → `pll_/entities/[entity].form.js` → `pll_/lib/devkit.js`) rồi chạy **`devkit webresource --json "..\DynamicsCrm.DevKit.Cli.json" --profile "DEBUG"`** (từ thư mục `Pll.LiveMcpTest.WebResource`) để deploy trọn bộ web resource **kèm `dependencyxml`** lên Dataverse! *(Tuyệt đối không viết file `.js` rời vào `results/` và không upload đơn lẻ 1 file thiếu chuỗi dependency `pll_family_event.js` → `pll_family_event.form.js` → `devkit.js`.)*
+  4. Dùng `manage_assets(resource="webresource", action="detail")` kiểm tra lại web resource đã lên Dataverse và có đủ dependencies; trên Form `Family Event` chỉ cần gắn `onload` → `formFamily_Event.OnLoad` trên `pll_/entities/pll_family_event.js` (Dataverse tự nạp chuỗi dependency).
 - **Mini App:**
-  1. Tạo JS Web Resource `pll_/scripts/family_event_form.js` (`solution_name="live_mcp_test"`, chứa hàm `onLoad` / `onCalendarTypeChange` — tự động ẩn/hiện trường `pll_is_leap_month` khi `pll_is_lunar` thay đổi giữa Âm lịch và Dương lịch) → `publish`.
-  2. Trên Main Form `Family Event` (`pll_family_event`):
+  1. Trên Main Form `Family Event` (`pll_family_event`):
      - **Header** (4 trường readonly, flyout off): `pll_code`, `ownerid`, `pll_name`, `statuscode`.
      - **Tab `General`**: `pll_code`, `pll_name`, `pll_event_type`, `pll_is_lunar`, `pll_event_day`, `pll_event_month`, `pll_is_leap_month`, `pll_origin_year`, `pll_lunar_date_text`, `pll_next_solar_date`, `pll_event_summary`, Lookup `Family Branch` (`account`).
      - **Tab `Budget & Expenses`**: `pll_budget`, `pll_total_spent`, **Subgrid `Event Expenses`**.
      - **Tab `Files & Notes`**: `pll_memorial_photo`, `pll_private_note`, `pll_notes`.
      - **Tab cuối `Administrator`** (2 cột readonly theo `AGENTS.md`): Trái `createdon`, `createdby`, `modifiedon`, `modifiedby`, `statecode`, `statuscode`; Phải `pll_name`, `pll_debug_context`, `ownerid`.
-     - Gắn `manage_event` (`onLoad`) → `update` handler.
-  3. Trên Main Form `Event Expense` (`pll_event_expense`): Header 4 trường (`pll_code`, `ownerid`, `pll_name`, `statuscode`), Tab `General` (`pll_code`, `pll_name`, Lookup `Family Event`, `pll_amount`, `pll_category`, `pll_justification`, `pll_notes`), Tab cuối `Administrator` (readonly).
+     - Gắn `manage_event` (`onLoad`) trỏ đúng web resource vừa tạo từ project `Pll.LiveMcpTest.slnx` → `update` handler.
+  2. Trên Main Form `Event Expense` (`pll_event_expense`): Header 4 trường (`pll_code`, `ownerid`, `pll_name`, `statuscode`), Tab `General` (`pll_code`, `pll_name`, Lookup `Family Event`, `pll_amount`, `pll_category`, `pll_justification`, `pll_notes`), Tab cuối `Administrator` (readonly).
 - **Negative `[Isolated]`:** thử thao tác cấu trúc Footer (giới hạn `L268.1`) → giữ nguyên giới hạn, không tạo thao tác giả.
-- **Readback / Assert:** `detail(include_formxml=true)` thấy đủ field, Subgrid và event handler.
+- **Readback / Assert:** xác nhận `Pll.LiveMcpTest.slnx` + project WebResource + file JS nguồn tồn tại trong workspace; `detail(include_formxml=true)` thấy đủ field, Subgrid và event handler.
 
 ### `S2-02` · `manage_ui(resource="form")` — Copy, State, Roles, Order, Delete & Undo `[Isolated]`
 - **Isolated:** `copy` Main Form `pll_family_event` thành `pll_tmp_form_<RUN_ID>` → `set_order` → `set_state(inactive → active)` → `get_roles` / `set_roles(is_fallback=true)` → `delete` → `undo(backup_path=...)` → `delete` lại cho sạch *(Main Form chính của Mini App không bị ảnh hưởng)*.

@@ -5,12 +5,12 @@
 
 - **Mini App:** `VN Family Calendar — Sinh Nhật & Ngày Giỗ` (Solution `live_mcp_test`, Publisher `PhuocLe`, Prefix `pll_`)
 - **Run ID (`HHmmss`):** `101830`
-- **Generated / Updated:** `2026-12-28 10:39:55`
+- **Generated / Updated:** `2026-12-28 11:06:29`
 - **Environments:** `live-test` *(Fresh Sandbox Live, `--bypass-elicitation`)*, `dry-test` *(Dry-Run)*
 - **Target Org URL:** `https://ple-devkit.crm7.dynamics.com` (`ple-devkit`)
 - **Dataverse Version:** `9.2.26114.166`
-- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 10:16:34` (SHA-256: `6F46445713D9D1A4D24EA0C6F1DFCAFA548FEF405BF987921C97E7A29F1CB0C0`)
-- **Model-Driven App URL (để anh Phước mở duyệt xem):** *(điền sau `S2-07`)*
+- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 10:54:00` (SHA-256: `E3BF0580CC2DAA0933954B9FEA314619916569CE0228C0144191133A4BC56006`)
+- **Model-Driven App URL (để anh Phước mở duyệt xem):** `https://ple-devkit.crm7.dynamics.com/main.aspx?appid=39bbdbcd-7102-f211-b017-7c1e524d134c`
 
 ---
 
@@ -20,12 +20,12 @@
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | 00 | **[Pre-flight & Read-Only](../../suites/suite-00-preflight-readonly.md)** | 9 | 0 | 1 | 10 | 63 | 1,334 / 2,468 | 177 | 0 | 72.1 | [00.preflight.md](00.preflight.md) *(PASS)* |
 | 01 | **[Mini App Schema & ALM](../../suites/suite-01-alm-schema.md)** | 13 | 0 | 0 | 13 | 58 | 3,202 / 1,711 | 152 | 0 | 418.3 | [01.schema.md](01.schema.md) *(PASS)* |
-| 02 | **[Mini App UI & Commanding](../../suites/suite-02-ui-commanding.md)** | 0 | 0 | 0 | 11 | 0 | 0 / 0 | 0 | 0 | 0.0 | [02.ui-commanding.md](02.ui-commanding.md) *(PENDING)* |
+| 02 | **[Mini App UI & Commanding](../../suites/suite-02-ui-commanding.md)** | 11 | 0 | 0 | 11 | 39 | 2,308 / 1,133 | 224 | 0 | 310.1 | [02.ui-commanding.md](02.ui-commanding.md) *(PASS)* |
 | 03 | **[Mini App Data, Bulk & Sharing](../../suites/suite-03-data-bulk-sharing.md)** | 0 | 0 | 0 | 12 | 0 | 0 / 0 | 0 | 0 | 0.0 | [03.data-sharing.md](03.data-sharing.md) *(PENDING)* |
 | 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 0 | 0 | 0 | 9 | 0 | 0 / 0 | 0 | 0 | 0.0 | [04.logic.md](04.logic.md) *(PENDING)* |
 | 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 0 | 0 | 0 | 15 | 0 | 0 / 0 | 0 | 0 | 0.0 | [05.admin.md](05.admin.md) *(PENDING)* |
 | 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 0 | 0 | 0 | 10 | 0 | 0 / 0 | 0 | 0 | 0.0 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PENDING)* |
-| **ALL** | **TOTAL** | **22** | **0** | **1** | **80** | **121** | **4,536 / 4,179** | **177** | **0** | **490.4** | [token-summary.txt](token-summary.txt) |
+| **ALL** | **TOTAL** | **33** | **0** | **1** | **80** | **160** | **6,844 / 5,312** | **224** | **0** | **800.5** | [token-summary.txt](token-summary.txt) |
 
 > **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
 > 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).
@@ -50,5 +50,6 @@
 
 | # | Case ID | Tool / Resource | Mô tả lỗi | Commit Fix | Re-test PASS? |
 |---|---|---|---|---|---|
-| — | — | — | *(chưa có)* | | |
+| 1 | `S2-08` | `manage_ui` (`offline_profile`) | `InvalidCastException` khi đọc `mobileofflineprofileitem.selectedentitytypecode` (Dataverse trả `string` logical name thay vì `int?`) | *(local fix in v5, ready to commit)* | **PASS** |
+| 2 | `S2-11` | `manage_commanding` (`command`) | `appaction.uniquename` suy diễn từ `label` giữ nguyên dấu tiếng Việt & ký tự `/` (`QuyĐổiÂm/Dương`) gây `DataverseFault 0x800608AB` | *(local fix in v5, ready to commit)* | **PASS** |
 

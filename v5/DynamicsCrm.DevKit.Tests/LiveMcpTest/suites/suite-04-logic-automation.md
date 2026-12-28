@@ -18,8 +18,10 @@
 - **Calls & Keys:** `list` → `detail` (nếu có) → `validate` (xác minh hướng dẫn authoring qua solution, trạng thái activate/deactivate/delete theo hợp đồng `[P]`/`[C]`).
 - **Negative `[Isolated]`:** `delete` GUID sai → `[Error]`.
 
-### `S4-04` · `manage_logic(resource="custom_api")` — `pll_convert_lunar_solar` *(Quy đổi Dương lịch ↔ Âm lịch Việt Nam UTC+7)*
-- **Mini App:** `create` Custom API `pll_convert_lunar_solar` (`solution_name="live_mcp_test"`, input: `EventDay`, `EventMonth`, `TargetYear`, `IsLunar`, `IsLeapMonth`; output: `SolarDate`, `LunarLabel`) → `detail` → `update` *(giữ lại trong Solution `live_mcp_test`, dọn ở 6B; logic chuyển đổi Dương lịch ↔ Âm lịch thật triển khai bằng C# Plugin trong `Pll.LiveMcpTest.slnx` theo quy ước `AGENTS.md` §5 vì Power Fx Formula không hỗ trợ thuật toán thiên văn Âm lịch)*.
+### `S4-04` · `manage_logic(resource="custom_api")` + DevKit CLI (`Pll.LiveMcpTest.slnx`) — `pll_convert_lunar_solar` *(Quy đổi Dương lịch ↔ Âm lịch Việt Nam UTC+7)*
+- **Mini App:**
+  1. `create` Custom API `pll_convert_lunar_solar` (`solution_name="live_mcp_test"`, input: `EventDay`, `EventMonth`, `TargetYear`, `IsLunar`, `IsLeapMonth`; output: `SolarDate`, `LunarLabel`) → `detail` → `update` *(giữ lại trong Solution `live_mcp_test`, dọn ở 6B)*.
+  2. **BẮT BUỘC — DevKit CLI Project (`Pll.LiveMcpTest.slnx`, KHÔNG đi đường tắt):** dùng `devkit new-project` & `devkit new-item` (`LateBound`, `Plugin` / Custom API) trong `Pll.LiveMcpTest.slnx` để sinh LateBound cho `pll_family_event` / `pll_event_expense` và khung C# Plugin/Custom API quy đổi Dương lịch ↔ Âm lịch Việt Nam (UTC+7) tuân thủ đầy đủ `AGENTS.md` §5 (dùng LateBound wrapper, không kiểm tra `context.Depth`, `<entity>.Fields.<field>` trong `CrmPluginRegistration`, logic trong `static` `[DocumentMethod(...)]`, set `pll_debug_context`, không dùng `top='...'` trên FetchXML).
 - **Negative `[Isolated]`:** `create` trên `env="dry-test"` → `not_executed` (0 write).
 
 ### `S4-05` · `manage_logic(resource="flow")` — Cloud Flow thật trong `live_mcp_test`

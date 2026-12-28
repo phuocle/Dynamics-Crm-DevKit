@@ -38,6 +38,7 @@
 |---|---|---|---|
 | FetchXML `continuation_token` phân trang 2+ trang | `S0-07` | PENDING | |
 | `GetAutoNumberSeed` đọc đúng seed `1000` của `pll_family_event.pll_code` | `S1-05` | PENDING | |
+| Khởi tạo `Pll.LiveMcpTest.slnx` + project WebResource (`devkit.js` + `UiAddLoaded`) bằng DevKit CLI (không viết JS rời) | `S2-01` | PENDING | |
 | Rollup `pll_total_spent` + Power Fx Formula `pll_event_summary` tính đúng từ 5 sự kiện (Sinh nhật DL / Giỗ ÂL) & 10 khoản chi | `S3-02` | PENDING | |
 | `set_share` thu hẹp quyền trực tiếp (`ModifyAccessRequest`) | `S3-04` | PENDING | |
 | **`DEVKIT-RUNS-001` chốt live `flowrun` vs `flowsession` trên Cloud Flow thật** | `S4-06` | PENDING | |

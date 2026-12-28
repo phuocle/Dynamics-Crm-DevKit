@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Pll.LiveMcpTest.Shared/Pll.LiveMcpTest.Shared.shproj" Id="1fa53d9f-0b36-491b-bf82-6515b463ccf9" />
+  <Project Path="Pll.LiveMcpTest.WebResource/Pll.LiveMcpTest.WebResource.csproj" />
+</Solution>
