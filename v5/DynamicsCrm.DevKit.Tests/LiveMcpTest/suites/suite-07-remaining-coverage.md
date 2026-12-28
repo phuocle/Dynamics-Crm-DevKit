@@ -76,3 +76,20 @@
 ### `S7-19` · `inspect_diagnostics` — Clear `[~] import_log` & 100% Remaining Options (+ `manage_data.import` `validate`/`submit` Dry-Run)
 - **Calls:** `import_log(import_file_id, import_id, line_number, error_number)` trên `importfile` thật (`Sample Data Account`); `audit(action="list", action_code="1")` & `audit(record_id, attribute_name="name")`; `plugin_traces(mode="sync", pluginstepid)`; `system_jobs(name_filter="System")`; `solution_history(page=1, solution_name="Default")`, `solution_history(action="import_log", import_job_id, async_operation_id)` & `cursor`; `record_access(user_id)`; `workflow_log(workflow_id, instance_id)`; `manage_data(import, validate)` (`live-test`) + `submit(csv_content, target_entity_name)` (`dry-test`).
 - **Assert:** Section `7. inspect_diagnostics` đạt **100% `[x]`**, toàn bộ catalog đạt **`[~] = 0`**!
+
+---
+
+## Batch 4 — 100% `manage_logic` + `manage_assets` (+ Bug #7 Fix) + `manage_commanding`
+
+### `S7-20` · `manage_logic` — 100% Remaining Actions & Payload Keys
+- **Calls:** `flow` (`run`, `resubmit`, `cancel`, `update_definition` với `expected_version`, `run_id`, `trigger_name`, `inputs_json`, `idempotency_key`, `environment_id`); `bpf` (`validate` `check_active_instances`, `create_definition` `preserve_id`, `revoke_roles` `role_ids`); `custom_api` (`list` `include_microsoft`/`status`, `create` `workflow_sdk_step_enabled`/`execute_privilege_name`, `invoke` `redact_fields`); `classic_action` (`validate` `input_parameters`/`output_parameters`); `duplicate_rule` (`create` `exclude_inactive_records`/`is_case_sensitive`, `publish` `wait_for_completion`); `workflow` (`create` `template_id`, `undo` `backup_path`).
+- **Assert:** Section `11. manage_logic` đạt **100% `[x]`** (8 resources, 23 actions, 57 payload keys).
+
+### `S7-21` · `manage_assets` — WebResource, Local RDL Datasets & Full Document Template Lifecycle (Bug #7 Fixed & Re-Verified)
+- **Calls:** `webresource` (`list` `type_filter`/`include_managed`/`max_records`, `detail` `include_content`); `report` (`list` `name_filter`, `create` local `.rdl`, `download`, `list_datasets`, `validate_dataset`, `add_dataset`, `update_dataset`, `delete_dataset` `force=true`, `update` `language`/`visibility`/`related_entities`/`parent_report`/`categories`/`category_codes`); `document_template` (`generate` Word `blank` + `compose` + Excel `blank` với `view_id`/`is_personal_view`, `inspect`, `validate` `source_path`/`source_host`, `create` personal template trên `live-test`, `download`, `deactivate`, `activate`, `share` `team_id`/`access_rights`/`replace`, `unshare`, `delete`).
+- **Bug #7 Fixed:** `WordTemplateBuilder.BuildComposeFromLayout` bị trùng `customXml/itemProps1.xml` với `customXML/itemProps1.xml` của blank seed — đã fix, thêm unit test hồi quy (17/17 PASS), build Release CLI và re-verify live `validate=true` + `create` PASS.
+- **Assert:** Toàn bộ 19 actions của `12. manage_assets` đạt **100% `[x]`**, không để lại bản ghi rác trên Dataverse.
+
+### `S7-22` · `manage_commanding` — All Remaining `ribbon` & `command` Actions (Dry-Run)
+- **Calls:** `ribbon` (`update` `ribbonxml`, `undo` `backup_path`); `command` (`list` với `action_type`/`origin`/`name_filter`/`include_rules`/`include_children`/`max_records`, `add_flyout`, `update_flyout`, `add_flyout_item`, `remove_flyout_item`, `add_split_button`, `update_split_button`, `create_group`, `update_group`, `reorder_group`, `delete_group`, `hide`, `show`, `revert`, `set_visibility`, `create_rule`, `update_rule`, `delete_rule`).
+- **Assert:** Toàn bộ 25 actions của `10. manage_commanding` đạt **100% `[x]`** trên `dry-test` (0 writes).

@@ -1,7 +1,7 @@
 # DevKit MCP — Remaining Unchecked ([ ]) & Expected Limit ([~]) Catalog Items
 
 > Filtered from `results/101830/CatalogChecklist.checked.md` — all `[x]` items removed for review.
-> **Summary:** `[ ]` = **645** · `[~]` = **0** · Total remaining = **645**
+> **Summary:** `[ ]` = **530** · `[~]` = **0** · Total remaining = **530**
 
 ## 8. `manage_schema`
 
@@ -17,21 +17,13 @@
 
 ## 10. `manage_commanding`
 
-- **action** (25): (18 remaining): [ ] `undo`, [ ] `revert`, [ ] `hide`, [ ] `show`, [ ] `add_flyout`, [ ] `update_flyout`, [ ] `add_flyout_item`, [ ] `remove_flyout_item`, [ ] `add_split_button`, [ ] `update_split_button`, [ ] `set_visibility`, [ ] `create_rule`, [ ] `update_rule`, [ ] `delete_rule`, [ ] `create_group`, [ ] `update_group`, [ ] `reorder_group`, [ ] `delete_group`
 - **options / payload keys** (44):
-  - [ ] `ribbonxml` · [ ] `backup_path` · [ ] `expected_version` · [ ] `javascript_webresource` · [ ] `javascript_function` · [ ] `javascript_parameters` · [ ] `font_icon` · [ ] `icon_webresource` · [ ] `sequence` · [ ] `hidden` · [ ] `app_name` · [ ] `origin` · [ ] `action_type` · [ ] `name_filter` · [ ] `include_rules` · [ ] `include_children` · [ ] `max_records` · [ ] `items` · [ ] `flyout_command_id` · [ ] `scope` · [ ] `uniquename` · [ ] `formula_component_library_id` · [ ] `formula_component_name` · [ ] `formula_function_name` · [ ] `visibility_type` · [ ] `visibility_component_library_id` · [ ] `visibility_component_name` · [ ] `visibility_function_name` · [ ] `visibility_formula` · [ ] `rule_id` · [ ] `rule_name` · [ ] `rule_type` · [ ] `rule_definition` · [ ] `parent_appaction_id` · [ ] `button_sequence_priority`
-
-## 11. `manage_logic`
-
-- **action** (23): (5 remaining): [ ] `update_definition`, [ ] `revoke_roles`, [ ] `run`, [ ] `resubmit`, [ ] `cancel`
-- **options / payload keys** (57):
-  - [ ] `workflow_sdk_step_enabled` · [ ] `execute_privilege_name` · [ ] `input_parameters` · [ ] `output_parameters` · [ ] `include_microsoft` · [ ] `status` · [ ] `expected_version` · [ ] `template_id` · [ ] `exclude_inactive_records` · [ ] `is_case_sensitive` · [ ] `wait_for_completion` · [ ] `redact_fields` · [ ] `backup_path` · [ ] `preserve_id` · [ ] `role_ids` · [ ] `run_id` · [ ] `trigger_name` · [ ] `inputs_json` · [ ] `idempotency_key` · [ ] `environment_id` · [ ] `check_active_instances`
+  - [ ] `icon_webresource` · [ ] `app_name` · [ ] `formula_component_library_id` · [ ] `formula_component_name` · [ ] `formula_function_name` · [ ] `visibility_component_library_id` · [ ] `visibility_component_name` · [ ] `visibility_function_name` · [ ] `visibility_formula`
 
 ## 12. `manage_assets`
 
-- **action** (19): (14 remaining): [ ] `update`, [ ] `download`, [ ] `inspect`, [ ] `generate`, [ ] `validate`, [ ] `list_datasets`, [ ] `validate_dataset`, [ ] `add_dataset`, [ ] `update_dataset`, [ ] `delete_dataset`, [ ] `activate`, [ ] `deactivate`, [ ] `share`, [ ] `unshare`
 - **options / payload keys** (40):
-  - [ ] `type_filter` · [ ] `max_records` · [ ] `include_content` · [ ] `include_managed` · [ ] `language` · [ ] `name_filter` · [ ] `dataset_name` · [ ] `fetchxml` · [ ] `entity_name` · [ ] `output_folder` · [ ] `prefilter` · [ ] `force` · [ ] `visibility` · [ ] `related_entities` · [ ] `parent_report` · [ ] `categories` · [ ] `category_codes` · [ ] `user_id` · [ ] `team_id` · [ ] `access_rights` · [ ] `replace` · [ ] `language_code` · [ ] `mode` · [ ] `input_sha256` · [ ] `seed_path` · [ ] `source_path` · [ ] `source_host` · [ ] `view_id` · [ ] `is_personal_view` · [ ] `columns` · [ ] `relationships` · [ ] `mappings`
+  - [ ] `user_id`
 
 ## 13. `manage_data`
 

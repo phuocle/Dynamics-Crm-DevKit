@@ -5,11 +5,11 @@
 
 - **Mini App:** `VN Family Calendar — Sinh Nhật & Ngày Giỗ` (Solution `live_mcp_test`, Publisher `PhuocLe`, Prefix `pll_`)
 - **Run ID (`HHmmss`):** `101830`
-- **Generated / Updated:** `2026-12-28 14:10:54`
+- **Generated / Updated:** `2026-12-28 16:48:00`
 - **Environments:** `live-test` *(Fresh Sandbox Live, `--bypass-elicitation`)*, `dry-test` *(Dry-Run)*
 - **Target Org URL:** `https://ple-devkit.crm7.dynamics.com` (`ple-devkit`)
 - **Dataverse Version:** `9.2.26114.166`
-- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 13:33:15` (SHA-256: `6680C8705BB3462FB3BB9C747FD6DF7E715B2C4D45F2ABD9EAF3ED593D9CDA81`)
+- **DevKit CLI Version:** `4.44.44.44 Build: 28.12.2026 16:41:44` (SHA-256: `884F3EAC66E01E3F5E258C7564D64D9EE90D7C3F941232037A8DEBFB5697A05C`)
 - **Model-Driven App URL (để anh Phước mở duyệt xem):** `https://ple-devkit.crm7.dynamics.com/main.aspx?appid=39bbdbcd-7102-f211-b017-7c1e524d134c`
 
 ---
@@ -25,7 +25,8 @@
 | 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 9 | 0 | 0 | 9 | 29 | 1,641 / 850 | 173 | 0 | 64.0 | [04.logic.md](04.logic.md) *(PASS)* |
 | 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 15 | 0 | 0 | 15 | 22 | 1,004 / 605 | 109 | 0 | 144.0 | [05.admin.md](05.admin.md) *(PASS)* |
 | 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 10 | 0 | 0 | 10 | 18 | 669 / 437 | 102 | 0 | 479.6 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PASS — 6A + 6B)* |
-| **ALL** | **TOTAL** | **79** | **0** | **1** | **80** | **268** | **11,917 / 8,369** | **224** | **0** | **1,600.5** | [token-summary.txt](token-summary.txt) |
+| 07 | **[Remaining Catalog Coverage (Batches 1–4)](../../suites/suite-07-remaining-coverage.md)** | 22 | 0 | 0 | 22 | 66 | 2,881 / 1,623 | 150 | 0 | 182.0 | [07.remaining-coverage.md](07.remaining-coverage.md) *(PASS — 0 `[~]`)* |
+| **ALL** | **TOTAL** | **101** | **0** | **1** | **102** | **334** | **14,798 / 9,992** | **224** | **0** | **1,782.5** | [token-summary.txt](token-summary.txt) |
 
 > **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
 > 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).
@@ -56,4 +57,5 @@
 | 4 | `S4-08` | `inspect_automation` (`plugins`) | Lọc `inspect_automation(resource="plugins", entity_name=...)` dùng `link-type='outer'` trên `sdkmessagefilter` kết hợp `<fetch top='maxRecords'>`, khiến `top` lấy các step đầu bảng chữ cái của toàn org rồi post-filter lọc sạch trả về `0 plugin steps` | `f4b268f03` | **PASS** |
 | 5 | `S5-04` | `manage_admin` (`field_security`) | `create` và `copy` gọi `AddSolutionComponentRequest` với `DoNotIncludeSubcomponents=true` trên `ComponentType=70` (`FieldSecurityProfile`), bị Dataverse từ chối (`DoNotIncludeSubcomponents can not be set to true on non Entity root`) | `f31735eed` | **PASS** |
 | 6 | `S5-02` | `manage_admin` (`env_setting`) | `list` truy vấn cứng toàn bộ danh sách cột `organization` (kể cả `enableredirectiontomodernsettings` không tồn tại trên Dataverse `9.2.26114.166`), gây crash `0x80041103` | `f31735eed` | **PASS** |
+| 7 | `S7-21` | `manage_assets` (`document_template`) | `WordTemplateBuilder.BuildComposeFromLayout` chỉ kiểm tra `customXml/item{i}.xml` khi chọn `nextCustomXmlIdx`, dẫn đến trùng lặp case-insensitive `customXml/itemProps1.xml` với `customXML/itemProps1.xml` của blank seed (`duplicate_zip_entry`) | `ac4e24986` | **PASS** |
 
