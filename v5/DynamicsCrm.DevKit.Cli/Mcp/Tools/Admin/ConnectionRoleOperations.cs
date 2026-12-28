@@ -480,7 +480,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             foreach (var remRow in toRemove)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, ConnectionRoleObjectTypeCodeEntity, remRow.Id);
+                var remType = remRow.GetAttributeValue<string>("associatedobjecttypecode")?.Trim();
+                var isAllTypesSentinel = string.Equals(remType, "none", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(remType, "0", StringComparison.Ordinal);
+                try
+                {
+                    DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, ConnectionRoleObjectTypeCodeEntity, remRow.Id);
+                }
+                catch (System.ServiceModel.FaultException<OrganizationServiceFault> ex)
+                    when (isAllTypesSentinel && toAdd.Count > 0 && ex.Detail?.ErrorCode == unchecked((int)0x80040217))
+                {
+                    // Dataverse automatically deletes the "none" (All Record Types) sentinel row when a specific object type is added.
+                }
             }
 
             return McpToolResults.Success(

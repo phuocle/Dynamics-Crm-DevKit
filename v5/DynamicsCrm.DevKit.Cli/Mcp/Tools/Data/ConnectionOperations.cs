@@ -784,7 +784,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 .Where(s => !string.IsNullOrWhiteSpace(s))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            if (allowedTypes.Count == 0 || allowedTypes.Contains("all") || allowedTypes.Contains("*"))
+            if (allowedTypes.Count == 0 || allowedTypes.Contains("all") || allowedTypes.Contains("*")
+                || allowedTypes.Contains("none") || allowedTypes.Contains("0"))
                 return null;
 
             if (!allowedTypes.Contains(entityLogicalName))
