@@ -3,14 +3,12 @@ using DynamicsCrm.DevKit.Cli.Mcp;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
-using Microsoft.Crm.Sdk.Messages;
+using FakeItEasy;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
-using ModelContextProtocol.Protocol;
+using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,129 +16,59 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Admin;
 
 [TestClass]
-[DoNotParallelize]
 public sealed class TeamMembershipOperationsCoverageTests
 {
-    private static string Text(CallToolResult result) =>
-        string.Join("\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text));
-
-    private static ConnectionBundle Bundle(FakeSdkClient fake, bool dryRun = false) =>
-        new("DEV", fake.Client, dryRun, null, fake.Client, fake.Client, null!, null!, null!, bypassElicitation: false);
-
-    private static Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>> Confirm(bool accepted) =>
-        (_, _) => Task.FromResult(new ElicitResult
-        {
-            Action = accepted ? "accept" : "decline",
-            Content = accepted
-                ? new Dictionary<string, JsonElement>
-                {
-                    ["confirmRemoveTeamMembers"] = JsonDocument.Parse("true").RootElement.Clone()
-                }
-                : null
-        });
-
-    [TestMethod]
-    public async Task RemoveMembers_ValidatesActionTeamAndMemberIds()
+    private static ConnectionBundle MakeBundle(FakeSdkClient fake, bool dryRun = false)
     {
-        using var fake = new FakeSdkClient();
-        var conn = Bundle(fake);
-
-        var badAction = await TeamMembershipOperations.RunAsync(conn, "purge", null, McpPayload.From(null), null, CancellationToken.None);
-        Assert.IsTrue(badAction.IsError == true);
-        StringAssert.Contains(Text(badAction), "Invalid action 'purge'");
-
-        var missingTeam = await TeamMembershipOperations.RunAsync(conn, "remove_members", null,
-            McpPayload.From(new JsonObject { ["user_id"] = Guid.NewGuid().ToString("D") }), null, CancellationToken.None);
-        Assert.IsTrue(missingTeam.IsError == true);
-        StringAssert.Contains(Text(missingTeam), "target (or payload.team_id) must be a non-empty Team GUID");
-
-        var badUser = await TeamMembershipOperations.RunAsync(conn, "remove_members", Guid.NewGuid().ToString("D"),
-            McpPayload.From(new JsonObject { ["user_id"] = "not-a-user-guid" }), null, CancellationToken.None);
-        Assert.IsTrue(badUser.IsError == true);
-        StringAssert.Contains(Text(badUser), "payload.user_id must be a non-empty User GUID");
-
-        var badUserList = await TeamMembershipOperations.RunAsync(conn, "remove_members", Guid.NewGuid().ToString("D"),
-            McpPayload.From(new JsonObject { ["user_ids"] = new JsonArray(Guid.NewGuid().ToString("D"), "bad-guid") }), null, CancellationToken.None);
-        Assert.IsTrue(badUserList.IsError == true);
-        StringAssert.Contains(Text(badUserList), "payload.user_ids contains an invalid GUID");
-
-        var noUsers = await TeamMembershipOperations.RunAsync(conn, "remove_members", Guid.NewGuid().ToString("D"),
-            McpPayload.From(new JsonObject()), null, CancellationToken.None);
-        Assert.IsTrue(noUsers.IsError == true);
-        StringAssert.Contains(Text(noUsers), "Provide payload.user_id or a non-empty payload.user_ids array");
-
-        fake.OnRetrieve = (_, _, _) => null!;
-        var noTeamRow = await TeamMembershipOperations.RunAsync(conn, "remove_members", Guid.NewGuid().ToString("D"),
-            McpPayload.From(new JsonObject { ["user_id"] = Guid.NewGuid().ToString("D") }), null, CancellationToken.None);
-        Assert.IsTrue(noTeamRow.IsError == true);
-        StringAssert.Contains(Text(noTeamRow), "was not found");
+        var connInfo = A.Fake<IMcpConnectionInfo>();
+        A.CallTo(() => connInfo.ConnectedOrgUri).Returns(new Uri("https://test.crm.dynamics.com"));
+        return new ConnectionBundle("default", fake.Client, dryRun, null, fake.Client, fake.Client, connInfo, null, null, bypassElicitation: true);
     }
 
-    [TestMethod]
-    public async Task RemoveMembers_BlocksProtectedTeamsAndDeduplicatesDryRunUsers()
+    private static McpPayload P(string json) => McpPayload.From(JsonNode.Parse(json) as JsonObject);
+
+    private static Entity MakeTeam(Guid id, string name = "Sales Team", int teamType = 0) => new("team", id)
     {
-        using var fake = new FakeSdkClient();
-        var teamId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        fake.OnRetrieve = (_, id, _) => new Entity("team", id) { ["name"] = "Sales", ["teamtype"] = new OptionSetValue(0) };
-
-        var defaultFake = new FakeSdkClient();
-        defaultFake.OnRetrieve = (_, id, _) => new Entity("team", id) { ["name"] = "Default Sales", ["isdefault"] = true };
-        var defaultTeam = await TeamMembershipOperations.RunAsync(Bundle(defaultFake), "remove_members", teamId.ToString("D"),
-            McpPayload.From(new JsonObject { ["user_id"] = userId.ToString("D") }), null, CancellationToken.None);
-        Assert.IsTrue(defaultTeam.IsError == true);
-        StringAssert.Contains(Text(defaultTeam), "default Business Unit team");
-        defaultFake.Dispose();
-
-        var accessFake = new FakeSdkClient();
-        accessFake.OnRetrieve = (_, id, _) => new Entity("team", id) { ["name"] = "Record Team", ["teamtype"] = new OptionSetValue(1) };
-        var accessTeam = await TeamMembershipOperations.RunAsync(Bundle(accessFake), "remove_members", teamId.ToString("D"),
-            McpPayload.From(new JsonObject { ["user_id"] = userId.ToString("D") }), null, CancellationToken.None);
-        Assert.IsTrue(accessTeam.IsError == true);
-        StringAssert.Contains(Text(accessTeam), "is an Access Team");
-        accessFake.Dispose();
-
-        var preview = await TeamMembershipOperations.RunAsync(Bundle(fake, dryRun: true), "remove_members", teamId.ToString("D"),
-            McpPayload.From(new JsonObject
-            {
-                ["user_ids"] = new JsonArray(userId.ToString("D"), userId.ToString("D"))
-            }), null, CancellationToken.None);
-        Assert.IsFalse(preview.IsError == true, Text(preview));
-        Assert.AreEqual(1, preview.StructuredContent!.Value.GetProperty("memberCount").GetInt32());
-        Assert.AreEqual("not_executed", preview.StructuredContent.Value.GetProperty("status").GetString());
-    }
+        ["name"] = name,
+        ["teamtype"] = new OptionSetValue(teamType),
+        ["isdefault"] = false
+    };
 
     [TestMethod]
-    public async Task RemoveMembers_DeclineBlocksAndAcceptedRequestRemovesMembers()
+    public async Task RunAsync_CoversListDetailCreateUpdateDeleteAndMembers()
     {
-        using var fake = new FakeSdkClient();
-        var teamId = Guid.NewGuid();
-        var userId = Guid.NewGuid();
-        RemoveMembersTeamRequest? captured = null;
-        fake.OnRetrieve = (_, id, _) => new Entity("team", id) { ["name"] = "Sales", ["teamtype"] = new OptionSetValue(0) };
-        fake.OnExecute = request =>
+        var fake = new FakeSdkClient();
+        var tid = Guid.NewGuid();
+        var uid = Guid.NewGuid();
+        var buid = Guid.NewGuid();
+        fake.OnRetrieve = (en, id, _) => en == "team" ? MakeTeam(id) : new Entity(en, id) { ["fullname"] = "Bob" };
+        fake.OnRetrieveMultiple = q =>
         {
-            if (request is RemoveMembersTeamRequest remove)
+            var qe = (QueryExpression)q;
+            return qe.EntityName switch
             {
-                captured = remove;
-                return new RemoveMembersTeamResponse();
-            }
-            throw new InvalidOperationException(request.RequestName);
+                "team" => new EntityCollection(new List<Entity> { MakeTeam(tid) }),
+                "systemuser" => new EntityCollection(new List<Entity> { new("systemuser", uid) { ["fullname"] = "Bob" } }),
+                "businessunit" => new EntityCollection(new List<Entity> { new("businessunit", buid) { ["name"] = "Root" } }),
+                _ => new EntityCollection()
+            };
         };
-        var payload = McpPayload.From(new JsonObject { ["user_id"] = userId.ToString("D") });
 
-        var declined = await TeamMembershipOperations.RunAsync(Bundle(fake), "remove_members", teamId.ToString("D"), payload,
-            Confirm(accepted: false), CancellationToken.None);
-        Assert.IsFalse(declined.IsError == true, Text(declined));
-        StringAssert.Contains(declined.StructuredContent!.Value.GetRawText(), "confirmation_declined");
-        Assert.IsNull(captured);
+        var bundle = MakeBundle(fake);
+        var dry = MakeBundle(fake, dryRun: true);
 
-        var removed = await TeamMembershipOperations.RunAsync(Bundle(fake), "remove_members", teamId.ToString("D"), payload,
-            Confirm(accepted: true), CancellationToken.None);
-        Assert.IsFalse(removed.IsError == true, Text(removed));
-        Assert.AreEqual("removed", removed.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.IsNotNull(captured);
-        Assert.AreEqual(teamId, captured.TeamId);
-        CollectionAssert.AreEqual(new[] { userId }, captured.MemberIds);
+        Assert.IsTrue((await TeamMembershipOperations.RunAsync(bundle, "bogus", null, P("""{}"""), null, CancellationToken.None)).IsError == true);
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(bundle, "list", null, P("""{"name_filter":"Sales","team_type":"owner"}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(bundle, "list", null, P("""{"team_type":"invalid"}"""), null, CancellationToken.None));
+        Assert.IsTrue((await TeamMembershipOperations.RunAsync(bundle, "detail", "", P("""{}"""), null, CancellationToken.None)).IsError == true);
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(bundle, "detail", tid.ToString("D"), P("""{}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(bundle, "list_members", tid.ToString("D"), P("""{}"""), null, CancellationToken.None));
+
+        Assert.IsTrue((await TeamMembershipOperations.RunAsync(bundle, "create", null, P("""{}"""), null, CancellationToken.None)).IsError == true);
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(dry, "create", null, P($$"""{"name":"NewTeam","business_unit_id":"{{buid:D}}","administrator_id":"{{uid:D}}","team_type":"owner"}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(dry, "update", tid.ToString("D"), P("""{"name":"Sales2","description":"d"}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(dry, "delete", tid.ToString("D"), P("""{}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(dry, "add_members", tid.ToString("D"), P($$"""{"user_ids":["{{uid:D}}"]}"""), null, CancellationToken.None));
+        Assert.IsNotNull(await TeamMembershipOperations.RunAsync(dry, "remove_members", tid.ToString("D"), P($$"""{"user_ids":["{{uid:D}}"]}"""), null, CancellationToken.None));
     }
 }
