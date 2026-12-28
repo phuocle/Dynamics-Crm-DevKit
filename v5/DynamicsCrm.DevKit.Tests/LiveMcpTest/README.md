@@ -13,7 +13,7 @@ Mở trực tiếp thư mục này (`DynamicsCrm.DevKit.Tests/LiveMcpTest`) tron
 
 ```text
 LiveMcpTest/
-├── .agents/plugins/devkit/       # Cấu hình MCP riêng cho workspace này (devkit mcp anti-live-mcp-test)
+├── .agents/plugins/live-mcp-test/ # Cấu hình MCP riêng cho workspace này (devkit mcp anti-live-mcp-test)
 ├── .env                          # Credentials org Sandbox mới (đã gitignore)
 ├── .env.example                  # Mẫu cấu hình .env (tracked)
 ├── .gitignore                    # Ignore .env, results/, .devkit/, bin/, obj/, *.zip, node_modules/
@@ -33,7 +33,7 @@ LiveMcpTest/
 
 1. Mở `.env` trong thư mục này và điền thông tin org Sandbox mới cho `live-test` (nhóm default) và `dry-test` (nhóm 1, `DRY_RUN=true`).
 2. Mở thư mục `D:\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest` bằng **1 cửa sổ Antigravity riêng**.
-3. Xác nhận plugin `devkit` (`.agents/plugins/devkit/mcp_config.json`) đã kết nối.
+3. Xác nhận plugin `live-mcp-test` (`.agents/plugins/live-mcp-test/mcp_config.json`) đã kết nối.
 
 ---
 
