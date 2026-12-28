@@ -5,7 +5,7 @@
 
 - **Mini App:** `VN Family Calendar — Sinh Nhật & Ngày Giỗ` (Solution `live_mcp_test`, Publisher `PhuocLe`, Prefix `pll_`)
 - **Run ID (`HHmmss`):** `101830`
-- **Generated / Updated:** `2026-12-28 13:49:24`
+- **Generated / Updated:** `2026-12-28 14:10:54`
 - **Environments:** `live-test` *(Fresh Sandbox Live, `--bypass-elicitation`)*, `dry-test` *(Dry-Run)*
 - **Target Org URL:** `https://ple-devkit.crm7.dynamics.com` (`ple-devkit`)
 - **Dataverse Version:** `9.2.26114.166`
@@ -24,8 +24,8 @@
 | 03 | **[Mini App Data, Bulk & Sharing](../../suites/suite-03-data-bulk-sharing.md)** | 12 | 0 | 0 | 12 | 39 | 1,759 / 1,165 | 131 | 0 | 112.4 | [03.data-sharing.md](03.data-sharing.md) *(PASS)* |
 | 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 9 | 0 | 0 | 9 | 29 | 1,641 / 850 | 173 | 0 | 64.0 | [04.logic.md](04.logic.md) *(PASS)* |
 | 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 15 | 0 | 0 | 15 | 22 | 1,004 / 605 | 109 | 0 | 144.0 | [05.admin.md](05.admin.md) *(PASS)* |
-| 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 7 | 0 | 0 | 10 | 10 | 496 / 281 | 102 | 0 | 114.5 | [06.assets-cleanup.md](06.assets-cleanup.md) *(6A PASS · 6B PENDING REVIEW)* |
-| **ALL** | **TOTAL** | **76** | **0** | **1** | **80** | **260** | **11,744 / 8,213** | **224** | **0** | **1,235.4** | [token-summary.txt](token-summary.txt) |
+| 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 10 | 0 | 0 | 10 | 18 | 669 / 437 | 102 | 0 | 479.6 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PASS — 6A + 6B)* |
+| **ALL** | **TOTAL** | **79** | **0** | **1** | **80** | **268** | **11,917 / 8,369** | **224** | **0** | **1,600.5** | [token-summary.txt](token-summary.txt) |
 
 > **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
 > 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).
@@ -42,7 +42,7 @@
 | `set_share` thu hẹp quyền trực tiếp (`ModifyAccessRequest`) | `S3-04` | PASS | `share(["Read","Write"])` → `record_access` → `set_share(["Read"])` thu hẹp `ReadAccess, WriteAccess → ReadAccess` kèm `effectiveAccessNote`; gọi lặp trả `no_changes`; `set_share(["None"])` trả `status="unshared"`; 3/3 negative bị chặn, đã xóa team tạm. |
 | **`DEVKIT-RUNS-001` chốt live `flowrun` vs `flowsession` trên Cloud Flow thật** | `S4-06` | PASS | Cloud Flow `VN Family Calendar Reminder Flow 101830` (`c11789a0-7802-f211-b017-7c1e524d134c`): `inspect_automation(flows, action=runs)` = **20 runs** (`Succeeded`, `sourceEntity="flowrun"`), FetchXML trực tiếp trên `flowrun` = **20+ dòng (`hasMore=true`)**, FetchXML trực tiếp trên `flowsession` = **0 dòng**. Chốt 100%: lịch sử chạy Cloud Flow lưu ở `flowrun`, không phải `flowsession`. |
 | **`field_security` delete + undo giữ nguyên `canReadUnmasked=3`** (`pll_family_event.pll_private_note`) | `S5-04` | PASS | Gán masking rule `Email` vào `pll_family_event.pll_private_note`, cấu hình `can_read_unmasked="AllRecords"` (`3`) trên `Family Elders Verified 101830` (`90a984dc-a0ad-4155-b7c7-30a0ccaf9c2e`), chạy `delete` → `undo` → `detail`: khôi phục nguyên GUID gốc và **`canReadUnmasked: {value: 3, label: "All Records"}`** vẹn nguyên 100%! |
-| Anh Phước mở Model-Driven App `VN Family Calendar` kiểm tra thực tế (trước 6B Teardown) | `S6-06` | READY FOR REVIEW | Chặng 6A đã xong (`live_mcp_test_unmanaged.zip` 103 KB & `live_mcp_test_managed.zip` 102 KB đã xuất). Tạm dừng chờ anh Phước mở `https://ple-devkit.crm7.dynamics.com/main.aspx?appid=39bbdbcd-7102-f211-b017-7c1e524d134c` kiểm tra trước khi quyết định chạy Chặng 6B Teardown. |
+| Anh Phước mở Model-Driven App `VN Family Calendar` kiểm tra thực tế (trước 6B Teardown) | `S6-06` | PASS | Anh Phước xác nhận chạy Chặng 6B Teardown (`S6-07` → `S6-09`). Đã xóa ngược sạch toàn bộ dữ liệu, UI, logic, web resources, 2 bảng `pll_event_expense`/`pll_family_event`, choice `pll_event_type`, solution `live_mcp_test`, publisher `phuocle`; `inspect_metadata(tables, filter="pll_")` trả **0 entities**. |
 
 ---
 
