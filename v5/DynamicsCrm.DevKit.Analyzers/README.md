@@ -81,8 +81,9 @@ var account = service.Retrieve("account", id, new ColumnSet(true));
 
 ## 🔗 Links
 
-- [Repository README](../../README.md)
+- [Repository README](https://github.com/phuocle/Dynamics-Crm-DevKit)
+- [GitHub Wiki](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Analyzers)
 - [NuGet package](https://www.nuget.org/packages/DynamicsCrm.DevKit.Analyzers)
-- [Visual Studio extension](../DynamicsCrm.DevKit.Vsix/README.md)
-- [CLI](../DynamicsCrm.DevKit.Cli/README.md)
+- [Visual Studio extension](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
+- [CLI](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 - [Issues](https://github.com/phuocle/Dynamics-Crm-DevKit/issues)

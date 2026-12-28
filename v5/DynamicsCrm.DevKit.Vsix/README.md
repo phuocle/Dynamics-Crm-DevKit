@@ -98,7 +98,7 @@ Item template catalog: [Item Templates](https://github.com/phuocle/Dynamics-Crm-
 
 ## 🔗 Links
 
-- [Repository README](../../README.md)
+- [Repository README](https://github.com/phuocle/Dynamics-Crm-DevKit)
 - [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
 - [Project template docs](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Project-Templates)
 - [Item template docs](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Item-Templates)

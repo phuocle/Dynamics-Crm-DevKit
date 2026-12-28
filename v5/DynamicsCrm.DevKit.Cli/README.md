@@ -18,7 +18,7 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 - One command-line surface for project and item scaffolding, server deployments, web resources, reports, generated code, modelbuilder output, and solution packaging.
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
 - Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
-- MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, 14 embedded `docs://` instruction guides, and 8 built-in prompt playbooks for Dataverse data, metadata, customization, and administration.
+- MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, 15 embedded `docs://` instruction guides, and 9 built-in prompt playbooks for Dataverse data, metadata, customization, Solution REA, and administration.
 - Single-file web resource deployment using `--file` and `--webresource`, including TypeScript release output deployment when project build scripts are present.
 
 ## 📦 Install
@@ -50,8 +50,8 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | `uploadreport` | Compatibility | Redirects to `report --type upload`. |
 | `downloadwebresource` | Compatibility | Redirects to `webresource --type download`. |
 | `datasource` | Compatibility | Redirects to `server --type datasources`. |
-| `auth` | Active | Authentication utilities (`devkit auth cert` to generate self-signed `.cer`/`.pfx`/`.pem` certificates for `Certificate` auth). |
-| `tool` | Active | Utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`). |
+| `auth` | Active | Authentication utilities (`devkit auth cert` to generate self-signed `.cer`/`.pfx` certificates for `Certificate` auth). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-auth) |
+| `tool` | Active | Utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Tools) |
 | `mcp` | Active | Start the MCP server for Dataverse-aware AI agents. |
 | `plugin` | Compatibility | Redirects to server deployment behavior for plugin profiles. |
 | `workflow` | Compatibility | Redirects to server deployment behavior for workflow profiles. |
@@ -86,7 +86,7 @@ For normal CLI commands, DevKit searches upward from the resolved `--json` direc
 `Interactive` and `DeviceCode` persist MSAL tokens using cross-platform `MsalCacheHelper` (Windows DPAPI, macOS Keychain, Linux LibSecret/keyring with safe fallback for headless containers). To generate a self-signed certificate for `--auth Certificate`, run:
 
 ```powershell
-devkit auth cert --name DevKit-SPN --out .\certs --export-pfx --password "StrongPassword!"
+devkit auth cert --name DevKit-SPN --out .\certs --password "StrongPassword!"
 ```
 
 ## 🚀 Usage
@@ -126,6 +126,8 @@ The project references Server and ProxyTypes, imports production Shared code, an
 - Use a full class name for `--test-target`. The test name defaults from the target. Use `--name` to customize it, `--out` to choose a source folder within the test project, or `--template` / `--t4` to select a custom T4 source. Replace the generated `_01` inconclusive assertion with a test of your application behavior. [C# Dataverse Test Class](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/CSharp-Dataverse-Test-Item-Template)
 
 ## 🤖 MCP Server
+
+> **Full MCP Guide (Human & AI-Agent Discovery):** See [README.MCP.md](https://github.com/phuocle/Dynamics-Crm-DevKit/blob/master/README.MCP.md) for the complete automated setup protocol, multi-environment `.env` patterns, per-client snippets (Claude Code, Codex, VS Code Copilot, Antigravity, ZCode), and full 14-tool / 9-prompt catalog.
 
 The `mcp` command turns `devkit` into a stdio MCP server for AI agents that need to inspect, operate, and safely customize Dataverse environments. The server writes operational logs to `stderr` and reserves `stdout` for the MCP protocol, which is the expected behavior for stdio MCP clients.
 
@@ -244,10 +246,10 @@ XML schemas are MCP resources. Read them with `resources/read`:
 | `schema://layoutxml` | LayoutXML schema reference for `manage_ui(resource='view')`. |
 | `schema://dialogxml` | Native dialog structural schema reference for `manage_ui(resource='dialog')`. |
 
-The 14 `docs://` instruction guides are not resources. Each tool's description ends with an index of the guide sections relevant to that tool. Read those sections with `read_instruction`, which requires both arguments:
+The 15 `docs://` instruction guides are not resources. Each tool's description ends with an index of the guide sections relevant to that tool. Read those sections with `read_instruction`, which requires both arguments:
 
 - `name`: the guide from the tool's description, for example `docs://schema_tools_guide` or `schema_tools_guide`.
-- `section`: one or more exact section keys from the same index, separated by space, comma, or semicolon, for example `column` or `table, column`.
+- `section`: one or more exact section keys from the same index, separated by space, comma, or semicolon, for example `column` or `table, column` (max 4 sections per call; multi-section responses are capped at 16 KiB, and single sections over 32 KiB offload to a workspace file).
 
 ```json
 {"name":"docs://schema_tools_guide","section":"column_autonumber"}
@@ -281,7 +283,9 @@ There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid,
 
 ## 🔗 Links
 
-- [Repository README](../../README.md)
+- [Repository README](https://github.com/phuocle/Dynamics-Crm-DevKit)
+- [MCP Server Guide (Human & AI Discovery)](https://github.com/phuocle/Dynamics-Crm-DevKit/blob/master/README.MCP.md)
+- [GitHub Wiki](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki)
 - [NuGet package](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
-- [Visual Studio extension](../DynamicsCrm.DevKit.Vsix/README.md)
+- [Visual Studio extension](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
 - [Issues](https://github.com/phuocle/Dynamics-Crm-DevKit/issues)

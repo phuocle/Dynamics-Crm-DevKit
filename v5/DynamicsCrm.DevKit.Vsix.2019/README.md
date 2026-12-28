@@ -18,3 +18,9 @@ DynamicsCrm.DevKit.2019 is a lite Visual Studio 2019 VSIX for Dynamics 365/Datav
 ## Scope
 
 This VSIX is intentionally limited to Visual Studio 2019 report upload support. It does not include the full project templates, item templates, code generation, web resource deployment, or other commands from the main DynamicsCrm.DevKit VSIX.
+
+## Links
+
+- [Repository README](https://github.com/phuocle/Dynamics-Crm-DevKit)
+- [GitHub Releases](https://github.com/phuocle/Dynamics-Crm-DevKit/releases)
+- [Wiki: DynamicsCrm.DevKit.2019 Report Upload VSIX](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DynamicsCrm.DevKit.2019-Report-Upload-VSIX)
