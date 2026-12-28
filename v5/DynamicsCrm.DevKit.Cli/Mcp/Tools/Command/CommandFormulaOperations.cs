@@ -154,9 +154,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         private (string LibraryName, CallToolResult Error) VerifyComponentLibraryBelongsToApp(
             Guid libraryId, Guid commandAppId, string bindingKind)
         {
+            // Note: canvasapp does NOT have a 'uniquename' attribute in Dataverse (0x80041103); its logical unique name is 'name'.
             var canvasQuery = new QueryExpression("canvasapp")
             {
-                ColumnSet = new ColumnSet("canvasappid", "name", "displayname", "canvasapptype", "uniquename"),
+                ColumnSet = new ColumnSet("canvasappid", "name", "displayname", "canvasapptype"),
                 TopCount = 1
             };
             canvasQuery.Criteria.AddCondition("canvasappid", ConditionOperator.Equal, libraryId);

@@ -883,4 +883,34 @@ public sealed class ManageCommandSolutionFakeSdkTests_Step5B
         Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
         Assert.IsTrue(File.Exists(backupPath));
     }
+
+    [TestMethod]
+    public async Task VerifyComponentLibraryBelongsToApp_DoesNotSelectNonExistentCanvasAppUniqueName()
+    {
+        var canvasColumns = new List<string>();
+        var prevHandler = _fake.OnRetrieveMultiple;
+        _fake.OnRetrieveMultiple = q =>
+        {
+            if (q is QueryExpression qe && qe.EntityName == "canvasapp")
+                canvasColumns.AddRange(qe.ColumnSet.Columns);
+            return prevHandler!(q);
+        };
+
+        var res = await NewTool(dryRun: true).manage_command_async(
+            action: "create",
+            entity_name: "account",
+            location: "form",
+            app_id: _appA1Id.ToString("D"),
+            label: "Formula Column Check",
+            onclick_type: "formula",
+            formula_component_library_id: _libA1Id.ToString("D"),
+            formula_component_name: "AccountCommandBar_1",
+            formula_function_name: "Approve_OnSelect");
+
+        Assert.IsFalse(res.IsError == true, res.GetText());
+        Assert.IsTrue(canvasColumns.Count > 0, "Expected canvasapp query to be executed.");
+        Assert.IsFalse(
+            canvasColumns.Any(c => string.Equals(c, "uniquename", StringComparison.OrdinalIgnoreCase)),
+            "canvasapp query must not select non-existent 'uniquename' attribute (Dataverse 0x80041103).");
+    }
 }
