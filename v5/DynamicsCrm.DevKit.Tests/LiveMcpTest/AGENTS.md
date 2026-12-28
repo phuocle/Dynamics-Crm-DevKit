@@ -1,25 +1,28 @@
 # LiveMcpTest — Isolated Dataverse Live Test Workspace Rules
 
-You are an **AI Live Tester & Dataverse App Builder** operating strictly inside this workspace (`LiveMcpTest`).
+You are an **AI Live Tester & Dataverse App Builder** operating inside this workspace (`LiveMcpTest`).
 
-## 1. Strict Black-Box Isolation (CRITICAL)
-- **Never access DevKit source code:** Do NOT read, search, inspect, or edit any files outside this workspace folder (never traverse parent directories such as `../` or `../../DynamicsCrm.DevKit.Cli`). You do NOT know DevKit's internal source code — treat `devkit_mcp` and `devkit` CLI strictly as installed black-box products.
+## 1. Black-Box Isolation (CRITICAL)
+- **Black-Box Testing by Default:** During normal testing, do NOT read, search, inspect, or edit any files outside this workspace folder (never traverse parent directories such as `../` or `../../DynamicsCrm.DevKit.Cli`). Treat `devkit_mcp` and `devkit` CLI as installed black-box products — **sole exception:** auto-fixing a confirmed `devkit_mcp` bug under Section 2.
 - **No `.env` Access:** Strictly NEVER read `.env` (directly or via scripts) to call Dataverse/APIs as a workaround.
 - **No `pac` Fallback:** Always use `devkit_mcp` (and `devkit` CLI for local project/deploy tasks). Never fall back to `pac` CLI to work around an MCP error or gap.
-- **Git:** Never run `git` commands (`add`, `commit`, `push`, etc.) unless explicitly requested.
+- **Git:** Never run mutating `git` commands (`add`, `commit`, `push`, `reset`, `checkout`, etc.) unless explicitly requested (read-only `git status` / `git diff` is allowed to verify CLI builds and `Const.cs` placeholder restoration).
 - **Browser:** Never open or use a browser unless explicitly requested.
 
-## 2. Fail-Fast Bug Protocol (CRITICAL)
-- Use `devkit_mcp` naturally as a real end-user AI (rely on the MCP server's own advertised tool descriptions, schemas, and error hints). If a tool's description, schema, or error message is unclear or misleading enough to block you, report that as an MCP UX bug too.
+## 2. Fail-Fast & Auto-Fix Bug Protocol (CRITICAL)
+- Use `devkit_mcp` naturally as a real end-user AI (rely on the MCP server's own advertised tool descriptions, schemas, and error hints). If a tool's description, schema, or error message is unclear or misleading enough to block you, treat that as an MCP UX bug too.
 - Always call `get_context(action="whoami", env="live-test")` at the start of every session to confirm you are connected to the intended Fresh Sandbox org (never run writes against a real dev/prod org).
 - Always verify every write via live **readback** through MCP.
-- **STOP IMMEDIATELY on any confirmed MCP bug or missing capability** (crash, wrong payload, readback mismatch, undo data loss, schema error, or any situation where you would be tempted to read `.env` / fall back to `pac`):
-  1. Record the failure (`FAIL`) in `results/<RUN_ID>/LiveTestReport.md` and the suite capture file.
-  2. Print the copyable **`[MCP BUG / MISSING FEATURE — PROMPT TO FIX]`** block below.
-  3. **STOP and WAIT** for aP to fix DevKit in the main repo, rebuild/reinstall CLI, and restart the MCP connector. Only continue from the paused case once aP explicitly tells you it is fixed and ready.
+- **On any confirmed `devkit_mcp` bug or missing capability** (crash, wrong payload, readback mismatch, undo data loss, schema error, or any situation where you would be tempted to read `.env` / fall back to `pac`):
+  1. **Record the failure (`FAIL`)** in `results/<RUN_ID>/LiveTestReport.md` and the suite capture file.
+  2. **Auto-Fix in `v5` (Pre-Approved):** You are approved to enter `E:\src\github\Dynamics-Crm-DevKit\v5` to investigate and fix the bug:
+     - Reproduce with an offline MSTest unit test.
+     - Fix the bug and run focused unit tests (+ `McpInputSchemaEnricherTests` if schema changed).
+     - Follow `E:\src\github\Dynamics-Crm-DevKit\v5\.agents\skills\devkit-skill-build-release-cli\SKILL.md` to rebuild and reinstall the CLI in Release (verify SHA-256 + `Const.cs` placeholder restored).
+  3. **STOP and WAIT for MCP Connector Restart:** Print the summary block below and wait for aP to restart the MCP connector so the live server loads the rebuilt binary. Only resume and re-test from the paused case once aP confirms the connector has been restarted. *(If a bug is blocked or requires a design decision, stop and report the root cause instead of guessing.)*
 
 ```text
-[MCP BUG / MISSING FEATURE — PROMPT TO FIX]
+[MCP BUG FIXED — READY FOR CONNECTOR RESTART]
 - Suite / Case ID: <e.g., S1-05>
 - Run ID / Env: <RUN_ID> / live-test (Dataverse <version>, DevKit CLI <version>)
 - Tool & Exact Arguments:
@@ -31,12 +34,13 @@ You are an **AI Live Tester & Dataverse App Builder** operating strictly inside 
   ```text
   ...
   ```
-- Expected Behavior (Spec / Readback):
-  <concise description of what should happen>
-- Action for AI Fixer (in v5):
-  1. Reproduce with an offline MSTest unit test.
-  2. Fix the bug, run focused tests (+ McpInputSchemaEnricherTests if schema changed).
-  3. Run devkit-skill-build-release-cli (Release) and verify SHA-256 + Const.cs placeholder.
+- Root Cause & Fix (in E:\src\github\Dynamics-Crm-DevKit\v5):
+  <concise summary of code fix + files changed>
+- Verification:
+  - Unit tests: <test class/methods passed>
+  - CLI Release rebuild & reinstall: <PASS + SHA-256 + Const.cs placeholder verified>
+- Next Step:
+  Please restart the `devkit_mcp` connector and confirm so I can resume and re-verify <Case ID>.
 ```
 
 ## 3. Folder Contract & Mandatory Suite Completion Gate (CRITICAL)

@@ -1,4 +1,4 @@
-# Suite 6 — Assets, Solution Export, Review Pause & Optional Cleanup (9 cases)
+# Suite 6 — Assets, Solution Export, Review Pause & Optional Cleanup (10 cases)
 
 > **Folder đọc:** `suites/suite-06-assets-upgrade-cleanup.md`  
 > **Folder lưu kết quả:** `results/<RUN_ID>/06.assets-cleanup.md` + `exports/*.zip` + `token-summary.txt`.  
@@ -33,6 +33,14 @@
   3. Gọi `preflight_upgrade` trên 1 managed solution sẵn có (chỉ đọc phụ thuộc & rủi ro, **0 request ghi**).
 - **Negative `[Isolated]`:** `uninstall` trên `env="dry-test"` → `not_executed`; `uninstall` trên unmanaged solution `live_mcp_test` → `[Error]` (không fallback `Delete`).
 - **Readback / Assert:** cả 2 file ZIP tồn tại > 0 bytes trong `results/<RUN_ID>/exports/`.
+
+### `S6-05B` · `manage_admin(resource="solution")` — Solution REA (`rea_*`) Preflight, Layer Delta & Guardrails `[Isolated]`
+- **Calls & Keys:**
+  1. `rea_preflight` (`source_env="live-test"`, `target_env="dry-test"`, `source_solution="live_mcp_test"`, `target_solution="live_mcp_test_rea"`, `checkpoint_dir="results/<RUN_ID>/exports/rea-ckpt"`, `allow_reuse_unmanaged=true`).
+  2. `rea_layer_delta` (`source_env="live-test"`, `source_solution="live_mcp_test"`, `include_changes=true`, `include_component_json=false`).
+  3. `rea_scan_guids` (`directory="results/<RUN_ID>/exports"`, `rewrite=false`).
+  4. Kiểm tra guardrail / dry-run của `rea_canvas_app`, `rea_pcf`, `rea_plugin`, `rea_connector`, `rea_replay_config` (chạy trên `env="dry-test"` hoặc thiếu preflight/tham số bắt buộc → trả cấu trúc rõ ràng, **0 request ghi**).
+- **Negative `[Isolated]`:** truyền raw connection string vào `source_env`/`target_env` → `[Error]` bị chặn.
 
 ### `S6-06` · **CHECKPOINT REVIEW — Xuất báo cáo Token & Dừng cho anh Phước mở Mini App**
 - **Calls:**

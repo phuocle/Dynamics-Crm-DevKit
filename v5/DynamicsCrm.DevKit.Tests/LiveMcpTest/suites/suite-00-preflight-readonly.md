@@ -12,17 +12,17 @@
 - **Readback / Assert:** xác nhận đúng URL org Sandbox mới, user có **System Administrator**, `dry-test` báo `dry-run: mutations blocked`. Ghi `RUN_ID`, URL org & Dataverse version vào `results/<RUN_ID>/LiveTestReport.md`.
 
 ### `S0-02` · `read_instruction`
-- **Calls & Keys:** `read_instruction()` (catalog), `docs://schema_tools_guide` (`table`), `docs://data_operations_guide` (`fetchxml_query`), `docs://instructions_for_manage_admin` (`connection_ref, field_security`).
+- **Calls & Keys:** `read_instruction()` (catalog), `docs://schema_tools_guide` (`table`), `docs://data_operations_guide` (`fetchxml_query`), `docs://instructions_for_manage_admin` (`connection_ref, field_security`), `docs://solution_rea_guide` (`preflight_gate`).
 - **Negative `[Isolated]`:** truyền `section` không tồn tại → trả lỗi có cấu trúc.
-- **Readback / Assert:** nội dung có `get_auto_number_seed` và `continuation_token`.
+- **Readback / Assert:** nội dung có `get_auto_number_seed`, `continuation_token` và `solution_rea_guide` tải thành công.
 
-### `S0-03` · `inspect_metadata` (`tables`, `virtual_providers`, `custom_controls`)
-- **Calls & Keys:** `tables(max_records=10, options={custom_only:false, include_intersect:false})`, `tables(name="account", detail_level="full", options={include_relationships:true, lcids:[1033]})`, `virtual_providers(options={include_sources:true, include_virtual_tables:true})`, `custom_controls(options={name_match:"contains", kind:"field"}, max_records=10)`.
+### `S0-03` · `inspect_metadata` (`tables`, `virtual_providers`, `custom_controls`, `pages`)
+- **Calls & Keys:** `tables(max_records=10, options={custom_only:false, include_intersect:false})`, `tables(name="account", detail_level="full", options={include_relationships:true, lcids:[1033]})`, `virtual_providers(options={include_sources:true, include_virtual_tables:true})`, `custom_controls(options={name_match:"contains", kind:"field"}, max_records=10)` → lấy 1 control gọi `custom_controls(name="<control>", options={action:"bundle_info"})`, và `pages(max_records=5)` → nếu có page gọi `pages(name="<page>", options={action:"detail"})`.
 - **Negative `[Isolated]`:** `tables(name="nonexistent_xyz_table")` → `[Error]`.
-- **Readback / Assert:** `detail_level="full"` trả đủ `entitySetName`, `metadataId`, `capabilities`, `attributes`, `relationships`.
+- **Readback / Assert:** `detail_level="full"` trả đủ `entitySetName`, `metadataId`, `capabilities`, `attributes`, `relationships`; `bundle_info` và `pages` trả JSON có cấu trúc.
 
 ### `S0-04` · `inspect_metadata` (`solution_components`, `component_layers`, `dependencies`, `impact`, `env_diff`)
-- **Calls & Keys:** `solution_components(name="Default", max_records=10, options={component_type:1, include_active_layers:true})` → lấy 1 `objectId` gọi `component_layers(include_changes=true, include_component_json=true, max_json_chars=4000)` & `dependencies(mode="for_delete")` → `impact(name="account", options={include_forms:true, include_views:true, max_items_per_category:10})` → `env_diff(options={compare_env:"dry-test", scope:"roles"})`.
+- **Calls & Keys:** `solution_components(name="Default", max_records=10, options={component_type:1, include_active_layers:true, include_layer_delta:true})` → lấy 1 `objectId` gọi `component_layers(include_changes=true, include_component_json=true, max_json_chars=4000)` & `dependencies(mode="for_delete")` → `impact(name="account", options={include_forms:true, include_views:true, max_items_per_category:10})` → `env_diff(options={compare_env:"dry-test", scope:"roles"})`.
 - **Negative `[Isolated]`:** `component_layers` với `object_id="not-a-guid"` → `[Error]`.
 - **Readback / Assert:** tất cả trả JSON có cấu trúc, không crash.
 

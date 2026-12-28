@@ -22,10 +22,10 @@
 | 01 | **[Mini App Schema & ALM](../../suites/suite-01-alm-schema.md)** | 0 | 0 | 0 | 13 | 0 | 0 / 0 | 0 | 0 | 0.0 | [01.schema.md](01.schema.md) *(PENDING)* |
 | 02 | **[Mini App UI & Commanding](../../suites/suite-02-ui-commanding.md)** | 0 | 0 | 0 | 11 | 0 | 0 / 0 | 0 | 0 | 0.0 | [02.ui-commanding.md](02.ui-commanding.md) *(PENDING)* |
 | 03 | **[Mini App Data, Bulk & Sharing](../../suites/suite-03-data-bulk-sharing.md)** | 0 | 0 | 0 | 12 | 0 | 0 / 0 | 0 | 0 | 0.0 | [03.data-sharing.md](03.data-sharing.md) *(PENDING)* |
-| 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 0 | 0 | 0 | 8 | 0 | 0 / 0 | 0 | 0 | 0.0 | [04.logic.md](04.logic.md) *(PENDING)* |
-| 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 0 | 0 | 0 | 14 | 0 | 0 / 0 | 0 | 0 | 0.0 | [05.admin.md](05.admin.md) *(PENDING)* |
-| 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 0 | 0 | 0 | 9 | 0 | 0 / 0 | 0 | 0 | 0.0 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PENDING)* |
-| **ALL** | **TOTAL** | **0** | **0** | **0** | **77** | **0** | **0 / 0** | **0** | **0** | **0.0** | [token-summary.txt](token-summary.txt) |
+| 04 | **[Mini App Logic & Automation](../../suites/suite-04-logic-automation.md)** | 0 | 0 | 0 | 9 | 0 | 0 / 0 | 0 | 0 | 0.0 | [04.logic.md](04.logic.md) *(PENDING)* |
+| 05 | **[Admin, Security & Diagnostics](../../suites/suite-05-admin-security-diagnostics.md)** | 0 | 0 | 0 | 15 | 0 | 0 / 0 | 0 | 0 | 0.0 | [05.admin.md](05.admin.md) *(PENDING)* |
+| 06 | **[Assets, Export & Cleanup](../../suites/suite-06-assets-upgrade-cleanup.md)** | 0 | 0 | 0 | 10 | 0 | 0 / 0 | 0 | 0 | 0.0 | [06.assets-cleanup.md](06.assets-cleanup.md) *(PENDING)* |
+| **ALL** | **TOTAL** | **0** | **0** | **0** | **80** | **0** | **0 / 0** | **0** | **0** | **0.0** | [token-summary.txt](token-summary.txt) |
 
 > **Ngưỡng Token / 1 MCP Call** *(chạy `.\suites\Measure-LiveTestTokens.ps1 -RunId "<RUN_ID>"`)*:
 > 🟢 **OK:** `< 2,000` tok (`< 8 KB`) · 🟡 **WATCH:** `2,000 – 6,000` tok (`8–24 KB`) · 🔴 **BLOAT:** `>= 6,000` tok (`>= 24 KB`).

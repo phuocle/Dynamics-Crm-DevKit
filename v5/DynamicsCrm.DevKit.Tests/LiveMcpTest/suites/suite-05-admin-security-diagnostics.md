@@ -1,4 +1,4 @@
-# Suite 5 — Admin, Security & Diagnostics (14 cases)
+# Suite 5 — Admin, Security & Diagnostics (15 cases)
 
 > **Folder đọc:** `suites/suite-05-admin-security-diagnostics.md`  
 > **Folder lưu kết quả:** `results/<RUN_ID>/05.admin.md`  
@@ -68,3 +68,7 @@
 ### `S5-14` · `manage_admin(resource="solution")` — `export_translation`, `validate_translation`, `import_translation`
 - **Mini App:** `export_translation` cho `live_mcp_test` ra `results/<RUN_ID>/exports/` → `validate_translation` → `import_translation`.
 - **Negative `[Isolated]`:** `validate_translation` file không tồn tại → `[Error]`.
+
+### `S5-15` · `manage_admin(resource="user_setting")` — Read-Only, Presets, Targets & Batch Lifecycle `[Isolated]`
+- **Isolated:** `detail` (user hiện tại) → `list_timezones`, `list_currencies`, `list_languages`, `list_locales`, `list_presets` → `list_targets(page=1)` → `bulk_compare` / `preview` / `validate` → `history` → thử `prepare_batch` trên `env="dry-test"` (hoặc 1 target an toàn với `batch_status` / `batch_detail`, không làm lệch thiết lập người dùng thật).
+- **Negative `[Isolated]`:** `set` trên `env="dry-test"` → `not_executed`; `apply_batch` với `batch_id` không tồn tại → `[Error]`.

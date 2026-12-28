@@ -17,13 +17,13 @@ LiveMcpTest/
 ├── .env                          # Credentials org Sandbox mới (đã gitignore)
 ├── .env.example                  # Mẫu cấu hình .env (tracked)
 ├── .gitignore                    # Ignore .env, results/, .devkit/, bin/, obj/, *.zip, node_modules/
-├── AGENTS.md                     # Tự động nạp vào mọi lượt chat (cấm đọc src v5, cấm đọc .env, fail-fast Prompt to Fix)
+├── AGENTS.md                     # Tự động nạp vào mọi lượt chat (black-box mặc định, cấm đọc .env, tự fix bug MCP trong v5 + rebuild CLI)
 ├── README.md                     # File này
 ├── suites/                       # Playbook nguồn (chỉ đọc)
 │   ├── CatalogChecklist.md       # Ma trận 100% 14 tool / resource / action / keys
 │   ├── LiveTestReport.md         # Template report
 │   ├── Measure-LiveTestTokens.ps1# Script đo token & xuất token-summary.txt
-│   └── suite-00..06-*.md         # 7 Suite End-to-End (77 cases)
+│   └── suite-00..06-*.md         # 7 Suite End-to-End (80 cases)
 └── results/<RUN_ID>/             # Kết quả từng lần chạy (đã gitignore)
 ```
 
@@ -55,7 +55,7 @@ Tiếp tục với RUN_ID="<RUN_ID>": chạy suites/suite-01-alm-schema.md trên
 ---
 
 ## 4. Khi gặp Bug thật
-1. AI Tester trong cửa sổ này sẽ **dừng ngay** và in khối **`[MCP BUG / MISSING FEATURE — PROMPT TO FIX]`**.
-2. Anh Phước copy khối đó dán sang **cửa sổ `v5`** (AI Fixer) → sửa code + unit test + chạy `devkit-skill-build-release-cli`.
-3. Restart MCP connector ở cửa sổ `LiveMcpTest` này rồi nhắn:
-   > *"Bug ở case `<mã case>` đã fix và restart MCP rồi, chạy tiếp từ `<mã case>` với `RUN_ID="<RUN_ID>"`."*
+1. AI Tester ghi `FAIL` vào report/capture, sau đó **tự động vào `E:\src\github\Dynamics-Crm-DevKit\v5`** để reproduce bằng unit test, sửa code, chạy focused tests và chạy skill `devkit-skill-build-release-cli` (Release) để build & cài đặt lại CLI.
+2. Sau khi build xong, AI sẽ dừng và in khối **`[MCP BUG FIXED — READY FOR CONNECTOR RESTART]`**.
+3. Anh Phước restart MCP connector ở cửa sổ `LiveMcpTest` này rồi xác nhận:
+   > *"Đã restart MCP rồi, chạy tiếp từ `<mã case>` với `RUN_ID="<RUN_ID>"`."*

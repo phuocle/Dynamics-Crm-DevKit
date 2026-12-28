@@ -1,4 +1,4 @@
-# Suite 4 — Mini App Logic & Automation (8 cases)
+# Suite 4 — Mini App Logic & Automation (9 cases)
 
 > **Folder đọc:** `suites/suite-04-logic-automation.md`  
 > **Folder lưu kết quả:** `results/<RUN_ID>/04.logic.md`  
@@ -11,7 +11,7 @@
 - **Negative `[Isolated]`:** `validate`/`create` với điều kiện **BPF stage** hoặc **cột bảng liên kết (related entity)** (nhánh `[B]`) → bị từ chối với **0 request ghi**.
 
 ### `S4-02` · `manage_logic(resource="workflow")` + `inspect_diagnostics(resource="workflow_log")`
-- **Mini App / Isolated:** `validate` → `create` classic workflow `pll_wf_sync_reminder_<RUN_ID>` trên `pll_family_event` → `activate` → `execute_workflow` trên `EVT-EXT-02` (`Giỗ Bà Ngoại`) → đọc `inspect_diagnostics(resource="workflow_log")` → `deactivate` → `delete` (nếu là workflow thử nghiệm).
+- **Mini App / Isolated:** `validate` → `create` classic workflow `pll_wf_sync_reminder_<RUN_ID>` trên `pll_family_event` (kèm trigger/execution flags: `triggeroncreate`, `triggerondelete`, `triggeronupdateattributelist`, `subprocess`, `runas`, `asyncautodelete`, `syncworkflowlogonfailure`) → `update` kiểm tra readback các flag → `activate` → `execute_workflow` trên `EVT-EXT-02` (`Giỗ Bà Ngoại`) → đọc `inspect_diagnostics(resource="workflow_log")` → `deactivate` → `delete` (nếu là workflow thử nghiệm).
 - **Negative `[Isolated]`:** `execute_workflow` trên workflow đang Draft → `[Error]`.
 
 ### `S4-03` · `manage_logic(resource="classic_action")`
@@ -33,10 +33,15 @@
   3. `query_data(mode="fetchxml")` trực tiếp trên **`flowsession`** (`regardingobjectid = <flow_id>`)
 - **Readback / Assert:** ghi chính xác số dòng trả về từ cả 3 nguồn vào `results/<RUN_ID>/LiveTestReport.md` để chốt kết luận live cho `DEVKIT-RUNS-001`!
 
-### `S4-07` · `manage_logic(resource="bpf")` + `inspect_automation(resource="bpfs")`
-- **Calls & Keys:** `inspect_automation(resource="bpfs", options={include_stages:true, include_details:true})` → `manage_logic(resource="bpf", action="validate")`.
-- **Negative `[Isolated]`:** `manage_logic(resource="bpf", action="undo")` → `[Error]`.
+### `S4-07` · `manage_logic(resource="bpf")` (Authoring & Roles) + `inspect_automation(resource="bpfs")`
+- **Calls & Keys:** `inspect_automation(resource="bpfs", options={include_stages:true, include_details:true})` → `manage_logic(resource="bpf", action="validate")` → kiểm tra nhóm BPF Authoring (`create_definition`, `update_definition` với `uniquename`/`preserve_id`, và `assign_roles`/`revoke_roles` với `backing_entity`, `role_ids`/`role_names`, `depth` trên `dry-test` hoặc BPF Draft thử nghiệm).
+- **Negative `[Isolated]`:** `manage_logic(resource="bpf", action="undo")` → `[Error]`; truyền `id` vào `create_definition` → `[Error]` (yêu cầu dùng `preserve_id`).
 
 ### `S4-08` · `inspect_automation(resource="plugins")` & `messages`
 - **Calls & Keys:** `plugins(active_only=true, include_images=true, max_records=10)` và `messages(include_custom_actions=true, max_records=10)`.
 - **Readback / Assert:** thấy cả Custom API `pll_convert_lunar_solar` mới tạo trong `messages` (nếu published), và nếu đã deploy C# Plugin quy đổi Âm/Dương từ `Pll.LiveMcpTest.slnx` thì xác nhận step xuất hiện trong `plugins`.
+
+### `S4-09` · `manage_logic(resource="function")` (`capabilities`, `list`, `list_automated`)
+- **Calls & Keys:** `capabilities` (kiểm tra năng lực Dataverse Functions trên org) → `list(include_managed=false, max_records=10)` → `list_automated(max_records=10)` → `detail` (nếu có function trong org).
+- **Negative `[Isolated]`:** `create` trên `env="dry-test"` → `not_executed` (0 write).
+- **Expected Limit:** nếu org Sandbox chưa bật Dataverse Functions (Low-Code Plug-ins) → ghi nhận trạng thái từ `capabilities` và đánh dấu `[~]` nếu không thể tạo/invoke.
