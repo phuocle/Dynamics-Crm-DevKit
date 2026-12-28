@@ -5,6 +5,7 @@ using Microsoft.Xrm.Sdk.Query;
 using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -44,7 +45,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return ($"Invalid onclick_type '{onclickType.Trim()}'. Use 'none', 'javascript', or 'formula'.", null);
             }
 
-            var safeItemLabel = itemLabel.Trim().Replace(" ", "");
+            var safeItemLabel = SanitizeLabelForUniqueName(itemLabel);
             var itemName = $"{publisherPrefix}.{entityLogical}.{flyoutSafeLabel}.{locPrefix}.{safeItemLabel}.Button";
             var itemUniqueName = $"{publisherPrefix}__{itemName}!{appUniqueName}!{entityLogical}!{locationValue}";
 
@@ -87,6 +88,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var newId = DataverseMutationExecutor.Create(_context, _orgService, itemEntity);
             return (null, newId.ToString());
+        }
+
+        internal static string SanitizeLabelForUniqueName(string label)
+        {
+            if (string.IsNullOrWhiteSpace(label))
+                return "Cmd";
+
+            var decomposed = label.Trim().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(decomposed.Length);
+            foreach (var ch in decomposed)
+            {
+                if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark)
+                    continue;
+                var mapped = ch switch
+                {
+                    '\u0110' => 'D',
+                    '\u0111' => 'd',
+                    _ => ch
+                };
+                if ((mapped >= 'A' && mapped <= 'Z') || (mapped >= 'a' && mapped <= 'z') || (mapped >= '0' && mapped <= '9') || mapped == '_')
+                    sb.Append(mapped);
+            }
+            return sb.Length > 0 ? sb.ToString() : "Cmd";
         }
 
         internal static (string Json, string Error) ResolveModernJavaScriptParametersJson(string jsParametersJson, int? defaultLocationValue)

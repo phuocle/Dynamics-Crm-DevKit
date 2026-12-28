@@ -116,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var appUniqueName = resolvedAppId.HasValue ? ResolveAppUniqueName(resolvedAppId.Value) : "global";
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
-            var safeLabel = string.IsNullOrWhiteSpace(label) ? $"Group{Guid.NewGuid():N}".Substring(0, 12) : label.Trim().Replace(" ", "");
+            var safeLabel = string.IsNullOrWhiteSpace(label) ? $"Group{Guid.NewGuid():N}".Substring(0, 12) : SanitizeLabelForUniqueName(label);
             var locPrefix = LocationOobNamePrefix(locationValue);
             var entityToken = normalizedScope == "global" ? "all" : entityLogical;
             var groupName = $"{publisherPrefix}.{entityToken}.{safeLabel}.{locPrefix}.Group";

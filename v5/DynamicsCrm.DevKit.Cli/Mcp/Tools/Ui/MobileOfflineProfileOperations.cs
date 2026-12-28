@@ -178,14 +178,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 return error!;
 
             var items = RetrieveProfileItems(orgService, profile.Id);
-            var formattedItems = items.Select(i => new
+            var formattedItems = items.Select(i =>
             {
-                itemId = i.Id,
-                name = i.GetAttributeValue<string>("name"),
-                entityTypeCode = i.GetAttributeValue<int?>("selectedentitytypecode"),
-                criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
-                isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
-                filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+                var (typeCode, logicalName) = ReadSelectedEntityTypeCode(i);
+                return new
+                {
+                    itemId = i.Id,
+                    name = i.GetAttributeValue<string>("name"),
+                    entity = logicalName,
+                    entityTypeCode = typeCode,
+                    criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
+                    isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
+                    filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+                };
             }).ToArray();
 
             var profileName = profile.GetAttributeValue<string>("name") ?? profile.Id.ToString("D");
@@ -218,7 +223,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 return McpToolResults.Error($"Table '{meta.LogicalName}' does not have an ObjectTypeCode.");
 
             var existingItems = RetrieveProfileItems(conn.OrgService, profile.Id);
-            var existing = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == meta.ObjectTypeCode.Value);
+            var existing = existingItems.FirstOrDefault(i => MatchesEntityTypeCode(i, meta));
             if (existing != null)
             {
                 return McpToolResults.Success(
@@ -294,7 +299,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var meta = metaResp.EntityMetadata;
 
             var existingItems = RetrieveProfileItems(conn.OrgService, profile.Id);
-            var existing = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == meta.ObjectTypeCode);
+            var existing = existingItems.FirstOrDefault(i => MatchesEntityTypeCode(i, meta));
             if (existing == null)
             {
                 return McpToolResults.Success(
@@ -351,7 +356,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     itemId = existing.Id,
                     itemName = existing.GetAttributeValue<string>("name"),
                     entity = meta.LogicalName,
-                    entityTypeCode = existing.GetAttributeValue<int?>("selectedentitytypecode"),
+                    entityTypeCode = ReadSelectedEntityTypeCode(existing).TypeCode ?? meta.ObjectTypeCode,
                     criteria = MapCriteria(existing.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
                     isVisibleInGrid = existing.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
                     filterXml = existing.GetAttributeValue<string>("profileitementityfilter")
@@ -428,14 +433,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 return McpDeletePipeline.BuildDependencyBlockedError($"Mobile Offline Profile '{profileName}' ({profile.Id:D})", depCheck);
 
             var items = RetrieveProfileItems(conn.OrgService, profile.Id);
-            var formattedItems = items.Select(i => new
+            var formattedItems = items.Select(i =>
             {
-                itemId = i.Id,
-                name = i.GetAttributeValue<string>("name"),
-                entityTypeCode = i.GetAttributeValue<int?>("selectedentitytypecode"),
-                criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
-                isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
-                filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+                var (typeCode, logicalName) = ReadSelectedEntityTypeCode(i);
+                return new
+                {
+                    itemId = i.Id,
+                    name = i.GetAttributeValue<string>("name"),
+                    entity = logicalName,
+                    entityTypeCode = typeCode,
+                    criteria = MapCriteria(i.GetAttributeValue<OptionSetValue>("recorddistributioncriteria")?.Value),
+                    isVisibleInGrid = i.GetAttributeValue<bool?>("isvisibleingrid") ?? true,
+                    filterXml = i.GetAttributeValue<string>("profileitementityfilter")
+                };
             }).ToArray();
 
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
@@ -758,5 +768,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             3 => "CustomDataFilter",
             _ => value?.ToString() ?? "Unknown"
         };
+
+        internal static bool MatchesEntityTypeCode(Entity item, EntityMetadata meta)
+        {
+            var (typeCode, logicalName) = ReadSelectedEntityTypeCode(item);
+            if (typeCode.HasValue && meta.ObjectTypeCode.HasValue)
+                return typeCode.Value == meta.ObjectTypeCode.Value;
+            if (!string.IsNullOrWhiteSpace(logicalName))
+                return string.Equals(logicalName, meta.LogicalName, StringComparison.OrdinalIgnoreCase);
+            return false;
+        }
+
+        internal static (int? TypeCode, string? LogicalName) ReadSelectedEntityTypeCode(Entity item)
+        {
+            if (!item.Attributes.TryGetValue("selectedentitytypecode", out var raw) || raw == null)
+                return (null, null);
+            return raw switch
+            {
+                int code => (code, null),
+                OptionSetValue osv => (osv.Value, null),
+                string s when int.TryParse(s, out var parsed) => (parsed, null),
+                string s when !string.IsNullOrWhiteSpace(s) => (null, s.Trim()),
+                _ => (null, null)
+            };
+        }
     }
 }

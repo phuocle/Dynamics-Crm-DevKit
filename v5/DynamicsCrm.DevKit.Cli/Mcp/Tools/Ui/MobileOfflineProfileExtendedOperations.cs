@@ -181,7 +181,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     return McpToolResults.Error(
                         $"Mobile Offline Profile Item '{itemGuid:D}' was not found in profile '{profileName}'.");
 
-                itemEntityTypeCode = item.GetAttributeValue<int?>("selectedentitytypecode");
+                var (rawTypeCode, rawLogicalName) = MobileOfflineProfileOperations.ReadSelectedEntityTypeCode(item);
+                itemEntityTypeCode = rawTypeCode;
+                if (!string.IsNullOrWhiteSpace(rawLogicalName))
+                    itemEntityLogicalName = rawLogicalName;
 
                 if (!string.IsNullOrWhiteSpace(entityName))
                 {
@@ -193,13 +196,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     if (meta == null || !meta.ObjectTypeCode.HasValue)
                         return McpToolResults.Error($"Table '{resolved.Value.LogicalName}' does not have an ObjectTypeCode.");
 
-                    if (itemEntityTypeCode.HasValue && meta.ObjectTypeCode.Value != itemEntityTypeCode.Value)
+                    if (!MobileOfflineProfileOperations.MatchesEntityTypeCode(item, meta) && (itemEntityTypeCode.HasValue || !string.IsNullOrWhiteSpace(rawLogicalName)))
                         return McpToolResults.Error(
-                            $"Mobile Offline Profile Item '{item.Id:D}' (typeCode={itemEntityTypeCode.Value}) does not match table '{meta.LogicalName}' (typeCode={meta.ObjectTypeCode.Value}).");
+                            $"Mobile Offline Profile Item '{item.Id:D}' ({rawLogicalName ?? $"typeCode={itemEntityTypeCode}"}) does not match table '{meta.LogicalName}' (typeCode={meta.ObjectTypeCode.Value}).");
 
                     itemEntityLogicalName = meta.LogicalName;
+                    itemEntityTypeCode ??= meta.ObjectTypeCode.Value;
                 }
-                else if (itemEntityTypeCode.HasValue)
+                else if (string.IsNullOrWhiteSpace(itemEntityLogicalName) && itemEntityTypeCode.HasValue)
                 {
                     itemEntityLogicalName = ResolveEntityLogicalNameByTypeCode(conn.OrgService, itemEntityTypeCode.Value);
                 }
@@ -216,7 +220,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
                 itemEntityLogicalName = meta.LogicalName;
                 itemEntityTypeCode = meta.ObjectTypeCode.Value;
-                item = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == meta.ObjectTypeCode.Value);
+                item = existingItems.FirstOrDefault(i => MobileOfflineProfileOperations.MatchesEntityTypeCode(i, meta));
                 if (item == null)
                     return McpToolResults.Error(
                         $"Table '{meta.LogicalName}' is not in Mobile Offline Profile '{profileName}'.",
@@ -537,7 +541,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 return McpToolResults.Error($"Table '{resolvedSource.Value.LogicalName}' does not have an ObjectTypeCode.");
 
             var existingItems = MobileOfflineProfileOperations.RetrieveProfileItems(conn.OrgService, profile.Id);
-            var sourceItem = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == sourceMeta.ObjectTypeCode.Value);
+            var sourceItem = existingItems.FirstOrDefault(i => MobileOfflineProfileOperations.MatchesEntityTypeCode(i, sourceMeta));
             if (sourceItem == null)
                 return McpToolResults.Error(
                     $"Source table '{sourceMeta.LogicalName}' is not in Mobile Offline Profile '{profileName}'.",
@@ -574,7 +578,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 if (targetMeta == null || !targetMeta.ObjectTypeCode.HasValue)
                     return McpToolResults.Error($"Target table '{relInfo.TargetEntityLogicalName}' metadata could not be resolved.");
 
-                targetItem = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == targetMeta.ObjectTypeCode.Value);
+                targetItem = existingItems.FirstOrDefault(i => MobileOfflineProfileOperations.MatchesEntityTypeCode(i, targetMeta));
                 if (targetItem == null)
                     return McpToolResults.Error(
                         $"Target table '{relInfo.TargetEntityLogicalName}' for relationship '{relInfo.SchemaName}' is not in Mobile Offline Profile '{profileName}'.",
@@ -717,7 +721,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 if (sourceMeta == null || !sourceMeta.ObjectTypeCode.HasValue)
                     return McpToolResults.Error($"Table '{resolvedSource.Value.LogicalName}' does not have an ObjectTypeCode.");
 
-                var sourceItem = existingItems.FirstOrDefault(i => i.GetAttributeValue<int?>("selectedentitytypecode") == sourceMeta.ObjectTypeCode.Value);
+                var sourceItem = existingItems.FirstOrDefault(i => MobileOfflineProfileOperations.MatchesEntityTypeCode(i, sourceMeta));
                 if (sourceItem == null)
                     return McpToolResults.Error($"Table '{sourceMeta.LogicalName}' is not in Mobile Offline Profile '{profileName}'.");
 

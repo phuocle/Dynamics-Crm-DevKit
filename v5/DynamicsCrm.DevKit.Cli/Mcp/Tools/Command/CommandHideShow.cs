@@ -426,7 +426,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use manage_commanding(resource='ribbon') to hide it instead.");
 
             var oobNamePrefix = LocationOobNamePrefix(locationValue);
-            var safeLabel = trimmedLabel.Replace(" ", "");
+            var safeLabel = SanitizeLabelForUniqueName(trimmedLabel);
             var overrideName = !string.IsNullOrWhiteSpace(resolvedOobName)
                 ? resolvedOobName
                 : $"Mscrm.{oobNamePrefix}.{{!EntityLogicalName}}.{safeLabel}";

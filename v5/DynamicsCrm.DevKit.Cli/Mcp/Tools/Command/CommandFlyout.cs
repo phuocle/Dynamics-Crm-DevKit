@@ -89,7 +89,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
             var appUniqueName = ResolveAppUniqueName(resolvedAppId.Value);
             var entityId = ResolveEntityId(entityLogical);
-            var safeLabel = label.Trim().Replace(" ", "");
+            var safeLabel = SanitizeLabelForUniqueName(label);
             var locPrefix = LocationOobNamePrefix(locationValue);
 
             // Create Dropdown Button (the flyout container)
@@ -423,7 +423,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
             var appUniqueName = ResolveAppUniqueName(resolvedAppId.Value);
             var entityId = ResolveEntityId(entityLogical);
-            var safeLabel = label.Trim().Replace(" ", "");
+            var safeLabel = SanitizeLabelForUniqueName(label);
             var locPrefix = LocationOobNamePrefix(locationValue);
 
             // Create Split Button (the container — carries the main onclick action)

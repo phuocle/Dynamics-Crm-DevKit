@@ -201,7 +201,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var createAppUniqueName = resolvedAppId.HasValue ? ResolveAppUniqueName(resolvedAppId.Value) : "global";
             var createPublisherPrefix = ResolvePublisherPrefix(createEntityLogical);
-            var createSafeLabel = label.Trim().Replace(" ", "");
+            var createSafeLabel = SanitizeLabelForUniqueName(label);
             var createLocationPrefix = LocationOobNamePrefix(locationValue);
             var entityToken = normalizedScope == "global" ? "all" : createEntityLogical;
             var createName = $"{createPublisherPrefix}.{entityToken}.{createSafeLabel}.{createLocationPrefix}.Button";
