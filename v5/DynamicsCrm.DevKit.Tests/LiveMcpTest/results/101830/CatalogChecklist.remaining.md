@@ -1,27 +1,12 @@
 # DevKit MCP — Remaining Unchecked ([ ]) & Expected Limit ([~]) Catalog Items
 
 > Filtered from `results/101830/CatalogChecklist.checked.md` — all `[x]` items removed for review.
-> **Summary:** `[ ]` = **283** · `[~]` = **0** · Total remaining = **283**
-
-## 8. `manage_schema`
-
-- **options / payload keys** (142):
-  - [ ] `data_provider_id` · [ ] `data_source_id` · [ ] `external_name` · [ ] `external_collection_name` · [ ] `primary_id_external_name` · [ ] `primary_attribute_external_name` · [ ] `icon_vector_name` · [ ] `icon_small_name` · [ ] `icon_medium_name` · [ ] `icon_large_name` · [ ] `activity_type_mask` · [ ] `custom_help_url` · [ ] `is_mobile_offline_enabled` · [ ] `is_available_offline` · [ ] `is_retention_enabled` · [ ] `is_archival_enabled` · [ ] `auto_route_to_owner_queue` · [ ] `is_ms_teams_integration_enabled` · [ ] `is_enabled_for_external_channels` · [ ] `managed_properties` · [ ] `enforce_state_transitions` · [ ] `status_transitions` · [ ] `required_level` · [ ] `ime_mode` · [ ] `precision_source` · [ ] `lookup_target` · [ ] `lookup_relationship_name` · [ ] `add_options` · [ ] `delete_options` · [ ] `is_valid_for_advanced_find` · [ ] `is_sortable` · [ ] `is_global_filter_enabled` · [ ] `can_store_full_image` · [ ] `is_primary_image` · [ ] `clear_auto_number` · [ ] `calculated_definition` · [ ] `access_rights` · [ ] `default_access_rights_mask` · [ ] `cascade_delete` · [ ] `cascade_merge` · [ ] `cascade_reparent` · [ ] `cascade_share` · [ ] `cascade_unshare` · [ ] `cascade_rollup_view` · [ ] `menu_group` · [ ] `menu_order` · [ ] `menu_label_lcid` · [ ] `entity1_menu` · [ ] `entity2_menu` · [ ] `menu_side` · [ ] `is_hierarchical` · [ ] `filter` · [ ] `remove_options` · [ ] `entity_map_id` · [ ] `include_system` · [ ] `max_records` · [ ] `has_activities` · [ ] `has_feedback` · [ ] `is_bpf_enabled` · [ ] `is_sending_email_enabled` · [ ] `is_sla_enabled`
+> **Summary:** `[ ]` = **166** · `[~]` = **0** · Total remaining = **166**
 
 ## 9. `manage_ui`
 
 - **options / payload keys** (126):
-  - [ ] `formxml` · [ ] `backup_path2` · [ ] `layoutxml` · [ ] `include_layoutjson` · [ ] `include_view_definition` · [ ] `team_id` · [ ] `user_ids` · [ ] `team_ids` · [ ] `page` · [ ] `view_type` · [ ] `disable_child_items_editing` · [ ] `show_column_names_for_list_view` · [ ] `enable_banded_rows_for_list_view` · [ ] `number_of_list_columns` · [ ] `grid_customizer_control_full_name` · [ ] `nested_grid` · [ ] `parameters` · [ ] `secondary_group_by_column` · [ ] `date_grouping` · [ ] `top_count` · [ ] `bottom_count` · [ ] `series_colors` · [ ] `measures` · [ ] `filter` · [ ] `presentationdescription` · [ ] `owner_id` · [ ] `validate` · [ ] `app` · [ ] `icon_webresource` · [ ] `welcome_page_webresource` · [ ] `page_ids` · [ ] `bpf_ids` · [ ] `offline_profile_ids` · [ ] `include_managed` · [ ] `expected_version` · [ ] `expected_digest` · [ ] `continuation_token` · [ ] `filter_by_column` · [ ] `timeframe` · [ ] `logo_id` · [ ] `logo_webresource` · [ ] `logo_tooltip` · [ ] `filter_xml` · [ ] `item_id` · [ ] `is_app_aware` · [ ] `confirm_default_sitemap` · [ ] `dry_run`
-
-## 10. `manage_commanding`
-
-- **options / payload keys** (44):
-  - [ ] `icon_webresource` · [ ] `app_name` · [ ] `formula_component_library_id` · [ ] `formula_component_name` · [ ] `formula_function_name` · [ ] `visibility_component_library_id` · [ ] `visibility_component_name` · [ ] `visibility_function_name` · [ ] `visibility_formula`
-
-## 12. `manage_assets`
-
-- **options / payload keys** (40):
-  - [ ] `user_id`
+  - [ ] `app`
 
 ## 13. `manage_data`
 
