@@ -31,7 +31,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             _context.AssertMutationAllowed("prepare the ribbon solution for export");
             var solutionId = GetSolutionId();
             if (solutionId == null)
-                return RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            {
+                var (layerReadOk, layerXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+                return layerReadOk && !string.IsNullOrWhiteSpace(layerXml)
+                    ? layerXml
+                    : RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            }
 
             try
             {

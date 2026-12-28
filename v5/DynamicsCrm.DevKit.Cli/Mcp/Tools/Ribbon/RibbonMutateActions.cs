@@ -77,7 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var solutionZip = BuildSolutionZip(entityName, targetDoc.Root);
             using (reporter.StartHeartbeat($"Importing ribbon solution for '{entityName}'", 4, 5))
             {
-                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+                ImportAndCleanupTempRibbonSolution(solutionZip);
             }
 
             // Step 6: Publish immediately after import completes (unless publish=false).
@@ -240,7 +240,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var solutionZip = BuildSolutionZip(entityName, ribbonDoc.Root);
             using (reporter.StartHeartbeat($"Importing ribbon solution for '{entityName}'", 5, 6))
             {
-                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+                ImportAndCleanupTempRibbonSolution(solutionZip);
             }
 
             // Step 10: Publish immediately after import completes (unless publish=false).
@@ -352,7 +352,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var solutionZip = BuildSolutionZip(entityName, restoredXml.Root);
             using (reporter.StartHeartbeat($"Importing restored ribbon solution for '{entityName}'", 2, 3))
             {
-                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+                ImportAndCleanupTempRibbonSolution(solutionZip);
             }
 
             if (PublishHelper.IsPublishSuppressed)
@@ -468,7 +468,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var markerZip = BuildSolutionZip(entityName, new XElement(markedDoc.Root));
             using (reporter.StartHeartbeat($"Importing temporary cache-rebuild marker for '{entityName}'", 2, 6))
             {
-                SolutionImportHelper.Import(_context, _orgService, markerZip);
+                ImportAndCleanupTempRibbonSolution(markerZip);
             }
 
             try
@@ -483,7 +483,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var restoreZip = BuildSolutionZip(entityName, new XElement(originalDoc.Root));
                 using (reporter.StartHeartbeat($"Restoring original ribbon for '{entityName}'", 5, 6))
                 {
-                    SolutionImportHelper.Import(_context, _orgService, restoreZip);
+                    ImportAndCleanupTempRibbonSolution(restoreZip);
                 }
 
                 if (PublishHelper.IsPublishSuppressed)
@@ -795,7 +795,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 subSegments: entityName);
         }
 
-        // ── Solution lookup ──────────────────────────────────────────────
+        // ── Solution lookup & temp solution cleanup ──────────────────────
+
+        private void ImportAndCleanupTempRibbonSolution(byte[] solutionZip)
+        {
+            try
+            {
+                SolutionImportHelper.Import(_context, _orgService, solutionZip);
+            }
+            finally
+            {
+                CleanupTempRibbonSolution();
+            }
+        }
+
+        internal void CleanupTempRibbonSolution()
+        {
+            try
+            {
+                var solutionId = GetSolutionId();
+                if (solutionId.HasValue)
+                    DataverseMutationExecutor.Delete(_context, _orgService, "solution", solutionId.Value);
+            }
+            catch
+            {
+                // Best-effort cleanup of the temporary DEVKIT_RIBBON unmanaged container;
+                // imported ribbon customizations live in the Active unmanaged layer independently.
+            }
+
+            try
+            {
+                var publisherId = GetTempRibbonPublisherId();
+                if (publisherId.HasValue)
+                    DataverseMutationExecutor.Delete(_context, _orgService, "publisher", publisherId.Value);
+            }
+            catch
+            {
+                // Best-effort cleanup of the temporary 'devkit' publisher created by DEVKIT_RIBBON;
+                // Dataverse rejects deletion if another solution still references it.
+            }
+        }
+
+        private Guid? GetTempRibbonPublisherId()
+        {
+            var fetch = @"<fetch top='1'>
+                <entity name='publisher'>
+                    <attribute name='publisherid'/>
+                    <filter>
+                        <condition attribute='uniquename' operator='eq' value='devkit'/>
+                    </filter>
+                </entity>
+            </fetch>";
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetch));
+            return result.Entities.Count > 0 ? result.Entities[0].Id : null;
+        }
 
         private Guid? GetSolutionId()
         {
