@@ -30,6 +30,24 @@ internal sealed record ColumnVisualization(string Name, Guid? RecordId = null, J
     internal static string? Parse(string? value) =>
         Names.FirstOrDefault(name => name.Equals(value?.Trim().Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
 
+    // Follow the recommended data shapes, not every value the preview can coerce.
+    // https://learn.microsoft.com/power-apps/maker/data-platform/column-visualizations-grids
+    internal static string? CompatibilityError(string renderer, string type, string? format, bool autoNumber)
+    {
+        var normalizedFormat = format?.ToLowerInvariant();
+        var whole = type == "bigint" || (type == "integer" && normalizedFormat is null or "none");
+        var numeric = whole || type is "decimal" or "float" or "double";
+        var text = (type is "string" or "memo") && (normalizedFormat is null or "text" or "textarea") && !autoNumber;
+        return renderer switch
+        {
+            "LineChart" when !text => "Use plain string or memo text containing comma-separated numbers, such as 10,20,30.",
+            "HeatMap" when !numeric && type != "picklist" => "Use a numeric column without units or a single choice (picklist). The default scale is 0–100.",
+            "RadialDial" when !numeric => "Use a numeric column without units for percentages on a 0–100 scale.",
+            "StarRating" when !whole => "Use a whole number (integer with format None or bigint). The default scale is 0–5.",
+            _ => null
+        };
+    }
+
     // One query for a full table inspection, scoped to a single attribute on update.
     internal static Dictionary<Guid, ColumnVisualization> Read(IOrganizationService orgService, string entityName, Guid? attributeId = null)
     {

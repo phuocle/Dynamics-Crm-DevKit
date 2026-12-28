@@ -293,7 +293,17 @@ Optional column payload fields include string `description`, `external_name` (Vi
 
 ### Column Visualization
 
-Use `payload.visualization` on create, update or upsert. The values are `None`, `HeatMap`, `LineChart`, `RadialDial` and `StarRating`. Omit the key to keep the current renderer. Set it to `None` to clear the renderer without changing `format` or the numeric bounds.
+Set `payload.visualization` on create, update or upsert. DevKit checks the actual type of an existing column and the resulting format before writing. These checks follow the [recommended data shapes for Power Apps grid visualizations (preview)](https://learn.microsoft.com/en-us/power-apps/maker/data-platform/column-visualizations-grids).
+
+| Visualization | DevKit column types | Expected cell data |
+|---|---|---|
+| `HeatMap` | Numeric or single choice (`picklist`) | One number, default range 0–100. Color follows the choice value. |
+| `LineChart` | Plain `string` or `memo` (Text or TextArea), excluding autonumbers | Comma-separated numbers such as `10,20,30,45` |
+| `RadialDial` | Numeric | Percentage on a 0–100 scale |
+| `StarRating` | Whole number | Integer rating, default range 0–5 |
+| `None` | Any | Remove a recognized renderer, including one on a mismatched column |
+
+Whole numbers are `integer` with format None or `bigint`. Numeric also includes `decimal`, `float` and `double`. DevKit excludes currency and special integer formats to avoid symbols or units. It does not scan row values or change bounds. Omit the key to keep the current renderer.
 
 ```json
 {"resource":"column","action":"update","entity_name":"account","name":"prefix_score",

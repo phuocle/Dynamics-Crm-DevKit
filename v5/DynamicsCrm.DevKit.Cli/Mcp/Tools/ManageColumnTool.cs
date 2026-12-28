@@ -580,6 +580,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Column '{existingMetadata.LogicalName}' already exists on '{entity_name}'.",
                         "Use action='update' or action='upsert' to modify an existing column.");
                 // --- UPDATE MODE ---
+                if (ValidateVisualization(attribute_type, format, autoNumberFormat, clearAutoNumber, existingMetadata) is { } visualizationError)
+                    return visualizationError;
+
                 if (formula_expression != null)
                 {
                     if (existingMetadata.SourceType != 3)
@@ -743,6 +746,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Required for create: attribute_type + display_name + solution_name.");
 
             attribute_type = attribute_type.Trim().ToLowerInvariant();
+            if (ValidateVisualization(attribute_type, format, autoNumberFormat, clearAutoNumber) is { } createVisualizationError)
+                return createVisualizationError;
 
             // --- Autonumber CREATE cross-parameter validation (mode-aware; runs before
             //     any Dataverse mutation so DryRun previews report the same errors) ---
@@ -2973,6 +2978,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static StringFormatName ResolveStringFormat(string format, out string error) =>
             ColumnFormatValidationHelper.ResolveStringFormat(format, out error);
+
+        private CallToolResult ValidateVisualization(string createType, string format, string autoNumberFormat,
+            bool clearAutoNumber, AttributeMetadata existing = null)
+        {
+            // Never prevent removal of a renderer from a previously misconfigured column.
+            if (Visualization == null || Visualization == ColumnVisualization.None)
+                return null;
+
+            // On upsert, attribute_type describes the create path. Resolve the actual update target first.
+            var type = existing == null ? createType : GetAttributeTypeName(existing).ToLowerInvariant();
+            var effectiveFormat = string.IsNullOrWhiteSpace(format) ? existing switch
+            {
+                IntegerAttributeMetadata number => number.Format?.ToString(),
+                StringAttributeMetadata text => ColumnFormatValidationHelper.GetEffectiveStringFormatName(text),
+                MemoAttributeMetadata memo => ColumnFormatValidationHelper.GetEffectiveMemoFormatName(memo),
+                _ => null
+            } : format.Trim();
+            var autoNumber = !string.IsNullOrWhiteSpace(autoNumberFormat) ||
+                (!clearAutoNumber && !string.IsNullOrWhiteSpace(existing?.AutoNumberFormat));
+            var hint = ColumnVisualization.CompatibilityError(Visualization, type, effectiveFormat, autoNumber);
+            return hint == null ? null : Error(
+                $"Visualization '{Visualization}' is incompatible with column type '{type}'" +
+                (effectiveFormat == null ? "." : $" (format '{effectiveFormat}')."), hint);
+        }
 
         private static IntegerFormat ResolveIntegerFormat(string format, out string error)
         {
