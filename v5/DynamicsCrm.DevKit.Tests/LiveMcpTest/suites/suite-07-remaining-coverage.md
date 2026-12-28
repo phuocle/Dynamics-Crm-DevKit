@@ -93,3 +93,15 @@
 ### `S7-22` · `manage_commanding` — All Remaining `ribbon` & `command` Actions (Dry-Run)
 - **Calls:** `ribbon` (`update` `ribbonxml`, `undo` `backup_path`); `command` (`list` với `action_type`/`origin`/`name_filter`/`include_rules`/`include_children`/`max_records`, `add_flyout`, `update_flyout`, `add_flyout_item`, `remove_flyout_item`, `add_split_button`, `update_split_button`, `create_group`, `update_group`, `reorder_group`, `delete_group`, `hide`, `show`, `revert`, `set_visibility`, `create_rule`, `update_rule`, `delete_rule`).
 - **Assert:** Toàn bộ 25 actions của `10. manage_commanding` đạt **100% `[x]`** trên `dry-test` (0 writes).
+
+---
+
+## Batch 5 — 100% Actions for `manage_schema` & `manage_ui`
+
+### `S7-23` · `manage_schema` — All 7 Remaining Actions (`upsert`, `virtual_events`, `undo`, `add_target`, `remove_target`, `reactivate`, `update_external_values`)
+- **Calls:** `table` (`upsert` với `primary_attribute_max_length`, `table_type`, `is_document_management_enabled`, `is_onenote_integration_enabled`, `is_mail_merge_enabled`, `is_custom_help_enabled`, `is_visible_in_mobile*`, `is_read_only_in_mobile_client`, `is_interaction_centric_enabled`; `virtual_events` với `on_external_created/updated/deleted`); `column` (`undo` `backup_path`, `update_external_values` `external_values`); `relationship` (`add_target`, `remove_target`); `key` (`reactivate` với `timeout_seconds`, `poll_interval_ms`) trên `dry-test`.
+- **Assert:** Toàn bộ 21 actions của `8. manage_schema` đạt **100% `[x]`** (0 writes).
+
+### `S7-24` · `manage_ui` — All 20 Remaining Actions + 21 Power Apps Grid Control Options
+- **Calls:** `form` (`list` `form_type=2`, `navigation_list` `19` items trên `live-test`); `theme` (`clone`, `publish`, `reset_modern`, `apply_modern` với `app_unique_name`/`webresource_name`/`font`); `app` (`get_settings` với `include_hidden`/`overridable_only`/`overridden_only`, `set_setting`, `set_settings`, `reset_setting`, `remove_components`); `view` (`set_default`, `share`, `unshare`, `share_batch` với `recipients`/`user_id`/`access_rights`/`replace`); `table_grid` (`bind_control` với toàn bộ 21 tùy chọn Power Apps Grid Control, `update_control`, `unbind_control`); `offline_profile` (`assign`, `unassign`, `add_association`, `remove_association` với `allow_multiple`/`association_name`/`relationship_name`/`target_entity`/`association_id`) trên `dry-test`.
+- **Assert:** Toàn bộ 43 actions của `9. manage_ui` đạt **100% `[x]`** (0 writes trên `live-test`).

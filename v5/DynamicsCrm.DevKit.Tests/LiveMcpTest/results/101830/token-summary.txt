@@ -1,6 +1,6 @@
 ﻿=== DEVKIT MCP LIVE TEST TOKEN SUMMARY (est. chars / 4) ===
 ResultsDir: E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest\results\101830
-Generated:  2026-12-28 16:47:43
+Generated:  2026-12-28 16:51:13
 
 --- BY SUITE ---
 
@@ -13,33 +13,33 @@ Suite                         Calls InTokens OutTokens TotalTok MaxCall BloatCnt
 04.logic.md                      29     1641       850     2491     173        0
 05.admin.md                      22     1004       605     1609     109        0
 06.assets-cleanup.md             18      669       437     1106     102        0
-07.remaining-coverage.md         66     2881      1623     4504     150        0
+07.remaining-coverage.md         75     3489      1845     5334     213        0
 CatalogChecklist.remaining.md     0        0         0        0       0        0
 
-GRAND TOTAL: 334 calls | In: 14,798 tok | Out: 9,992 tok | Total: 24,790 tok | Bloat (>=6,000 tok): 0
+GRAND TOTAL: 343 calls | In: 15,406 tok | Out: 10,214 tok | Total: 25,620 tok | Bloat (>=6,000 tok): 0
 
 --- TOP 10 HEAVIEST MCP CALLS ---
 
-File                Call    Tool          InTokens OutTokens TotalTok OutKB Rating
-----                ----    ----          -------- --------- -------- ----- ------
-02.ui-commanding.md Call 18 manage_ui          193        31      224   0.1 OK    
-00.preflight.md     Call 1  get_context         10       167      177   0.7 OK    
-04.logic.md         Call 2  manage_logic       135        38      173   0.1 OK    
-04.logic.md         Call 1  manage_logic       124        33      157   0.1 OK    
-02.ui-commanding.md Call 23 manage_ui          129        27      156   0.1 OK    
-04.logic.md         Call 1  manage_logic       115        41      156   0.2 OK    
-04.logic.md         Call 1  manage_logic       108        45      153   0.2 OK    
-01.schema.md        Call 12 manage_schema      122        30      152   0.1 OK    
-01.schema.md        Call 22 manage_schema      131        20      151   0.1 OK    
-00.preflight.md     Call 2  get_context          9       142      151   0.6 OK
+File                     Call    Tool          InTokens OutTokens TotalTok OutKB Rating
+----                     ----    ----          -------- --------- -------- ----- ------
+02.ui-commanding.md      Call 18 manage_ui          193        31      224   0.1 OK    
+07.remaining-coverage.md Call 5  manage_ui          184        29      213   0.1 OK    
+00.preflight.md          Call 1  get_context         10       167      177   0.7 OK    
+04.logic.md              Call 2  manage_logic       135        38      173   0.1 OK    
+07.remaining-coverage.md Call 1  manage_schema      132        26      158   0.1 OK    
+04.logic.md              Call 1  manage_logic       124        33      157   0.1 OK    
+02.ui-commanding.md      Call 23 manage_ui          129        27      156   0.1 OK    
+04.logic.md              Call 1  manage_logic       115        41      156   0.2 OK    
+04.logic.md              Call 1  manage_logic       108        45      153   0.2 OK    
+01.schema.md             Call 12 manage_schema      122        30      152   0.1 OK
 
 --- BY TOOL ---
 
 Tool                Calls TotalTok AvgTok MaxTok
 ----                ----- -------- ------ ------
-manage_schema          45     4016     89    152
+manage_schema          49     4385     89    158
 manage_admin           53     3510     66    109
-manage_ui              35     2943     84    224
+manage_ui              40     3404     85    224
 manage_logic           32     2728     85    173
 manage_data            36     2672     74    131
 query_data             24     1836     76    131
