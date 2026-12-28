@@ -371,6 +371,72 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageUi
             Assert.AreEqual(JsonValueKind.Null, json.GetProperty("solutionWarning").ValueKind);
         }
 
+        [TestMethod]
+        public async Task BindControl_PublishFalse_ReportsPublishedFalse_AndDetailReadsUnpublishedConfig()
+        {
+            var configId = Guid.NewGuid();
+            var publishedXml = "<controlDescriptions />";
+            var unpublishedXml = publishedXml;
+
+            using var fake = new FakeSdkClient();
+            fake.OnExecute = req =>
+            {
+                if (req is RetrieveEntityRequest)
+                {
+                    var meta = new EntityMetadata { LogicalName = "account" };
+                    typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.ObjectTypeCode))!.SetValue(meta, 1);
+                    return new RetrieveEntityResponse { Results = new ParameterCollection { ["EntityMetadata"] = meta } };
+                }
+                if (req is RetrieveUnpublishedMultipleRequest)
+                {
+                    return new RetrieveUnpublishedMultipleResponse
+                    {
+                        Results = new ParameterCollection
+                        {
+                            ["EntityCollection"] = new EntityCollection([new Entity("customcontroldefaultconfig", configId)
+                            {
+                                ["primaryentitytypecode"] = 1,
+                                ["controldescriptionxml"] = unpublishedXml
+                            }])
+                        }
+                    };
+                }
+                throw new InvalidOperationException($"Unexpected Execute: {req.RequestName}");
+            };
+            fake.OnRetrieveMultiple = q => new EntityCollection([new Entity("customcontroldefaultconfig", configId)
+            {
+                ["primaryentitytypecode"] = 1,
+                ["controldescriptionxml"] = publishedXml
+            }]);
+            fake.OnUpdate = e =>
+            {
+                if (e.LogicalName == "customcontroldefaultconfig")
+                    unpublishedXml = e.GetAttributeValue<string>("controldescriptionxml")!;
+            };
+
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var bindRes = await tool.InvokeAsync(
+                resource: "table_grid",
+                action: "bind_control",
+                entity_name: "account",
+                payload: new JsonObject
+                {
+                    ["custom_control_name"] = PowerAppsGridControlBuilder.PowerAppsOneGridName,
+                    ["form_factors"] = new JsonArray(0, 1, 2),
+                    ["enable_filtering"] = true,
+                    ["publish"] = false
+                });
+
+            Assert.IsFalse(bindRes.IsError == true, GetText(bindRes));
+            Assert.IsFalse(bindRes.StructuredContent!.Value.GetProperty("published").GetBoolean(),
+                "published must be false when payload.publish=false.");
+
+            var detailRes = await tool.InvokeAsync(resource: "table_grid", action: "detail", entity_name: "account");
+            Assert.IsFalse(detailRes.IsError == true, GetText(detailRes));
+            Assert.AreEqual(3, detailRes.StructuredContent!.Value.GetProperty("customControls").GetArrayLength(),
+                "detail must read unpublished customcontroldefaultconfig changes via RetrieveUnpublishedMultipleRequest.");
+        }
+
         private static string GetText(ModelContextProtocol.Protocol.CallToolResult res) =>
             string.Join("\n", res.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
 

@@ -2,6 +2,7 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
@@ -221,8 +222,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
                 var (addedToSolution, addToSolutionMethod, solutionWarning) = EnsureEntityInSolution(connection, entityMetadataId, solutionName);
 
-                var published = !publish || PublishHelper.PublishEntity(connection.Context, orgService, logicalName);
-                var status = published ? (existing == null ? "created" : "updated") : "updated_publish_failed";
+                var publishSucceeded = !publish || PublishHelper.PublishEntity(connection.Context, orgService, logicalName);
+                var published = publish && publishSucceeded;
+                var status = publishSucceeded ? (existing == null ? "created" : "updated") : "updated_publish_failed";
                 var details = new
                 {
                     action = effectiveAction,
@@ -240,7 +242,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                     backupPath
                 };
 
-                if (!published)
+                if (!publishSucceeded)
                     return McpToolResults.Partial($"Saved changes ({summary}), but publishing table '{logicalName}' failed.", details);
 
                 return McpToolResults.Success($"Successfully {summary}{(publish ? " and published" : "")}.", details);
@@ -343,11 +345,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             }
 
             var (addedToSolution, addToSolutionMethod, solutionWarning) = EnsureEntityInSolution(connection, entityMetadataId, solutionName);
-            var published = !publish || string.IsNullOrWhiteSpace(logicalName) || PublishHelper.PublishEntity(connection.Context, orgService, logicalName!);
+            var publishSucceeded = !publish || string.IsNullOrWhiteSpace(logicalName) || PublishHelper.PublishEntity(connection.Context, orgService, logicalName!);
+            var published = publish && !string.IsNullOrWhiteSpace(logicalName) && publishSucceeded;
             var details = new
             {
                 action = "undo",
-                status = published ? "restored" : "restored_publish_failed",
+                status = publishSucceeded ? "restored" : "restored_publish_failed",
                 customControlDefaultConfigId = configId,
                 entity = logicalName,
                 objectTypeCode,
@@ -359,7 +362,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 customControls = PowerAppsGridControlBuilder.ExtractCustomControls(restoreXml)
             };
 
-            if (!published)
+            if (!publishSucceeded)
                 return McpToolResults.Partial($"Restored table grid config for '{logicalName}', but publishing failed.", details);
 
             return McpToolResults.Success($"Restored table grid config for '{logicalName ?? configId.ToString("D")}'{(publish ? " and published" : "")}.", details);
@@ -446,6 +449,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 TopCount = 1
             };
             query.Criteria.AddCondition("primaryentitytypecode", ConditionOperator.Equal, objectTypeCode);
+
+            try
+            {
+                if (orgService.Execute(new RetrieveUnpublishedMultipleRequest { Query = query }) is RetrieveUnpublishedMultipleResponse unpublished &&
+                    unpublished.EntityCollection?.Entities?.Count > 0)
+                {
+                    return unpublished.EntityCollection.Entities[0];
+                }
+            }
+            catch
+            {
+                // Fall back to RetrieveMultiple when RetrieveUnpublishedMultipleRequest is unavailable (e.g., offline fakes).
+            }
+
             return orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
         }
     }
