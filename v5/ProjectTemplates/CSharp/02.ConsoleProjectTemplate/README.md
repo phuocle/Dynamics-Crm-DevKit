@@ -31,8 +31,7 @@ Before creating this project, ensure you have:
 ## Package Dependencies
 
 * Microsoft.PowerPlatform.Dataverse.Client
-* Microsoft.CrmSdk.CoreAssemblies
-* Microsoft.IdentityModel
+* NSubstitute
 * DynamicsCrm.DevKit.Analyzers
 
 ## Key Components

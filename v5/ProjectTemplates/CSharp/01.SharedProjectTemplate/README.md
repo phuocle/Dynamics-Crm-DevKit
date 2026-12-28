@@ -32,6 +32,8 @@ This is a foundational shared project that other templates depend on.
 * **EntityBase.cs** - Base class for entity operations
 * **DevKitJson.cs** - Lightweight JSON serialization/deserialization
 * **Date.cs** - Date utility functions
+* **PluginExecutionContext7Wrapper.cs** - Wrapper helper for `IPluginExecutionContext7`
+* **DocumentMethodAttribute.cs** - Attribute for server-side code documentation (`devkit tool doc-code`)
 * **generator.bat (Windows) / generator.sh (Linux/macOS)** - Code generation script for entities
 
 ## Usage

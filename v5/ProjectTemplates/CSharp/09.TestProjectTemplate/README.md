@@ -32,13 +32,17 @@ Before creating this project, ensure you have:
 
 ## Package Dependencies
 
-* FakeXrmEasy.v9 (2.8.0)
-* FakeXrmEasy.Core.v9 (2.8.0)
-* FakeXrmEasy.Plugins.v9 (2.8.1)
-* FakeXrmEasy.CodeActivities.v9 (2.6.1)
+* FakeXrmEasy.v9 (`2.*`)
+* FakeXrmEasy.Abstractions.v9 (`2.*`)
+* FakeXrmEasy.Core.v9 (`2.*`)
+* FakeXrmEasy.Messages.v9 (`2.*`)
+* FakeXrmEasy.Plugins.v9 (`2.*`)
+* FakeXrmEasy.CodeActivities.v9 (`2.*`)
+* Microsoft.CrmSdk.CoreAssemblies
+* Microsoft.CrmSdk.Workflow
 * MSTest.TestAdapter
 * MSTest.TestFramework
-* Bogus (35.6.5)
+* Bogus
 * NSubstitute
 * DynamicsCrm.DevKit.Analyzers
 

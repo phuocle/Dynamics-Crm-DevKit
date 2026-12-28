@@ -10,7 +10,7 @@
 
 # DynamicsCrm.DevKit ProxyTypes Project
 
-Generates and maintains early-bound proxy types for Dataverse entities, providing strongly-typed classes for entity definitions, attributes, and relationships that are essential for FakeXrmEasy unit testing and type-safe development.
+Generates and maintains early-bound proxy types for Dataverse entities using `devkit modelbuilder`, providing strongly-typed classes for entity definitions, attributes, and relationships used by Dataverse server tests (`DataverseTest` and `FakeXrmEasy`) and type-safe development.
 
 ## Features
 
@@ -31,7 +31,6 @@ Before creating this project, ensure you have:
 ## Package Dependencies
 
 * Microsoft.CrmSdk.CoreAssemblies
-* Microsoft.CrmSdk.Workflow
 
 ## Key Components
 
@@ -45,7 +44,7 @@ Before creating this project, ensure you have:
 2. Reference this project from:
    * Server Projects (for early-bound entity access)
    * Console Projects
-   * Test Projects (required by FakeXrmEasy)
+   * Test Projects (`DataverseTest` and `FakeXrmEasy`)
 
 ## References
 

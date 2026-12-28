@@ -33,8 +33,13 @@ Before creating this project, ensure you have:
 ## Package Dependencies
 
 * Microsoft.PowerPlatform.Dataverse.Client
+* Azure.Identity
+* Microsoft.Identity.Client.Extensions.Msal
 * Microsoft.Extensions.Configuration
 * Microsoft.Extensions.Configuration.Json
+* NSubstitute
+* System.Security.Cryptography.Pkcs
+* System.Security.Cryptography.Xml
 * DynamicsCrm.DevKit.Analyzers
 
 ## Key Components

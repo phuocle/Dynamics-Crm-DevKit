@@ -38,16 +38,16 @@ Before creating this project, ensure you have:
 ## Key Components
 
 * **key.snk** - Strong-name key for assembly signing
-* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy and register server-side components
-* **deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)** - Deploy only (without building)
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy assembly and register/update server-side steps
+* **deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)** - Update assembly only (`--onlyupdateassembly`) without changing step registrations
 
 ## Deployment
 
 ```bash
-# Build and deploy
+# Deploy assembly and register/update steps
 deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)
 
-# Deploy only
+# Update assembly only
 deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)
 ```
 

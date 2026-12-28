@@ -16,11 +16,11 @@ Modern web resource development template using TypeScript, esbuild bundler, and 
 
 * TypeScript for type-safe development
 * devkit.ts library with full TypeScript support
-* devkitts.d.ts TypeScript definitions
+* `lib/devkit.d.ts` TypeScript definitions
 * esbuild for fast bundling and minification
 * Form code generator (generator.form.bat (Windows) / generator.form.sh (Linux/macOS))
 * Web API code generator (generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS))
-* Automated deployment script (deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS))
+* Automated deployment scripts (deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS), deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS))
 * Pre-configured folder structure (entities, lib, build, html, css, images, resources)
 * tsconfig.json for TypeScript compilation
 * package.json with build scripts
@@ -46,13 +46,14 @@ Before creating this project, ensure you have:
 
 ## Key Components
 
-* **devkit.ts** - Core TypeScript library for Dataverse form scripting
-* **devkitts.d.ts** - TypeScript definitions for IntelliSense and type checking
+* **lib/devkit.ts** - Core TypeScript library for Dataverse form scripting
+* **lib/devkit.d.ts** - TypeScript definitions for IntelliSense and type checking
 * **build.js** - esbuild configuration for bundling
 * **tsconfig.json** - TypeScript compiler configuration
 * **generator.form.bat (Windows) / generator.form.sh (Linux/macOS)** - Generate typed form code
 * **generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS)** - Generate Web API client code
-* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy web resources to Dataverse
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy debug web resources to Dataverse
+* **deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS)** - Build and deploy release web resources to Dataverse
 
 ## Build Process
 
@@ -60,11 +61,14 @@ Before creating this project, ensure you have:
 # Install dependencies
 npm install
 
-# Build TypeScript files
-npm run build
+# Build TypeScript files (debug mode)
+npm run debug
 
-# Watch mode for development
-npm run watch
+# Build TypeScript files (release/minified mode)
+npm run release
+
+# Run TypeScript type checking
+npm run check
 ```
 
 ## References

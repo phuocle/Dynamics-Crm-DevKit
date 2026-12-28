@@ -31,29 +31,30 @@ Before creating this project, ensure you have:
 ## Package Dependencies
 
 * Microsoft.CrmSdk.CoreAssemblies
-* Microsoft.CrmSdk.Workflow
+* Microsoft.PowerApps.MSBuild.Plugin
+* Microsoft.NETFramework.ReferenceAssemblies
 * DynamicsCrm.DevKit.Analyzers
 
 ## Key Components
 
-* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Build, merge, and deploy package plugin
-* **deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)** - Deploy only (without building)
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy the built plugin package (`.nupkg`) and register/update steps
+* **deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)** - Update the plugin package only (`--onlyupdateassembly`) without changing step registrations
 * **README.md** - This file (included in NuGet package metadata)
 
 ## Usage
 
-Add your NuGet package dependencies in the .csproj file. The deployment script will automatically merge them with your plugin assembly.
+Add your NuGet package dependencies in the `.csproj` file. Building the project produces a Dataverse plugin package (`.nupkg`) containing your plugin assembly and its dependent assemblies.
 
 ```bash
-# Build, merge dependencies, and deploy
+# Deploy plugin package and register/update steps
 deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)
 
-# Deploy only
+# Update plugin package only
 deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)
 ```
 
 ## References
 
 * [Package Project Template Wiki](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Package-Project-Template)
-* [Create packages for Package Deployer](https://learn.microsoft.com/en-us/power-platform/alm/package-deployer-tool)
-* [Package Deployer tool](https://learn.microsoft.com/en-us/power-platform/alm/package-deployer-tool)
+* [Dependent Assembly plug-ins](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/dependent-assembly-plug-ins)
+* [Build and package plug-in code](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/build-and-package)

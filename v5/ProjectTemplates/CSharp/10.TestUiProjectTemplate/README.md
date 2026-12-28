@@ -32,9 +32,10 @@ Before creating this project, ensure you have:
 
 ## Package Dependencies
 
-* Microsoft.Dynamics365.UIAutomation.Api
-* Microsoft.Dynamics365.UIAutomation.Browser
+* Dynamics365.UIAutomation.Api
+* Microsoft.PowerPlatform.Dataverse.Client
 * Selenium.WebDriver
+* Selenium.WebDriver.ChromeDriver
 * Selenium.Support
 * MSTest.TestAdapter
 * MSTest.TestFramework
