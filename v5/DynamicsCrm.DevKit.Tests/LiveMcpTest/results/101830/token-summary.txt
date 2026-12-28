@@ -1,6 +1,6 @@
 ﻿=== DEVKIT MCP LIVE TEST TOKEN SUMMARY (est. chars / 4) ===
 ResultsDir: E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest\results\101830
-Generated:  2026-12-28 13:24:25
+Generated:  2026-12-28 13:43:07
 
 --- BY SUITE ---
 
@@ -11,8 +11,9 @@ Suite               Calls InTokens OutTokens TotalTok MaxCall BloatCnt
 02.ui-commanding.md    39     2308      1133     3441     224        0
 03.data-sharing.md     39     1759      1165     2924     131        0
 04.logic.md            29     1641       850     2491     173        0
+05.admin.md            22     1004       605     1609     109        0
 
-GRAND TOTAL: 228 calls | In: 10,244 tok | Out: 7,327 tok | Total: 17,571 tok | Bloat (>=6,000 tok): 0
+GRAND TOTAL: 250 calls | In: 11,248 tok | Out: 7,932 tok | Total: 19,180 tok | Bloat (>=6,000 tok): 0
 
 --- TOP 10 HEAVIEST MCP CALLS ---
 
@@ -22,8 +23,8 @@ File                Call    Tool          InTokens OutTokens TotalTok OutKB Rati
 00.preflight.md     Call 1  get_context         10       167      177   0.7 OK    
 04.logic.md         Call 2  manage_logic       135        38      173   0.1 OK    
 04.logic.md         Call 1  manage_logic       124        33      157   0.1 OK    
-02.ui-commanding.md Call 23 manage_ui          129        27      156   0.1 OK    
 04.logic.md         Call 1  manage_logic       115        41      156   0.2 OK    
+02.ui-commanding.md Call 23 manage_ui          129        27      156   0.1 OK    
 04.logic.md         Call 1  manage_logic       108        45      153   0.2 OK    
 01.schema.md        Call 12 manage_schema      122        30      152   0.1 OK    
 00.preflight.md     Call 2  get_context          9       142      151   0.6 OK    
@@ -35,11 +36,11 @@ Tool                Calls TotalTok AvgTok MaxTok
 ----                ----- -------- ------ ------
 manage_schema          42     3878     92    152
 manage_ui              33     2823     86    224
+manage_admin           36     2472     69    109
 manage_data            32     2438     76    131
 manage_logic           24     2107     88    173
 query_data             19     1494     79    131
 inspect_metadata       19     1221     64    100
-manage_admin           14      863     62     96
 get_context             6      656    109    177
 inspect_diagnostics    12      507     42     71
 manage_commanding       5      491     98    132

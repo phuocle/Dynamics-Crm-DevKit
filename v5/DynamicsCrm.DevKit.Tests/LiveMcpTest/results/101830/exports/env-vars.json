@@ -1,0 +1,41 @@
+{
+  "environment": "live-test",
+  "variables": [
+    {
+      "schema_name": "pll_calendar_config",
+      "display_name": "VN Family Calendar Config",
+      "type": "json",
+      "default_value": "{\u0022timezone\u0022:\u0022UTC\u002B7\u0022,\u0022lunarRemindDaysBefore\u0022:7,\u0022solarRemindDaysBefore\u0022:3}",
+      "value": null,
+      "description": null,
+      "secret_store": null,
+      "secret_reference": null,
+      "connection_reference": null,
+      "parameter_key": null
+    },
+    {
+      "schema_name": "pll_expense_approval_threshold",
+      "display_name": "Expense Approval Threshold",
+      "type": "string",
+      "default_value": "5000",
+      "value": null,
+      "description": null,
+      "secret_store": null,
+      "secret_reference": null,
+      "connection_reference": null,
+      "parameter_key": null
+    },
+    {
+      "schema_name": "pll_tmp_ev_101830",
+      "display_name": "Temp Env Var 101830",
+      "type": "string",
+      "default_value": "temp",
+      "value": null,
+      "description": null,
+      "secret_store": null,
+      "secret_reference": null,
+      "connection_reference": null,
+      "parameter_key": null
+    }
+  ]
+}
