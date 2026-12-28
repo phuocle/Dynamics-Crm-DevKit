@@ -49,6 +49,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         internal string CascadeUnshare { get; init; } = "";
         internal bool? EnforceStateTransitions { get; init; }
         internal string ExternalName { get; init; } = "";
+        internal string Visualization { get; init; }
         internal string ImeModeValue { get; init; } = "";
         internal string TrueColor { get; init; } = "";
         internal string FalseColor { get; init; } = "";
@@ -579,6 +580,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         $"Column '{existingMetadata.LogicalName}' already exists on '{entity_name}'.",
                         "Use action='update' or action='upsert' to modify an existing column.");
                 // --- UPDATE MODE ---
+                if (ValidateVisualization(attribute_type, format, autoNumberFormat, clearAutoNumber, existingMetadata) is { } visualizationError)
+                    return visualizationError;
+
                 if (formula_expression != null)
                 {
                     if (existingMetadata.SourceType != 3)
@@ -742,6 +746,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Required for create: attribute_type + display_name + solution_name.");
 
             attribute_type = attribute_type.Trim().ToLowerInvariant();
+            if (ValidateVisualization(attribute_type, format, autoNumberFormat, clearAutoNumber) is { } createVisualizationError)
+                return createVisualizationError;
 
             // --- Autonumber CREATE cross-parameter validation (mode-aware; runs before
             //     any Dataverse mutation so DryRun previews report the same errors) ---
@@ -2436,6 +2442,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
+            if (Visualization != null)
+            {
+                try
+                {
+                    new ColumnVisualization(ColumnVisualization.None).Apply(_context, _orgService, entityName,
+                        actualLogicalName, metadataId, Visualization, solutionName);
+                    extra ??= new Dictionary<string, string>();
+                    extra["visualization"] = Visualization;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && !_context.MutationsBlocked)
+                {
+                    EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                    return Error($"Column '{entityName}.{actualLogicalName}' was created but visualization '{Visualization}' failed: {ex.Message}",
+                        "Retry with action='update' and payload.visualization on the existing column.",
+                        details: new { entityName, logicalName = actualLogicalName, metadataId, published });
+                }
+            }
+
             var structured = new ManageColumnResult
             {
                 EntityName = entityName,
@@ -2954,6 +2978,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private static StringFormatName ResolveStringFormat(string format, out string error) =>
             ColumnFormatValidationHelper.ResolveStringFormat(format, out error);
+
+        private CallToolResult ValidateVisualization(string createType, string format, string autoNumberFormat,
+            bool clearAutoNumber, AttributeMetadata existing = null)
+        {
+            // Never prevent removal of a renderer from a previously misconfigured column.
+            if (Visualization == null || Visualization == ColumnVisualization.None)
+                return null;
+
+            // On upsert, attribute_type describes the create path. Resolve the actual update target first.
+            var type = existing == null ? createType : GetAttributeTypeName(existing).ToLowerInvariant();
+            var effectiveFormat = string.IsNullOrWhiteSpace(format) ? existing switch
+            {
+                IntegerAttributeMetadata number => number.Format?.ToString(),
+                StringAttributeMetadata text => ColumnFormatValidationHelper.GetEffectiveStringFormatName(text),
+                MemoAttributeMetadata memo => ColumnFormatValidationHelper.GetEffectiveMemoFormatName(memo),
+                _ => null
+            } : format.Trim();
+            var autoNumber = !string.IsNullOrWhiteSpace(autoNumberFormat) ||
+                (!clearAutoNumber && !string.IsNullOrWhiteSpace(existing?.AutoNumberFormat));
+            var hint = ColumnVisualization.CompatibilityError(Visualization, type, effectiveFormat, autoNumber);
+            return hint == null ? null : Error(
+                $"Visualization '{Visualization}' is incompatible with column type '{type}'" +
+                (effectiveFormat == null ? "." : $" (format '{effectiveFormat}')."), hint);
+        }
 
         private static IntegerFormat ResolveIntegerFormat(string format, out string error)
         {
@@ -3611,6 +3659,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                 }
 
+                ColumnVisualization currentVisualization = null;
+                if (Visualization != null)
+                {
+                    if (metadata.MetadataId is not Guid attributeId || attributeId == Guid.Empty)
+                        return Error($"Missing attribute ID for visualization on '{entityName}.{attributeName}'.");
+                    var configurations = ColumnVisualization.Read(_orgService, entityName, attributeId);
+                    currentVisualization = configurations.GetValueOrDefault(attributeId) ?? new(ColumnVisualization.None);
+                    if (currentVisualization.Name == "Unknown")
+                        return Error($"Unknown or duplicate control configuration for '{entityName}.{attributeName}'.",
+                            "Review the column in Power Apps before changing its visualization.");
+                    if (currentVisualization.Name != Visualization)
+                        structuredChanges["visualization"] = new UpdateAttributeChange { OldValue = currentVisualization.Name, NewValue = Visualization };
+                }
+
                 var allDryRunWarnings = new List<string>();
                 if (autoNumberWarnings is { Count: > 0 }) allDryRunWarnings.AddRange(autoNumberWarnings);
                 if (typeWarnings.Count > 0) allDryRunWarnings.AddRange(typeWarnings);
@@ -3618,7 +3680,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Plan the complete mutation before any metadata, Web API, option,
                 // or publish request. This also covers option-only updates: they
                 // must not fall through to PublishIfNeeded below.
-                if (_options.DryRun && (changes.Count > 0 || hasOptionRequests || seedRequested || alternateKeyRequested || allDryRunWarnings.Count > 0))
+                if (_options.DryRun && (changes.Count > 0 || hasOptionRequests || Visualization != null || seedRequested || alternateKeyRequested || allDryRunWarnings.Count > 0))
                 {
                     var plannedParts = new List<string>(changes);
                     if (hasStatusOptions) plannedParts.Add("update status options");
@@ -3634,6 +3696,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         if (!string.IsNullOrWhiteSpace(bUpd.Description)) parts.Add($"Description=\"{bUpd.Description}\"");
                         plannedParts.Add($"{side}({bUpd.OptionValue}): {string.Join(", ", parts)}");
                     }
+                    if (structuredChanges.TryGetValue("visualization", out var renderer))
+                        plannedParts.Add($"Visualization: {renderer.OldValue} -> {renderer.NewValue}");
                     if (seedRequested) plannedParts.Add($"set autonumber seed {autoNumberSeed.Value}");
                     if (alternateKeyRequested) plannedParts.Add($"is_alternate_key={_requestedAlternateKey.Value.ToString().ToLowerInvariant()}");
 
@@ -3971,12 +4035,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
                 }
 
+                // Renderer-only updates must not issue UpdateAttributeRequest.
+                if (currentVisualization != null && currentVisualization.Name != Visualization)
+                {
+                    try
+                    {
+                        currentVisualization.Apply(_context, _orgService, entityName, attributeName,
+                            metadata.MetadataId.Value, Visualization, _effectiveSolutionName);
+                        changes.Add($"Visualization: {currentVisualization.Name} -> {Visualization}");
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && !_context.MutationsBlocked)
+                    {
+                        EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
+                        return Error($"Failed to set visualization '{Visualization}' for '{entityName}.{attributeName}': {ex.Message}",
+                            "Check controlconfiguration permissions. Inspect any other column changes before retrying.",
+                            details: new { entityName, attributeName, metadataUpdated = changes.Count > 0, backupPath });
+                    }
+                }
+
                 if (changes.Count == 0 && optionResults.Count == 0 && !seedRequested && !alternateKeyRequested)
                 {
-                    if (typeWarnings.Count > 0)
+                    if (typeWarnings.Count > 0 || currentVisualization != null)
                     {
                         return Success(
-                            $"No metadata changes applied to '{entityName}.{attributeName}'. {typeWarnings.Count} warning(s).",
+                            typeWarnings.Count > 0
+                                ? $"No metadata changes applied to '{entityName}.{attributeName}'. {typeWarnings.Count} warning(s)."
+                                : $"Visualization for '{entityName}.{attributeName}' is already {Visualization}.",
                             new ManageColumnResult
                             {
                                 EntityName = entityName,
@@ -3984,7 +4068,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                                 AttributeType = GetAttributeTypeName(metadata),
                                 Published = false,
                                 Status = "unchanged",
-                                Warnings = typeWarnings
+                                Warnings = typeWarnings.Count > 0 ? typeWarnings : null
                             });
                     }
                     return Error(
@@ -5016,6 +5100,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 summary += $" Would SetAutoNumberSeed={autoNumberSeed.Value}.";
                 mergedExtra["autoNumberSeed"] = autoNumberSeed.Value.ToString();
+            }
+            if (Visualization != null)
+            {
+                summary += $" Visualization: {Visualization}.";
+                mergedExtra["visualization"] = Visualization;
             }
             var mergedWarnings = new List<string>();
             if (autoNumberWarnings is { Count: > 0 }) mergedWarnings.AddRange(autoNumberWarnings);
