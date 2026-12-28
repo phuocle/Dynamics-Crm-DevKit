@@ -1,36 +1,39 @@
 ﻿=== DEVKIT MCP LIVE TEST TOKEN SUMMARY (est. chars / 4) ===
 ResultsDir: E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest\results\101830
-Generated:  2026-12-28 10:22:44
+Generated:  2026-12-28 10:39:55
 
 --- BY SUITE ---
 
 Suite           Calls InTokens OutTokens TotalTok MaxCall BloatCnt
 -----           ----- -------- --------- -------- ------- --------
 00.preflight.md    63     1334      2468     3802     177        0
+01.schema.md       58     3202      1711     4913     152        0
 
-GRAND TOTAL: 63 calls | In: 1,334 tok | Out: 2,468 tok | Total: 3,802 tok | Bloat (>=6,000 tok): 0
+GRAND TOTAL: 121 calls | In: 4,536 tok | Out: 4,179 tok | Total: 8,715 tok | Bloat (>=6,000 tok): 0
 
 --- TOP 10 HEAVIEST MCP CALLS ---
 
-File            Call    Tool             InTokens OutTokens TotalTok OutKB Rating
-----            ----    ----             -------- --------- -------- ----- ------
-00.preflight.md Call 1  get_context            10       167      177   0.7 OK    
-00.preflight.md Call 2  get_context             9       142      151   0.6 OK    
-00.preflight.md Call 44 query_data             39        92      131   0.4 OK    
-00.preflight.md Call 45 query_data             48        81      129   0.3 OK    
-00.preflight.md Call 3  get_context             6       122      128   0.5 OK    
-00.preflight.md Call 24 inspect_metadata       19        81      100   0.3 OK    
-00.preflight.md Call 53 query_data             26        72       98   0.3 OK    
-00.preflight.md Call 49 query_data             50        43       93   0.2 OK    
-00.preflight.md Call 47 query_data             52        36       88   0.1 OK    
-00.preflight.md Call 4  get_context            39        48       87   0.2 OK
+File            Call    Tool          InTokens OutTokens TotalTok OutKB Rating
+----            ----    ----          -------- --------- -------- ----- ------
+00.preflight.md Call 1  get_context         10       167      177   0.7 OK    
+01.schema.md    Call 12 manage_schema      122        30      152   0.1 OK    
+01.schema.md    Call 22 manage_schema      131        20      151   0.1 OK    
+00.preflight.md Call 2  get_context          9       142      151   0.6 OK    
+01.schema.md    Call 43 manage_schema      125        24      149   0.1 OK    
+01.schema.md    Call 11 manage_schema      106        31      137   0.1 OK    
+01.schema.md    Call 34 manage_schema       95        38      133   0.1 OK    
+01.schema.md    Call 41 manage_schema       79        53      132   0.2 OK    
+00.preflight.md Call 44 query_data          39        92      131   0.4 OK    
+01.schema.md    Call 33 manage_schema       95        36      131   0.1 OK
 
 --- BY TOOL ---
 
 Tool                Calls TotalTok AvgTok MaxTok
 ----                ----- -------- ------ ------
+manage_schema          42     3878     92    152
+inspect_metadata       19     1221     64    100
 query_data             16     1171     73    131
-inspect_metadata       14      867     62    100
+manage_admin           11      681     62     96
 get_context             6      656    109    177
 inspect_diagnostics     9      331     37     49
 read_instruction        5      304     61     74
