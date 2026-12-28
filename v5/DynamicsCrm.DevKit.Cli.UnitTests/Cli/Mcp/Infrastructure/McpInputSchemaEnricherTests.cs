@@ -272,6 +272,8 @@ public sealed class McpInputSchemaEnricherTests
         }
 
         var schema = Payload("manage_schema");
+        CollectionAssert.AreEqual(new[] { "None", "HeatMap", "LineChart", "RadialDial", "StarRating" },
+            GetStringArray(schema["visualization"]!.AsObject(), "enum"));
         Assert.IsTrue(schema["publish"]!["default"]!.GetValue<bool>());
         Assert.AreEqual("boolean", schema["is_sla_enabled"]!["type"]!.GetValue<string>());
         Assert.AreEqual("integer", schema["options"]!["items"]!["properties"]!["value"]!["type"]!.GetValue<string>());
