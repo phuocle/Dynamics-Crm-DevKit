@@ -1,6 +1,6 @@
 ﻿=== DEVKIT MCP LIVE TEST TOKEN SUMMARY (est. chars / 4) ===
 ResultsDir: E:\src\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest\results\101830
-Generated:  2026-12-28 11:06:29
+Generated:  2026-12-28 11:34:38
 
 --- BY SUITE ---
 
@@ -9,8 +9,9 @@ Suite               Calls InTokens OutTokens TotalTok MaxCall BloatCnt
 00.preflight.md        63     1334      2468     3802     177        0
 01.schema.md           58     3202      1711     4913     152        0
 02.ui-commanding.md    39     2308      1133     3441     224        0
+03.data-sharing.md     39     1759      1165     2924     131        0
 
-GRAND TOTAL: 160 calls | In: 6,844 tok | Out: 5,312 tok | Total: 12,156 tok | Bloat (>=6,000 tok): 0
+GRAND TOTAL: 199 calls | In: 8,603 tok | Out: 6,477 tok | Total: 15,080 tok | Bloat (>=6,000 tok): 0
 
 --- TOP 10 HEAVIEST MCP CALLS ---
 
@@ -25,7 +26,7 @@ File                Call    Tool          InTokens OutTokens TotalTok OutKB Rati
 01.schema.md        Call 43 manage_schema      125        24      149   0.1 OK    
 02.ui-commanding.md Call 2  manage_ui           92        49      141   0.2 OK    
 02.ui-commanding.md Call 6  manage_ui          105        35      140   0.1 OK    
-02.ui-commanding.md Call 14 manage_ui          118        19      137   0.1 OK
+01.schema.md        Call 11 manage_schema      106        31      137   0.1 OK
 
 --- BY TOOL ---
 
@@ -33,13 +34,15 @@ Tool                Calls TotalTok AvgTok MaxTok
 ----                ----- -------- ------ ------
 manage_schema          42     3878     92    152
 manage_ui              33     2823     86    224
+manage_data            32     2438     76    131
+query_data             17     1295     76    131
 inspect_metadata       19     1221     64    100
-query_data             16     1171     73    131
-manage_admin           11      681     62     96
+manage_admin           14      863     62     96
 get_context             6      656    109    177
 manage_commanding       5      491     98    132
-inspect_diagnostics     9      331     37     49
+inspect_diagnostics    11      446     41     71
 read_instruction        5      304     61     74
 inspect_automation      9      257     29     45
 execute_webapi          4      216     54     68
 manage_assets           1      127    127    127
+manage_logic            1       65     65     65
