@@ -615,7 +615,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(new[] { "standard", "virtual", "elastic", "activity" }, GetStringArray(metaOpts["table_type"]!.AsObject(), "enum"));
-        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed", "get_labels", "list_providers", "list_sources", "detail" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
+        CollectionAssert.AreEquivalent(new[] { "get_auto_number_seed", "get_labels", "list_providers", "list_sources", "detail", "bundle_info" }, GetStringArray(metaOpts["action"]!.AsObject(), "enum"));
         Assert.AreEqual("string", metaOpts["attribute_name"]!["type"]!.GetValue<string>());
         CollectionAssert.AreEquivalent(new[] { "for_delete", "dependent", "required" }, GetStringArray(metaOpts["mode"]!.AsObject(), "enum"));
         CollectionAssert.AreEquivalent(new[] { "contains", "prefix", "exact" }, GetStringArray(metaOpts["name_match"]!.AsObject(), "enum"));
@@ -1120,5 +1120,50 @@ public sealed class McpInputSchemaEnricherTests
         var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "list_automated", "capabilities" })
             CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+    }
+
+    [TestMethod]
+    public void Pr186_SolutionReaBpfAuthoringAndWorkflowTriggers_AreAdvertised()
+    {
+        var tools = BuildEnrichedTools();
+
+        var metaOpts = ParseSchema(tools["inspect_metadata"])["properties"]!["options"]!["properties"]!.AsObject();
+        Assert.IsTrue(metaOpts.ContainsKey("include_layer_delta"));
+        CollectionAssert.Contains(GetStringArray(metaOpts["action"]!.AsObject(), "enum"), "bundle_info");
+
+        var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
+        var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
+        foreach (var act in new[] { "assign_roles", "revoke_roles" })
+            CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+        var logicPayload = logic["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[]
+        {
+            "uniquename", "preserve_id", "backing_entity", "role_ids", "role_names", "depth",
+            "triggeroncreate", "triggerondelete", "triggeronupdateattributelist", "subprocess", "runas", "asyncautodelete", "syncworkflowlogonfailure"
+        })
+            Assert.IsTrue(logicPayload.ContainsKey(prop), $"manage_logic.payload must declare '{prop}'.");
+
+        var adminTool = tools["manage_admin"];
+        var adminLen = adminTool.InputSchema.GetRawText().Length;
+        Assert.IsTrue(adminLen <= 19500, $"manage_admin InputSchema length ({adminLen}) must stay <= 19,500 chars.");
+        var admin = ParseSchema(adminTool)["properties"]!.AsObject();
+        var adminActions = GetStringArray(admin["action"]!.AsObject(), "enum");
+        foreach (var act in new[]
+        {
+            "rea_preflight", "rea_layer_delta", "rea_canvas_app", "rea_pcf",
+            "rea_plugin", "rea_scan_guids", "rea_connector", "rea_replay_config"
+        })
+            CollectionAssert.Contains(adminActions, act, $"manage_admin.action must include '{act}'.");
+        var adminPayload = admin["payload"]!["properties"]!.AsObject();
+        foreach (var prop in new[]
+        {
+            "source_env", "target_env", "source_solution", "target_solution", "checkpoint_dir", "allow_reuse_unmanaged",
+            "object_id", "include_changes", "include_component_json", "canvas_app", "output_dir", "id_map_path",
+            "source_environment_id", "target_environment_id", "source_instance_url", "target_instance_url",
+            "connection_reference_map", "publisher_unique_name", "publisher_display_name", "publisher_prefix",
+            "control_name", "assembly_id", "solution_path", "include_unsecure_config", "directory", "rewrite",
+            "extensions", "tables", "seed_tables", "record_ids", "activate_parents"
+        })
+            Assert.IsTrue(adminPayload.ContainsKey(prop), $"manage_admin.payload must declare '{prop}'.");
     }
 }
