@@ -1,19 +1,6 @@
 # DevKit MCP — Remaining Unchecked ([ ]) & Expected Limit ([~]) Catalog Items
 
 > Filtered from `results/101830/CatalogChecklist.checked.md` — all `[x]` items removed for review.
-> **Summary:** `[ ]` = **166** · `[~]` = **0** · Total remaining = **166**
+> **Summary:** `[ ]` = **0** · `[~]` = **0** · Total remaining = **0**
 
-## 9. `manage_ui`
-
-- **options / payload keys** (126):
-  - [ ] `app`
-
-## 13. `manage_data`
-
-- **options / payload keys** (114):
-  - [ ] `keys` · [ ] `perform_parenting_checks` · [ ] `update_content` · [ ] `opportunity_currency_id` · [ ] `opportunity_customer_id` · [ ] `opportunity_customer_type` · [ ] `source_campaign_id` · [ ] `records` · [ ] `items` · [ ] `continue_on_error` · [ ] `primary_entity_role` · [ ] `entities` · [ ] `entity_names` · [ ] `filter` · [ ] `to_recipients` · [ ] `cc_recipients` · [ ] `include_completed` · [ ] `operations_json` · [ ] `columns` · [ ] `bypass_custom_logic` · [ ] `partition_id` · [ ] `replace` · [ ] `matching_entity_name` · [ ] `template_id` · [ ] `cursor` · [ ] `batch_size` · [ ] `max_parallelism` · [ ] `importsequencenumber` · [ ] `file_path` · [ ] `full_size` · [ ] `name_filter` · [ ] `max_records` · [ ] `name_prefix` · [ ] `source_queue_id` · [ ] `record1_role_id` · [ ] `effective_start` · [ ] `effective_end` · [ ] `import_id` · [ ] `import_file_id` · [ ] `field_overrides`
-
-## 14. `manage_admin`
-
-- **options / payload keys** (238):
-  - [ ] `role_id` · [ ] `role_scope` · [ ] `role_membership` · [ ] `fetch_xml` · [ ] `exclude_self` · [ ] `exclude_admins` · [ ] `exclude_user_ids` · [ ] `include_excluded` · [ ] `include_reason` · [ ] `days` · [ ] `checks` · [ ] `profile` · [ ] `user_mapping` · [ ] `continue_on_error` · [ ] `max_parallelism` · [ ] `include_identity` · [ ] `overrides` · [ ] `setting_names` · [ ] `privileges` · [ ] `team_id` · [ ] `learn_more_url` · [ ] `input_control_config` · [ ] `optionset_names` · [ ] `include_ribbons` · [ ] `dashboards` · [ ] `webresources` · [ ] `include_global_optionset` · [ ] `include_sitemap` · [ ] `appmodules` · [ ] `included_component_settings_values` · [ ] `include_microsoft` · [ ] `include_managed` · [ ] `holding_solution` · [ ] `async` · [ ] `unbound_only` · [ ] `administrator_id` · [ ] `aad_object_id` · [ ] `membership_type` · [ ] `name_filter` · [ ] `secret_store` · [ ] `connection_reference` · [ ] `parameter_key` · [ ] `masked_character` · [ ] `rule` · [ ] `sample_inputs` · [ ] `before_date` · [ ] `target_type` · [ ] `team_ids` · [ ] `remove_columns` · [ ] `scope` · [ ] `include_disabled` · [ ] `page_size` · [ ] `privilege_names` · [ ] `first_name` · [ ] `last_name` · [ ] `email` · [ ] `reassign_principal_id` · [ ] `reassign_principal_type` · [ ] `do_not_move_all_records` · [ ] `application_users_only` · [ ] `division_name` · [ ] `cost_center` · [ ] `website_url` · [ ] `criteria` · [ ] `state` · [ ] `include_operations` · [ ] `iso_code` · [ ] `symbol` · [ ] `precision` · [ ] `include_inactive` · [ ] `namespace_address` · [ ] `path` · [ ] `sas_key_name` · [ ] `sas_key` · [ ] `message_format` · [ ] `namespace_format` · [ ] `user_claim` · [ ] `remove_steps` · [ ] `absolute_url` · [ ] `relative_url` · [ ] `parent_type` · [ ] `regarding_entity` · [ ] `regarding_id` · [ ] `is_default` · [ ] `site_type` · [ ] `location_type` · [ ] `service_type` · [ ] `allowed_tenant_host` · [ ] `settings_file` · [ ] `export_settings` · [ ] `async_operation_id` · [ ] `from_date` · [ ] `to_date` · [ ] `status` · [ ] `cursor` · [ ] `postpone_until` · [ ] `option_value` · [ ] `lcids` · [ ] `queue_view_type` · [ ] `email_address` · [ ] `phone` · [ ] `address_line1` · [ ] `address_line2` · [ ] `city` · [ ] `state_or_province` · [ ] `postal_code` · [ ] `country` · [ ] `model` · [ ] `output_dir` · [ ] `id_map_path` · [ ] `source_environment_id` · [ ] `target_environment_id` · [ ] `source_instance_url` · [ ] `target_instance_url` · [ ] `connection_reference_map` · [ ] `publisher_unique_name` · [ ] `publisher_display_name` · [ ] `publisher_prefix` · [ ] `solution_path` · [ ] `include_unsecure_config` · [ ] `extensions` · [ ] `tables` · [ ] `seed_tables` · [ ] `record_ids` · [ ] `activate_parents`
+All **1,290 / 1,290** catalog items across all **14 MCP tools** are checked `[x]` (100.0% coverage, 0 remaining, 0 expected limits).
