@@ -1241,7 +1241,14 @@ public sealed class SolutionReaEndToEndMcpTests
 
             // 2. Symlink inside workspace pointing to outside file -> blocked BEFORE confirmation, outside file untouched
             var symlinkPath = Path.Combine(wsRoot, "escape_link.cs");
-            File.CreateSymbolicLink(symlinkPath, outsideFile);
+            try
+            {
+                File.CreateSymbolicLink(symlinkPath, outsideFile);
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070522))
+            {
+                Assert.Inconclusive("Creating symbolic links on Windows requires Developer Mode or Administrator privileges.");
+            }
 
             var toolWithWs = new ManageAdminTool(resolver)
             {
@@ -2087,8 +2094,15 @@ public sealed class SolutionReaEndToEndMcpTests
             // 1. Multi-hop nested directory symlink: workspace/hop1 -> workspace/hop2 -> outside
             var hop2 = Path.Combine(workspace, "hop2");
             var hop1 = Path.Combine(workspace, "hop1");
-            Directory.CreateSymbolicLink(hop2, outside);
-            Directory.CreateSymbolicLink(hop1, hop2);
+            try
+            {
+                Directory.CreateSymbolicLink(hop2, outside);
+                Directory.CreateSymbolicLink(hop1, hop2);
+            }
+            catch (IOException ex) when (ex.HResult == unchecked((int)0x80070522))
+            {
+                Assert.Inconclusive("Creating symbolic links on Windows requires Developer Mode or Administrator privileges.");
+            }
 
             var rNested = await tool.InvokeAsync(resource: "solution", action: "rea_scan_guids",
                 payload: new JsonObject { ["directory"] = workspace, ["id_map_path"] = idMapPath, ["rewrite"] = true });
