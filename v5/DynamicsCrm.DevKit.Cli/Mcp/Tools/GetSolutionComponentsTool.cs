@@ -20,6 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         internal const int InlineComponentLimit = 300;
         private const int InlineComponentPreviewLimit = 50;
+        private const int InlineActiveLayerPreviewLimit = 50;
 
         private readonly IOrganizationService _orgService;
 
@@ -67,7 +68,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Add ActiveLayer (Yes/No) via msdyn_componentlayer. Active = unmanaged customization exists.")] bool include_active_layers = false,
             [Description("Show only active-layer components; implies include_active_layers.")] bool active_layers_only = false,
             IReadOnlyList<int> component_types = null,
-            bool include_layer_delta = false)
+            bool include_layer_delta = false,
+            string output_path = null)
         {
             try
             {
@@ -144,29 +146,184 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (normalizedTypes != null && summaryText.EndsWith(".", StringComparison.Ordinal))
                     summaryText = summaryText.Substring(0, summaryText.Length - 1) + $" (filtered by component_type: {string.Join(", ", normalizedTypes)}).";
 
+                var candidateResult = Success(summaryText, structured);
+                var hasExplicitOutputPath = !string.IsNullOrWhiteSpace(output_path);
+                if (McpResponseSizeGuard.ExceedsBudget(candidateResult, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                {
+                    return BuildOverflowResult(solution, structured, summaryText, output_path);
+                }
+
                 string offloadHint = null;
                 if (structured.Components != null && structured.Components.Count > InlineComponentLimit)
                 {
                     var solutionFolder = string.IsNullOrWhiteSpace(structured.Solution?.UniqueName) ? "solution" : structured.Solution.UniqueName;
-                    var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "solution_components", solutionFolder);
                     var fullJson = JsonSerializer.Serialize(structured, new JsonSerializerOptions { WriteIndented = true });
-                    var filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, solution.Id, "components.json", fullJson);
+                    string filePath;
+                    long fileSizeBytes;
+                    if (hasExplicitOutputPath)
+                    {
+                        filePath = DevKitWorkspaceHelper.ResolveBackupPath(output_path, WorkspaceFolder);
+                        fileSizeBytes = McpResponseSizeGuard.WriteJsonFile(filePath, fullJson);
+                    }
+                    else
+                    {
+                        var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(WorkspaceFolder, EnvironmentLabel, "solution_components", solutionFolder);
+                        filePath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, solution.Id, "components.json", fullJson);
+                        fileSizeBytes = new System.IO.FileInfo(filePath).Length;
+                    }
 
                     var totalShown = structured.Components.Count;
-                    structured.Components = structured.Components.Take(InlineComponentPreviewLimit).ToList();
-                    structured.FilePath = filePath;
-                    structured.ComponentsTruncated = true;
-                    structured.ComponentsPreviewCount = structured.Components.Count;
-                    summaryText += $" Full list ({totalShown} components) written to file (showing first {structured.Components.Count} preview items + full type summary).";
+                    var previewResult = new GetSolutionComponentsResult
+                    {
+                        Solution = structured.Solution,
+                        TotalComponents = structured.TotalComponents,
+                        ComponentTypes = structured.ComponentTypes,
+                        IncludeActiveLayers = structured.IncludeActiveLayers,
+                        ActiveLayersOnly = structured.ActiveLayersOnly,
+                        ActiveLayerCount = structured.ActiveLayerCount,
+                        FullEntities = structured.FullEntities,
+                        Summary = structured.Summary,
+                        Components = structured.Components.Take(InlineComponentPreviewLimit).ToList(),
+                        FilePath = filePath,
+                        SavedToFile = filePath,
+                        FileSizeBytes = fileSizeBytes,
+                        Truncated = true,
+                        ComponentsTruncated = true,
+                        ComponentsPreviewCount = Math.Min(InlineComponentPreviewLimit, totalShown)
+                    };
+                    var previewSummary = summaryText + $" Full list ({totalShown} components) written to file (showing first {previewResult.Components.Count} preview items + full type summary).";
                     offloadHint = McpFileOffloadHint.InspectFile(filePath);
+                    var previewCallResult = Success(previewSummary, previewResult, hint: offloadHint);
+                    if (!McpResponseSizeGuard.ExceedsBudget(previewCallResult, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                        return previewCallResult;
+
+                    return BuildOverflowResult(solution, structured, summaryText, output_path, existingFilePath: filePath, existingFileSizeBytes: fileSizeBytes);
                 }
 
-                return Success(summaryText, structured, hint: offloadHint);
+                if (hasExplicitOutputPath)
+                {
+                    var fullJson = JsonSerializer.Serialize(structured, new JsonSerializerOptions { WriteIndented = true });
+                    var filePath = DevKitWorkspaceHelper.ResolveBackupPath(output_path, WorkspaceFolder);
+                    var fileSizeBytes = McpResponseSizeGuard.WriteJsonFile(filePath, fullJson);
+                    structured.SavedToFile = filePath;
+                    structured.FileSizeBytes = fileSizeBytes;
+                    var savedResult = Success(summaryText, structured);
+                    if (!McpResponseSizeGuard.ExceedsBudget(savedResult, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                        return savedResult;
+
+                    return BuildOverflowResult(solution, structured, summaryText, output_path, existingFilePath: filePath, existingFileSizeBytes: fileSizeBytes);
+                }
+
+                return candidateResult;
             }
             catch (Exception ex)
             {
                 return ThrowExceptionFriendly(ex);
             }
+        }
+
+        private CallToolResult BuildOverflowResult(
+            Entity solution,
+            GetSolutionComponentsResult fullResult,
+            string summaryText,
+            string outputPath,
+            string existingFilePath = null,
+            long? existingFileSizeBytes = null)
+        {
+            string filePath;
+            long fileSizeBytes;
+            if (!string.IsNullOrWhiteSpace(existingFilePath) && existingFileSizeBytes.HasValue)
+            {
+                filePath = existingFilePath;
+                fileSizeBytes = existingFileSizeBytes.Value;
+            }
+            else
+            {
+                var fullJson = JsonSerializer.Serialize(fullResult, new JsonSerializerOptions { WriteIndented = true });
+                if (!string.IsNullOrWhiteSpace(outputPath))
+                {
+                    filePath = DevKitWorkspaceHelper.ResolveBackupPath(outputPath, WorkspaceFolder);
+                }
+                else
+                {
+                    var solutionName = string.IsNullOrWhiteSpace(fullResult.Solution?.UniqueName)
+                        ? solution.GetAttributeValue<string>("uniquename") ?? "solution"
+                        : fullResult.Solution.UniqueName;
+                    filePath = McpResponseSizeGuard.BuildUniqueMetadataOverflowPath(
+                        WorkspaceFolder, EnvironmentLabel, "solution_components", solutionName);
+                }
+                fileSizeBytes = McpResponseSizeGuard.WriteJsonFile(filePath, fullJson);
+            }
+
+            var countsByComponentType = fullResult.Summary?
+                .GroupBy(s => s.TypeId.ToString())
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.Count));
+
+            List<ActiveLayerComponentSummary> activeLayerList = null;
+            if (fullResult.Components != null)
+            {
+                var activeItems = fullResult.Components
+                    .Where(c => c.HasActiveLayer == true)
+                    .Select(c => new ActiveLayerComponentSummary
+                    {
+                        ObjectId = c.ObjectId,
+                        ComponentType = c.TypeId,
+                        Name = c.Name
+                    })
+                    .ToList();
+                if (activeItems.Count > 0 && activeItems.Count <= InlineActiveLayerPreviewLimit)
+                    activeLayerList = activeItems;
+            }
+
+            var compactSummaryText = $"{summaryText} Response exceeded the {McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes / 1024} KB inline limit; full JSON ({fileSizeBytes:N0} bytes) saved to '{filePath}'.";
+            var hint =
+                $"Full output saved to '{filePath}' ({fileSizeBytes:N0} bytes). " +
+                "Read or query the saved JSON file directly (e.g. grep or targeted line-range read — do NOT load the whole file at once), " +
+                "or re-call inspect_metadata(resource='solution_components') with options.component_type to filter by type, " +
+                "or call manage_admin(resource='solution', action='rea_layer_delta') per component for layer deltas.";
+
+            var compact = new GetSolutionComponentsResult
+            {
+                Solution = fullResult.Solution,
+                TotalComponents = fullResult.TotalComponents,
+                ComponentTypes = fullResult.ComponentTypes,
+                IncludeActiveLayers = fullResult.IncludeActiveLayers,
+                ActiveLayersOnly = fullResult.ActiveLayersOnly,
+                ActiveLayerCount = fullResult.ActiveLayerCount,
+                FullEntities = fullResult.FullEntities,
+                Summary = fullResult.Summary,
+                CountsByComponentType = countsByComponentType,
+                ComponentsWithActiveLayer = activeLayerList,
+                Components = null,
+                Truncated = true,
+                ComponentsTruncated = true,
+                SavedToFile = filePath,
+                FilePath = filePath,
+                FileSizeBytes = fileSizeBytes
+            };
+
+            var result = Success(compactSummaryText, compact, hint: hint);
+            if (!McpResponseSizeGuard.ExceedsBudget(result, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                return result;
+
+            // Progressively drop optional metadata so the combined content + structuredContent stays strictly under the threshold.
+            compact.ComponentsWithActiveLayer = null;
+            result = Success(compactSummaryText, compact, hint: hint);
+            if (!McpResponseSizeGuard.ExceedsBudget(result, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                return result;
+
+            compact.FullEntities = null;
+            result = Success(compactSummaryText, compact, hint: hint);
+            if (!McpResponseSizeGuard.ExceedsBudget(result, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                return result;
+
+            compact.Summary = null;
+            result = Success(compactSummaryText, compact, hint: hint);
+            if (!McpResponseSizeGuard.ExceedsBudget(result, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                return result;
+
+            compact.CountsByComponentType = null;
+            return Success(compactSummaryText, compact, hint: hint);
         }
 
         // ── Query helpers ────────────────────────────────────────────────────────

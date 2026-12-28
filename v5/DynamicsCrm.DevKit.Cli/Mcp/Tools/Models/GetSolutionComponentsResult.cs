@@ -42,6 +42,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string FilePath { get; set; }
 
+        [JsonPropertyName("truncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Truncated { get; set; }
+
+        [JsonPropertyName("savedToFile")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string SavedToFile { get; set; }
+
+        [JsonPropertyName("fileSizeBytes")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? FileSizeBytes { get; set; }
+
+        [JsonPropertyName("countsByComponentType")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, int> CountsByComponentType { get; set; }
+
+        [JsonPropertyName("componentsWithActiveLayer")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ActiveLayerComponentSummary> ComponentsWithActiveLayer { get; set; }
+
         [JsonPropertyName("componentsTruncated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ComponentsTruncated { get; set; }
@@ -53,5 +73,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("solutionMatches")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<SolutionMatchEntry> SolutionMatches { get; set; }
+    }
+
+    internal sealed class ActiveLayerComponentSummary
+    {
+        [JsonPropertyName("objectId")]
+        public string ObjectId { get; set; }
+
+        [JsonPropertyName("componentType")]
+        public int ComponentType { get; set; }
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; }
     }
 }

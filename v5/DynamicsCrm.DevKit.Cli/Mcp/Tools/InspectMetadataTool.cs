@@ -19,7 +19,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
         private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name", "option_value", "lcids"];
-        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type", "include_layer_delta"];
+        private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type", "include_layer_delta", "output_path"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type", "action"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
         private static readonly string[] ComponentLayerOptionKeys = SolutionLayerInspector.OptionKeys;
@@ -199,7 +199,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             payload.GetBool("include_active_layers", false),
                             payload.GetBool("active_layers_only", false),
                             solutionComponentTypes,
-                            payload.GetBool("include_layer_delta", false)),
+                            payload.GetBool("include_layer_delta", false),
+                            payload.GetString("output_path", "")),
 
                         "pages" => string.Equals(payload.GetString("action", ""), "detail", StringComparison.OrdinalIgnoreCase)
                             ? new GetPagesTool(conn.OrgService).get_page_detail(name ?? "")

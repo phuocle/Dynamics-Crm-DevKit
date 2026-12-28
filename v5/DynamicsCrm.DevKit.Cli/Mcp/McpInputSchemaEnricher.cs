@@ -273,6 +273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["include_active_layers"] = Bool("solution_components/env_diff: unmanaged layers", false),
                     ["active_layers_only"] = Bool("solution_components", false),
                     ["include_layer_delta"] = Bool("solution_components: compare active unmanaged vs base managed layer", false),
+                    ["output_path"] = Str("solution_components: optional path to save full JSON inventory (auto-saved when oversized)"),
                     ["component_type"] = ComponentTypeFilter(),
                     ["object_id"] = Str("component_layers/dependencies: component GUID"),
                     ["include_changes"] = Bool("component_layers: opt-in read msdyn_changes per layer", false),
