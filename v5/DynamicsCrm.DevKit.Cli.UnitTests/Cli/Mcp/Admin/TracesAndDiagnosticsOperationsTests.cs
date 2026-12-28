@@ -566,4 +566,31 @@ public sealed class TracesAndDiagnosticsOperationsTests
         foreach (var key in new[] { "target_type", "older_than_days", "status_filter", "preview", "job_name", "start_time", "timezone", "recurrence", "max_records", "postpone_until" })
             CollectionAssert.Contains(OperationalLogsCleanup.AllowedPayloadKeys, key);
     }
+
+    [TestMethod]
+    public async Task AsyncOperationQueries_DoNotSelectNonExistentIsSystemManagedColumn()
+    {
+        var capturedColumns = new List<string>();
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = q =>
+        {
+            if (IsRoleQuery(q)) return new EntityCollection([MakeSysAdminRole()]);
+            if (q is QueryExpression qe && qe.EntityName == "asyncoperation")
+                capturedColumns.AddRange(qe.ColumnSet.Columns);
+            return new EntityCollection();
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest) return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+            throw new InvalidOperationException(req.RequestName);
+        };
+
+        await OperationalLogsCleanup.RunAsync(MakeBundle(fake), "cancel_job", Guid.NewGuid().ToString("D"), McpPayload.From(null), AcceptConfirm("confirmCancelJob"), CancellationToken.None);
+        await OperationalLogsCleanup.RunAsync(MakeBundle(fake), "list_schedules", null, McpPayload.From(null), null, CancellationToken.None);
+
+        Assert.IsTrue(capturedColumns.Count > 0, "Expected at least one asyncoperation query.");
+        Assert.IsFalse(
+            capturedColumns.Any(c => string.Equals(c, "issystemmanaged", StringComparison.OrdinalIgnoreCase)),
+            "asyncoperation queries must not select non-existent 'issystemmanaged' attribute (Dataverse 0x80041103).");
+    }
 }

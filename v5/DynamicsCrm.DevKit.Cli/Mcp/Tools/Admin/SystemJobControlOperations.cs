@@ -667,13 +667,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
         private static Entity? ReadAsyncOperation(IOrganizationService orgService, Guid jobId)
         {
+            // Note: asyncoperation does NOT have an 'issystemmanaged' attribute in Dataverse (0x80041103).
             var query = new QueryExpression("asyncoperation")
             {
                 TopCount = 1,
                 ColumnSet = new ColumnSet(
                     "asyncoperationid", "name", "operationtype", "statecode", "statuscode",
                     "postponeuntil", "recurrencepattern", "recurrencestarttime", "startedon",
-                    "completedon", "createdon", "issystemmanaged", "primaryentitytype", "data")
+                    "completedon", "createdon", "primaryentitytype", "data")
             };
             query.Criteria.AddCondition("asyncoperationid", ConditionOperator.Equal, jobId);
             var result = orgService.RetrieveMultiple(query);
@@ -682,13 +683,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
         private static List<Entity> QueryCleanupScheduleJobs(IOrganizationService orgService, bool activeOnly, int maxRecords)
         {
+            // Note: asyncoperation does NOT have an 'issystemmanaged' attribute in Dataverse (0x80041103).
             var query = new QueryExpression("asyncoperation")
             {
                 TopCount = maxRecords,
                 ColumnSet = new ColumnSet(
                     "asyncoperationid", "name", "operationtype", "statecode", "statuscode",
                     "postponeuntil", "recurrencepattern", "recurrencestarttime", "createdon",
-                    "issystemmanaged", "primaryentitytype", "data")
+                    "primaryentitytype", "data")
             };
             query.Criteria.FilterOperator = LogicalOperator.And;
             query.Criteria.AddCondition("operationtype", ConditionOperator.Equal, OpTypeBulkDelete);
