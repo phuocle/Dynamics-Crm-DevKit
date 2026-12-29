@@ -119,4 +119,4 @@ All test projects use MSTest and are named `DynamicsCrm.DevKit.<Component>.UnitT
 
 - Name `ServiceClient` variables `serviceClient`; `IOrganizationService` variables `orgService` (field `_orgService`); `IOrganizationServiceAsync2` variables `orgServiceAsync`.
 - Prefer existing helpers in `DynamicsCrm.DevKit.Shared/` and `DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/` before creating new ones.
-- Product documentation belongs in `DynamicsCrm.DevKit.Docs/{ComponentName}/` as `.md`; agent skills belong in `.agents/skills/`.
+- Product documentation belongs in `DynamicsCrm.DevKit.Docs/{ComponentName}/` as `.md` (when the user says `Docs` / "folder Docs", it always refers to `DynamicsCrm.DevKit.Docs/`); agent skills belong in `.agents/skills/`.
