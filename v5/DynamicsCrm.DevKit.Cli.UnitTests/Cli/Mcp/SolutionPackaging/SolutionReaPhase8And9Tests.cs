@@ -248,7 +248,7 @@ public sealed class SolutionReaPhase8And9Tests
             new[] { "source_env", "target_env", "solution_name", "target_solution_name", "decompile_pcf", "include_seed_data" },
             parameters);
 
-        var promptText = DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged", decompile_pcf: true, include_seed_data: "con_config");
+        var promptText = DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged", decompile_pcf: "true", include_seed_data: "con_config");
         StringAssert.Contains(promptText, "docs://solution_rea_guide");
         StringAssert.Contains(promptText, "get_context(action='connections')");
         StringAssert.Contains(promptText, "rea_preflight");
@@ -261,6 +261,79 @@ public sealed class SolutionReaPhase8And9Tests
         StringAssert.Contains(promptText, "ilspycmd -p -o decompiled");
         StringAssert.Contains(promptText, "devkit server");
         Assert.Throws<ArgumentException>(() => DevKitPrompts.SolutionRea("AuthType=ClientSecret;Url=https://prod.crm.dynamics.com;ClientSecret=secret", "DEV2", "ContosoManaged"));
+    }
+
+    [TestMethod]
+    public async Task DevKitPrompts_SolutionRea_McpPromptsGet_HandlesEmptyArgsAndStringBoolFlags()
+    {
+        var method = typeof(DevKitPrompts).GetMethod(nameof(DevKitPrompts.SolutionRea), BindingFlags.Public | BindingFlags.Static)!;
+        var prompt = McpServerPrompt.Create(method);
+
+        static ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.GetPromptRequestParams> CreateRequest(
+            Dictionary<string, System.Text.Json.JsonElement>? args)
+        {
+            var req = (ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.GetPromptRequestParams>)
+                System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+                    typeof(ModelContextProtocol.Server.RequestContext<ModelContextProtocol.Protocol.GetPromptRequestParams>));
+            req.Params = new ModelContextProtocol.Protocol.GetPromptRequestParams
+            {
+                Name = "solution_rea",
+                Arguments = args
+            };
+            return req;
+        }
+
+        static Dictionary<string, System.Text.Json.JsonElement> StringArgs(params (string Key, string Value)[] pairs)
+        {
+            var dict = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal);
+            foreach (var (k, v) in pairs)
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(v));
+                dict[k] = doc.RootElement.Clone();
+            }
+            return dict;
+        }
+
+        // 1. No args (null) — simulates MCP clients calling prompts/get immediately on slash command selection
+        var resNull = await prompt.GetAsync(CreateRequest(null), System.Threading.CancellationToken.None);
+        Assert.HasCount(1, resNull.Messages);
+        var textNull = ((ModelContextProtocol.Protocol.TextContentBlock)resNull.Messages[0].Content).Text;
+        StringAssert.Contains(textNull, "Missing required parameters (source_env, target_env, solution_name)");
+        StringAssert.Contains(textNull, "get_context(action='connections')");
+
+        // 2. Empty dictionary
+        var resEmpty = await prompt.GetAsync(CreateRequest(StringArgs()), System.Threading.CancellationToken.None);
+        Assert.HasCount(1, resEmpty.Messages);
+
+        // 3. Empty strings for all fields
+        var resBlanks = await prompt.GetAsync(CreateRequest(StringArgs(
+            ("source_env", ""),
+            ("target_env", ""),
+            ("solution_name", ""),
+            ("target_solution_name", ""),
+            ("decompile_pcf", ""),
+            ("include_seed_data", ""))), System.Threading.CancellationToken.None);
+        Assert.HasCount(1, resBlanks.Messages);
+
+        // 4. Required args + string boolean "false" (MCP prompts/get always sends string values)
+        var resFalse = await prompt.GetAsync(CreateRequest(StringArgs(
+            ("source_env", "PROD"),
+            ("target_env", "DEV2"),
+            ("solution_name", "ContosoManaged"),
+            ("decompile_pcf", "false"))), System.Threading.CancellationToken.None);
+        var textFalse = ((ModelContextProtocol.Protocol.TextContentBlock)resFalse.Messages[0].Content).Text;
+        StringAssert.Contains(textFalse, "decompile_pcf=False");
+        Assert.IsFalse(textFalse.Contains("Missing required parameters", StringComparison.Ordinal));
+
+        // 5. Required args + string boolean "true"
+        var resTrue = await prompt.GetAsync(CreateRequest(StringArgs(
+            ("source_env", "PROD"),
+            ("target_env", "DEV2"),
+            ("solution_name", "ContosoManaged"),
+            ("decompile_pcf", "true"))), System.Threading.CancellationToken.None);
+        var textTrue = ((ModelContextProtocol.Protocol.TextContentBlock)resTrue.Messages[0].Content).Text;
+        StringAssert.Contains(textTrue, "decompile_pcf=True");
+        StringAssert.Contains(textTrue, "PCF Mode 2 requested");
     }
 
     [TestMethod]

@@ -124,16 +124,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
         [McpServerPrompt(Name = "solution_rea", Title = "Convert Managed Solution to Unmanaged Solution (REA)")]
         [Description("Reverse-engineer and convert a Managed Solution from source_env into a clean Unmanaged Solution on target_env using checkpointed blueprints.")]
         public static string SolutionRea(
-            [Description("Source .env connection alias or ID (e.g. 'PROD' or 'UAT') from get_context(action='connections'). Never pass a connection string.")] string source_env,
-            [Description("Target .env connection alias or ID (e.g. 'DEV2' or 'SANDBOX') from get_context(action='connections'). Never pass a connection string.")] string target_env,
-            [Description("Unique name of the source Managed Solution on source_env.")] string solution_name,
+            [Description("Source .env connection alias or ID (e.g. 'PROD' or 'UAT') from get_context(action='connections'). Never pass a connection string.")] string? source_env = null,
+            [Description("Target .env connection alias or ID (e.g. 'DEV2' or 'SANDBOX') from get_context(action='connections'). Never pass a connection string.")] string? target_env = null,
+            [Description("Unique name of the source Managed Solution on source_env.")] string? solution_name = null,
             [Description("Optional unique name of the target Unmanaged Solution on target_env (defaults to solution_name).")] string? target_solution_name = null,
-            [Description("Optional: true to also scaffold TypeScript/React reverse workspaces for PCF controls (default false = Mode 1 Unmanaged Repackage).")] bool decompile_pcf = false,
+            [Description("Optional: 'true' to also scaffold TypeScript/React reverse workspaces for PCF controls (default 'false' = Mode 1 Unmanaged Repackage).")] string? decompile_pcf = null,
             [Description("Optional comma-separated custom config table logical names to copy with preserved record GUIDs.")] string? include_seed_data = null)
         {
-            if (string.IsNullOrWhiteSpace(source_env) || string.IsNullOrWhiteSpace(target_env) || string.IsNullOrWhiteSpace(solution_name))
-                throw new System.ArgumentException("source_env, target_env, and solution_name are required.");
-
             if (Tools.SolutionPackaging.SolutionReaOperations.LooksLikeRawConnectionString(source_env) ||
                 Tools.SolutionPackaging.SolutionReaOperations.LooksLikeRawConnectionString(target_env) ||
                 Tools.SolutionPackaging.SolutionReaOperations.LooksLikeRawConnectionString(solution_name) ||
@@ -142,13 +139,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
                 throw new System.ArgumentException("Raw connection strings or URLs are forbidden in solution_rea. Pass configured .env aliases from get_context(action='connections').");
             }
 
-            var srcEnv = source_env.Trim();
-            var dstEnv = target_env.Trim();
-            var srcSol = solution_name.Trim();
-            var effectiveTarget = string.IsNullOrWhiteSpace(target_solution_name) ? srcSol : target_solution_name.Trim();
+            var hasSourceEnv = !string.IsNullOrWhiteSpace(source_env);
+            var hasTargetEnv = !string.IsNullOrWhiteSpace(target_env);
+            var hasSolutionName = !string.IsNullOrWhiteSpace(solution_name);
 
-            if (!IsSafeIdentifierToken(srcSol) || !IsSafeIdentifierToken(effectiveTarget))
+            var srcEnv = hasSourceEnv ? source_env!.Trim() : "<source_env>";
+            var dstEnv = hasTargetEnv ? target_env!.Trim() : "<target_env>";
+            var srcSol = hasSolutionName ? solution_name!.Trim() : "<solution_name>";
+            var hasTargetSol = !string.IsNullOrWhiteSpace(target_solution_name);
+            var effectiveTarget = hasTargetSol ? target_solution_name!.Trim() : srcSol;
+
+            if (hasSolutionName && !IsSafeIdentifierToken(srcSol))
                 throw new System.ArgumentException("solution_name and target_solution_name must contain only letters, digits, underscores, dots, or hyphens.");
+            if (hasTargetSol && !IsSafeIdentifierToken(effectiveTarget))
+                throw new System.ArgumentException("solution_name and target_solution_name must contain only letters, digits, underscores, dots, or hyphens.");
+
+            var decompilePcf = ParseBoolFlag(decompile_pcf);
+
+            var missing = new System.Collections.Generic.List<string>(3);
+            if (!hasSourceEnv) missing.Add("source_env");
+            if (!hasTargetEnv) missing.Add("target_env");
+            if (!hasSolutionName) missing.Add("solution_name");
+
+            var missingStep = missing.Count > 0
+                ? $"0. Missing required parameters ({string.Join(", ", missing)}): call get_context(action='connections') first to list configured .env aliases (never accept raw connection strings), and ask the user to confirm the missing parameter(s) (plus optional target_solution_name, decompile_pcf, include_seed_data) before executing Step 2.\n"
+                : "";
 
             string seedLine;
             if (string.IsNullOrWhiteSpace(include_seed_data))
@@ -167,12 +182,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
                 seedLine = $"   - Seed-only replay: pass `seed_tables: {seedArrayJson}` WITHOUT `tables` to `manage_admin(resource='solution', action='rea_replay_config', solution_name='{effectiveTarget}', payload={{\"source_env\":\"{srcEnv}\",\"target_env\":\"{dstEnv}\",\"checkpoint_dir\":\".solution-rea/{srcSol}\",\"id_map_path\":\".solution-rea/{srcSol}/id-map.json\",\"seed_tables\":{seedArrayJson}}})` (omitting `tables` replays ONLY `seed_tables`; supply `record_ids` or confirm full-table replay; never pass `record_ids:[]`).\n";
             }
 
-            var pcfModeNote = decompile_pcf
+            var pcfModeNote = decompilePcf
                 ? "   - PCF Mode 2 requested (`decompile_pcf=true`): call `manage_admin(resource='solution', action='rea_pcf', target='<control_name>', payload={\"mode\":\"reverse\",\"source_env\":\"" + srcEnv + "\",\"output_dir\":\".solution-rea/" + srcSol + "/08-pcf/<control_name>\"})`.\n"
                 : "";
 
             return
-                $"Convert Managed Solution '{srcSol}' from '{srcEnv}' into Unmanaged Solution '{effectiveTarget}' on '{dstEnv}' (decompile_pcf={decompile_pcf}):\n" +
+                $"Convert Managed Solution '{srcSol}' from '{srcEnv}' into Unmanaged Solution '{effectiveTarget}' on '{dstEnv}' (decompile_pcf={decompilePcf}):\n" +
+                missingStep +
                 "1. Call read_instruction(name='docs://solution_rea_guide', section='preflight_gate, checkpoint_layout, replay_order, hard_limitations') to load the full REA specification.\n" +
                 $"2. Execute the Mandatory Pre-Flight Fast-Fail Gate (0 writes): call get_context(action='connections') and manage_admin(resource='solution', action='rea_preflight', target='{srcSol}', solution_name='{effectiveTarget}', payload={{\"source_env\":\"{srcEnv}\",\"target_env\":\"{dstEnv}\",\"checkpoint_dir\":\".solution-rea/{srcSol}\"}}). Stop immediately if preflight fails (ismanaged=true, distinct org IDs, target not dry-run, no managed collision). Never bypass preflight or interactive confirmations.\n" +
                 $"3. Inspect inventory via inspect_metadata(resource='solution_components', name='{srcSol}', env='{srcEnv}', options={{\"include_active_layers\":true,\"output_path\":\".solution-rea/{srcSol}/01-inventory.json\"}}) (large solutions automatically spill to `savedToFile` instead of returning all components inline — read/query that file directly; prefer checking `include_active_layers:true` / `active_layers_only:true` first and calling `manage_admin(resource='solution', action='rea_layer_delta', target='<object_id>', solution_name='{srcSol}', payload={{\"source_env\":\"{srcEnv}\",\"component_type\":<int>}})` only on components that actually have active layers, or pass `options.include_layer_delta:true` with `options.output_path` when full layer deltas are needed) and resume from `.solution-rea/{srcSol}/progress.json` + `id-map.json` (skip ONLY verified `done` batches; never skip `checkpoint_failed` or `recovery_required`).\n" +
@@ -180,6 +196,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Prompts
                 pcfModeNote +
                 seedLine +
                 $"5. Publish customizations via manage_admin(resource='publish', action='publish', env='{dstEnv}'), verify source vs target inventory (including exact case-sensitive `SchemaName`/`LogicalName` parity for all created metadata), and write `.solution-rea/{srcSol}/99-diff-and-gap-report.md` including the manual post-deploy checklist.";
+        }
+
+        private static bool ParseBoolFlag(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            var trimmed = value.Trim();
+            return string.Equals(trimmed, "true", System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(trimmed, "1", System.StringComparison.Ordinal)
+                || string.Equals(trimmed, "yes", System.StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsSafeIdentifierToken(string value)
