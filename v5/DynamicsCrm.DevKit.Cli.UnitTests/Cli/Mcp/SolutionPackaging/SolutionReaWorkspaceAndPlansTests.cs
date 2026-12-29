@@ -130,7 +130,8 @@ public sealed class SolutionReaWorkspaceAndPlansTests
                         ["displayname"] = "Member Form Script",
                         ["description"] = "Custom member logic",
                         ["webresourcetype"] = new OptionSetValue(3),
-                        ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("function onLoad() { console.log('member'); }"))
+                        ["content"] = Convert.ToBase64String(Encoding.UTF8.GetBytes("function onLoad() { console.log('member'); }")),
+                        ["dependencyxml"] = "<Dependencies><Dependency componentType=\"WebResource\"><Library name=\"abiz_/entities/abiz_member.form.min.js\" displayName=\"Member Form Wrapper\" languagecode=\"\" description=\"\" libraryUniqueId=\"{11111111-1111-1111-1111-111111111111}\" /></Dependency></Dependencies>"
                     },
                     new Entity("webresource", wrDevkitId)
                     {
@@ -196,8 +197,12 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             StringAssert.Contains(manifestJson, "\"category\": \"devkit_generated\"");
             StringAssert.Contains(manifestJson, "\"category\": \"static_assets\"");
             StringAssert.Contains(manifestJson, "\"relativePath\": \"entities/abiz_member.js\"");
+            StringAssert.Contains(manifestJson, "\"dependencies\": [");
+            StringAssert.Contains(manifestJson, "abiz_/entities/abiz_member.form.min.js");
 
             var planMd = File.ReadAllText(planPath);
+            StringAssert.Contains(planMd, "Web Resource Dependencies");
+            StringAssert.Contains(planMd, "`abiz_/entities/abiz_member.js` -> `abiz_/entities/abiz_member.form.min.js`");
             StringAssert.Contains(planMd, "devkit new-project --type WebResource --name \"Abiz.WebResource\"");
             StringAssert.Contains(planMd, "abiz_union_hub.slnx");
             StringAssert.Contains(planMd, "rea_scan_guids");
@@ -591,15 +596,67 @@ public sealed class SolutionReaWorkspaceAndPlansTests
 
             if (qe.EntityName == "appaction")
             {
-                return new EntityCollection([new Entity("appaction", appActionId)
-                {
-                    ["name"] = "Approve Member",
-                    ["uniquename"] = "abiz_ApproveMember",
-                    ["contextentity"] = "abiz_member",
-                    ["location"] = new OptionSetValue(0),
-                    ["onclickeventtype"] = new OptionSetValue(2),
-                    ["onclickeventjavascriptfunctionname"] = "approveMember"
-                }]);
+                return new EntityCollection(
+                [
+                    new Entity("appaction", appActionId)
+                    {
+                        ["name"] = "Approve Member",
+                        ["uniquename"] = "abiz_ApproveMember",
+                        ["contextentity"] = "abiz_member",
+                        ["location"] = new OptionSetValue(0),
+                        ["type"] = new OptionSetValue(0),
+                        ["hidden"] = false,
+                        ["onclickeventtype"] = new OptionSetValue(2),
+                        ["onclickeventjavascriptfunctionname"] = "approveMember"
+                    },
+                    new Entity("appaction", Guid.NewGuid())
+                    {
+                        ["name"] = "Delete",
+                        ["uniquename"] = "abiz_HideDelete",
+                        ["contextentity"] = "abiz_member",
+                        ["location"] = new OptionSetValue(0),
+                        ["type"] = new OptionSetValue(0),
+                        ["hidden"] = true
+                    }
+                ]);
+            }
+
+            if (qe.EntityName == "ribbondiffs")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_member",
+                        ["difftype"] = new OptionSetValue(0),
+                        ["rdx"] = "<CustomAction Id=\"abiz.member.Approve.CA\" Location=\"Mscrm.Form.abiz_member.MainTab.Save.Controls._children\"><CommandUIDefinition><Button Id=\"abiz.member.Approve\" Command=\"abiz.member.Approve.Cmd\" /></CommandUIDefinition></CustomAction>"
+                    },
+                    new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_member",
+                        ["difftype"] = new OptionSetValue(1),
+                        ["rdx"] = "<HideCustomAction HideActionId=\"abiz.member.HideDelete\" Location=\"Mscrm.Form.abiz_member.Delete\" />"
+                    },
+                    new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = null, // global applicationribbon
+                        ["difftype"] = new OptionSetValue(0),
+                        ["rdx"] = "<CustomAction Id=\"abiz.global.Help.CA\" Location=\"Mscrm.GlobalTab.Actions.Controls._children\"><CommandUIDefinition><Button Id=\"abiz.global.Help\" /></CommandUIDefinition></CustomAction>"
+                    }
+                ]);
+            }
+
+            if (qe.EntityName == "ribboncommands")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("ribboncommands", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_member",
+                        ["command"] = "abiz.member.Approve.Cmd",
+                        ["commanddefinition"] = "<CommandDefinition Id=\"abiz.member.Approve.Cmd\"><Actions><JavaScriptFunction FunctionName=\"approveMember\" Library=\"$webresource:abiz_/entities/abiz_member.js\" /></Actions></CommandDefinition>"
+                    }
+                ]);
             }
 
             return new EntityCollection();
@@ -644,7 +701,8 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             Assert.AreEqual(1, totals.GetProperty("charts").GetInt32());
             Assert.AreEqual(1, totals.GetProperty("dashboards").GetInt32());
             Assert.AreEqual(1, totals.GetProperty("tableGridPcfs").GetInt32());
-            Assert.AreEqual(1, totals.GetProperty("appActions").GetInt32());
+            Assert.AreEqual(2, totals.GetProperty("ribbons").GetInt32()); // abiz_member + applicationribbon
+            Assert.AreEqual(2, totals.GetProperty("appActions").GetInt32());
             Assert.AreEqual(1, totals.GetProperty("siteMaps").GetInt32());
 
             var manifestPath = res.StructuredContent.Value.GetProperty("ManifestPath").GetString()!;
@@ -659,6 +717,12 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             Assert.IsTrue(File.Exists(Path.Combine(outDir, "views", "abiz_member", "Active Members.json")));
             Assert.IsTrue(File.Exists(Path.Combine(outDir, "views", "contact", "Union Contacts.json")));
             Assert.IsTrue(File.Exists(Path.Combine(outDir, "dashboards", "Union Hub Dashboard.xml")));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "ribbon", "abiz_member.ribbondiff.xml")));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "ribbon", "applicationribbon.ribbondiff.xml")));
+
+            var manifestJson = File.ReadAllText(manifestPath);
+            StringAssert.Contains(manifestJson, "\"ribbons\":");
+            StringAssert.Contains(manifestJson, "abiz_/entities/abiz_member.js");
 
             var planMd = File.ReadAllText(planPath);
             StringAssert.Contains(planMd, "`abiz_member` (fullEntity, OTC=10456)");
@@ -666,13 +730,87 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             StringAssert.Contains(planMd, "subgrids=1");
             StringAssert.Contains(planMd, "abiz_Union.Timeline");
             StringAssert.Contains(planMd, "Union Hub Dashboard");
+            StringAssert.Contains(planMd, "## Classic Ribbon Replay Plan");
+            StringAssert.Contains(planMd, "manage_commanding(resource='ribbon', action='update', env='DEV2', entity_name='abiz_member', solution_name='abiz_union_hub_unmanaged'");
+            StringAssert.Contains(planMd, "\"publish\":false");
+            StringAssert.Contains(planMd, "## Modern Commands (`appaction`) Replay Plan");
+            StringAssert.Contains(planMd, "Hide OOB Commands (`action='hide'`)");
+            StringAssert.Contains(planMd, "Custom Button / Flyout / Split");
             StringAssert.Contains(planMd, "manage_ui(resource='view'");
-            StringAssert.Contains(planMd, "manage_commanding(resource='command'|'ribbon'");
             StringAssert.Contains(planMd, "id-map.json");
         }
         finally
         {
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
+    }
+
+    [TestMethod]
+    public async Task ManageCommanding_RibbonList_SupportsSolutionNameAndAllRibbonsWithoutHardcodingDevkitRibbon()
+    {
+        var solId = Guid.NewGuid();
+        var queriedSolutionId = Guid.Empty;
+        var queriedAllWithoutIsManagedFilter = false;
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId) { ["uniquename"] = "abiz_union_hub", ["ismanaged"] = true }]);
+
+            if (qe.EntityName == "ribbondiffs")
+            {
+                var solCond = qe.Criteria.Conditions.FirstOrDefault(c => c.AttributeName == "solutionid");
+                if (solCond != null)
+                {
+                    queriedSolutionId = (Guid)solCond.Values[0];
+                    return new EntityCollection([new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_member",
+                        ["difftype"] = new OptionSetValue(0),
+                        ["rdx"] = "<CustomAction Id=\"abiz.CA\" />"
+                    }]);
+                }
+
+                if (!qe.Criteria.Conditions.Any(c => c.AttributeName == "ismanaged"))
+                    queriedAllWithoutIsManagedFilter = true;
+
+                return new EntityCollection(
+                [
+                    new Entity("ribbondiffs", Guid.NewGuid()) { ["entity"] = "abiz_member", ["difftype"] = new OptionSetValue(0), ["rdx"] = "<CustomAction Id=\"abiz.CA\" />" },
+                    new Entity("ribbondiffs", Guid.NewGuid()) { ["entity"] = null, ["difftype"] = new OptionSetValue(0), ["rdx"] = "<CustomAction Id=\"global.CA\" />" }
+                ]);
+            }
+
+            return new EntityCollection();
+        };
+
+        using var bundle = Bundle("PROD_DRY", fake, dryRun: true, host: "prod.crm.dynamics.com");
+        var resolver = new SimpleResolver(new Dictionary<string, ConnectionBundle> { ["PROD_DRY"] = bundle });
+        var commandingTool = new ManageCommandingTool(resolver);
+
+        // 1. With solution_name='abiz_union_hub' -> scopes to that solution (even if managed!)
+        var bySol = await commandingTool.InvokeAsync(
+            server: null!,
+            resource: "ribbon",
+            action: "list",
+            solution_name: "abiz_union_hub",
+            env: "PROD_DRY");
+        Assert.IsFalse(bySol.IsError == true, bySol.Content[0].ToString());
+        Assert.AreEqual(solId, queriedSolutionId);
+        var bySolEntities = bySol.StructuredContent!.Value.GetProperty("entities").EnumerateArray().Select(e => e.GetString()).ToArray();
+        CollectionAssert.AreEqual(new[] { "abiz_member" }, bySolEntities);
+
+        // 2. Without solution_name -> returns ALL entities with ribbondiffs (including managed + applicationribbon)
+        var all = await commandingTool.InvokeAsync(
+            server: null!,
+            resource: "ribbon",
+            action: "list",
+            env: "PROD_DRY");
+        Assert.IsFalse(all.IsError == true, all.Content[0].ToString());
+        Assert.IsTrue(queriedAllWithoutIsManagedFilter);
+        var allEntities = all.StructuredContent!.Value.GetProperty("entities").EnumerateArray().Select(e => e.GetString()).ToArray();
+        CollectionAssert.AreEquivalent(new[] { "abiz_member", "applicationribbon" }, allEntities);
     }
 }

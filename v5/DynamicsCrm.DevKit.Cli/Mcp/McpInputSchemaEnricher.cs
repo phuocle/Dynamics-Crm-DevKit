@@ -1038,6 +1038,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["max_records"] = Int("Max records (default 50; document_template 1-200)", 50),
                     ["include_content"] = Bool("webresource detail", false),
                     ["include_managed"] = Bool("webresource list", false),
+                    ["dependencies"] = StrArray("webresource create/update: dependent web resource unique names (omit/null keeps existing on update; [] clears)"),
                     ["language"] = Str("report"),
                     ["name_filter"] = Str("report"),
                     ["dataset_name"] = Str("report: RDL dataset"),

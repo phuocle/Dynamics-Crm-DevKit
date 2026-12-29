@@ -151,7 +151,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool include_content = false,
             CancellationToken cancellationToken = default,
             string backup_path = "",
-            bool include_managed = false)
+            bool include_managed = false,
+            string[] dependencies = null)
         {
             try
             {
@@ -162,8 +163,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     "list" => HandleList(name, type_filter, solution_name, max_records, include_managed),
                     "detail" => HandleDetail(web_resource_id, include_content),
-                    "create" => HandleCreate(name, display_name, description, file_path, type, solution_name),
-                    "update" => HandleUpdate(web_resource_id, display_name, description, file_path),
+                    "create" => HandleCreate(name, display_name, description, file_path, type, solution_name, dependencies),
+                    "update" => HandleUpdate(web_resource_id, display_name, description, file_path, dependencies),
                     "delete" => await HandleDeleteAsync(web_resource_id, cancellationToken).ConfigureAwait(false),
                     "undo" => HandleUndo(backup_path, solution_name),
                     _ => Error($"Invalid action '{action}'.", "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'undo'.")
@@ -295,6 +296,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             entry.CreatedOn = createdOn?.ToString("yyyy-MM-dd HH:mm:ss");
             var modifiedBy = entity.GetAttributeValue<EntityReference>("modifiedby");
             entry.ModifiedBy = modifiedBy != null ? (modifiedBy.Name ?? modifiedBy.Id.ToString()) : null;
+            var rawDependencyXml = NullIfEmpty(entity.GetAttributeValue<string>("dependencyxml"));
+            entry.DependencyXml = rawDependencyXml;
+            var parsedDependencies = WebResourceDependencyXmlHelper.ParseDependencies(rawDependencyXml);
+            if (parsedDependencies.Count > 0)
+                entry.Dependencies = parsedDependencies;
             var structured = new ManageWebResourceResult
             {
                 Action = "detail",
@@ -342,7 +348,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleCreate(string name, string displayName, string description,
-            string filePath, string type, string solutionName)
+            string filePath, string type, string solutionName, string[] dependencies = null)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return Error("name is required for 'create'.",
@@ -424,6 +430,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(description))
                 webResource["description"] = description.Trim();
 
+            List<string> resolvedDependencies = null;
+            string builtDependencyXml = null;
+            if (dependencies != null && dependencies.Length > 0)
+            {
+                var depResult = WebResourceDependencyXmlHelper.ResolveAndBuildDependencyXml(_orgService, dependencies);
+                if (!string.IsNullOrEmpty(depResult.Error))
+                    return Error(depResult.Error, "Create the referenced web resource(s) first, then retry with payload.dependencies.");
+                if (!string.IsNullOrEmpty(depResult.DependencyXml))
+                {
+                    webResource["dependencyxml"] = depResult.DependencyXml;
+                    builtDependencyXml = depResult.DependencyXml;
+                    resolvedDependencies = depResult.ResolvedNames;
+                }
+            }
+
             if (_options.DryRun)
                 return DryRun($"Would CREATE web resource '{name}' (type: {typeTrimmed}) in solution '{solResult.UniqueName}'.", new ManageWebResourceResult
                 {
@@ -438,7 +459,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName.Trim(),
                             Type = typeTrimmed,
                             TypeCode = typeCode,
-                            Description = NullIfEmpty(description)
+                            Description = NullIfEmpty(description),
+                            Dependencies = resolvedDependencies,
+                            DependencyXml = builtDependencyXml
                         }
                     ],
                     SolutionName = solResult.UniqueName,
@@ -483,7 +506,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         Type = typeLabel,
                         TypeCode = typeCode,
                         IsManaged = false,
-                        Description = NullIfEmpty(description)
+                        Description = NullIfEmpty(description),
+                        Dependencies = resolvedDependencies,
+                        DependencyXml = builtDependencyXml
                     }
                 ],
                 SolutionName = solResult.UniqueName,
@@ -496,7 +521,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private CallToolResult HandleUpdate(string webResourceId, string displayName,
-            string description, string filePath)
+            string description, string filePath, string[] dependencies = null)
         {
             if (string.IsNullOrWhiteSpace(webResourceId))
                 return Error("web_resource_id is required for 'update'.",
@@ -540,8 +565,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 fieldsUpdated++;
             }
 
+            List<string> resolvedDependencies = null;
+            string builtDependencyXml = null;
+            if (dependencies != null)
+            {
+                var depResult = WebResourceDependencyXmlHelper.ResolveAndBuildDependencyXml(_orgService, dependencies);
+                if (!string.IsNullOrEmpty(depResult.Error))
+                    return Error(depResult.Error, "Create the referenced web resource(s) first, then retry with payload.dependencies.");
+                update["dependencyxml"] = depResult.DependencyXml;
+                builtDependencyXml = NullIfEmpty(depResult.DependencyXml);
+                resolvedDependencies = depResult.ResolvedNames.Count > 0 ? depResult.ResolvedNames : null;
+                fieldsUpdated++;
+            }
+
             if (fieldsUpdated == 0)
-                return Error("No fields to update.", "Provide at least one of: file_path, display_name, description.");
+                return Error("No fields to update.", "Provide at least one of: file_path, display_name, description, dependencies.");
 
             if (_options.DryRun)
             {
@@ -560,7 +598,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             DisplayName = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : NullIfEmpty(existing.GetAttributeValue<string>("displayname")),
                             Type = TypeCodeMap.TryGetValue(existing.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 0, out var previewType) ? previewType : "Unknown",
                             TypeCode = existing.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 0,
-                            IsManaged = isManaged ?? false
+                            IsManaged = isManaged ?? false,
+                            Dependencies = resolvedDependencies,
+                            DependencyXml = builtDependencyXml
                         }
                     ],
                     Published = false
@@ -585,7 +625,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         DisplayName = !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : NullIfEmpty(existing.GetAttributeValue<string>("displayname")),
                         Type = TypeCodeMap.TryGetValue(existing.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 0, out var t2) ? t2 : "Unknown",
                         TypeCode = existing.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value ?? 0,
-                        IsManaged = isManaged ?? false
+                        IsManaged = isManaged ?? false,
+                        Dependencies = resolvedDependencies,
+                        DependencyXml = builtDependencyXml
                     }
                 ],
                 Published = published

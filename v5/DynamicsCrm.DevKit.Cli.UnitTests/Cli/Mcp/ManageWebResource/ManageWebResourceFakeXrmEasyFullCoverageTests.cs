@@ -639,7 +639,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         var result = NewTool().manage_webresource("update", web_resource_id: "No Fields");
         Assert.IsTrue(result.IsError == true);
         StringAssert.Contains(Text(result), "No fields to update.");
-        StringAssert.Contains(Text(result), "Provide at least one of: file_path, display_name, description.");
+        StringAssert.Contains(Text(result), "Provide at least one of: file_path, display_name, description, dependencies.");
         Assert.AreEqual(0, _service.Updates);
     }
 

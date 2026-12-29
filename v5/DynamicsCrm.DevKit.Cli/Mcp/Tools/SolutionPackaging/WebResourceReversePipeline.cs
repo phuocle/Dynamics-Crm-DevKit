@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
@@ -8,6 +9,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 {
@@ -21,7 +23,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string RelativePath,
         string Sha256,
         string Category,
-        int SizeBytes);
+        int SizeBytes,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Dependencies = null);
 
     internal sealed record WebResourceReverseResult(
         string SolutionName,
@@ -103,6 +106,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var bytes = string.IsNullOrWhiteSpace(contentBase64) ? [] : Convert.FromBase64String(contentBase64);
                 var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
                 var category = ClassifyWebResource(relativePath, wrType);
+                var parsedDependencies = WebResourceDependencyXmlHelper.ParseDependencies(row.GetAttributeValue<string>("dependencyxml"));
 
                 if (DetectTypeScriptOrSourceMap(relativePath, bytes))
                     hasTsOrSourceMaps = true;
@@ -126,7 +130,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     RelativePath: relativePath,
                     Sha256: sha256,
                     Category: category,
-                    SizeBytes: bytes.Length));
+                    SizeBytes: bytes.Length,
+                    Dependencies: parsedDependencies.Count > 0 ? parsedDependencies : null));
             }
 
             var recommendedProjectType = hasTsOrSourceMaps ? "WebResourceTs" : "WebResource";
@@ -318,11 +323,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (items.Count > 0)
             {
                 sb.AppendLine("### Inventory");
-                sb.AppendLine("| Name | Relative Path | Type | Category | SHA-256 |");
-                sb.AppendLine("|---|---|---|---|---|");
+                sb.AppendLine("| Name | Relative Path | Type | Category | Dependencies | SHA-256 |");
+                sb.AppendLine("|---|---|---|---|---|---|");
                 foreach (var item in items)
-                    sb.AppendLine($"| `{item.Name}` | `{item.RelativePath}` | {item.TypeName} | `{item.Category}` | `{item.Sha256[..Math.Min(12, item.Sha256.Length)]}` |");
+                {
+                    var depsCell = item.Dependencies is { Count: > 0 }
+                        ? string.Join(", ", item.Dependencies.Select(d => $"`{d}`"))
+                        : "-";
+                    sb.AppendLine($"| `{item.Name}` | `{item.RelativePath}` | {item.TypeName} | `{item.Category}` | {depsCell} | `{item.Sha256[..Math.Min(12, item.Sha256.Length)]}` |");
+                }
                 sb.AppendLine();
+
+                var itemsWithDeps = items.Where(i => i.Dependencies is { Count: > 0 }).ToList();
+                if (itemsWithDeps.Count > 0)
+                {
+                    sb.AppendLine("### Web Resource Dependencies (`dependencyxml`)");
+                    sb.AppendLine("Create/deploy referenced base web resources before consumers, then apply `payload.dependencies` via `manage_assets(resource='webresource', action='create'|'update')`:");
+                    foreach (var item in itemsWithDeps)
+                        sb.AppendLine($"- `{item.Name}` -> {string.Join(", ", item.Dependencies!.Select(d => $"`{d}`"))}");
+                    sb.AppendLine();
+                }
             }
 
             sb.AppendLine("## Workflow");
@@ -414,7 +434,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var query = new QueryExpression("webresource")
                 {
                     NoLock = true,
-                    ColumnSet = new ColumnSet("webresourceid", "name", "displayname", "description", "webresourcetype", "content"),
+                    ColumnSet = new ColumnSet("webresourceid", "name", "displayname", "description", "webresourcetype", "content", "dependencyxml"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 },
                     Criteria = new FilterExpression
                     {

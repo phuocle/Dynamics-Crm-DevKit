@@ -63,5 +63,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("modifiedOn")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ModifiedOn { get; set; }
+
+        [JsonPropertyName("dependencies")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> Dependencies { get; set; }
+
+        [JsonPropertyName("dependencyXml")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DependencyXml { get; set; }
     }
 }
