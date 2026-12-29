@@ -74,6 +74,53 @@ public sealed class McpServerHostCoverageTests
     }
 
     [TestMethod]
+    public void BuildServerInstructions_IncludesAllRegisteredBuiltInPrompts()
+    {
+        var promptNames = McpServerHost.GetPromptCatalog().Select(p => p.Name).ToArray();
+        Assert.IsTrue(promptNames.Length > 0);
+
+        var instructions = McpServerHost.BuildServerInstructions(
+            serverName: "devkit-test",
+            toolCount: 14,
+            connectedOrgUriActual: new Uri("https://org-one.crm.dynamics.com/"),
+            connectedOrgFriendlyName: "Org One",
+            connectedOrgUniqueName: "unq_one",
+            connectedOrgVersion: new Version(9, 2, 0, 0));
+
+        var expectedSegment =
+            $" | Built-in MCP prompts ({promptNames.Length}, invoke via / in chat): {string.Join(", ", promptNames)}. " +
+            "Mention relevant prompts when onboarding or when the user's request matches a built-in workflow.";
+
+        StringAssert.Contains(instructions, expectedSegment);
+        Assert.IsFalse(instructions.Contains('\n'));
+        Assert.IsFalse(instructions.Contains('\r'));
+
+        foreach (var expectedPrompt in new[] { "solution_rea", "impact_analysis", "entity_erd", "pre_release_audit" })
+        {
+            CollectionAssert.Contains(promptNames, expectedPrompt);
+            StringAssert.Contains(instructions, expectedPrompt);
+        }
+    }
+
+    [TestMethod]
+    public void BuildServerInstructions_OmitsPromptSegment_WhenNoPromptsRegistered()
+    {
+        var instructions = McpServerHost.BuildServerInstructions(
+            serverName: "devkit-test",
+            toolCount: 14,
+            connectedOrgUriActual: new Uri("https://org-one.crm.dynamics.com/"),
+            connectedOrgFriendlyName: "Org One",
+            connectedOrgUniqueName: "unq_one",
+            connectedOrgVersion: new Version(9, 2, 0, 0),
+            promptNames: Array.Empty<string>());
+
+        Assert.IsFalse(instructions.Contains("Built-in MCP prompts", StringComparison.Ordinal));
+        Assert.AreEqual(string.Empty, McpServerHost.BuildPromptInstructions(null));
+        Assert.AreEqual(string.Empty, McpServerHost.BuildPromptInstructions(Array.Empty<string>()));
+        Assert.AreEqual(string.Empty, McpServerHost.BuildPromptInstructions(new[] { "", "   " }));
+    }
+
+    [TestMethod]
     public void CreateServerIcons_ReturnsEmbeddedPngDataUri()
     {
         var icons = McpServerHost.CreateServerIcons();

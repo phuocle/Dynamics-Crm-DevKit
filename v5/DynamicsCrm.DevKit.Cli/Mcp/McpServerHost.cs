@@ -51,6 +51,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             string envGroup = null, string connectionSource = null, bool usedFallback = false)
         {
             var tools = GetToolCatalog();
+            var prompts = GetPromptCatalog();
 
             var builder = Host.CreateApplicationBuilder();
 
@@ -99,7 +100,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         impersonatedUserDisplay,
                         envGroup,
                         connectionSource,
-                        usedFallback) + BuildConnectionInstructions(_connections);
+                        usedFallback,
+                        prompts.Select(p => p.Name)) + BuildConnectionInstructions(_connections);
                 })
                 .WithStdioServerTransport()
                 .WithToolsFromAssembly()
@@ -282,6 +284,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             .SelectMany(typeName => ToolResourceMap[typeName])
             .ToHashSet();
 
+        internal static string BuildPromptInstructions(IEnumerable<string> promptNames)
+        {
+            if (promptNames == null) return "";
+            var names = promptNames
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (names.Count == 0) return "";
+            return $" | Built-in MCP prompts ({names.Count}, invoke via / in chat): {string.Join(", ", names)}. " +
+                "Mention relevant prompts when onboarding or when the user's request matches a built-in workflow.";
+        }
+
         internal static string BuildServerInstructions(
             string serverName,
             int toolCount,
@@ -292,7 +307,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             string impersonatedUserDisplay = null,
             string envGroup = null,
             string connectionSource = null,
-            bool usedFallback = false)
+            bool usedFallback = false,
+            IEnumerable<string> promptNames = null)
         {
             var resolvedName = string.IsNullOrWhiteSpace(serverName)
                 ? DefaultServerName
@@ -308,6 +324,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? connectedOrgUriActual.GetLeftPart(UriPartial.Authority)
                 : connectedOrgUriActual?.ToString() ?? "";
 
+            var resolvedPrompts = promptNames ?? GetPromptCatalog().Select(p => p.Name);
+
             return
                 $"Instance: {resolvedName} | " +
                 $"Fallback group: {fallbackGroupText} | " +
@@ -320,6 +338,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 "Only if needed, call read_instruction(name, section) with exact keys from one guide. " +
                 "Choose only needed keys from one semicolon-separated group and omit any 'label=' prefix. " +
                 "Use resources/read for schema:// XML schemas." +
+                BuildPromptInstructions(resolvedPrompts) +
                 (string.IsNullOrEmpty(impersonatedUserDisplay)
                     ? ""
                     : $" | Impersonating: {impersonatedUserDisplay} (CallerId set server-side)");
