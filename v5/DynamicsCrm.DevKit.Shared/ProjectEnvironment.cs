@@ -75,10 +75,13 @@ namespace DynamicsCrm.DevKit.Shared
 
         public static string ResolveFileFromJsonOrDirectory(string jsonFile, string currentDirectory)
         {
-            var startDirectory = !string.IsNullOrWhiteSpace(jsonFile) && File.Exists(jsonFile)
-                ? Path.GetDirectoryName(jsonFile)
-                : currentDirectory;
-            return FindFile(startDirectory);
+            if (!string.IsNullOrWhiteSpace(jsonFile) && File.Exists(jsonFile))
+            {
+                var fromJson = FindFile(Path.GetDirectoryName(jsonFile));
+                if (!string.IsNullOrWhiteSpace(fromJson))
+                    return fromJson;
+            }
+            return FindFile(currentDirectory);
         }
 
         public static Dictionary<string, string> Read(string filePath)
@@ -146,6 +149,54 @@ namespace DynamicsCrm.DevKit.Shared
             if (string.IsNullOrEmpty(groupId)) return canonicalKey;
             if (!IsValidGroupId(groupId)) return null;
             return $"DEVKIT_{groupId}_{canonicalKey.Substring("DEVKIT_".Length)}";
+        }
+
+        public static bool TryResolveGroupId(IDictionary<string, string> values, string selector, out string resolvedGroupId)
+        {
+            resolvedGroupId = null;
+            if (string.IsNullOrWhiteSpace(selector))
+                return true;
+
+            var trimmed = selector.Trim();
+            if (trimmed.Equals("default", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (IsValidGroupId(trimmed))
+            {
+                resolvedGroupId = trimmed;
+                return true;
+            }
+
+            if (values == null || values.Count == 0)
+                return false;
+
+            foreach (var pair in values)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
+                    continue;
+                if (!string.Equals(pair.Value.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (string.Equals(pair.Key, "DEVKIT_ALIAS", StringComparison.OrdinalIgnoreCase))
+                {
+                    resolvedGroupId = null;
+                    return true;
+                }
+
+                if (pair.Key.StartsWith("DEVKIT_", StringComparison.OrdinalIgnoreCase) &&
+                    pair.Key.EndsWith("_ALIAS", StringComparison.OrdinalIgnoreCase) &&
+                    pair.Key.Length > "DEVKIT__ALIAS".Length)
+                {
+                    var middle = pair.Key.Substring("DEVKIT_".Length, pair.Key.Length - "DEVKIT_".Length - "_ALIAS".Length);
+                    if (IsValidGroupId(middle))
+                    {
+                        resolvedGroupId = middle;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public static bool HasGroup(IDictionary<string, string> values, string groupId)

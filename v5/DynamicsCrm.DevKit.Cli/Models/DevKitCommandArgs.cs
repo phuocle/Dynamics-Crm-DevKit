@@ -1,3 +1,4 @@
+using DynamicsCrm.DevKit.Cli;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.ConnectionBuilder;
 using Spectre.Console.Cli;
@@ -14,6 +15,10 @@ namespace DynamicsCrm.DevKit.Shared.Models
     /// </summary>
     public class DevKitCommandArgs : CommandSettings
     {
+        [CommandOption("--env <id>")]
+        [Description("Select a project .env connection group by numeric ID, alias, or default")]
+        public string Env { get; set; }
+
         [CommandOption("--conn")]
         [Description("Dynamics 365 Connection String")]
         public string Connection { get; set; } = string.Empty;
@@ -247,20 +252,37 @@ namespace DynamicsCrm.DevKit.Shared.Models
         /// </summary>
         public void ResolveProjectEnvironmentDefaults()
         {
-            ResolveProjectEnvironmentDefaults((string)null);
+            ResolveProjectEnvironmentDefaults(Env);
         }
 
         public void ResolveProjectEnvironmentDefaults(string groupId)
         {
-            var projectEnvironment = ProjectEnvironment.Read(
-                ProjectEnvironment.ResolveFileFromJsonOrDirectory(JsonFile, CurrentDirectory));
+            var envFile = ProjectEnvironment.ResolveFileFromJsonOrDirectory(JsonFile, CurrentDirectory);
+            var explicitSelector = !string.IsNullOrWhiteSpace(groupId);
+            if (explicitSelector && (string.IsNullOrWhiteSpace(envFile) || !File.Exists(envFile)))
+            {
+                throw new DevKitConnectionException($"Cannot resolve --env '{groupId.Trim()}': no project .env file was found.");
+            }
 
+            var projectEnvironment = ProjectEnvironment.Read(envFile);
             ResolveProjectEnvironmentDefaults(projectEnvironment, groupId);
         }
 
         public void ResolveProjectEnvironmentDefaults(IDictionary<string, string> projectEnvironment, string groupId = null)
         {
-            ResolveDefaults(key => ProjectEnvironment.GetValue(projectEnvironment, key, groupId), groupId != null);
+            var explicitSelector = !string.IsNullOrWhiteSpace(groupId);
+            string resolvedGroupId = null;
+            if (explicitSelector)
+            {
+                if (!ProjectEnvironment.TryResolveGroupId(projectEnvironment, groupId, out resolvedGroupId) ||
+                    !ProjectEnvironment.HasGroup(projectEnvironment, resolvedGroupId))
+                {
+                    throw new DevKitConnectionException(
+                        $"Environment group '{groupId.Trim()}' was not found in project .env. Check DEVKIT_<n>_ALIAS or numeric group ID.");
+                }
+            }
+
+            ResolveDefaults(key => ProjectEnvironment.GetValue(projectEnvironment, key, resolvedGroupId), explicitSelector);
         }
 
         private void ResolveDefaults(Func<string, string> getValue, bool preserveExplicitConnectionMode)

@@ -188,5 +188,66 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli
             Assert.IsTrue(new DevKitCommandArgs { AuthType = "AD", Url = "https://x", Username = "u", Password = "p" }.HasCompleteExplicitConnectionArgs());
             Assert.IsTrue(new DevKitCommandArgs { AuthType = "UnsupportedType" }.HasCompleteExplicitConnectionArgs());
         }
+
+        [TestMethod]
+        public void ServerAndWebResourceCommandArgs_ResolveEnvByAliasAndId_FallsBackToProjectEnv()
+        {
+            var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["DEVKIT_1_ALIAS"] = "sol-managed",
+                ["DEVKIT_1_AUTH_TYPE"] = "ClientSecret",
+                ["DEVKIT_1_URL"] = "https://managed.crm.dynamics.com",
+                ["DEVKIT_1_CLIENT_ID"] = "11111111-1111-1111-1111-111111111111",
+                ["DEVKIT_1_CLIENT_SECRET"] = "secret-1",
+                ["DEVKIT_2_ALIAS"] = "sol-unmanaged",
+                ["DEVKIT_2_AUTH_TYPE"] = "ClientSecret",
+                ["DEVKIT_2_URL"] = "https://unmanaged.crm.dynamics.com",
+                ["DEVKIT_2_CLIENT_ID"] = "22222222-2222-2222-2222-222222222222",
+                ["DEVKIT_2_CLIENT_SECRET"] = "secret-2"
+            };
+
+            // 1. ServerCommandArgs with --env alias
+            var serverArgs = new ServerCommandArgs { Env = "sol-unmanaged" };
+            serverArgs.ResolveProjectEnvironmentDefaults(env, serverArgs.Env);
+            Assert.AreEqual("ClientSecret", serverArgs.AuthType);
+            Assert.AreEqual("https://unmanaged.crm.dynamics.com", serverArgs.Url);
+            Assert.AreEqual("22222222-2222-2222-2222-222222222222", serverArgs.ClientId);
+            Assert.AreEqual("secret-2", serverArgs.ClientSecret);
+
+            // 2. WebResourceCommandArgs with --env numeric group ID
+            var wrArgs = new WebResourceCommandArgs { Env = "1" };
+            wrArgs.ResolveProjectEnvironmentDefaults(env, wrArgs.Env);
+            Assert.AreEqual("ClientSecret", wrArgs.AuthType);
+            Assert.AreEqual("https://managed.crm.dynamics.com", wrArgs.Url);
+            Assert.AreEqual("11111111-1111-1111-1111-111111111111", wrArgs.ClientId);
+
+            // 3. Unknown --env alias fails loudly with DevKitConnectionException
+            var badArgs = new ServerCommandArgs { Env = "does-not-exist" };
+            Assert.Throws<DevKitConnectionException>(() => badArgs.ResolveProjectEnvironmentDefaults(env, badArgs.Env));
+        }
+
+        [TestMethod]
+        public void ResolveFileFromJsonOrDirectory_FallsBackToCurrentDirectoryWhenJsonTreeHasNoEnv()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "devkit_env_fallback_" + Guid.NewGuid().ToString("N"));
+            var jsonDir = Path.Combine(root, "other-tree");
+            var cwdDir = Path.Combine(root, "workspace", "sub");
+            Directory.CreateDirectory(jsonDir);
+            Directory.CreateDirectory(cwdDir);
+            try
+            {
+                var jsonPath = Path.Combine(jsonDir, "DynamicsCrm.DevKit.Cli.json");
+                File.WriteAllText(jsonPath, "{}");
+                var envPath = Path.Combine(root, "workspace", ".env");
+                File.WriteAllText(envPath, "DEVKIT_AUTH_TYPE=FromPac\n");
+
+                var resolved = DynamicsCrm.DevKit.Shared.ProjectEnvironment.ResolveFileFromJsonOrDirectory(jsonPath, cwdDir);
+                Assert.AreEqual(envPath, resolved);
+            }
+            finally
+            {
+                try { Directory.Delete(root, recursive: true); } catch { }
+            }
+        }
     }
 }

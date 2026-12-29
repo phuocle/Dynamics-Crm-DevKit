@@ -848,8 +848,12 @@ public sealed class PluginReversePipelineTests
             StringAssert.Contains(md, "`PreImage` (`PreImage` / `PreImage`): attributes=`abiz_fullname`");
             StringAssert.Contains(md, "`PostImage` (`PostImage` / `PostImage`): attributes=`abiz_code`");
             StringAssert.Contains(md, "automatically generates a fresh `<ProjectName>.snk` strong-name key");
+            var sharedIdx = md.IndexOf("devkit new-project --type Shared --name \"Abiz.Shared\" --solution \"Abiz.sln\"", StringComparison.Ordinal);
+            var serverIdx = md.IndexOf("devkit new-project --type Server --name \"Abiz.UnionHub.Plugins\" --solution \"Abiz.sln\"", StringComparison.Ordinal);
+            Assert.IsTrue(sharedIdx >= 0, "Expected devkit new-project --type Shared in REA-PLUGIN-PLAN.md.");
+            Assert.IsTrue(serverIdx > sharedIdx, "Expected devkit new-project --type Shared before --type Server in REA-PLUGIN-PLAN.md.");
             StringAssert.Contains(md, "dotnet build \"Abiz.UnionHub.Plugins/Abiz.UnionHub.Plugins.csproj\" -c Release");
-            StringAssert.Contains(md, "devkit server --type servers");
+            StringAssert.Contains(md, "devkit server --type servers --json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\" --env \"DEV2\"");
             StringAssert.Contains(md, "DEV2");
             StringAssert.Contains(md, "abiz_union_hub_unmanaged");
             StringAssert.Contains(md, "CustomAPI.PluginTypeId");

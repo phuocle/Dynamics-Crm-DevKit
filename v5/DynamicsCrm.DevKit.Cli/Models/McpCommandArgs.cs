@@ -9,10 +9,6 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [Description("Optional MCP instance display name. With no configuration options, connections come only from project .env.")]
         public string Name { get; set; }
 
-        [CommandOption("--env <id>")]
-        [Description("Select the startup .env group by numeric ID, alias, or default. Cannot be combined with other configuration options.")]
-        public string Env { get; set; }
-
         [CommandOption("--transport")]
         [Description("Args-only MCP transport type: stdio (default). An explicit option requires complete connection arguments and cannot accompany --env.")]
         [DefaultValue("stdio")]

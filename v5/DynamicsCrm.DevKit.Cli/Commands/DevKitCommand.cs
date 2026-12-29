@@ -136,6 +136,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                     var profileDisplay = string.IsNullOrEmpty(settings.PacProfile) ? "(active)" : settings.PacProfile;
                     argRows.Add(new[] { "           --pacprofile", profileDisplay });
                 }
+                if (!string.IsNullOrEmpty(settings.Env))
+                {
+                    argRows.Add(new[] { "           --env", settings.Env });
+                }
                 if (!string.IsNullOrEmpty(settings.Json))
                 {
                     argRows.Add(new[] { "           --json", settings.Json });
@@ -148,6 +152,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             else
             {
                 argRows.Add(new[] { "Arguments: --conn", connLog });
+                if (!string.IsNullOrEmpty(settings.Env))
+                {
+                    argRows.Add(new[] { "           --env", settings.Env });
+                }
                 if (!string.IsNullOrEmpty(settings.Json))
                 {
                     argRows.Add(new[] { "           --json", settings.Json });

@@ -333,7 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             sb.AppendLine($"4. Scan and remap any hardcoded GUIDs:");
             sb.AppendLine($"   - `manage_admin(resource='solution', action='rea_scan_guids', payload={{\"directory\":\"{effectiveProjectDir}\",\"id_map_path\":\"{checkpointNormalized}/id-map.json\",\"rewrite\":false|true}})`");
             sb.AppendLine($"5. Deploy into `{effectiveTargetSol}` on `{effectiveTargetEnv}`:");
-            sb.AppendLine($"   - `devkit webresource --json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\"` (targeting `{effectiveTargetEnv}` and solution `{effectiveTargetSol}`), OR `manage_assets(resource='webresource', action='create', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)` pointing to the files inside `{effectiveProjectDir}`.");
+            sb.AppendLine($"   - `devkit webresource --json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\" --env \"{effectiveTargetEnv}\"` (uses project `.env` group `{effectiveTargetEnv}`; omit `--env` for default `DEVKIT_*`), OR `manage_assets(resource='webresource', action='create', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)` pointing to the files inside `{effectiveProjectDir}`.");
             return sb.ToString();
         }
 
