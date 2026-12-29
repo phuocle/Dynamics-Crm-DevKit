@@ -36,6 +36,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int QueryType,
         string QueryTypeName,
         bool IsDefault,
+        int StateCode,
         string? RelativeFilePath);
 
     internal sealed record UiChartSummary(
@@ -44,10 +45,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string Entity,
         bool IsDefault);
 
+    internal sealed record UiTableGridBinding(
+        int FormFactor,
+        string ControlName,
+        string? GridCustomizerControlFullName,
+        Dictionary<string, string> Parameters);
+
     internal sealed record UiTableGridSummary(
         Guid ConfigId,
         string Entity,
-        IReadOnlyList<string> PcfControls);
+        IReadOnlyList<string> PcfControls,
+        IReadOnlyList<UiTableGridBinding> Bindings);
+
+    internal sealed record UiAppModuleSummary(
+        Guid AppModuleId,
+        string UniqueName,
+        string Name,
+        int ComponentCount,
+        Dictionary<int, int> ComponentsByType,
+        Dictionary<string, string> NavigationOptions);
 
     internal sealed record UiAppActionSummary(
         Guid AppActionId,
@@ -55,6 +71,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string? UniqueName,
         string? ContextEntity,
         int? Location,
+        string LocationName,
         int? ActionType,
         bool Hidden,
         int? OnClickEventType,
@@ -91,6 +108,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string ManifestPath,
         string PlanMarkdownPath,
         string? CommandsFilePath,
+        string? GridControlsFilePath,
+        string? AppModulesFilePath,
         int FullEntitiesCount,
         int FormsCount,
         int ViewsCount,
@@ -100,16 +119,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int TableGridPcfCount,
         int AppActionsCount,
         int RibbonsCount,
+        int AppModulesCount,
         int SiteMapsCount,
         IReadOnlyList<UiRibbonSummary> Ribbons,
         IReadOnlyList<UiEntityCounts> PerEntitySummary);
 
     /// <summary>
     /// Extracts Dataverse UI blueprints (Forms, Views, Charts, Dashboards, Dialogs, Table Grid PCF bindings,
-    /// and Modern Commands / appaction) across BOTH <c>fullEntities</c> (<c>rootcomponentbehavior = 0</c>,
-    /// resolving each entity's integer <c>ObjectTypeCode</c>) AND explicit <c>solutioncomponent</c> rows
-    /// (types 26, 59, 60, 62, 10358). Writes all XML/JSON payloads to disk under <c>&lt;checkpoint_dir&gt;/03-ui/</c>
-    /// so inline MCP responses stay compact (well under 128 KB).
+    /// AppModules, Classic Ribbons, and Modern Commands / appaction) across BOTH <c>fullEntities</c>
+    /// (<c>rootcomponentbehavior = 0</c>, resolving each entity's integer <c>ObjectTypeCode</c>) AND explicit
+    /// <c>solutioncomponent</c> rows (types 26, 59, 60, 62, 80, 10358). Writes all XML/JSON payloads to disk
+    /// under <c>&lt;checkpoint_dir&gt;/03-ui/</c> so inline MCP responses stay compact (well under 128 KB).
     /// </summary>
     internal static class UiReversePipeline
     {
@@ -119,6 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         public const int SystemFormComponentType = 60;
         public const int SystemFormLegacyComponentType = 24;
         public const int SiteMapComponentType = 62;
+        public const int AppModuleComponentType = 80;
         public const int AppActionComponentType = 10358;
 
         private const string SubgridClassId = "{E7A81278-8635-4D9E-8D4D-59480B391C5B}";
@@ -148,6 +169,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .Select(c => c.ObjectId)
                 .Distinct()
                 .ToList();
+            var allSolutionEntityIds = components
+                .Where(c => c.ComponentType == EntityComponentType)
+                .Select(c => c.ObjectId)
+                .Distinct()
+                .ToList();
 
             var explicitViewIds = components.Where(c => c.ComponentType == SavedQueryComponentType).Select(c => c.ObjectId).Distinct().ToList();
             var explicitChartIds = components.Where(c => c.ComponentType == ChartComponentType).Select(c => c.ObjectId).Distinct().ToList();
@@ -157,17 +183,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .Distinct()
                 .ToList();
             var explicitSiteMapIds = components.Where(c => c.ComponentType == SiteMapComponentType).Select(c => c.ObjectId).Distinct().ToList();
+            var explicitAppModuleIds = components.Where(c => c.ComponentType == AppModuleComponentType).Select(c => c.ObjectId).Distinct().ToList();
             var explicitAppActionIds = components.Where(c => c.ComponentType == AppActionComponentType).Select(c => c.ObjectId).Distinct().ToList();
 
-            var fullEntities = ResolveFullEntities(orgService, fullEntityIds);
-            var otcToLogical = fullEntities.ToDictionary(e => e.ObjectTypeCode, e => e.LogicalName);
+            var allSolutionEntities = ResolveFullEntities(orgService, allSolutionEntityIds);
+            var fullEntityIdSet = fullEntityIds.ToHashSet();
+            var fullEntities = allSolutionEntities.Where(e => fullEntityIdSet.Contains(e.MetadataId)).ToList();
+            var otcToLogical = allSolutionEntities.ToDictionary(e => e.ObjectTypeCode, e => e.LogicalName);
             var fullEntitySet = fullEntities.Select(e => e.LogicalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var formEntities = QuerySystemForms(orgService, fullEntities, explicitFormIds);
             var viewEntities = QuerySavedQueries(orgService, fullEntities, explicitViewIds);
             var chartEntities = QueryCharts(orgService, fullEntities, explicitChartIds);
-            var gridEntities = QueryTableGridConfigs(orgService, fullEntities);
+            var gridEntities = QueryTableGridConfigs(orgService, allSolutionEntities);
             var appActionEntities = QueryAppActions(orgService, explicitAppActionIds);
+            var (appModules, appModulesPayload) = QueryAppModules(orgService, explicitAppModuleIds);
 
             var stageDir = Path.Combine(Path.GetFullPath(checkpointDir), "03-ui");
             Directory.CreateDirectory(stageDir);
@@ -254,6 +284,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var queryType = row.GetAttributeValue<int?>("querytype") ?? 0;
                 var queryTypeName = MapQueryTypeName(queryType);
                 var isDefault = row.GetAttributeValue<bool>("isdefault");
+                var stateCode = row.GetAttributeValue<OptionSetValue>("statecode")?.Value ?? 0;
                 string? relPath = null;
 
                 if (normalizedMode == "extract")
@@ -270,6 +301,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         queryType,
                         queryTypeName,
                         isDefault,
+                        stateCode,
                         description = row.GetAttributeValue<string>("description"),
                         fetchXml = row.GetAttributeValue<string>("fetchxml"),
                         layoutXml = row.GetAttributeValue<string>("layoutxml")
@@ -277,7 +309,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     relPath = $"views/{entityFolder}/{fileName}";
                 }
 
-                views.Add(new UiViewSummary(row.Id, name, entity, queryType, queryTypeName, isDefault, relPath));
+                views.Add(new UiViewSummary(row.Id, name, entity, queryType, queryTypeName, isDefault, stateCode, relPath));
             }
 
             var charts = chartEntities
@@ -290,28 +322,70 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var tableGrids = gridEntities
-                .Select(g => new UiTableGridSummary(
+            var tableGrids = new List<UiTableGridSummary>();
+            var gridControlRecords = new List<object>();
+            foreach (var g in gridEntities.OrderBy(e => ResolveEntityKey(e, "primaryentitytypecode", otcToLogical), StringComparer.OrdinalIgnoreCase))
+            {
+                var entity = ResolveEntityKey(g, "primaryentitytypecode", otcToLogical);
+                var xml = g.GetAttributeValue<string>("controldescriptionxml") ?? "";
+                var bindings = ParseTableGridBindings(xml);
+                var pcfControls = bindings
+                    .Select(b => b.ControlName)
+                    .Concat(bindings.Where(b => !string.IsNullOrWhiteSpace(b.GridCustomizerControlFullName)).Select(b => b.GridCustomizerControlFullName!))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (pcfControls.Count == 0)
+                    pcfControls = ExtractPcfControlNames(xml).ToList();
+
+                tableGrids.Add(new UiTableGridSummary(
                     ConfigId: g.Id,
-                    Entity: ResolveEntityKey(g, "primaryentitytypecode", otcToLogical),
-                    PcfControls: ExtractPcfControlNames(g.GetAttributeValue<string>("controldescriptionxml") ?? "")))
-                .OrderBy(g => g.Entity, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+                    Entity: entity,
+                    PcfControls: pcfControls,
+                    Bindings: bindings));
+                gridControlRecords.Add(new
+                {
+                    customControlDefaultConfigId = g.Id,
+                    entity,
+                    pcfControls,
+                    bindings,
+                    controlDescriptionXml = xml
+                });
+            }
+
+            string? gridControlsFilePath = null;
+            if (normalizedMode == "extract" && gridControlRecords.Count > 0)
+            {
+                gridControlsFilePath = Path.Combine(stageDir, "grid-controls.json");
+                File.WriteAllText(gridControlsFilePath, JsonSerializer.Serialize(gridControlRecords, jsonOpts), new UTF8Encoding(false));
+            }
+
+            string? appModulesFilePath = null;
+            if (normalizedMode == "extract" && appModulesPayload.Count > 0)
+            {
+                appModulesFilePath = Path.Combine(stageDir, "appmodules.json");
+                File.WriteAllText(appModulesFilePath, JsonSerializer.Serialize(appModulesPayload, jsonOpts), new UTF8Encoding(false));
+            }
 
             var appActions = appActionEntities
-                .Select(a => new UiAppActionSummary(
-                    AppActionId: a.Id,
-                    Name: a.GetAttributeValue<string>("name")?.Trim() ?? a.Id.ToString("D"),
-                    UniqueName: a.GetAttributeValue<string>("uniquename"),
-                    ContextEntity: a.GetAttributeValue<string>("contextentity")?.Trim(),
-                    Location: a.GetAttributeValue<OptionSetValue>("location")?.Value,
-                    ActionType: a.GetAttributeValue<OptionSetValue>("type")?.Value,
-                    Hidden: a.GetAttributeValue<bool>("hidden"),
-                    OnClickEventType: a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
-                    JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
-                    JsWebResourceId: a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
-                    AppModuleId: a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id))
+                .Select(a =>
+                {
+                    var loc = a.GetAttributeValue<OptionSetValue>("location")?.Value;
+                    return new UiAppActionSummary(
+                        AppActionId: a.Id,
+                        Name: a.GetAttributeValue<string>("name")?.Trim() ?? a.Id.ToString("D"),
+                        UniqueName: a.GetAttributeValue<string>("uniquename"),
+                        ContextEntity: a.GetAttributeValue<string>("contextentity")?.Trim(),
+                        Location: loc,
+                        LocationName: MapAppActionLocationName(loc),
+                        ActionType: a.GetAttributeValue<OptionSetValue>("type")?.Value,
+                        Hidden: a.GetAttributeValue<bool>("hidden"),
+                        OnClickEventType: a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+                        JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+                        JsWebResourceId: a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
+                        AppModuleId: a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id);
+                })
                 .OrderBy(a => a.ContextEntity ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Location ?? -1)
                 .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -321,23 +395,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var cmdDir = Path.Combine(stageDir, "commands");
                 Directory.CreateDirectory(cmdDir);
                 commandsFilePath = Path.Combine(cmdDir, "appactions.json");
-                var serializedActions = appActionEntities.Select(a => new
+                var serializedActions = appActionEntities.Select(a =>
                 {
-                    appActionId = a.Id,
-                    name = a.GetAttributeValue<string>("name"),
-                    uniqueName = a.GetAttributeValue<string>("uniquename"),
-                    contextEntity = a.GetAttributeValue<string>("contextentity"),
-                    location = a.GetAttributeValue<OptionSetValue>("location")?.Value,
-                    type = a.GetAttributeValue<OptionSetValue>("type")?.Value,
-                    onClickEventType = a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
-                    onClickEventJavaScriptFunctionName = a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
-                    onClickEventJavaScriptWebResourceId = a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
-                    onClickEventFormulaDefinition = a.GetAttributeValue<string>("onclickeventformuladefinition"),
-                    visibilityType = a.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value,
-                    visibilityFormulaDefinition = a.GetAttributeValue<string>("visibilityformuladefinition"),
-                    sequenceNumber = a.GetAttributeValue<decimal?>("sequencenumber"),
-                    appModuleUniqueId = a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id,
-                    parentAppActionId = a.GetAttributeValue<EntityReference>("parentappactionid")?.Id
+                    var loc = a.GetAttributeValue<OptionSetValue>("location")?.Value;
+                    return new
+                    {
+                        appActionId = a.Id,
+                        name = a.GetAttributeValue<string>("name"),
+                        uniqueName = a.GetAttributeValue<string>("uniquename"),
+                        contextEntity = a.GetAttributeValue<string>("contextentity"),
+                        location = loc,
+                        locationName = MapAppActionLocationName(loc),
+                        type = a.GetAttributeValue<OptionSetValue>("type")?.Value,
+                        hidden = a.GetAttributeValue<bool>("hidden"),
+                        onClickEventType = a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+                        onClickEventJavaScriptFunctionName = a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+                        onClickEventJavaScriptWebResourceId = a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
+                        onClickEventFormulaDefinition = a.GetAttributeValue<string>("onclickeventformuladefinition"),
+                        visibilityType = a.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value,
+                        visibilityFormulaDefinition = a.GetAttributeValue<string>("visibilityformuladefinition"),
+                        sequenceNumber = a.GetAttributeValue<decimal?>("sequencenumber"),
+                        appModuleUniqueId = a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id,
+                        parentAppActionId = a.GetAttributeValue<EntityReference>("parentappactionid")?.Id
+                    };
                 }).ToList();
                 File.WriteAllText(commandsFilePath, JsonSerializer.Serialize(serializedActions, jsonOpts), new UTF8Encoding(false));
             }
@@ -428,6 +508,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     tableGridPcfs = tableGrids.Count,
                     appActions = appActions.Count,
                     ribbons = ribbons.Count,
+                    appModules = appModules.Count,
                     siteMaps = explicitSiteMapIds.Count
                 },
                 fullEntities,
@@ -436,6 +517,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 dialogs,
                 tableGrids,
                 ribbons,
+                appModules,
                 appActions
             }, jsonOpts), new UTF8Encoding(false));
 
@@ -453,6 +535,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 dialogs,
                 tableGrids,
                 ribbons,
+                appModules,
                 appActions,
                 explicitSiteMapIds.Count);
             File.WriteAllText(planPath, md, new UTF8Encoding(false));
@@ -464,6 +547,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 ManifestPath: manifestPath,
                 PlanMarkdownPath: planPath,
                 CommandsFilePath: commandsFilePath,
+                GridControlsFilePath: gridControlsFilePath,
+                AppModulesFilePath: appModulesFilePath,
                 FullEntitiesCount: fullEntities.Count,
                 FormsCount: forms.Count,
                 ViewsCount: views.Count,
@@ -473,6 +558,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 TableGridPcfCount: tableGrids.Count,
                 AppActionsCount: appActions.Count,
                 RibbonsCount: ribbons.Count,
+                AppModulesCount: appModules.Count,
                 SiteMapsCount: explicitSiteMapIds.Count,
                 Ribbons: ribbons,
                 PerEntitySummary: perEntity);
@@ -491,6 +577,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             IReadOnlyList<UiFormSummary> dialogs,
             IReadOnlyList<UiTableGridSummary> tableGrids,
             IReadOnlyList<UiRibbonSummary> ribbons,
+            IReadOnlyList<UiAppModuleSummary> appModules,
             IReadOnlyList<UiAppActionSummary> appActions,
             int siteMapsCount)
         {
@@ -503,7 +590,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             sb.AppendLine();
             sb.AppendLine($"- **Full Entities (`isFullEntity=true`):** {perEntity.Count(e => e.IsFullEntity)}");
             sb.AppendLine($"- **Entity Forms:** {forms.Count} | **Views:** {views.Count} | **Charts:** {charts.Count} | **Table Grid PCFs:** {tableGrids.Count}");
-            sb.AppendLine($"- **Dashboards:** {dashboards.Count} | **Dialogs (`type=8`):** {dialogs.Count} | **Classic Ribbons:** {ribbons.Count} | **Modern Commands (`appaction`):** {appActions.Count} | **SiteMaps:** {siteMapsCount}");
+            sb.AppendLine($"- **Dashboards:** {dashboards.Count} | **Dialogs (`type=8`):** {dialogs.Count} | **Classic Ribbons:** {ribbons.Count} | **AppModules:** {appModules.Count} | **Modern Commands (`appaction`):** {appActions.Count} | **SiteMaps:** {siteMapsCount}");
             sb.AppendLine();
 
             sb.AppendLine("## Per-Entity Checklist");
@@ -515,7 +602,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var eForms = forms.Where(f => string.Equals(f.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (eForms.Count > 0)
                 {
-                    sb.AppendLine("- **Forms:**");
+                    sb.AppendLine("- **Forms (Main, QuickCreate, QuickView, Card — sync display name + FormXML, never leave Card/QuickView as default `Information`):**");
                     foreach (var f in eForms)
                     {
                         var extras = new List<string>();
@@ -532,11 +619,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var eViews = views.Where(v => string.Equals(v.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (eViews.Count > 0)
                 {
-                    sb.AppendLine("- **Views:**");
+                    sb.AppendLine("- **Views (replay ALL custom & system-override views, deactivate/rename OOB Active/Inactive to match, and set exact `isDefault`):**");
                     foreach (var v in eViews)
                     {
+                        var stateLabel = v.StateCode == 0 ? "Active" : "Inactive";
                         var fileRef = !string.IsNullOrWhiteSpace(v.RelativeFilePath) ? $" (`{v.RelativeFilePath}`)" : "";
-                        sb.AppendLine($"  - [ ] `{v.Name}` (`{v.QueryTypeName}`, default={v.IsDefault}){fileRef}");
+                        sb.AppendLine($"  - [ ] `{v.Name}` (`{v.QueryTypeName}`, default={v.IsDefault}, state={stateLabel}){fileRef}");
                     }
                 }
 
@@ -551,14 +639,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 var eGrids = tableGrids.Where(g => string.Equals(g.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (eGrids.Count > 0)
                 {
-                    sb.AppendLine("- **Table Grid PCFs:**");
+                    sb.AppendLine("- **Table Grid PCFs (see `03-ui/grid-controls.json`):**");
                     foreach (var g in eGrids)
-                        sb.AppendLine($"  - [ ] Grid PCF (`{string.Join(", ", g.PcfControls)}`)");
+                    {
+                        var bindingSummary = g.Bindings.Count > 0
+                            ? string.Join("; ", g.Bindings.Select(b =>
+                                $"ff={b.FormFactor}:{b.ControlName}" +
+                                (!string.IsNullOrWhiteSpace(b.GridCustomizerControlFullName) ? $" (Customizer={b.GridCustomizerControlFullName})" : "")))
+                            : string.Join(", ", g.PcfControls);
+                        sb.AppendLine($"  - [ ] Grid PCF: `{bindingSummary}`");
+                    }
                 }
 
                 var eCmds = appActions.Where(a => string.Equals(a.ContextEntity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (eCmds.Count > 0)
                     sb.AppendLine($"- **Modern Commands (`appaction`):** {eCmds.Count} command(s) (see `commands/appactions.json`)");
+                sb.AppendLine();
+            }
+
+            sb.AppendLine("## Table Grid PCF Replay Plan (`03-ui/grid-controls.json`)");
+            if (tableGrids.Count == 0)
+            {
+                sb.AppendLine("- No Table-level Grid PCF (`CustomControlDefaultConfig`) bindings detected in source solution.");
+            }
+            else
+            {
+                sb.AppendLine("Replay AFTER PCF controls are deployed to target. Preserve all 3 `formFactor` bindings (`0=Web`, `1=Phone`, `2=Tablet`) and parameters such as `GridCustomizerControlFullName`:");
+                foreach (var g in tableGrids)
+                {
+                    var bindingSummary = g.Bindings.Count > 0
+                        ? string.Join(", ", g.Bindings.Select(b =>
+                            $"ff={b.FormFactor}:{b.ControlName}" +
+                            (!string.IsNullOrWhiteSpace(b.GridCustomizerControlFullName) ? $"[GridCustomizerControlFullName={b.GridCustomizerControlFullName}]" : "")))
+                        : string.Join(", ", g.PcfControls);
+                    sb.AppendLine($"- [ ] **`{g.Entity}`** — {bindingSummary}");
+                    sb.AppendLine($"  - `manage_ui(resource='table_grid', action='bind', env='{effectiveTargetEnv}', entity_name='{g.Entity}', solution_name='{effectiveTargetSol}', ...)` (full XML & parameters in `{checkpointNormalized}/03-ui/grid-controls.json`)");
+                }
+            }
+            sb.AppendLine();
+
+            if (appModules.Count > 0)
+            {
+                sb.AppendLine("## AppModule Replay Plan (`03-ui/appmodules.json`)");
+                sb.AppendLine("Ensure EVERY `appmodulecomponent` (Tables, Forms, Dashboards, **and ALL Views**) AND `navigationOptions` (`showHome`, `showRecents`, `showPinned`, `enableCollapsibleGroups`) are synced on target:");
+                foreach (var app in appModules)
+                {
+                    var typeBreakdown = app.ComponentsByType.Count > 0
+                        ? string.Join(", ", app.ComponentsByType.OrderBy(kv => kv.Key).Select(kv => $"type {kv.Key}={kv.Value}"))
+                        : "none";
+                    var navBreakdown = app.NavigationOptions.Count > 0
+                        ? string.Join(", ", app.NavigationOptions.Select(kv => $"{kv.Key}={kv.Value}"))
+                        : "default";
+                    sb.AppendLine($"- [ ] **`{app.UniqueName}`** (`{app.Name}`) — {app.ComponentCount} component(s) [{typeBreakdown}]; navigationOptions: [{navBreakdown}]");
+                }
                 sb.AppendLine();
             }
 
@@ -613,16 +746,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             {
                 var hideCommands = appActions.Where(a => a.Hidden).ToList();
                 var customCommands = appActions.Where(a => !a.Hidden).ToList();
-                sb.AppendLine("Replay AFTER Web Resources & Model-Driven App exist on target. Always remap `app_id` to the target Model-Driven App GUID from `id-map.json` and verify JS webresource dependencies first:");
+                sb.AppendLine("Replay AFTER Web Resources & Model-Driven App exist on target. Always remap `app_id` to the target Model-Driven App GUID from `id-map.json`, verify JS webresource dependencies, and preserve exact `name` + `location` pairs (e.g. `New` vs `NewRecord` vs `AddNewStandard` per `Form`/`MainGrid`/`SubGrid`/`AssociatedGrid`):");
                 sb.AppendLine($"- **Hide OOB Commands (`action='hide'`):** {hideCommands.Count} command(s)");
                 foreach (var h in hideCommands)
-                    sb.AppendLine($"  - [ ] `{h.Name}` on `{h.ContextEntity ?? "(global)"}` -> `manage_commanding(resource='command', action='hide', env='{effectiveTargetEnv}', entity_name='{h.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"name\":\"{h.Name}\",\"app_id\":\"<remapped_target_app_id>\"}})`");
+                    sb.AppendLine($"  - [ ] `{h.Name}` [location=`{h.LocationName}` ({h.Location?.ToString() ?? "?"})] on `{h.ContextEntity ?? "(global)"}` -> `manage_commanding(resource='command', action='hide', env='{effectiveTargetEnv}', entity_name='{h.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"name\":\"{h.Name}\",\"location\":\"{h.LocationName}\",\"app_id\":\"<remapped_target_app_id>\"}})`");
                 sb.AppendLine($"- **Custom Button / Flyout / Split (`action='create'|'add_flyout'|'add_split_button'`):** {customCommands.Count} command(s)");
                 foreach (var c in customCommands)
                 {
                     var cmdAction = c.ActionType switch { 1 => "add_flyout", 2 => "add_split_button", _ => "create" };
                     var jsNote = !string.IsNullOrWhiteSpace(c.JsFunctionName) ? $" (JS fn=`{c.JsFunctionName}`)" : "";
-                    sb.AppendLine($"  - [ ] `{c.Name}` (`{c.UniqueName ?? ""}`) on `{c.ContextEntity ?? "(global)"}`{jsNote} -> `manage_commanding(resource='command', action='{cmdAction}', env='{effectiveTargetEnv}', entity_name='{c.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"app_id\":\"<remapped_target_app_id>\", ...}})` (full spec in `commands/appactions.json`)");
+                    sb.AppendLine($"  - [ ] `{c.Name}` (`{c.UniqueName ?? ""}`) [location=`{c.LocationName}` ({c.Location?.ToString() ?? "?"})] on `{c.ContextEntity ?? "(global)"}`{jsNote} -> `manage_commanding(resource='command', action='{cmdAction}', env='{effectiveTargetEnv}', entity_name='{c.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"location\":\"{c.LocationName}\",\"app_id\":\"<remapped_target_app_id>\", ...}})` (full spec in `commands/appactions.json`)");
                 }
             }
             sb.AppendLine();
@@ -770,13 +903,177 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             return byId.Values.ToList();
         }
 
-        private static List<Entity> QueryTableGridConfigs(IOrganizationService orgService, List<UiFullEntityInfo> fullEntities)
+        private static List<Entity> QueryTableGridConfigs(IOrganizationService orgService, List<UiFullEntityInfo> allSolutionEntities)
         {
-            if (fullEntities.Count == 0) return [];
+            if (allSolutionEntities.Count == 0) return [];
             var cols = new ColumnSet("customcontroldefaultconfigid", "primaryentitytypecode", "controldescriptionxml");
-            var otcs = fullEntities.Select(e => (object)e.ObjectTypeCode).ToArray();
-            return RetrieveAllPagesSafe(orgService, "customcontroldefaultconfig", cols, "primaryentitytypecode", otcs);
+            var byId = new Dictionary<Guid, Entity>();
+
+            var otcs = allSolutionEntities.Select(e => (object)e.ObjectTypeCode).Distinct().ToArray();
+            foreach (var row in RetrieveAllPagesSafe(orgService, "customcontroldefaultconfig", cols, "primaryentitytypecode", otcs))
+                byId[row.Id] = row;
+
+            // Also query by logical name string in case the org/SDK expects entity logical name for primaryentitytypecode
+            if (byId.Count == 0)
+            {
+                var logicalNames = allSolutionEntities.Select(e => (object)e.LogicalName).Distinct().ToArray();
+                foreach (var row in RetrieveAllPagesSafe(orgService, "customcontroldefaultconfig", cols, "primaryentitytypecode", logicalNames))
+                    byId[row.Id] = row;
+            }
+
+            return byId.Values.ToList();
         }
+
+        private static (List<UiAppModuleSummary> Summaries, List<object> Payload) QueryAppModules(
+            IOrganizationService orgService,
+            List<Guid> appModuleIds)
+        {
+            if (appModuleIds.Count == 0)
+                return ([], []);
+
+            var appCols = new ColumnSet("appmoduleid", "appmoduleidunique", "uniquename", "name", "description", "configxml", "navigationtype", "clienttype");
+            var appEntities = RetrieveInBatchesSafe(orgService, "appmodule", appCols, "appmoduleid", appModuleIds);
+            if (appEntities.Count == 0)
+                return ([], []);
+
+            var appIds = appEntities.Select(a => (object)a.Id).ToArray();
+            var compCols = new ColumnSet("appmodulecomponentid", "appmoduleidunique", "objectid", "componenttype", "rootappmodulecomponentid");
+            var uniqueIds = appEntities
+                .Select(a => a.GetAttributeValue<Guid>("appmoduleidunique"))
+                .Where(g => g != Guid.Empty)
+                .Select(g => (object)g)
+                .ToArray();
+            var compRows = uniqueIds.Length > 0
+                ? RetrieveAllPagesSafe(orgService, "appmodulecomponent", compCols, "appmoduleidunique", uniqueIds)
+                : RetrieveAllPagesSafe(orgService, "appmodulecomponent", compCols, "appmoduleidunique", appIds);
+
+            var settingCols = new ColumnSet("appsettingid", "parentappmoduleid", "uniquename", "value");
+            var settingRows = RetrieveAllPagesSafe(orgService, "appsetting", settingCols, "parentappmoduleid", appIds);
+
+            var summaries = new List<UiAppModuleSummary>();
+            var payload = new List<object>();
+
+            foreach (var app in appEntities.OrderBy(a => a.GetAttributeValue<string>("uniquename") ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                var uniqueId = app.GetAttributeValue<Guid>("appmoduleidunique");
+                var effectiveKey = uniqueId != Guid.Empty ? uniqueId : app.Id;
+                var comps = compRows.Where(c =>
+                {
+                    var refId = c.Attributes.TryGetValue("appmoduleidunique", out var raw)
+                        ? (raw is EntityReference er ? er.Id : raw is Guid g ? g : Guid.Empty)
+                        : Guid.Empty;
+                    return refId == effectiveKey || refId == app.Id;
+                }).ToList();
+
+                var byType = comps
+                    .GroupBy(c => c.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0)
+                    .ToDictionary(g => g.Key, g => g.Count());
+
+                var navOpts = ParseAppModuleNavigationOptions(app.GetAttributeValue<string>("configxml"));
+                foreach (var s in settingRows.Where(r => r.GetAttributeValue<EntityReference>("parentappmoduleid")?.Id == app.Id))
+                {
+                    var sName = s.GetAttributeValue<string>("uniquename")?.Trim();
+                    var sVal = s.GetAttributeValue<string>("value")?.Trim();
+                    if (!string.IsNullOrWhiteSpace(sName) && sVal != null)
+                        navOpts[sName] = sVal;
+                }
+
+                var uniqueName = app.GetAttributeValue<string>("uniquename")?.Trim() ?? app.Id.ToString("D");
+                var displayName = app.GetAttributeValue<string>("name")?.Trim() ?? uniqueName;
+
+                summaries.Add(new UiAppModuleSummary(app.Id, uniqueName, displayName, comps.Count, byType, navOpts));
+                payload.Add(new
+                {
+                    appModuleId = app.Id,
+                    appModuleIdUnique = effectiveKey,
+                    uniqueName,
+                    name = displayName,
+                    navigationOptions = navOpts,
+                    componentsByType = byType,
+                    components = comps.Select(c => new
+                    {
+                        objectId = c.GetAttributeValue<Guid>("objectid"),
+                        componentType = c.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0
+                    }).ToList()
+                });
+            }
+
+            return (summaries, payload);
+        }
+
+        private static Dictionary<string, string> ParseAppModuleNavigationOptions(string? configXml)
+        {
+            var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(configXml)) return opts;
+            try
+            {
+                var doc = XDocument.Parse(configXml);
+                foreach (var key in new[] { "showHome", "showRecents", "showPinned", "enableCollapsibleGroups" })
+                {
+                    var el = doc.Descendants().FirstOrDefault(e => string.Equals(e.Name.LocalName, key, StringComparison.OrdinalIgnoreCase));
+                    if (el != null && !string.IsNullOrWhiteSpace(el.Value))
+                        opts[key] = el.Value.Trim();
+                }
+            }
+            catch
+            {
+                // Ignore malformed configxml
+            }
+            return opts;
+        }
+
+        internal static List<UiTableGridBinding> ParseTableGridBindings(string xml)
+        {
+            var bindings = new List<UiTableGridBinding>();
+            if (string.IsNullOrWhiteSpace(xml)) return bindings;
+            try
+            {
+                var doc = XDocument.Parse(xml);
+                foreach (var cc in doc.Descendants("customControl"))
+                {
+                    var name = cc.Attribute("name")?.Value?.Trim();
+                    if (string.IsNullOrWhiteSpace(name))
+                        continue;
+                    if (!int.TryParse(cc.Attribute("formFactor")?.Value?.Trim(), out var ff))
+                        ff = -1;
+
+                    var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    string? customizer = null;
+                    var paramsEl = cc.Element("parameters");
+                    if (paramsEl != null)
+                    {
+                        foreach (var p in paramsEl.Elements())
+                        {
+                            var val = p.Value?.Trim() ?? "";
+                            if (!string.IsNullOrWhiteSpace(val))
+                                parameters[p.Name.LocalName] = val;
+                            if (string.Equals(p.Name.LocalName, "GridCustomizerControlFullName", StringComparison.OrdinalIgnoreCase) &&
+                                !string.IsNullOrWhiteSpace(val))
+                            {
+                                customizer = val;
+                            }
+                        }
+                    }
+                    bindings.Add(new UiTableGridBinding(ff, name, customizer, parameters));
+                }
+            }
+            catch
+            {
+                // Ignore malformed controldescriptionxml
+            }
+            return bindings;
+        }
+
+        private static string MapAppActionLocationName(int? location) => location switch
+        {
+            0 => "Form",
+            1 => "MainGrid",
+            2 => "SubGrid",
+            3 => "AssociatedGrid",
+            4 => "QuickForm",
+            5 => "Global",
+            _ => location.HasValue ? $"Location_{location.Value}" : "Unknown"
+        };
 
         private static List<Entity> QueryAppActions(IOrganizationService orgService, List<Guid> explicitAppActionIds)
         {

@@ -414,6 +414,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     $"Unmanaged solution '{targetSolutionName}' already exists on '{targetEnv}'. Pass payload.allow_reuse_unmanaged=true or a valid checkpoint_dir to resume.");
             }
 
+            var schemaParity = SchemaParityExtractor.Extract(srcConn.OrgService, srcSol, checkpointDir);
+
             return McpToolResults.Success(
                 $"Pre-flight PASSED for Managed Solution '{srcSolutionName}' ({srcVersion}) from '{sourceEnv}' -> Unmanaged '{targetSolutionName}' on '{targetEnv}'.",
                 new
@@ -432,7 +434,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     targetSolutionExistsUnmanaged = dstSol != null,
                     resumedFromCheckpoint,
                     completedBatches,
-                    checkpointDir
+                    checkpointDir,
+                    sourcePublisher = schemaParity.SourcePublisher,
+                    schemaParity = new
+                    {
+                        customTablesCount = schemaParity.CustomTablesCount,
+                        customTableAlternateKeysCount = schemaParity.CustomTableAlternateKeysCount,
+                        systemEntitiesCount = schemaParity.SystemEntitiesCount,
+                        explicitAttributeOverridesCount = schemaParity.ExplicitAttributeOverridesCount,
+                        checklistPath = schemaParity.ChecklistPath
+                    }
                 });
         }
 
@@ -1019,7 +1030,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             // Keep inline response compact (< 128 KB): all raw XML/JSON blueprints live on disk under 03-ui/.
             return McpToolResults.Success(
-                $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, ribbons={result.RibbonsCount}, appActions={result.AppActionsCount}).",
+                $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, ribbons={result.RibbonsCount}, appModules={result.AppModulesCount}, appActions={result.AppActionsCount}).",
                 new
                 {
                     action = "rea_ui",
@@ -1031,6 +1042,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     result.ManifestPath,
                     result.PlanMarkdownPath,
                     result.CommandsFilePath,
+                    result.GridControlsFilePath,
+                    result.AppModulesFilePath,
                     totals = new
                     {
                         fullEntities = result.FullEntitiesCount,
@@ -1041,6 +1054,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         dialogs = result.DialogsCount,
                         tableGridPcfs = result.TableGridPcfCount,
                         ribbons = result.RibbonsCount,
+                        appModules = result.AppModulesCount,
                         appActions = result.AppActionsCount,
                         siteMaps = result.SiteMapsCount
                     },

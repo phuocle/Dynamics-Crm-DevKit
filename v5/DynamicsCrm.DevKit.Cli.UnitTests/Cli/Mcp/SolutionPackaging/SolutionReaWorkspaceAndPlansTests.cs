@@ -813,4 +813,321 @@ public sealed class SolutionReaWorkspaceAndPlansTests
         var allEntities = all.StructuredContent!.Value.GetProperty("entities").EnumerateArray().Select(e => e.GetString()).ToArray();
         CollectionAssert.AreEquivalent(new[] { "abiz_member", "applicationribbon" }, allEntities);
     }
+
+    [TestMethod]
+    public async Task ReaUi_ExtractsTableGridControlsJson_AppModulesJson_AndAppActionLocations()
+    {
+        var solId = Guid.NewGuid();
+        var customEntityMetaId = Guid.NewGuid();
+        var gridConfigId = Guid.NewGuid();
+        var appModuleId = Guid.NewGuid();
+        var appModuleUniqueId = Guid.NewGuid();
+        var hideActionId = Guid.NewGuid();
+
+        const string gridXml = """
+            <controlDescriptions>
+              <controlDescription forControl="{00000000-0000-0000-0000-000000000001}">
+                <customControl formFactor="0" name="Microsoft.PowerApps.PowerAppsOneGrid">
+                  <parameters><GridCustomizerControlFullName type="SingleLine.Text">abiz_Abiz.UnionGridCustomizer</GridCustomizerControlFullName></parameters>
+                </customControl>
+                <customControl formFactor="1" name="Microsoft.PowerApps.PowerAppsOneGrid">
+                  <parameters><GridCustomizerControlFullName type="SingleLine.Text">abiz_Abiz.UnionGridCustomizer</GridCustomizerControlFullName></parameters>
+                </customControl>
+                <customControl formFactor="2" name="Microsoft.PowerApps.PowerAppsOneGrid">
+                  <parameters><GridCustomizerControlFullName type="SingleLine.Text">abiz_Abiz.UnionGridCustomizer</GridCustomizerControlFullName></parameters>
+                </customControl>
+              </controlDescription>
+            </controlDescriptions>
+            """;
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is RetrieveEntityRequest re && re.MetadataId == customEntityMetaId)
+            {
+                var meta = new EntityMetadata { LogicalName = "abiz_member" };
+                typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(meta, 10910);
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = meta;
+                return resp;
+            }
+            return new OrganizationResponse();
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId) { ["uniquename"] = "abiz_union_hub", ["ismanaged"] = true }]);
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection(
+                [
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = customEntityMetaId, ["componenttype"] = new OptionSetValue(1), ["rootcomponentbehavior"] = new OptionSetValue(0) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = appModuleId, ["componenttype"] = new OptionSetValue(80), ["rootcomponentbehavior"] = new OptionSetValue(0) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = hideActionId, ["componenttype"] = new OptionSetValue(10358), ["rootcomponentbehavior"] = new OptionSetValue(0) }
+                ]);
+            if (qe.EntityName == "customcontroldefaultconfig")
+                return new EntityCollection([new Entity("customcontroldefaultconfig", gridConfigId)
+                {
+                    ["primaryentitytypecode"] = 10910,
+                    ["controldescriptionxml"] = gridXml
+                }]);
+            if (qe.EntityName == "appmodule")
+                return new EntityCollection([new Entity("appmodule", appModuleId)
+                {
+                    ["appmoduleidunique"] = appModuleUniqueId,
+                    ["uniquename"] = "abiz_UnionHub",
+                    ["name"] = "Union Hub",
+                    ["configxml"] = "<AppModuleConfig><navigationOptions><showHome>false</showHome><showRecents>false</showRecents><showPinned>true</showPinned><enableCollapsibleGroups>true</enableCollapsibleGroups></navigationOptions></AppModuleConfig>"
+                }]);
+            if (qe.EntityName == "appmodulecomponent")
+                return new EntityCollection(
+                [
+                    new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = appModuleUniqueId, ["objectid"] = customEntityMetaId, ["componenttype"] = new OptionSetValue(1) },
+                    new Entity("appmodulecomponent", Guid.NewGuid()) { ["appmoduleidunique"] = appModuleUniqueId, ["objectid"] = Guid.NewGuid(), ["componenttype"] = new OptionSetValue(26) }
+                ]);
+            if (qe.EntityName == "appaction")
+                return new EntityCollection([new Entity("appaction", hideActionId)
+                {
+                    ["name"] = "NewRecord",
+                    ["uniquename"] = "abiz_HideNewRecord",
+                    ["contextentity"] = "abiz_member",
+                    ["location"] = new OptionSetValue(2),
+                    ["hidden"] = true
+                }]);
+            return new EntityCollection();
+        };
+
+        using var srcBundle = Bundle("PROD_DRY", srcFake, dryRun: true, host: "prod.crm.dynamics.com");
+        var resolver = new SimpleResolver(new Dictionary<string, ConnectionBundle> { ["PROD_DRY"] = srcBundle });
+        var adminTool = new ManageAdminTool(resolver);
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "devkit_rea_ui_grid_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var res = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_ui",
+                solution_name: "abiz_union_hub",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD_DRY",
+                    ["target_env"] = "DEV2",
+                    ["target_solution"] = "abiz_union_hub_unmanaged",
+                    ["workspace_dir"] = tempRoot,
+                    ["checkpoint_dir"] = ".solution-rea/abiz_union_hub",
+                    ["mode"] = "extract"
+                });
+
+            Assert.IsFalse(res.IsError == true, res.Content[0].ToString());
+            var sc = res.StructuredContent!.Value;
+            Assert.AreEqual(1, sc.GetProperty("totals").GetProperty("tableGridPcfs").GetInt32());
+            Assert.AreEqual(1, sc.GetProperty("totals").GetProperty("appModules").GetInt32());
+
+            var gridPath = sc.GetProperty("GridControlsFilePath").GetString()!;
+            Assert.IsTrue(File.Exists(gridPath));
+            var gridJson = File.ReadAllText(gridPath);
+            StringAssert.Contains(gridJson, "Microsoft.PowerApps.PowerAppsOneGrid");
+            StringAssert.Contains(gridJson, "abiz_Abiz.UnionGridCustomizer");
+            StringAssert.Contains(gridJson, "\"formFactor\": 0");
+            StringAssert.Contains(gridJson, "\"formFactor\": 1");
+            StringAssert.Contains(gridJson, "\"formFactor\": 2");
+
+            var appPath = sc.GetProperty("AppModulesFilePath").GetString()!;
+            Assert.IsTrue(File.Exists(appPath));
+            var appJson = File.ReadAllText(appPath);
+            StringAssert.Contains(appJson, "\"showHome\": \"false\"");
+            StringAssert.Contains(appJson, "\"enableCollapsibleGroups\": \"true\"");
+
+            var planMd = File.ReadAllText(sc.GetProperty("PlanMarkdownPath").GetString()!);
+            StringAssert.Contains(planMd, "## Table Grid PCF Replay Plan (`03-ui/grid-controls.json`)");
+            StringAssert.Contains(planMd, "GridCustomizerControlFullName=abiz_Abiz.UnionGridCustomizer");
+            StringAssert.Contains(planMd, "## AppModule Replay Plan (`03-ui/appmodules.json`)");
+            StringAssert.Contains(planMd, "[location=`SubGrid` (2)]");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ReaPreflight_ExtractsSchemaParityChecklist_WithPublisherCasingCustomKeysStatusLabelsAndOobOverrides()
+    {
+        var srcOrgId = Guid.NewGuid();
+        var dstOrgId = Guid.NewGuid();
+        var solId = Guid.NewGuid();
+        var pubId = Guid.NewGuid();
+        var customEntityId = Guid.NewGuid();
+        var contactEntityId = Guid.NewGuid();
+        var emailAttrId = Guid.NewGuid();
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+            {
+                var r = new WhoAmIResponse();
+                r.Results["OrganizationId"] = srcOrgId;
+                return r;
+            }
+            if (req is RetrieveEntityRequest re && re.MetadataId == customEntityId)
+            {
+                var meta = new EntityMetadata { LogicalName = "abiz_bank", SchemaName = "abiz_bank" };
+                typeof(EntityMetadata).GetProperty("IsCustomEntity")!.SetValue(meta, true);
+                typeof(EntityMetadata).GetProperty("PrimaryNameAttribute")!.SetValue(meta, "abiz_name");
+                typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(meta, 10911);
+                var primary = new StringAttributeMetadata { LogicalName = "abiz_name", SchemaName = "abiz_name", RequiredLevel = new AttributeRequiredLevelManagedProperty(AttributeRequiredLevel.ApplicationRequired), IsAuditEnabled = new BooleanManagedProperty(true) };
+                var status = new StatusAttributeMetadata
+                {
+                    LogicalName = "statuscode",
+                    OptionSet = new OptionSetMetadata(new OptionMetadataCollection
+                    {
+                        new StatusOptionMetadata { Value = 1, State = 0, Label = new Label("Draft", 1033) },
+                        new StatusOptionMetadata { Value = 2, State = 1, Label = new Label("Posted", 1033) }
+                    })
+                };
+                typeof(EntityMetadata).GetProperty("Attributes")!.SetValue(meta, new AttributeMetadata[] { primary, status });
+                var key = new EntityKeyMetadata { SchemaName = "abiz_employee_account_key", LogicalName = "abiz_employee_account_key", KeyAttributes = ["abiz_employeeid", "abiz_accountno"] };
+                typeof(EntityMetadata).GetProperty("Keys")!.SetValue(meta, new[] { key });
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = meta;
+                return resp;
+            }
+            if (req is RetrieveEntityRequest re2 && re2.MetadataId == contactEntityId)
+            {
+                var meta = new EntityMetadata
+                {
+                    LogicalName = "contact",
+                    SchemaName = "Contact",
+                    DisplayName = new Label("Employee", 1033),
+                    DisplayCollectionName = new Label("Employees", 1033)
+                };
+                typeof(EntityMetadata).GetProperty("IsCustomEntity")!.SetValue(meta, false);
+                typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(meta, 2);
+                var email = new StringAttributeMetadata { MetadataId = emailAttrId, LogicalName = "emailaddress1", SchemaName = "EMailAddress1", RequiredLevel = new AttributeRequiredLevelManagedProperty(AttributeRequiredLevel.ApplicationRequired), IsAuditEnabled = new BooleanManagedProperty(true) };
+                typeof(EntityMetadata).GetProperty("Attributes")!.SetValue(meta, new AttributeMetadata[] { email });
+                var resp = new RetrieveEntityResponse();
+                resp.Results["EntityMetadata"] = meta;
+                return resp;
+            }
+            return new OrganizationResponse();
+        };
+        srcFake.OnRetrieve = (entity, id, _) =>
+        {
+            if (entity == "publisher" && id == pubId)
+                return new Entity("publisher", pubId)
+                {
+                    ["uniquename"] = "abiz",
+                    ["friendlyname"] = "ABIZ",
+                    ["customizationprefix"] = "abiz",
+                    ["customizationoptionvalueprefix"] = 10000
+                };
+            throw new InvalidOperationException($"Unexpected Retrieve: {entity}");
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId)
+                {
+                    ["uniquename"] = "abiz_union_hub",
+                    ["ismanaged"] = true,
+                    ["version"] = "1.0.0.0",
+                    ["publisherid"] = new EntityReference("publisher", pubId)
+                }]);
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection(
+                [
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = customEntityId, ["componenttype"] = new OptionSetValue(1) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = contactEntityId, ["componenttype"] = new OptionSetValue(1) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = emailAttrId, ["componenttype"] = new OptionSetValue(2) }
+                ]);
+            return new EntityCollection();
+        };
+
+        using var dstFake = new FakeSdkClient();
+        dstFake.OnExecute = req =>
+        {
+            if (req is WhoAmIRequest)
+            {
+                var r = new WhoAmIResponse();
+                r.Results["OrganizationId"] = dstOrgId;
+                return r;
+            }
+            return new OrganizationResponse();
+        };
+        dstFake.OnRetrieveMultiple = _ => new EntityCollection();
+
+        using var srcBundle = Bundle("PROD_DRY", srcFake, dryRun: true, host: "prod.crm.dynamics.com");
+        using var dstBundle = Bundle("DEV2", dstFake, dryRun: false, host: "dev2.crm.dynamics.com");
+        var resolver = new SimpleResolver(new Dictionary<string, ConnectionBundle> { ["PROD_DRY"] = srcBundle, ["DEV2"] = dstBundle });
+        var adminTool = new ManageAdminTool(resolver);
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "devkit_rea_preflight_schema_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var res = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_preflight",
+                target: "abiz_union_hub",
+                solution_name: "abiz_union_hub_unmanaged",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD_DRY",
+                    ["target_env"] = "DEV2",
+                    ["workspace_dir"] = tempRoot,
+                    ["checkpoint_dir"] = ".solution-rea/abiz_union_hub"
+                });
+
+            Assert.IsFalse(res.IsError == true, res.Content[0].ToString());
+            var sc = res.StructuredContent!.Value;
+            Assert.AreEqual("ABIZ", sc.GetProperty("sourcePublisher").GetProperty("DisplayName").GetString());
+            var sp = sc.GetProperty("schemaParity");
+            Assert.AreEqual(1, sp.GetProperty("customTablesCount").GetInt32());
+            Assert.AreEqual(1, sp.GetProperty("customTableAlternateKeysCount").GetInt32());
+            Assert.AreEqual(1, sp.GetProperty("systemEntitiesCount").GetInt32());
+            Assert.AreEqual(1, sp.GetProperty("explicitAttributeOverridesCount").GetInt32());
+
+            var checklistPath = sp.GetProperty("checklistPath").GetString()!;
+            Assert.IsTrue(File.Exists(checklistPath));
+            var checklistJson = File.ReadAllText(checklistPath);
+            StringAssert.Contains(checklistJson, "\"displayName\": \"ABIZ\"");
+            StringAssert.Contains(checklistJson, "\"abiz_employee_account_key\"");
+            StringAssert.Contains(checklistJson, "\"primaryNameRequiredLevel\": \"ApplicationRequired\"");
+            StringAssert.Contains(checklistJson, "\"label\": \"Draft\"");
+            StringAssert.Contains(checklistJson, "\"label\": \"Posted\"");
+            StringAssert.Contains(checklistJson, "\"displayName\": \"Employee\"");
+            StringAssert.Contains(checklistJson, "\"logicalName\": \"emailaddress1\"");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public void SolutionReaGuideAndPrompt_IncludeGridControlsSecurityRolesAndFinalVerificationGate()
+    {
+        var guide = InstructionResources.SolutionReaGuide();
+        StringAssert.Contains(guide, "## `final_verification_gate`");
+        StringAssert.Contains(guide, "devkit new-project --type SolutionPackager");
+        StringAssert.Contains(guide, "Extract-Unmanaged");
+        StringAssert.Contains(guide, "inspect_metadata(resource='env_diff'");
+        StringAssert.Contains(guide, "(A) Real Missed / Mismatch");
+        StringAssert.Contains(guide, "(B) Hard Platform Limitations / Env-specific");
+        StringAssert.Contains(guide, "(C) Expected Diffs");
+        StringAssert.Contains(guide, "03-ui/grid-controls.json");
+        StringAssert.Contains(guide, "componenttype=183");
+        StringAssert.Contains(guide, "Basic User");
+        StringAssert.Contains(guide, "prvExportToExcel");
+
+        var prompt = DevKitPrompts.SolutionRea("abiz_union_hub", "PROD", "DEV2", "abiz_union_hub_unmanaged");
+        StringAssert.Contains(prompt, "final_verification_gate");
+        StringAssert.Contains(prompt, "devkit new-project --type SolutionPackager");
+        StringAssert.Contains(prompt, "03-ui/grid-controls.json");
+        StringAssert.Contains(prompt, "componenttype=183");
+        StringAssert.Contains(prompt, "Basic User");
+    }
 }
