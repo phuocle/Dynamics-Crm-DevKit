@@ -61,6 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
                 var dryRunFlag = settings.DryRun;
                 var bypassElicitationFlag = settings.BypassElicitation;
+                var bypassUnsupportedElicitationFlag = settings.BypassUnsupportedElicitation;
                 var legacyAsUser = !string.IsNullOrWhiteSpace(settings.AsUser);
                 var snapshot = Mcp.McpStartupConfiguration.Resolve(settings, context?.Arguments, context?.Data is true);
 
@@ -111,8 +112,8 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
                 LogInfo($"Starting MCP server v{Shared.Const.Version}...");
 
-                var startupBundle = new Mcp.ConnectionBundle(snapshot.StartupEnvId, serviceClient, settings.DryRun, impersonatedUserDisplay, settings.BypassElicitation);
-                await using var connections = new Mcp.McpConnectionRegistry(snapshot, settings, dryRunFlag, startupBundle, bypassElicitationFlag: bypassElicitationFlag);
+                var startupBundle = new Mcp.ConnectionBundle(snapshot.StartupEnvId, serviceClient, settings.DryRun, impersonatedUserDisplay, settings.BypassElicitation, settings.BypassUnsupportedElicitation);
+                await using var connections = new Mcp.McpConnectionRegistry(snapshot, settings, dryRunFlag, startupBundle, bypassElicitationFlag: bypassElicitationFlag, bypassUnsupportedElicitationFlag: bypassUnsupportedElicitationFlag);
                 var host = new Mcp.McpServerHost(serviceClient, connections);
                 await host.RunAsync(
                     settings.DryRun,
@@ -443,15 +444,16 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                   ignoring case, start with an ASCII letter, and use only ASCII letters, digits, _ or -.
                   The alias default is reserved.
                 - Dry-run blocks Dataverse mutations. MCP uses the group's DRY_RUN value if set,
-                  otherwise DEVKIT_DRY_RUN, otherwise false. Aliases, DRY_RUN and BYPASS_ELICITATION
-                  (true/false) are validated at startup.
+                  otherwise DEVKIT_DRY_RUN, otherwise false. Aliases, DRY_RUN, BYPASS_ELICITATION
+                  and BYPASS_UNSUPPORTED_ELICITATION (true/false) are validated at startup.
                   AS_USER applies to its own group and is checked when that group connects.
                   A failed impersonation stops that group's connection.
-                - BYPASS_ELICITATION (default false) is an opt-in fallback ONLY for MCP clients that do
-                  not support interactive Elicitation.Form. It is completely ignored whenever the client
-                  supports Elicitation, and is never shown to AI tools. Form approval is always required
-                  for irreversible table settings (including pending changes at publish), Activity table
-                  creation, table deletion and solution imports, even with this fallback.
+                - BYPASS_ELICITATION (default false) bypasses MCP Elicitation prompts for ALL clients
+                  (whether or not the client supports Elicitation.Form) — no prompt is shown.
+                - BYPASS_UNSUPPORTED_ELICITATION (default false) bypasses MCP Elicitation ONLY when
+                  the client does not support Elicitation.Form; if the client supports Elicitation
+                  and BYPASS_ELICITATION is false, the confirmation form is still shown.
+                  Neither flag is exposed as an AI tool parameter.
                 - Restart the server after editing .env. get_context(action='connections'), read_instruction and
                   resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
                   for built-in prompt playbooks.
@@ -474,9 +476,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             WriteGuideHeading("Args-only mode (one organization)");
             Console.WriteLine("""
                 Only the instance name and optional --env select .env mode. Other configuration
-                options, including --dry-run, --bypass-elicitation, --as-user and --plain, require a
-                complete args-only connection. Use --auth with its required options or use --conn.
-                Args-only mode skips .env and cannot be combined with --env.
+                options, including --dry-run, --bypass-elicitation, --bypass-unsupported-elicitation,
+                --as-user and --plain, require a complete args-only connection. Use --auth with its
+                required options or use --conn. Args-only mode skips .env and cannot be combined with --env.
 
                   devkit mcp devkit-codex --auth FromPac --pacprofile PAC_PROFILE_NAME --dry-run
 

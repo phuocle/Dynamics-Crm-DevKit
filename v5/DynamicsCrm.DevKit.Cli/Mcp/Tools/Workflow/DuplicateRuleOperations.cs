@@ -831,7 +831,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    conn.Context.BypassElicitation,
+                    conn.Context.ElicitationPolicy,
                     prompt,
                     "confirmDeleteDuplicateRule",
                     "Yes, delete duplicate rule",

@@ -702,7 +702,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
-                    AskUser, _context.BypassElicitation,
+                    AskUser, _context.ElicitationPolicy,
                     $"Turn off Recycle Bin in {envName}?\n" +
                     "Future deletions will be permanent and cannot be restored.",
                     "confirmDisableRecycleBin",
@@ -896,7 +896,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "confirmEmptyRecycleBin",
                 "Yes, empty Recycle Bin",
                 cancellationToken,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 requiredTextField: "confirmPhrase",
                 requiredTextTitle: $"Type '{confirmToken}' to confirm",
                 expectedTextValue: confirmToken,

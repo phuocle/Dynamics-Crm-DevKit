@@ -439,7 +439,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Unbind connection reference \"{displayName ?? logicalName}\" ({logicalName}) in {envName}?\n{depWarning}",
                 "confirmUnbindConnectionReference",
                 "Yes, unbind connection reference",
@@ -546,7 +546,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 : "";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Delete connection reference \"{displayName ?? logicalName}\" ({logicalName}) in {envName}?\n" +
                 $"{boundNote}Backup saved automatically.",
                 "confirmDeleteConnectionReference",

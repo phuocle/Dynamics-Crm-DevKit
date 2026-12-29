@@ -264,7 +264,8 @@ There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid,
 | `[name]` | Optional display name reported to MCP clients, for example `DynamicsCrm.DevKit`. |
 | `--env <id\|alias\|default>` | Select the startup group in project `.env`. |
 | `--dry-run` | Enable mutation protection in args-only mode. |
-| `--bypass-elicitation` | Args-only operator policy for clients without Elicitation form support. Defaults to off. |
+| `--bypass-elicitation` | Args-only operator policy bypassing MCP Elicitation prompts for ALL clients (supported or unsupported). In `.env` mode use `DEVKIT_BYPASS_ELICITATION` / `DEVKIT_<id>_BYPASS_ELICITATION`. Defaults to off. |
+| `--bypass-unsupported-elicitation` | Args-only operator policy bypassing MCP Elicitation ONLY when the client does not support `Elicitation.Form` (still prompts when supported). In `.env` mode use `DEVKIT_BYPASS_UNSUPPORTED_ELICITATION` / `DEVKIT_<id>_BYPASS_UNSUPPORTED_ELICITATION`. Defaults to off. |
 | `--as-user` | Args-only impersonation by systemuserid or email. Requires System Administrator. |
 | `--tools` | Lists available MCP tools without connecting to Dataverse. |
 | `--prompts` | Lists built-in MCP prompt playbooks without connecting. |

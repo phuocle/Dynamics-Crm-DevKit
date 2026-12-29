@@ -465,7 +465,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ConfirmRegisterField,
                 "Yes, register service endpoint",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Register service endpoint {name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -785,7 +785,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ConfirmUpdateField,
                 "Yes, update service endpoint",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Update service endpoint {currentName}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -909,7 +909,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     ConfirmUnregisterWithStepsField,
                     "Yes, delete dependent steps and unregister service endpoint",
                     cancellationToken,
-                    conn.Context.BypassElicitation,
+                    conn.Context.ElicitationPolicy,
                     actionDescription: $"Delete {steps.Count} step(s) and unregister service endpoint {name}").ConfigureAwait(false);
 
                 if (confirmWithSteps.Decision != ConfirmationDecision.Accepted)
@@ -961,7 +961,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ConfirmUnregisterField,
                 "Yes, unregister service endpoint",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Unregister service endpoint {name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

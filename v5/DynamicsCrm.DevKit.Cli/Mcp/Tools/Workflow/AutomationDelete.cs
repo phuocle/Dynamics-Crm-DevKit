@@ -134,7 +134,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     promptMessage,
                     isBpf ? "confirmDeleteBpf" : "confirmDeleteAutomation",
                     isBpf ? "Yes, delete BPF" : "Yes, delete process",

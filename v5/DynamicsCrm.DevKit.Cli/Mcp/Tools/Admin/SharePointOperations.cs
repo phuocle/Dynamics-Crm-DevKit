@@ -383,7 +383,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 isSite ? "confirmCreateSharePointSite" : "confirmCreateDocumentLocation",
                 isSite ? "Yes, create SharePoint site" : "Yes, create document location",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Create {resource} {validation.Name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -569,7 +569,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 isSite ? "confirmUpdateSharePointSite" : "confirmUpdateDocumentLocation",
                 isSite ? "Yes, update SharePoint site" : "Yes, update document location",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Update {resource} {currentName}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -688,7 +688,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 isSite ? "confirmDeleteSharePointSite" : "confirmDeleteDocumentLocation",
                 isSite ? "Yes, delete SharePoint site metadata" : "Yes, delete document location metadata",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Delete {resource} {name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

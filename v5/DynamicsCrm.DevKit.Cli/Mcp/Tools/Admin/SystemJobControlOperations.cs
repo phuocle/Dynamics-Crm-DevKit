@@ -191,7 +191,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     $"confirm_{action}",
                     $"Yes, {verb.ToLowerInvariant()} job",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -443,7 +443,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirmCreateCleanupSchedule",
                     "Yes, create cleanup schedule",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -607,7 +607,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirmCancelCleanupSchedule",
                     "Yes, cancel cleanup schedule",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,

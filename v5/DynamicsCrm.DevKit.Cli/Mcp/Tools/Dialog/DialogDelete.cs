@@ -90,7 +90,7 @@ internal static class DialogDelete
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var confirmBlocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 $"Delete Dialog \"{dialogName}\" ({dialogId:D}) in {envName}?\nBackup Envelope v2 will be saved automatically before deletion.",
                 "confirmDeleteDialog",
                 "Yes, delete dialog",

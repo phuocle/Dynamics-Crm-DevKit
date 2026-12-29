@@ -409,7 +409,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete empty command Group \"{groupDisplay}\" in {envName}?\nBackup saved automatically.",
                 "confirmDeleteCommandGroup",
                 "Yes, delete group",

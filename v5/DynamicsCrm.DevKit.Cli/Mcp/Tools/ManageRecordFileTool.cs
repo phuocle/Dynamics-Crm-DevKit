@@ -429,7 +429,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var colLabel = fileAttr.DisplayName?.UserLocalizedLabel?.Label ?? columnLogical;
                 var recLabel = !string.IsNullOrWhiteSpace(primaryName) ? $"\"{primaryName}\"" : recordId.ToString("D");
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
-                    askUser, _context.BypassElicitation,
+                    askUser, _context.ElicitationPolicy,
                     $"Delete file \"{fileLabel}\" from \"{colLabel}\" on {entityLogical} {recLabel} in {envName}?\nThe record itself will be kept.",
                     "confirmDeleteFile",
                     "Yes, delete file",
@@ -452,7 +452,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var imgColLabel = imageAttr?.DisplayName?.UserLocalizedLabel?.Label ?? columnLogical;
                 var imgRecLabel = !string.IsNullOrWhiteSpace(primaryName) ? $"\"{primaryName}\"" : recordId.ToString("D");
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
-                    askUser, _context.BypassElicitation,
+                    askUser, _context.ElicitationPolicy,
                     $"Clear image \"{imgColLabel}\" on {entityLogical} {imgRecLabel} in {envName}?\nThe record itself will be kept.",
                     "confirmDeleteImage",
                     "Yes, clear image",

@@ -413,7 +413,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 "confirmDeleteTeamTemplate",
                 "Yes, delete team template",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,

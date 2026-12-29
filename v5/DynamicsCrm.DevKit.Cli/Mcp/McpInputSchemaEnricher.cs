@@ -1256,7 +1256,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "import", "clone_patch", "clone_solution", "preflight_upgrade", "apply_upgrade", "stage_and_upgrade", "uninstall",
                         "import_log", "validate_settings", "export_translation", "validate_translation", "import_translation", "update_labels",
                         "add_component", "remove_component", "remove_active_layer",
-                        "rea_preflight", "rea_layer_delta", "rea_canvas_app", "rea_pcf", "rea_plugin", "rea_webresource", "rea_report", "rea_scan_guids", "rea_connector", "rea_replay_config",
+                        "rea_preflight", "rea_layer_delta", "rea_canvas_app", "rea_pcf", "rea_plugin", "rea_webresource", "rea_report", "rea_ui", "rea_scan_guids", "rea_connector", "rea_replay_config",
                         "bind", "unbind", "assign_column", "unassign_column", "list_bindings", "test", "status",
                         "remove_permissions", "effective_permissions", "export_batch", "validate_batch",
                         "set_org", "set_table", "set_column", "set_retention", "list_partitions", "delete_record_history", "purge_logs",

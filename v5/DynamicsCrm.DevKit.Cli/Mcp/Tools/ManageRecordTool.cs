@@ -781,7 +781,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "confirmDeleteRecord",
                 "Yes, delete this record",
                 cancellationToken,
-                _context.BypassElicitation).ConfigureAwait(false);
+                _context.ElicitationPolicy).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,

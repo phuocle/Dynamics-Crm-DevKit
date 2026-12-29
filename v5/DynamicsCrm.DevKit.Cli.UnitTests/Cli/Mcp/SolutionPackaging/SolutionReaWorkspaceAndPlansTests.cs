@@ -10,6 +10,8 @@ using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -393,15 +395,284 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             StringAssert.Contains(guide, "DevKit Source Workspace");
 
             var prompt = DevKitPrompts.SolutionRea("PROD", "DEV2", "abiz_union_hub");
+            StringAssert.Contains(prompt, "REA-UI-PLAN.md");
             StringAssert.Contains(prompt, "REA-WEBRESOURCE-PLAN.md");
             StringAssert.Contains(prompt, "REA-REPORT-PLAN.md");
             StringAssert.Contains(prompt, "REA-PLUGIN-PLAN.md");
             StringAssert.Contains(prompt, "REA-PCF-PLAN.md");
             StringAssert.Contains(prompt, "DevKit Source Workspace");
+            StringAssert.Contains(prompt, "Pre-Publish Verification Gate");
+            StringAssert.Contains(prompt, "INCOMPLETE");
+            StringAssert.Contains(guide, "isFullEntity");
+            StringAssert.Contains(guide, "REA-UI-PLAN.md");
         }
         finally
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
+    public async Task ReaUi_DiscoversFullEntitiesByObjectTypeCode_AndExplicitComponents_StaysUnder128Kb_AndAllowsSourceDryRun()
+    {
+        var solId = Guid.NewGuid();
+        var fullEntityMetaId = Guid.NewGuid();
+        var memberFormId = Guid.NewGuid();
+        var memberViewId = Guid.NewGuid();
+        var dashboardId = Guid.NewGuid();
+        var explicitContactViewId = Guid.NewGuid();
+        var chartId = Guid.NewGuid();
+        var gridConfigId = Guid.NewGuid();
+        var appActionId = Guid.NewGuid();
+        var siteMapId = Guid.NewGuid();
+
+        var largeComment = new string('x', 200_000); // > 128 KB raw formxml — must NOT leak inline!
+        var memberFormXml = $$"""
+            <form>
+              <!-- {{largeComment}} -->
+              <formLibraries>
+                <Library name="abiz_/entities/abiz_member.js" />
+              </formLibraries>
+              <events>
+                <event name="onload">
+                  <Handlers>
+                    <Handler functionName="onLoad" libraryName="abiz_/entities/abiz_member.js" />
+                  </Handlers>
+                </event>
+              </events>
+              <tabs>
+                <tab name="general">
+                  <columns><column><sections><section name="sec1"><rows><row><cell>
+                    <control id="subgrid_orders" classid="{E7A81278-8635-4D9E-8D4D-59480B391C5B}" />
+                  </cell></row></rows></section></sections></column></columns>
+                </tab>
+              </tabs>
+              <controlDescriptions>
+                <controlDescription>
+                  <customControl name="abiz_Union.Timeline" />
+                </controlDescription>
+              </controlDescriptions>
+            </form>
+            """;
+
+        var queriedFormWithIntOtc = false;
+        var queriedViewWithIntOtc = false;
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is RetrieveEntityRequest rer && rer.MetadataId == fullEntityMetaId)
+            {
+                var meta = new EntityMetadata { LogicalName = "abiz_member" };
+                typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.ObjectTypeCode))!.SetValue(meta, 10456);
+                return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = meta } };
+            }
+            throw new InvalidOperationException($"Unexpected Execute: {req.GetType().Name}");
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId) { ["uniquename"] = "abiz_union_hub", ["ismanaged"] = true }]);
+
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection(
+                [
+                    // Full custom table (rootcomponentbehavior = 0) — NO explicit systemform/savedquery rows for abiz_member!
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["objectid"] = fullEntityMetaId,
+                        ["componenttype"] = new OptionSetValue(UiReversePipeline.EntityComponentType),
+                        ["rootcomponentbehavior"] = new OptionSetValue(0)
+                    },
+                    // Explicit Dashboard (type 60), Contact View (type 26), SiteMap (type 62), Modern Command (type 10358)
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["objectid"] = dashboardId,
+                        ["componenttype"] = new OptionSetValue(UiReversePipeline.SystemFormComponentType),
+                        ["rootcomponentbehavior"] = new OptionSetValue(0)
+                    },
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["objectid"] = explicitContactViewId,
+                        ["componenttype"] = new OptionSetValue(UiReversePipeline.SavedQueryComponentType),
+                        ["rootcomponentbehavior"] = new OptionSetValue(0)
+                    },
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["objectid"] = siteMapId,
+                        ["componenttype"] = new OptionSetValue(UiReversePipeline.SiteMapComponentType),
+                        ["rootcomponentbehavior"] = new OptionSetValue(0)
+                    },
+                    new Entity("solutioncomponent", Guid.NewGuid())
+                    {
+                        ["objectid"] = appActionId,
+                        ["componenttype"] = new OptionSetValue(UiReversePipeline.AppActionComponentType),
+                        ["rootcomponentbehavior"] = new OptionSetValue(0)
+                    }
+                ]);
+
+            if (qe.EntityName == "systemform")
+            {
+                var cond = qe.Criteria.Conditions.First();
+                if (cond.AttributeName == "objecttypecode" && cond.Values.Contains(10456))
+                {
+                    queriedFormWithIntOtc = true;
+                    return new EntityCollection([new Entity("systemform", memberFormId)
+                    {
+                        ["name"] = "Member Main Form",
+                        ["objecttypecode"] = "abiz_member",
+                        ["type"] = new OptionSetValue(2),
+                        ["isdefault"] = true,
+                        ["formxml"] = memberFormXml
+                    }]);
+                }
+                if (cond.AttributeName == "formid" && cond.Values.Contains(dashboardId))
+                {
+                    return new EntityCollection([new Entity("systemform", dashboardId)
+                    {
+                        ["name"] = "Union Hub Dashboard",
+                        ["objecttypecode"] = "none",
+                        ["type"] = new OptionSetValue(0),
+                        ["isdefault"] = false,
+                        ["formxml"] = "<form><tabs/></form>"
+                    }]);
+                }
+            }
+
+            if (qe.EntityName == "savedquery")
+            {
+                var cond = qe.Criteria.Conditions.First();
+                if (cond.AttributeName == "returnedtypecode" && cond.Values.Contains(10456))
+                {
+                    queriedViewWithIntOtc = true;
+                    return new EntityCollection([new Entity("savedquery", memberViewId)
+                    {
+                        ["name"] = "Active Members",
+                        ["returnedtypecode"] = "abiz_member",
+                        ["querytype"] = 0,
+                        ["isdefault"] = true,
+                        ["fetchxml"] = "<fetch><entity name='abiz_member'/></fetch>",
+                        ["layoutxml"] = "<grid name='resultset'/>"
+                    }]);
+                }
+                if (cond.AttributeName == "savedqueryid" && cond.Values.Contains(explicitContactViewId))
+                {
+                    return new EntityCollection([new Entity("savedquery", explicitContactViewId)
+                    {
+                        ["name"] = "Union Contacts",
+                        ["returnedtypecode"] = "contact",
+                        ["querytype"] = 0,
+                        ["isdefault"] = false,
+                        ["fetchxml"] = "<fetch><entity name='contact'/></fetch>",
+                        ["layoutxml"] = "<grid name='resultset'/>"
+                    }]);
+                }
+            }
+
+            if (qe.EntityName == "savedqueryvisualization")
+            {
+                return new EntityCollection([new Entity("savedqueryvisualization", chartId)
+                {
+                    ["name"] = "Members by Status",
+                    ["primaryentitytypecode"] = "abiz_member",
+                    ["isdefault"] = true
+                }]);
+            }
+
+            if (qe.EntityName == "customcontroldefaultconfig")
+            {
+                return new EntityCollection([new Entity("customcontroldefaultconfig", gridConfigId)
+                {
+                    ["primaryentitytypecode"] = "abiz_member",
+                    ["controldescriptionxml"] = "<controlDescriptions><controlDescription><customControl name='abiz_Union.Grid'/></controlDescription></controlDescriptions>"
+                }]);
+            }
+
+            if (qe.EntityName == "appaction")
+            {
+                return new EntityCollection([new Entity("appaction", appActionId)
+                {
+                    ["name"] = "Approve Member",
+                    ["uniquename"] = "abiz_ApproveMember",
+                    ["contextentity"] = "abiz_member",
+                    ["location"] = new OptionSetValue(0),
+                    ["onclickeventtype"] = new OptionSetValue(2),
+                    ["onclickeventjavascriptfunctionname"] = "approveMember"
+                }]);
+            }
+
+            return new EntityCollection();
+        };
+
+        // source_env has dryRun=true — rea_ui is read-only and MUST succeed!
+        using var srcBundle = Bundle("PROD_DRY", srcFake, dryRun: true, host: "prod.crm.dynamics.com");
+        var resolver = new SimpleResolver(new Dictionary<string, ConnectionBundle> { ["PROD_DRY"] = srcBundle });
+        var adminTool = new ManageAdminTool(resolver);
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "devkit_rea_ui_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var res = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_ui",
+                solution_name: "abiz_union_hub",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD_DRY",
+                    ["target_env"] = "DEV2",
+                    ["target_solution"] = "abiz_union_hub_unmanaged",
+                    ["workspace_dir"] = tempRoot,
+                    ["checkpoint_dir"] = ".solution-rea/abiz_union_hub",
+                    ["mode"] = "extract"
+                });
+
+            Assert.IsFalse(res.IsError == true, res.Content[0].ToString());
+            Assert.IsTrue(queriedFormWithIntOtc, "Expected systemform query to use integer ObjectTypeCode 10456 for fullEntity.");
+            Assert.IsTrue(queriedViewWithIntOtc, "Expected savedquery query to use integer ObjectTypeCode 10456 for fullEntity.");
+
+            // Inline MCP response MUST stay well under 128 KB even when formxml is > 200 KB!
+            var inlineJson = res.StructuredContent!.Value.GetRawText();
+            Assert.IsTrue(Encoding.UTF8.GetByteCount(inlineJson) < 128 * 1024,
+                $"Inline rea_ui response exceeded 128 KB ({Encoding.UTF8.GetByteCount(inlineJson)} bytes).");
+
+            var totals = res.StructuredContent.Value.GetProperty("totals");
+            Assert.AreEqual(1, totals.GetProperty("fullEntities").GetInt32());
+            Assert.AreEqual(1, totals.GetProperty("forms").GetInt32());
+            Assert.AreEqual(2, totals.GetProperty("views").GetInt32()); // 1 from fullEntity + 1 explicit contact view
+            Assert.AreEqual(1, totals.GetProperty("charts").GetInt32());
+            Assert.AreEqual(1, totals.GetProperty("dashboards").GetInt32());
+            Assert.AreEqual(1, totals.GetProperty("tableGridPcfs").GetInt32());
+            Assert.AreEqual(1, totals.GetProperty("appActions").GetInt32());
+            Assert.AreEqual(1, totals.GetProperty("siteMaps").GetInt32());
+
+            var manifestPath = res.StructuredContent.Value.GetProperty("ManifestPath").GetString()!;
+            var planPath = res.StructuredContent.Value.GetProperty("PlanMarkdownPath").GetString()!;
+            var commandsPath = res.StructuredContent.Value.GetProperty("CommandsFilePath").GetString()!;
+            var outDir = res.StructuredContent.Value.GetProperty("OutputDirectory").GetString()!;
+
+            Assert.IsTrue(File.Exists(manifestPath));
+            Assert.IsTrue(File.Exists(planPath));
+            Assert.IsTrue(File.Exists(commandsPath));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "forms", "abiz_member", "Member Main Form.xml")));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "views", "abiz_member", "Active Members.json")));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "views", "contact", "Union Contacts.json")));
+            Assert.IsTrue(File.Exists(Path.Combine(outDir, "dashboards", "Union Hub Dashboard.xml")));
+
+            var planMd = File.ReadAllText(planPath);
+            StringAssert.Contains(planMd, "`abiz_member` (fullEntity, OTC=10456)");
+            StringAssert.Contains(planMd, "abiz_/entities/abiz_member.js");
+            StringAssert.Contains(planMd, "subgrids=1");
+            StringAssert.Contains(planMd, "abiz_Union.Timeline");
+            StringAssert.Contains(planMd, "Union Hub Dashboard");
+            StringAssert.Contains(planMd, "manage_ui(resource='view'");
+            StringAssert.Contains(planMd, "manage_commanding(resource='command'|'ribbon'");
+            StringAssert.Contains(planMd, "id-map.json");
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
 }

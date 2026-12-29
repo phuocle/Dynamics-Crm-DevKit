@@ -472,7 +472,7 @@ public sealed class TableDeleteOperationTests
     }
 
     [TestMethod]
-    public async Task Delete_BypassElicitationPolicy_BlocksWhenFormUnsupported()
+    public async Task Delete_BypassElicitationPolicy_AllowsWhenBypassTrue_AndBlocksWhenBypassFalse()
     {
         MetadataOperationWaitHelper.WaitScalePercent = 0;
         using var fake = new FakeSdkClient();
@@ -488,7 +488,22 @@ public sealed class TableDeleteOperationTests
             _ => throw new InvalidOperationException(req.RequestName)
         };
 
-        var result = await TableDeleteOperation.RunAsync(
+        // 1. bypassElicitation: false, askUser: null -> blocked
+        var blocked = await TableDeleteOperation.RunAsync(
+            MakeBundle(fake, bypassElicitation: false),
+            null,
+            "dev_legacyticket",
+            McpPayload.From(null),
+            askUser: null,
+            CancellationToken.None);
+
+        Assert.IsFalse(blocked.IsError == true, Text(blocked));
+        Assert.AreEqual("confirmation_unavailable", blocked.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsFalse(blocked.StructuredContent.Value.GetProperty("executed").GetBoolean());
+        Assert.IsFalse(deleted);
+
+        // 2. bypassElicitation: true, askUser: null -> bypassed & deleted
+        var allowed = await TableDeleteOperation.RunAsync(
             MakeBundle(fake, bypassElicitation: true),
             null,
             "dev_legacyticket",
@@ -496,11 +511,9 @@ public sealed class TableDeleteOperationTests
             askUser: null,
             CancellationToken.None);
 
-        Assert.IsFalse(result.IsError == true, Text(result));
-        Assert.AreEqual("confirmation_unavailable", result.StructuredContent!.Value.GetProperty("status").GetString());
-        Assert.IsFalse(result.StructuredContent.Value.GetProperty("executed").GetBoolean());
-        Assert.IsFalse(deleted);
-        Assert.IsFalse(Text(result).Contains("BYPASS_ELICITATION"));
+        Assert.IsFalse(allowed.IsError == true, Text(allowed));
+        Assert.AreEqual("deleted", allowed.StructuredContent!.Value.GetProperty("status").GetString());
+        Assert.IsTrue(deleted);
     }
 
     [TestMethod]

@@ -116,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete command \"{commandDisplay}\" ({commands.Count - 1} child item(s), {ruleCount} rule(s)) in {envName}?\n" +
                 "Backup saved automatically.",
                 "confirmDeleteCommand",

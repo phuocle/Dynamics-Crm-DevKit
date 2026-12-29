@@ -456,7 +456,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, connection.Context.BypassElicitation,
+                askUser, connection.Context.ElicitationPolicy,
                 $"Delete alternate key \"{match.LogicalName}\" ({string.Join(" + ", match.KeyAttributes ?? Array.Empty<string>())}) on \"{entityLogical}\" in {envName}?\n" +
                 "Integrations using this key for upsert/lookup will fail. Backup saved automatically.",
                 "confirmDeleteAlternateKey",

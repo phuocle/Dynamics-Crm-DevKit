@@ -1148,7 +1148,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             result.Status = "not_confirmed";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, _context.BypassElicitation,
+                askUser, _context.ElicitationPolicy,
                 $"Delete Public View \"{result.ViewName ?? result.ViewId}\" on \"{entityName}\" in {envName}?\n" +
                 "Affects all users. Backup saved automatically.",
                 "confirmDeleteSystemView",

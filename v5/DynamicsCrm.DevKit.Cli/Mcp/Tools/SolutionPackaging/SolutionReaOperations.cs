@@ -43,6 +43,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "rea_plugin",
             "rea_webresource",
             "rea_report",
+            "rea_ui",
             "rea_scan_guids",
             "rea_connector",
             "rea_replay_config"
@@ -98,6 +99,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "checkpoint_dir", "workspace_dir", "project_dir", "mode"
         ];
 
+        private static readonly string[] UiKeys =
+        [
+            "source_env", "source_solution", "target_env", "target_solution",
+            "checkpoint_dir", "workspace_dir", "mode"
+        ];
+
         private static readonly string[] ScanGuidsKeys =
         [
             "directory", "id_map_path", "rewrite", "extensions", "workspace_dir"
@@ -131,6 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 "rea_plugin" => PluginKeys,
                 "rea_webresource" => WebResourceKeys,
                 "rea_report" => ReportKeys,
+                "rea_ui" => UiKeys,
                 "rea_scan_guids" => ScanGuidsKeys,
                 "rea_connector" => ConnectorKeys,
                 "rea_replay_config" => ReplayConfigKeys,
@@ -181,6 +189,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     "rea_plugin" => await RunPluginAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_webresource" => await RunWebResourceAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_report" => await RunReportAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "rea_ui" => await RunUiAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_scan_guids" => await RunScanGuidsAsync(connections, payload, defaultEnv, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_connector" => await RunConnectorAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
                     "rea_replay_config" => await RunReplayConfigAsync(connections, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
@@ -963,6 +972,81 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 });
         }
 
+        // ── 5d. UI Parity Reverse Pipeline (REA-UI-PLAN.md) ───────────────────
+        private static async Task<CallToolResult> RunUiAsync(
+            IMcpConnectionResolver connections,
+            string? target,
+            string? solutionName,
+            McpPayload payload,
+            string? defaultEnv,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
+            if (mode is not ("plan" or "extract"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_ui'. Use 'plan' or 'extract'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var solName = (payload.GetNullableString("source_solution") ?? solutionName ?? target)?.Trim();
+            var targetSol = payload.GetNullableString("target_solution")?.Trim();
+            var rawCheckpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+
+            if (LooksLikeRawConnectionString(sourceEnv) || LooksLikeRawConnectionString(targetEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env/target_env.");
+            if (string.IsNullOrWhiteSpace(solName))
+                return McpToolResults.Error("solution_name or payload.source_solution is required for 'rea_ui'.");
+            if (string.IsNullOrWhiteSpace(rawCheckpointDir))
+                return McpToolResults.Error("payload.checkpoint_dir is required for 'rea_ui'.");
+
+            // Reading from source_env is strictly read-only — allowed even when source_env has dryRun=true.
+            var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+            var srcSol = FindSolution(srcConn.OrgService, solName);
+            if (srcSol == null)
+                return McpToolResults.Error($"Solution '{solName}' not found on '{sourceEnv}'.");
+
+            var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+            var checkpointDir = ResolveOptionalWorkspacePath(rawCheckpointDir, workspaceRoot)!;
+
+            var result = UiReversePipeline.Run(
+                srcConn.OrgService,
+                srcSol.Id,
+                solName,
+                checkpointDir,
+                mode,
+                targetEnv,
+                targetSol);
+
+            // Keep inline response compact (< 128 KB): all raw XML/JSON blueprints live on disk under 03-ui/.
+            return McpToolResults.Success(
+                $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, appActions={result.AppActionsCount}).",
+                new
+                {
+                    action = "rea_ui",
+                    workspaceRoot,
+                    checkpointDir,
+                    result.SolutionName,
+                    result.Mode,
+                    result.OutputDirectory,
+                    result.ManifestPath,
+                    result.PlanMarkdownPath,
+                    result.CommandsFilePath,
+                    totals = new
+                    {
+                        fullEntities = result.FullEntitiesCount,
+                        forms = result.FormsCount,
+                        views = result.ViewsCount,
+                        charts = result.ChartsCount,
+                        dashboards = result.DashboardsCount,
+                        dialogs = result.DialogsCount,
+                        tableGridPcfs = result.TableGridPcfCount,
+                        appActions = result.AppActionsCount,
+                        siteMaps = result.SiteMapsCount
+                    },
+                    perEntitySummary = result.PerEntitySummary
+                });
+        }
+
         private static string? TryResolvePublisherPrefix(IOrganizationService orgService, Entity solutionEntity)
         {
             var pubRef = solutionEntity.GetAttributeValue<EntityReference>("publisherid");
@@ -1104,16 +1188,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     preview);
             }
 
-            // Check bypass policy from active connection if available (default false)
-            var bypass = false;
+            // Check bypass policy from active connection if available (default None)
+            var bypass = ElicitationBypassPolicy.None;
             try
             {
                 var activeConn = await connections.ResolveAsync(defaultEnv, cancellationToken).ConfigureAwait(false);
-                bypass = activeConn.Context.BypassElicitation;
+                bypass = activeConn.Context.ElicitationPolicy;
             }
             catch
             {
-                bypass = false;
+                bypass = ElicitationBypassPolicy.None;
             }
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
@@ -1345,13 +1429,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (guardError != null)
                 return guardError;
 
-            // R3-01 / R4-02: Full-table replay (omitted record_ids) ALWAYS requires explicit interactive approval;
-            // BypassElicitation MUST NOT auto-approve unrestricted full-table replay.
+            // Full-table replay (omitted record_ids) follows the configured ElicitationPolicy.
             if (!hasExplicitRecordFilter)
             {
                 var confirmBlocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    bypassWhenUnsupported: false,
+                    dstConn.Context.ElicitationPolicy,
                     $"FULL-TABLE REPLAY: Replay ALL records across table(s) [{string.Join(", ", allTables)}] from '{sourceEnv ?? connections.StartupEnvId}' to '{targetEnv}' (target solution '{targetSol}', no payload.record_ids filter supplied)?",
                     "confirmFullTableReplay",
                     "Yes, explicitly approve full-table replay for all selected table(s)",

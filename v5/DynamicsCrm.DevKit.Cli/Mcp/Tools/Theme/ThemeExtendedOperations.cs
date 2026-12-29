@@ -437,7 +437,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 $"Reset modern theme app override(s) [{overrideSummary}] on app \"{appDisplayName}\" ({appUniqueName}) in {connection.EnvFolderName}?\n" +
                 "Only the app-level override will be removed via DeleteSettingValue. Environment settings, setting definitions, and shared XML/SVG web resources will NOT be deleted.",
                 "confirmResetModernTheme",

@@ -128,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
                 var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
                 var confirmBlocked = await InteractiveConfirmation.ConfirmAsync(
-                    askUser, connection.Context.BypassElicitation,
+                    askUser, connection.Context.ElicitationPolicy,
                     $"Delete {formKind} \"{formName}\" on \"{entity}\" in {envName}?\n" +
                     "Backup saved automatically; table will be published.",
                     "confirmDeleteForm",

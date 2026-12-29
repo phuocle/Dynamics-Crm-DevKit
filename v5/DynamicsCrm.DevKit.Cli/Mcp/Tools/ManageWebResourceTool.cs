@@ -652,7 +652,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envName = string.IsNullOrWhiteSpace(_envId) ? "default" : _envId;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete web resource \"{existingName}\" in {envName}?\n" +
                 "Backup saved automatically.",
                 "confirmDeleteWebResource",

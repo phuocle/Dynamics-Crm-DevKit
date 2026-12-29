@@ -753,7 +753,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 ? $"Locks base solution \"{uniqueName}\" read-only and creates patch v{targetVersion}. Cannot be undone."
                 : $"Rolls up \"{uniqueName}\" into v{targetVersion} and deletes all existing patches. Cannot be undone.";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, connection.Context.BypassElicitation,
+                askUser, connection.Context.ElicitationPolicy,
                 $"{actionTitle} solution \"{uniqueName}\" (v{currentVersion} -> v{targetVersion}) in {envName}?\n{warning}",
                 isPatch ? "confirmClonePatch" : "confirmCloneSolution",
                 isPatch ? "Yes, create patch" : "Yes, clone solution",
@@ -904,7 +904,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     Details("not_executed"));
             }
 
-            if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
+            if ((askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported) ||
+                (!connection.Context.ElicitationPolicy.BypassAll && string.IsNullOrWhiteSpace(environmentHost)))
                 return InteractiveConfirmation.BuildUnavailableResult(
                     $"Deleting solution '{uniqueName}'",
                     Details("confirmation_unavailable"));
@@ -916,7 +917,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 $"Delete unmanaged solution \"{displayName}\" ({uniqueName}, {compCount} component(s)) in {environment}?\n" +
                 "Underlying components stay in the Default solution. Backup saved automatically.",
                 "confirmDeleteSolution", "Yes, delete solution", cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 requiredTextField: "confirmSolutionName",
                 requiredTextTitle: $"Type '{uniqueName}' to confirm",
                 expectedTextValue: uniqueName).ConfigureAwait(false);

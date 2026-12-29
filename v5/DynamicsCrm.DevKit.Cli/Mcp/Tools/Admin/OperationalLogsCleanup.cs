@@ -201,7 +201,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirmDiagnosticsCleanup",
                     "Yes, clean up logs",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,

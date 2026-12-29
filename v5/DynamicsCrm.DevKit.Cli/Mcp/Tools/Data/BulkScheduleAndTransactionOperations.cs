@@ -329,7 +329,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmScheduleDelete",
                     "Yes, create recurring bulk delete schedule",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Schedule recurring bulk delete on '{logicalName}'").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
@@ -631,7 +631,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmCancelSchedule",
                     "Yes, cancel this schedule",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Cancel bulk delete schedule '{name}' ({jobId:D})").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
@@ -1153,7 +1153,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmTransaction",
                     "Yes, execute atomic transaction",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Atomic transaction ({prepared.Count} operation(s))").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {

@@ -510,7 +510,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 $"Delete publisher \"{displayName}\" (prefix: {prefix}) in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeletePublisher",

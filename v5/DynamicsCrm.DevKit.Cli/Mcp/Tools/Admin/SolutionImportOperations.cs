@@ -516,13 +516,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             // Package contents can affect table metadata even when no known flag is present in XML.
             var host = TableCapabilitiesOperation.Host(connection);
             var target = $"Import {(zipInfo.IsManaged ? "managed" : "unmanaged")} solution \"{zipInfo.UniqueName}\" v{zipInfo.Version} into {connection.EnvFolderName} ({host})";
-            var confirm = string.IsNullOrWhiteSpace(host)
+            var bypassPolicy = connection.Context.ElicitationPolicy;
+            var confirm = !bypassPolicy.BypassAll && !(bypassPolicy.BypassWhenUnsupported && askUser == null) && string.IsNullOrWhiteSpace(host)
                 ? new ConfirmationOutcome(ConfirmationDecision.Unavailable, InteractiveConfirmation.UnsupportedDiagnostic("environment_host_missing"))
                 : await InteractiveConfirmation.RequestAsync(
                     askUser, $"{target}?\n{scope}\n{(zipInfo.IsManaged ? "Managed changes may be published immediately." : "Unmanaged changes may require publishing.")}" +
                         $"\nSHA-256: {Convert.ToHexString(SHA256.HashData(zipBytes))}",
                     "confirm_solution_import", "Yes, import this package including irreversible settings",
-                    cancellationToken, bypassWhenUnsupported: false, treatFalseAsDeclined: true, actionDescription: target).ConfigureAwait(false);
+                    cancellationToken, bypassPolicy, treatFalseAsDeclined: true, actionDescription: target).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(confirm, $"Importing solution '{zipInfo.UniqueName}'",

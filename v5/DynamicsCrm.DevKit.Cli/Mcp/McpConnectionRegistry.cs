@@ -38,19 +38,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         private readonly Action _dispose;
         private int _disposed;
 
-        internal ConnectionBundle(string envId, ServiceClient serviceClient, bool dryRun, string impersonating = null, bool bypassElicitation = false)
+        internal ConnectionBundle(string envId, ServiceClient serviceClient, bool dryRun, string impersonating = null, bool bypassElicitation = false, bool bypassUnsupportedElicitation = false)
             : this(envId, serviceClient, dryRun, impersonating, serviceClient, serviceClient,
                   new ServiceClientConnectionInfo(serviceClient), new ServiceClientWebApiExecutor(serviceClient),
-                  new MetadataService(serviceClient), serviceClient.Dispose, bypassElicitation) { }
+                  new MetadataService(serviceClient), serviceClient.Dispose, bypassElicitation, bypassUnsupportedElicitation) { }
 
         internal ConnectionBundle(string envId, ServiceClient client, bool dryRun, string impersonating,
             IOrganizationService orgService, IOrganizationServiceAsync2 orgServiceAsync,
             IMcpConnectionInfo connectionInfo, IWebApiExecutor webApi, MetadataService metadata, Action dispose = null,
-            bool bypassElicitation = false)
+            bool bypassElicitation = false, bool bypassUnsupportedElicitation = false)
         {
             EnvId = envId; Client = client; OrgService = orgService; OrgServiceAsync = orgServiceAsync;
             ConnectionInfo = connectionInfo; WebApi = webApi; Metadata = metadata; _dispose = dispose;
-            var policy = new McpExecutionPolicy(dryRun, impersonating, bypassElicitation);
+            var policy = new McpExecutionPolicy(dryRun, impersonating, bypassElicitation, bypassUnsupportedElicitation);
             Options = policy.Options; Context = policy.Context;
         }
         public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) == 0) _dispose?.Invoke(); }
@@ -98,12 +98,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         internal McpConnectionRegistry(McpConnectionSnapshot snapshot, McpCommandArgs startupArgs,
             bool dryRunFlag, ConnectionBundle startup,
             Func<string, McpCommandArgs, CancellationToken, Task<ConnectionBundle>> factory = null,
-            bool bypassElicitationFlag = false)
+            bool bypassElicitationFlag = false,
+            bool bypassUnsupportedElicitationFlag = false)
         {
             _snapshot = snapshot;
             if (startup != null)
                 startup.EnvAlias ??= _snapshot.Alias(StartupEnvId);
-            _settings = snapshot.GroupIds.ToDictionary(id => id, id => id == StartupEnvId ? startupArgs : snapshot.CreateGroupArgs(id, dryRunFlag, bypassElicitationFlag));
+            _settings = snapshot.GroupIds.ToDictionary(id => id, id => id == StartupEnvId ? startupArgs : snapshot.CreateGroupArgs(id, dryRunFlag, bypassElicitationFlag, bypassUnsupportedElicitationFlag));
             _factory = factory ?? McpConnectionFactory.ConnectBundleAsync;
             _entries.Add(StartupEnvId, new Lazy<Task<ConnectionBundle>>(() => Task.FromResult(startup)));
             _attempts.Add(_entries[StartupEnvId].Value);

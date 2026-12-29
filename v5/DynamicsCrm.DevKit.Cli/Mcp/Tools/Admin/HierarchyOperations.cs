@@ -525,7 +525,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeletePosition",
                 "Yes, delete position",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Delete position {name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -859,7 +859,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmConfigureHierarchyModel",
                 "Yes, update hierarchy security model",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Configure hierarchy model {current.Model} -> {desiredModel}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

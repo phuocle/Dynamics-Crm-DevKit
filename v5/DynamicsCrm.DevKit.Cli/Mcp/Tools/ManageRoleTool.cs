@@ -1392,7 +1392,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "Backup saved automatically.";
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 confirmMessage,
                 "confirmDeleteRole",
                 "Yes, delete security role",

@@ -630,7 +630,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmDeleteConnection",
                 "Yes, delete connection",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Delete connection {existing.Id:D}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

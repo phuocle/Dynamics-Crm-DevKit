@@ -286,7 +286,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 AskUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"Delete report \"{reportName}\" in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteReport",

@@ -326,7 +326,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             var shortSiteMapNote = siteMapId.HasValue ? "\n• Associated SiteMap will not be deleted." : "";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete model-driven app \"{appName}\" ({confirmToken}, {appComponents.Count} component(s)) in {envName}?{shortSiteMapNote}\n" +
                 "Backup saved automatically.",
                 "confirmDeleteApp",

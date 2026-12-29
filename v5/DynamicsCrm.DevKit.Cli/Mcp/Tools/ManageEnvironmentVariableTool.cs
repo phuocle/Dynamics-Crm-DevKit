@@ -649,7 +649,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envNameClear = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var clearBlocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Clear current value of environment variable \"{existingDisplayName}\" ({variableName}) in {envNameClear}?\n" +
                 "Reverts to its default value (may affect apps/flows). Backup saved automatically.",
                 "confirmClearEnvVar",
@@ -760,7 +760,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var deleteBlocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete environment variable \"{existingDisplayName}\" ({variableName}) in {envNameDel}?\n" +
                 "Deletes both definition and current value. Backup saved automatically.",
                 "confirmDeleteEnvVar",

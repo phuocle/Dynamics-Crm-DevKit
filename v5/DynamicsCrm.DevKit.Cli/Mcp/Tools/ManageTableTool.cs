@@ -721,7 +721,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         action = "create", tableType = "Activity", logicalName = entityName,
                         environment, environmentHost = host, solutionName = solution, irreversible = true,
                         publishRequested = !PublishHelper.IsPublishSuppressed
-                    }, CancellationToken, createActivity: true).ConfigureAwait(false);
+                    }, CancellationToken, createActivity: true, bypassPolicy: _context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirmation.Blocked != null)
                     return confirmation.Blocked;
                 approval = confirmation.Approval;

@@ -395,7 +395,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
             var envName = string.IsNullOrWhiteSpace(connection.EnvFolderName) ? "default" : connection.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, connection.Context.BypassElicitation,
+                askUser, connection.Context.ElicitationPolicy,
                 $"Delete system dashboard \"{existingName}\" in {envName}?\n" +
                 "Backup saved automatically and change will be published.",
                 "confirmDeleteDashboard",

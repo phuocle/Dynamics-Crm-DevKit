@@ -549,7 +549,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmMergeRecord",
                     "Yes, merge records",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -720,7 +720,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmQualifyLead",
                     "Yes, qualify lead",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -876,7 +876,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmWinOpportunity",
                     "Yes, win opportunity",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -1029,7 +1029,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmCloseIncident",
                     "Yes, close incident",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,
@@ -1205,7 +1205,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmSendEmail",
                     "Yes, send email",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirm.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(
                         confirm,

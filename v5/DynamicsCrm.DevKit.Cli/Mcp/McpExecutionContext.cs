@@ -37,10 +37,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
         /// <summary>
         /// <c>true</c> when the user configured <c>DEVKIT_*_BYPASS_ELICITATION=true</c>
-        /// or <c>--bypass-elicitation</c>. Only applies when the MCP client does NOT
-        /// advertise <c>Elicitation.Form</c>; ignored when the client supports Elicitation.
+        /// or <c>--bypass-elicitation</c>. Bypasses interactive Elicitation prompts for
+        /// ALL MCP clients (whether or not the client advertises <c>Elicitation.Form</c>).
         /// </summary>
         public bool BypassElicitation { get; }
+
+        /// <summary>
+        /// <c>true</c> when the user configured <c>DEVKIT_*_BYPASS_UNSUPPORTED_ELICITATION=true</c>
+        /// or <c>--bypass-unsupported-elicitation</c>. Bypasses interactive Elicitation ONLY when
+        /// the MCP client does NOT advertise <c>Elicitation.Form</c>; when the client supports
+        /// Elicitation and <see cref="BypassElicitation"/> is <c>false</c>, confirmation is still requested.
+        /// </summary>
+        public bool BypassUnsupportedElicitation { get; }
+
+        internal Tools.Helper.ElicitationBypassPolicy ElicitationPolicy =>
+            new(BypassElicitation, BypassUnsupportedElicitation);
 
         /// <summary>
         /// Create the execution context from the startup policy.
@@ -54,11 +65,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         /// <param name="bypassElicitation">
         /// Pass <c>true</c> when <c>--bypass-elicitation</c> or <c>DEVKIT_*_BYPASS_ELICITATION=true</c> is set.
         /// </param>
-        public McpExecutionContext(bool mutationsBlocked, string? impersonatedUser = null, bool bypassElicitation = false)
+        /// <param name="bypassUnsupportedElicitation">
+        /// Pass <c>true</c> when <c>--bypass-unsupported-elicitation</c> or <c>DEVKIT_*_BYPASS_UNSUPPORTED_ELICITATION=true</c> is set.
+        /// </param>
+        public McpExecutionContext(
+            bool mutationsBlocked,
+            string? impersonatedUser = null,
+            bool bypassElicitation = false,
+            bool bypassUnsupportedElicitation = false)
         {
             MutationsBlocked = mutationsBlocked;
             ImpersonatedUser = impersonatedUser;
             BypassElicitation = bypassElicitation;
+            BypassUnsupportedElicitation = bypassUnsupportedElicitation;
         }
 
         /// <summary>

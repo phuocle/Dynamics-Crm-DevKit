@@ -113,10 +113,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             IOrganizationService orgService, string name, Guid? id, string[] keys,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             string? host, string target, string changes, object details, CancellationToken cancellationToken,
-            bool createActivity = false)
+            bool createActivity = false, ElicitationBypassPolicy bypassPolicy = default)
         {
             var action = createActivity ? $"Creating activity {target}" : $"Enabling irreversible capabilities on {target}";
-            var confirmation = string.IsNullOrWhiteSpace(host)
+            var confirmation = !bypassPolicy.BypassAll && !(bypassPolicy.BypassWhenUnsupported && askUser == null) && string.IsNullOrWhiteSpace(host)
                 ? new ConfirmationOutcome(ConfirmationDecision.Unavailable, InteractiveConfirmation.UnsupportedDiagnostic("environment_host_missing"))
                 : await InteractiveConfirmation.RequestAsync(
                     askUser,
@@ -124,7 +124,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         $"\n{changes}\nOnce enabled, these cannot be turned off.",
                     createActivity ? "confirmCreateActivityTable" : "confirmEnableTableCapabilities",
                     createActivity ? "Yes, create this activity table" : "Yes, enable capabilities",
-                    cancellationToken, bypassWhenUnsupported: false, treatFalseAsDeclined: true,
+                    cancellationToken, bypassPolicy, treatFalseAsDeclined: true,
                     actionDescription: action).ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -278,7 +278,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     return roleError;
 
                 var (blocked, approval) = await ConfirmAsync(orgService, logicalName, id, keys, askUser, environmentHost, target, changes + pendingText,
-                    Details("confirmation_unavailable"), cancellationToken).ConfigureAwait(false);
+                    Details("confirmation_unavailable"), cancellationToken, bypassPolicy: connection.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (blocked != null)
                     return blocked;
 

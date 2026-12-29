@@ -800,7 +800,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (reqPlan.ToRemove.Count > 0) removedSummary.Add($"request parameter(s): {string.Join(", ", reqPlan.ToRemove.Select(p => p.Name))}");
                 if (respPlan.ToRemove.Count > 0) removedSummary.Add($"response property(ies): {string.Join(", ", respPlan.ToRemove.Select(p => p.Name))}");
                 var updBlocked = await InteractiveConfirmation.ConfirmAsync(
-                    AskUser, _context.BypassElicitation,
+                    AskUser, _context.ElicitationPolicy,
                     $"Remove {string.Join("; ", removedSummary)} from Custom API \"{uniqueName}\" in {envNameUpd}?\n" +
                     "Callers using removed members will fail. Backup saved automatically.",
                     "confirmDeleteCustomApiMembers",
@@ -964,7 +964,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envNameDel = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var delBlocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete Custom API \"{uniqueName}\" in {envNameDel}?\n" +
                 "Backup saved automatically.",
                 "confirmDeleteCustomApi",

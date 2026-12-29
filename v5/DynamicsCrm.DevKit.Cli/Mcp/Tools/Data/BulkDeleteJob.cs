@@ -112,7 +112,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                             jobId = (Guid?)null
                         });
                 }
-                if (askUser == null && !connection.Context.BypassElicitation)
+                if (askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported)
                     return ConfirmationResult("elicitation_unsupported", logicalName, estimate, exceeded5000,
                         "Bulk delete job submission requires MCP Elicitation confirmation, which is not supported by the current MCP client. No job was submitted.",
                         InteractiveConfirmation.UnsupportedDiagnostic());
@@ -141,7 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     $"• Scope: {scopeNote}{sampleSummary}{riskLine}\n" +
                     "Runs as a server-side job and may affect related records.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, "confirmDeleteJob",
-                    "Yes, start bulk delete job", cancellationToken, connection.Context.BypassElicitation,
+                    "Yes, start bulk delete job", cancellationToken, connection.Context.ElicitationPolicy,
                     requiredTextField: requires2fa ? "confirmTableName" : null,
                     requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm" : null,
                     expectedTextValue: requires2fa ? logicalName : null).ConfigureAwait(false);

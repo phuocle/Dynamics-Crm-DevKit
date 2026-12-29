@@ -548,7 +548,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             if (dryRun)
                 return McpToolResults.DryRun($"Would back up and permanently delete custom theme '{themeName}' ({theme.Id:D}).", Details("not_executed"));
 
-            if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
+            if ((askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported) ||
+                (!connection.Context.ElicitationPolicy.BypassAll && string.IsNullOrWhiteSpace(envHost)))
                 return InteractiveConfirmation.BuildUnavailableResult($"Deleting theme '{themeName}'", Details("confirmation_unavailable"));
 
             if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } gate)
@@ -558,7 +559,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 $"Delete custom theme \"{themeName}\" in {connection.EnvFolderName}?\n" +
                 "Backup saved automatically.",
                 "confirmDeleteTheme", "Yes, delete theme", cancellationToken,
-                connection.Context.BypassElicitation).ConfigureAwait(false);
+                connection.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting theme '{themeName}'", Details("confirmation_unavailable"));

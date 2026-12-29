@@ -549,7 +549,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"Create {req.Scope.ScopeName} {DocumentTemplateRequest.GetTypeName(docType)} template '{req.Name}' for '{req.EntityName}' on '{_environmentHost ?? _envFolderName}'?",
                 "confirm_create",
                 "Confirm template creation",
@@ -741,7 +741,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"Update {req.Scope.ScopeName} template '{snapshot.Item.Name}' ({snapshot.Item.Id:D}) on '{_environmentHost ?? _envFolderName}' — fields: {string.Join(", ", changedFields)}?",
                 "confirm_update",
                 "Confirm template update",
@@ -821,7 +821,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"Delete {req.Scope.ScopeName} template '{snapshot.Item.Name}' ({snapshot.Item.Id:D}) from '{_environmentHost ?? _envFolderName}'? A local Envelope v2 backup will be saved first.",
                 "confirm_delete",
                 "Confirm template deletion",
@@ -975,7 +975,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"Undo '{restoredAction}' for {req.Scope.ScopeName} template '{backupName}' ({objectId:D}) on '{_environmentHost}'?",
                 "confirm_undo",
                 "Confirm template undo",
@@ -1139,7 +1139,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"{(targetStatus ? "Deactivate" : "Activate")} {req.Scope.ScopeName} {docTypeLabel} template '{item.Name}' ({item.Id:D}) on '{_environmentHost ?? _envFolderName}' ({previousLabel} -> {targetLabel})?",
                 $"confirm_{req.Action}",
                 $"Confirm template {req.Action}",
@@ -1340,7 +1340,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 _askUser,
-                _context.BypassElicitation,
+                _context.ElicitationPolicy,
                 $"{(isShare ? "Share" : "Unshare")} personal document template '{item.Name}' ({item.Id:D}) with {recipientDisplay} ({previous} -> {requested}) on '{_environmentHost ?? _envFolderName}'?",
                 $"confirm_{req.Action}",
                 $"Confirm template {req.Action}",

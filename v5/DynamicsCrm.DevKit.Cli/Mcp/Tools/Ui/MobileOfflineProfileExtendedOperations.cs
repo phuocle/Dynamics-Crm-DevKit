@@ -776,7 +776,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Remove association \"{assocRelName}\" ({association.Id:D}) from Mobile Offline Profile \"{profileName}\" in {envName}?\n" +
                 "Both table items will remain intact. Explicit publish is required afterward.",
                 "confirmRemoveOfflineProfileAssociation",

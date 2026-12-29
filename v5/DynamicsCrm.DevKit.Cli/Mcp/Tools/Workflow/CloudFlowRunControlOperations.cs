@@ -249,7 +249,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Resubmit run \"{runId}\" of cloud flow \"{flowName}\" in {envName}?\n" +
                 "• This starts a new execution using the original trigger inputs.",
                 "confirmResubmitFlowRun",
@@ -447,7 +447,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Cancel active run \"{runId}\" (status: {runStatus}) of cloud flow \"{flowName}\" in {envName}?\n" +
                 "• Only this single run will be cancelled.",
                 "confirmCancelFlowRun",

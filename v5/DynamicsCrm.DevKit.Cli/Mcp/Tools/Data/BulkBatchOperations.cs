@@ -239,7 +239,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmBulkUpdate",
                     "Yes, update these records",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Bulk update_only {prepared.Count} '{logicalName}' record(s)").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
@@ -572,7 +572,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmBulkSetState",
                     "Yes, change record states",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Bulk set_state on {prepared.Count} '{logicalName}' record(s)").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
@@ -877,7 +877,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     "confirmBulkAssign",
                     "Yes, reassign these records",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Bulk assign on {prepared.Count} '{logicalName}' record(s)").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {
@@ -1247,7 +1247,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                     isAssociate ? "confirmBulkAssociate" : "confirmBulkDisassociate",
                     isAssociate ? "Yes, associate these records" : "Yes, disassociate these records",
                     cancellationToken,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     actionDescription: $"Bulk {action} ({prepared.Count} item(s))").ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                 {

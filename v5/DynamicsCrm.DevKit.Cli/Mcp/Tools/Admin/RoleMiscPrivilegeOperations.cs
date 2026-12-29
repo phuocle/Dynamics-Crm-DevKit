@@ -326,7 +326,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmSetMiscPrivileges",
                 "Yes, update role privileges",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"set_misc_privileges on role {roleName}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

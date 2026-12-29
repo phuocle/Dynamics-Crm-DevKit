@@ -828,7 +828,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 : $"Will verify endpoints and restore up to {capturedLinks.Count} captured link(s).";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                context.BypassElicitation,
+                context.ElicitationPolicy,
                 $"Undo delete of {relationshipType} relationship \"{relationshipName}\" in {envName}?\n" +
                 $"• Recreates relationship schema with a new MetadataId.\n" +
                 $"• {linkSummary}",

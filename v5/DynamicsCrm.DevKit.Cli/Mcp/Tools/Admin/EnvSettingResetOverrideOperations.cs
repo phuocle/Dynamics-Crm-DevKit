@@ -139,7 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     confirmMessage,
                     "confirmResetEnvSettingOverride",
                     "Yes, reset environment override",

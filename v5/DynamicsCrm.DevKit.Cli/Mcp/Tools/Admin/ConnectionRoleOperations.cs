@@ -718,7 +718,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeleteConnectionRole",
                 "Yes, delete connection role",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Delete connection_role {name}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

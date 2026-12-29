@@ -199,7 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     "confirmDeleteTable",
                     "Yes, delete this table",
                     cancellationToken,
-                    bypassWhenUnsupported: false,
+                    connection.Context.ElicitationPolicy,
                     requiredTextField: "confirmTableName",
                     requiredTextTitle: $"Type '{entityLogical}' to confirm",
                     expectedTextValue: entityLogical).ConfigureAwait(false);

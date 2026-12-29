@@ -432,7 +432,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeleteQueue",
                 "Yes, delete queue",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,
@@ -630,7 +630,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmRemoveQueueMember",
                 "Yes, remove member",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
                     confirm,

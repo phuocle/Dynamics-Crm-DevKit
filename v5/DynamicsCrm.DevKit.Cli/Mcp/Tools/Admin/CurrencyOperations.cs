@@ -260,7 +260,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmCreateCurrency",
                 "Yes, create transaction currency",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Create transaction currency {isoCode} ({name})").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -524,7 +524,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmUpdateCurrency",
                 "Yes, update transaction currency",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Update transaction currency {currentIso}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
@@ -680,7 +680,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmSetCurrencyRate",
                 "Yes, update currency exchange rate",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Set exchange rate for {isoCode} to {normalizedRate.ToString(CultureInfo.InvariantCulture)}").ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)

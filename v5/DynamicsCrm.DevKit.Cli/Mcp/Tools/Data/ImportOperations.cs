@@ -339,7 +339,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmImportMapCreate",
                 "Yes, create import map",
                 cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 actionDescription: $"Create import map '{name}'").ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
@@ -483,7 +483,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmImportMapUpdate",
                 "Yes, update import map",
                 cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 actionDescription: $"Update import map '{existingName}'").ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
@@ -555,7 +555,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmImportMapDelete",
                 "Yes, delete import map",
                 cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 actionDescription: $"Delete import map '{existingName}'").ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
@@ -652,7 +652,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmReplaceColumnMappings",
                 "Yes, replace column mappings",
                 cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 actionDescription: $"Replace column mappings on '{mapName}'").ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)
@@ -864,7 +864,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 "confirmDataImportSubmit",
                 "Yes, submit data import",
                 cancellationToken,
-                connection.Context.BypassElicitation,
+                connection.Context.ElicitationPolicy,
                 actionDescription: $"Submit data import '{importName}'").ConfigureAwait(false);
 
             if (confirmation.Decision != ConfirmationDecision.Accepted)

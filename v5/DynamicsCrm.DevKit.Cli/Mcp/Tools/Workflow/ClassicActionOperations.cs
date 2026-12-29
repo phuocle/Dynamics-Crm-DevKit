@@ -938,7 +938,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    conn.Context.BypassElicitation,
+                    conn.Context.ElicitationPolicy,
                     promptMessage,
                     "confirmDeleteClassicAction",
                     "Yes, delete Classic Action",

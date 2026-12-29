@@ -52,7 +52,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     $"'{environment}' ({environmentHost}). Next layer: '{nextLayer.solutionName}' (order {nextOrder}).";
                 if (preview)
                     return McpToolResults.DryRun($"Would {removal}", Details("not_executed"));
-                if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(environmentHost))
+                if ((askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported) ||
+                    (!connection.Context.ElicitationPolicy.BypassAll && string.IsNullOrWhiteSpace(environmentHost)))
                     return InteractiveConfirmation.BuildUnavailableResult($"Removing Active layer from {component}", Details("confirmation_unavailable"));
                 if (RoleGateHelper.EnsureSystemAdministrator(orgService) is { } roleError)
                     return roleError;
@@ -61,7 +62,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Metadata
                     $"Remove unmanaged Active layer from {layerComponentName} \"{componentName ?? objectId.ToString("D")}\" in {environment}?\n" +
                     $"• Reverts to layer \"{nextLayer.solutionName}\". Unmanaged changes will be discarded. Backup saved automatically.",
                     "confirmRemoveActiveLayer", "Yes, remove Active layer", cancellationToken,
-                    connection.Context.BypassElicitation).ConfigureAwait(false);
+                    connection.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Removing Active layer from {component}", Details("confirmation_unavailable"));
 

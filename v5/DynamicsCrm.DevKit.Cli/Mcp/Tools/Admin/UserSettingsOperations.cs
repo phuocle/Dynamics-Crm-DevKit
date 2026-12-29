@@ -158,7 +158,7 @@ internal static class UserSettingsOperations
             {
                 var effect = sendAs is true ? "Allow" : "Disallow";
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
-                    askUser, connection.Context.BypassElicitation,
+                    askUser, connection.Context.ElicitationPolicy,
                     $"{effect} sending email on behalf of \"{targetUser.fullName}\" in {connection.EnvFolderName}?\n" +
                     $"Updates {changed.Length} personal setting(s). Backup saved automatically.",
                     "confirmUserSendAs", "Yes, update Send As", "Changing the Send As personal option",

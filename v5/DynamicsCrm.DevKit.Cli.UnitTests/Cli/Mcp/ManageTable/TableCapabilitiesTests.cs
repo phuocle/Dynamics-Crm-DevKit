@@ -159,17 +159,17 @@ public sealed class TableCapabilitiesTests
         public IDisposable BeginInvocation() => connection;
     }
 
-    private Resolver Connections(bool bypass = true, bool dryRun = false, bool host = true)
+    private Resolver Connections(bool bypass = false, bool dryRun = false, bool host = true, bool bypassUnsupported = false)
     {
         var info = A.Fake<IMcpConnectionInfo>();
         A.CallTo(() => info.ConnectedOrgUri).Returns(host ? new Uri("https://review.example.invalid") : null!);
         var bundle = new ConnectionBundle("qa07", _fake.Client, dryRun, null, _fake.Client, _fake.Client,
-            info, null, new MetadataService(_fake.Client), bypassElicitation: bypass) { EnvAlias = "sandbox" };
+            info, null, new MetadataService(_fake.Client), bypassElicitation: bypass, bypassUnsupportedElicitation: bypassUnsupported) { EnvAlias = "sandbox" };
         return new Resolver(bundle);
     }
 
-    private ManageSchemaTool Router(bool bypass = true, bool dryRun = false, bool host = true) =>
-        new(Connections(bypass, dryRun, host));
+    private ManageSchemaTool Router(bool bypass = false, bool dryRun = false, bool host = true, bool bypassUnsupported = false) =>
+        new(Connections(bypass, dryRun, host, bypassUnsupported));
 
     private static JsonElement Details(CallToolResult result) => result.StructuredContent!.Value;
     private static string Status(CallToolResult result) => Details(result).GetProperty("status").GetString()!;
@@ -181,9 +181,9 @@ public sealed class TableCapabilitiesTests
     }
 
     private async Task<CallToolResult> CallAsync(JsonObject payload, string? answer = "accept",
-        string action = Action, string? solution = null, bool bypass = true, bool dryRun = false, bool host = true)
+        string action = Action, string? solution = null, bool bypass = false, bool dryRun = false, bool host = true, bool bypassUnsupported = false)
     {
-        var router = Router(bypass, dryRun, host);
+        var router = Router(bypass, dryRun, host, bypassUnsupported);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var pipe = Guid.NewGuid().ToString("N");
         using var serverPipe = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
@@ -265,19 +265,21 @@ public sealed class TableCapabilitiesTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public async Task ClientWithoutForm_BlockedForEveryFlag(bool bypass)
+    public async Task ClientWithoutForm_BlockedWhenBypassOff_AllowedWhenBypassOn()
     {
         foreach (var key in Keys)
         {
-            var result = await Router(bypass).InvokeAsync(resource: "table", action: Action, name: Table,
+            var result = await Router(bypass: false).InvokeAsync(resource: "table", action: Action, name: Table,
                 payload: new JsonObject { [key] = true });
             Assert.AreEqual("confirmation_unavailable", Status(result), key);
             Assert.IsFalse(Details(result).GetProperty("executed").GetBoolean());
-            Assert.IsFalse(result.Content.OfType<TextContentBlock>().Single().Text.Contains("--bypass-elicitation"));
         }
         AssertNoWrite();
+
+        // With bypass=true (DEVKIT_BYPASS_ELICITATION=true), client without form is bypassed
+        var bypassed = await Router(bypass: true).InvokeAsync(resource: "table", action: Action, name: Table,
+            payload: new JsonObject { ["is_sla_enabled"] = true });
+        Assert.AreEqual("enabled", Status(bypassed));
     }
 
     [TestMethod]
@@ -653,7 +655,7 @@ public sealed class TableCapabilitiesTests
         Assert.AreEqual(0, _calls.Count);
     }
 
-    private async Task<CallToolResult> PublishAsync(bool all, string? answer, bool bypass = true)
+    private async Task<CallToolResult> PublishAsync(bool all, string? answer, bool bypass = false)
     {
         var conn = await Connections(bypass).ResolveAsync(null, CancellationToken.None);
         Task<ElicitResult> Respond(ElicitRequestParams request, CancellationToken token)

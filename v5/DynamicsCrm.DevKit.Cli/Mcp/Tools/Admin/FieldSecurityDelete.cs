@@ -107,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     message,
                     "confirmDeleteFieldSecurityProfile",
                     "Yes, delete profile",

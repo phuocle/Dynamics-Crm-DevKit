@@ -286,7 +286,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
 
                 var blocked = await InteractiveConfirmation.ConfirmAsync(
                     askUser,
-                    connection.Context.BypassElicitation,
+                    connection.Context.ElicitationPolicy,
                     confirmMessage,
                     "confirmDeleteColumn",
                     "Yes, delete this column",

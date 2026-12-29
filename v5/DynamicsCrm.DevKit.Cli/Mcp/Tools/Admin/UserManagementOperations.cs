@@ -273,7 +273,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmProvisionAppUser",
                 "Yes, provision Application User",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Provision Application User {appId:D}").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -432,7 +432,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 disable ? "confirmDisableUser" : "confirmEnableUser",
                 disable ? "Yes, disable user" : "Yes, enable user",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"{actionName} user {fullName}").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -581,7 +581,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmMoveUserBusinessUnit",
                 "Yes, move user Business Unit",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Move user {fullName} to BU {targetBuName}").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -713,7 +713,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmReassignUserObjects",
                 "Yes, reassign all applicable records",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 actionDescription: $"Reassign records from {sourceName} to {targetOwnerName}").ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(

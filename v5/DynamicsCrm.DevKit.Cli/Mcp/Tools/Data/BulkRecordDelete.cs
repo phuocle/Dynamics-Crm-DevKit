@@ -193,7 +193,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 if (previewOnly)
                     return Report(isDryRun ? "not_executed" : "preview", 0,
                         $"Bulk delete matched {rows.Length} record(s) in '{logicalName}'. Dataverse cascade rules and delete plugins can affect related records. Execution requires interactive user confirmation.");
-                if (askUser == null && !connection.Context.BypassElicitation)
+                if (askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported)
                     return Report("elicitation_unsupported", 0,
                         "Bulk delete requires MCP Elicitation confirmation, which is not supported by the current MCP client. No records were deleted.",
                         elicitationDetail: InteractiveConfirmation.UnsupportedDiagnostic());
@@ -217,7 +217,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Data
                 var message = $"Delete {rows.Length} {displayTable} record(s) in {environment}?{sampleLine}{detailLine}\n" +
                     "Cannot be undone unless Recycle Bin is enabled.";
                 var confirmation = await InteractiveConfirmation.RequestAsync(askUser, message, ConfirmationField,
-                    "Yes, delete these records", cancellationToken, connection.Context.BypassElicitation,
+                    "Yes, delete these records", cancellationToken, connection.Context.ElicitationPolicy,
                     requiredTextField: requires2fa ? "confirmTableName" : null,
                     requiredTextTitle: requires2fa ? $"Type '{logicalName}' to confirm" : null,
                     expectedTextValue: requires2fa ? logicalName : null).ConfigureAwait(false);

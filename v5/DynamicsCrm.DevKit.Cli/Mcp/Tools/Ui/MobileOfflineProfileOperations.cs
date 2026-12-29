@@ -323,7 +323,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, conn.Context.BypassElicitation,
+                askUser, conn.Context.ElicitationPolicy,
                 $"Remove table \"{meta.LogicalName}\" from offline profile \"{profileName}\" in {envName}?\n" +
                 "Backup saved automatically.",
                 "confirmRemoveOfflineProfileEntity",
@@ -470,7 +470,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Delete Mobile Offline Profile \"{profileName}\" ({formattedItems.Length} table(s)) in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteOfflineProfile",

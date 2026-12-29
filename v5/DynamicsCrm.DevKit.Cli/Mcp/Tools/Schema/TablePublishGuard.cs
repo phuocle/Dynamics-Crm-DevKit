@@ -135,12 +135,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var host = TableCapabilitiesOperation.Host(connection);
             var target = $"Publish {(all ? "ALL customizations" : string.Join(", ", names))} in {connection.EnvFolderName} ({host})";
             var changes = string.Join("\n", pending.Select(t => $"• {t.Name}: {string.Join(", ", t.Pending)}"));
-            var confirmation = string.IsNullOrWhiteSpace(host)
+            var bypassPolicy = connection.Context.ElicitationPolicy;
+            var confirmation = !bypassPolicy.BypassAll && !(bypassPolicy.BypassWhenUnsupported && askUser == null) && string.IsNullOrWhiteSpace(host)
                 ? new ConfirmationOutcome(ConfirmationDecision.Unavailable, InteractiveConfirmation.UnsupportedDiagnostic("environment_host_missing"))
                 : await InteractiveConfirmation.RequestAsync(askUser,
                     $"{target}?\nThis includes the following irreversible table capabilities:\n{changes}\nThese settings cannot be turned off.",
                     "confirmPublishTableCapabilities", "Yes, publish these irreversible settings", token,
-                    bypassWhenUnsupported: false, treatFalseAsDeclined: true, actionDescription: target).ConfigureAwait(false);
+                    bypassPolicy, treatFalseAsDeclined: true, actionDescription: target).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (confirmation.Decision != ConfirmationDecision.Accepted)
                 return (null, InteractiveConfirmation.BuildBlockedResult(confirmation, target,

@@ -513,7 +513,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Delete secured masking rule \"{displayName}\" ({uniqueName}) in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteMaskingRule",
@@ -773,7 +773,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Unbind masking rule from \"{boundEntity}.{boundAttr}\" in {envName}?\n" +
                 "Backup saved automatically.",
                 "confirmUnbindMaskingRule",

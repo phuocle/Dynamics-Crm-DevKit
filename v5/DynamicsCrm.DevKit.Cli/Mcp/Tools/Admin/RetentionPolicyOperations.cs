@@ -424,7 +424,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmCreateRetentionPolicy",
                 "Yes, create retention policy",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -633,7 +633,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmUpdateRetentionPolicy",
                 "Yes, update retention policy",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -739,7 +739,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmSuspendRetentionPolicy",
                 "Yes, suspend retention policy",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -902,7 +902,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmResumeRetentionPolicy",
                 "Yes, resume retention policy",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -1000,7 +1000,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeleteRetentionPolicy",
                 "Yes, delete retention policy",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
 
             if (confirm.Decision != ConfirmationDecision.Accepted)
                 return InteractiveConfirmation.BuildBlockedResult(

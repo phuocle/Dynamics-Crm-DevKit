@@ -251,7 +251,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var solTag = validation.Solution != null ? $" for solution \"{validation.Solution.GetAttributeValue<string>("uniquename")}\"" : "";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Import translation package \"{Path.GetFileName(validation.FilePath)}\"{solTag} into {envName}?\n" +
                 $"LCIDs: {string.Join(", ", inspection.Lcids)} ({inspection.ComponentCount} component row(s), {inspection.LabelCount} label(s)).\n" +
                 $"SHA-256: {sha256}\nChanges are NOT auto-published.",
@@ -494,7 +494,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Update {changedDiffs.Count} localized label(s) on \"{componentLabel}\" in {envName}?\n" +
                 $"Patched LCIDs: {string.Join(", ", patchedLcids)} | Preserved LCIDs: {(preservedLcids.Length > 0 ? string.Join(", ", preservedLcids) : "(none)")}.\n" +
                 "Changes are NOT auto-published.",

@@ -105,7 +105,7 @@ public sealed class Wave3OperationsTests
             submitted = (byte[])req["CustomizationFile"];
             return runAsync ? new OrganizationResponse() : new ImportSolutionResponse();
         };
-        var conn = MakeBundle(fake, bypass: true);
+        var conn = MakeBundle(fake, bypass: false);
         Task<CallToolResult> Run(Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? ask) =>
             SolutionImportOperations.HandleImportAsync(conn,
                 McpPayload.From(new JsonObject { ["file_path"] = path, ["async"] = runAsync }),

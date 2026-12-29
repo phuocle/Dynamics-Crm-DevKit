@@ -238,7 +238,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                context.BypassElicitation,
+                context.ElicitationPolicy,
                 confirmMessage,
                 "confirmMiniSolutionImport",
                 "Yes, import mini unmanaged solution",

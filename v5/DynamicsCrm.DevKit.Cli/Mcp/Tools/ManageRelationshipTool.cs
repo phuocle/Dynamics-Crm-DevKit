@@ -932,7 +932,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? $"Also destroys intersect table \"{mtmMeta.IntersectEntityName}\" and all record links."
                     : "Permanently destroys the relationship schema and associated data.";
             var delBlocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete relationship \"{relationshipName}\" ({typeLabel}) in {envNameDel}?\n" +
                 $"• {impactWarning} Schema backup saved automatically.",
                 "confirmDeleteRelationship",
@@ -1289,7 +1289,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"\nRemaining target(s) kept ({expectedRemainingTargets.Count}): {string.Join(", ", expectedRemainingTargets)}"
                 : "";
             var rmBlocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Remove target \"{referencedEntity}\" from lookup \"{entityName}.{attributeName}\" in {envNameRm}?\n" +
                 $"• Existing references to \"{referencedEntity}\" are not auto-cleared. Schema backup saved automatically.",
                 "confirmRemoveLookupTarget",

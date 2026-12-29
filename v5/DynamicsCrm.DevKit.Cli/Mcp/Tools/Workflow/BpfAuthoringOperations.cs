@@ -498,7 +498,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 $"for {roleIds.Count} security role(s) at depth '{depth}' in {conn.EnvFolderName}?";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 confirmMessage,
                 assign ? "confirmAssignBpfRoles" : "confirmRevokeBpfRoles",
                 assign ? "Yes, assign BPF privileges" : "Yes, revoke BPF privileges",

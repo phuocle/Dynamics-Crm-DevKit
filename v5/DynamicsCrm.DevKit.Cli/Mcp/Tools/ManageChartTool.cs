@@ -1118,7 +1118,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             result.Status = "not_confirmed";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, _context.BypassElicitation,
+                askUser, _context.ElicitationPolicy,
                 $"Delete System Chart \"{result.ChartName ?? result.ChartId}\" on \"{entityName}\" in {envName}?\n" +
                 "Affects all users. Backup saved automatically.",
                 "confirmDeleteSystemChart",
@@ -1207,7 +1207,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
             result.Status = "not_confirmed";
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                askUser, _context.BypassElicitation,
+                askUser, _context.ElicitationPolicy,
                 $"Delete Personal Chart \"{result.ChartName ?? result.ChartId}\" on \"{entityName}\" in {envName}?\n" +
                 "Backup saved automatically.",
                 "confirmDeletePersonalChart",

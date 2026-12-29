@@ -170,7 +170,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Delete SiteMap \"{displayLabel}\" ({uniqueName}) in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteSiteMap",

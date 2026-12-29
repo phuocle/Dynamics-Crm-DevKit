@@ -129,7 +129,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Apply managed solution upgrade (DeleteAndPromote) for \"{uniqueName}\" ({installedVersion} -> {holdingVersion}) in {conn.EnvFolderName}?\n" +
                 "Removed components and their data will be permanently deleted. Cannot be undone.",
                 "confirmApplySolutionUpgrade",
@@ -194,7 +194,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Run {(useAsync ? "StageAndUpgradeAsync" : "StageAndUpgrade")} using \"{fileName}\" in {conn.EnvFolderName}?\n" +
                 "This stages the package and promotes the upgrade in one step. Removed components and data cannot be undone.",
                 "confirmStageAndUpgrade",
@@ -288,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"UNINSTALL managed solution \"{friendlyName}\" ({uniqueName} v{version}) in {conn.EnvFolderName}?\n" +
                 "• All components owned exclusively by this managed solution and their data will be PERMANENTLY DELETED.\n" +
                 "• Cannot be undone (no backup/undo available for managed uninstall).",

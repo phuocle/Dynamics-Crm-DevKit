@@ -190,7 +190,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "confirmWebApiDelete",
                         "Yes, send DELETE",
                         cancellationToken,
-                        _context.BypassElicitation).ConfigureAwait(false);
+                        _context.ElicitationPolicy).ConfigureAwait(false);
                     if (confirm.Decision != ConfirmationDecision.Accepted)
                         return InteractiveConfirmation.BuildBlockedResult(
                             confirm,

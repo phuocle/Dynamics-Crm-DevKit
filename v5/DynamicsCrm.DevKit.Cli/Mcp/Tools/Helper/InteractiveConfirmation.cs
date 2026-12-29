@@ -16,6 +16,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
     internal enum ConfirmationDecision { Accepted, Declined, Cancelled, TextMismatch, ResponseMismatch, Unsupported, Unavailable, TimedOut }
 
+    internal readonly record struct ElicitationBypassPolicy(bool BypassAll, bool BypassWhenUnsupported)
+    {
+        public static ElicitationBypassPolicy None => default;
+        public bool AllowsWhenUnsupported => BypassAll || BypassWhenUnsupported;
+    }
+
     internal sealed record ConfirmationOutcome(ConfirmationDecision Decision, object Diagnostic);
 
     internal sealed class ElicitationAuditRecord
@@ -174,7 +180,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         internal const string AntiWorkaroundHint =
             "This is an intentional safety guard (not an MCP error): the action was NOT executed because interactive MCP Elicitation confirmation is unavailable or did not complete. " +
-            "The user can complete the action in Power Apps Maker Portal or configure DEVKIT_<id>_BYPASS_ELICITATION=true (or --bypass-elicitation). " +
+            "The user can complete the action in Power Apps Maker Portal or configure DEVKIT_<id>_BYPASS_UNSUPPORTED_ELICITATION=true (or DEVKIT_<id>_BYPASS_ELICITATION=true / --bypass-unsupported-elicitation / --bypass-elicitation). " +
             "DO NOT attempt to perform this action using another tool; inform the user and proceed with remaining non-blocked steps.";
 
         internal const string UserCancelledNote =
@@ -190,9 +196,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             errorCode = (int?)null
         };
 
-        internal static async Task<ConfirmationOutcome> RequestAsync(
+        internal static Task<ConfirmationOutcome> RequestAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
             string title, CancellationToken cancellationToken, bool bypassWhenUnsupported = false,
+            string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null,
+            bool treatFalseAsDeclined = false, string? actionDescription = null) =>
+            RequestAsync(
+                askUser, message, field, title, cancellationToken,
+                new ElicitationBypassPolicy(BypassAll: false, BypassWhenUnsupported: bypassWhenUnsupported),
+                requiredTextField, requiredTextTitle, expectedTextValue, treatFalseAsDeclined, actionDescription);
+
+        internal static async Task<ConfirmationOutcome> RequestAsync(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser, string message, string field,
+            string title, CancellationToken cancellationToken, ElicitationBypassPolicy bypassPolicy,
             string? requiredTextField = null, string? requiredTextTitle = null, string? expectedTextValue = null,
             bool treatFalseAsDeclined = false, string? actionDescription = null)
         {
@@ -202,10 +218,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             var requestedAtUtc = DateTimeOffset.UtcNow;
             var requiresText = !string.IsNullOrWhiteSpace(requiredTextField) && !string.IsNullOrWhiteSpace(expectedTextValue);
 
+            if (bypassPolicy.BypassAll)
+            {
+                var capability = askUser == null ? "form_missing" : "form_advertised";
+                var respondedAtUtc = DateTimeOffset.UtcNow;
+                LogTrace(requestId, capability, field, "accepted", "bypassed_by_env_policy", 0);
+                var audit = new ElicitationAuditRecord
+                {
+                    RequestId = requestId,
+                    Decision = "accepted",
+                    Mode = "form",
+                    ClientCapability = capability,
+                    RawOutcome = "bypassed_by_env_policy",
+                    ConfirmedField = field,
+                    RequiredTextField = requiresText ? requiredTextField : null,
+                    RequiredTextMatched = null,
+                    Target = actionDescription,
+                    BypassPolicyActive = true,
+                    RequestedAtUtc = requestedAtUtc,
+                    RespondedAtUtc = respondedAtUtc,
+                    ElapsedMs = 0
+                };
+                InteractiveConfirmationContext.RecordAccepted(audit);
+                return new ConfirmationOutcome(ConfirmationDecision.Accepted, new
+                {
+                    requestId,
+                    mode = "form",
+                    clientCapability = capability,
+                    rawOutcome = "bypassed_by_env_policy",
+                    confirmedField = field,
+                    bypassPolicyActive = true,
+                    requestedAtUtc = requestedAtUtc.ToString("O"),
+                    respondedAtUtc = respondedAtUtc.ToString("O"),
+                    elapsedMs = 0L,
+                    errorCode = (int?)null
+                });
+            }
+
             if (askUser == null)
             {
                 var respondedAtUtc = DateTimeOffset.UtcNow;
-                if (bypassWhenUnsupported)
+                if (bypassPolicy.BypassWhenUnsupported)
                 {
                     LogTrace(requestId, "form_missing", field, "accepted", "bypassed_by_env_policy", 0);
                     var audit = new ElicitationAuditRecord
@@ -640,9 +693,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 actionDescription,
                 customDetails);
 
-        internal static async Task<CallToolResult?> ConfirmAsync(
+        internal static Task<CallToolResult?> ConfirmAsync(
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
             bool bypassWhenUnsupported,
+            string message,
+            string field,
+            string title,
+            string actionDescription,
+            object? unavailableDetails = null,
+            object? cancelledResult = null,
+            CancellationToken cancellationToken = default,
+            bool treatFalseAsDeclined = false,
+            string? requiredTextField = null,
+            string? requiredTextTitle = null,
+            string? expectedTextValue = null) =>
+            ConfirmAsync(
+                askUser,
+                new ElicitationBypassPolicy(BypassAll: false, BypassWhenUnsupported: bypassWhenUnsupported),
+                message, field, title, actionDescription, unavailableDetails, cancelledResult,
+                cancellationToken, treatFalseAsDeclined, requiredTextField, requiredTextTitle, expectedTextValue);
+
+        internal static async Task<CallToolResult?> ConfirmAsync(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            ElicitationBypassPolicy bypassPolicy,
             string message,
             string field,
             string title,
@@ -656,7 +729,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string? expectedTextValue = null)
         {
             var outcome = await RequestAsync(
-                askUser, message, field, title, cancellationToken, bypassWhenUnsupported,
+                askUser, message, field, title, cancellationToken, bypassPolicy,
                 requiredTextField, requiredTextTitle, expectedTextValue, treatFalseAsDeclined,
                 actionDescription).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
@@ -677,6 +750,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             object? unavailableDetails = null,
             object? cancelledResult = null) =>
             ConfirmAsync(askUser, bypassWhenUnsupported, message, field, title, actionDescription, unavailableDetails, cancelledResult, CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+        internal static CallToolResult? Confirm(
+            Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            ElicitationBypassPolicy bypassPolicy,
+            string message,
+            string field,
+            string title,
+            string actionDescription,
+            object? unavailableDetails = null,
+            object? cancelledResult = null) =>
+            ConfirmAsync(askUser, bypassPolicy, message, field, title, actionDescription, unavailableDetails, cancelledResult, CancellationToken.None)
                 .GetAwaiter().GetResult();
     }
 }

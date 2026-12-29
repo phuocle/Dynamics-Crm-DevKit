@@ -251,7 +251,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirm_disable_org_audit",
                     "Yes, disable auditing",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -357,7 +357,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirm_set_audit_retention",
                 "Yes, update audit retention",
                 cancellationToken,
-                conn.Context.BypassElicitation).ConfigureAwait(false);
+                conn.Context.ElicitationPolicy).ConfigureAwait(false);
             if (confirm.Decision != ConfirmationDecision.Accepted)
             {
                 return InteractiveConfirmation.BuildBlockedResult(
@@ -607,7 +607,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirm_disable_table_audit",
                     "Yes, disable table auditing",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -711,7 +711,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirm_disable_column_audit",
                     "Yes, disable column auditing",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (confirmError != null) return confirmError;
             }
 
@@ -802,7 +802,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmDeleteRecordAudit",
                 "Yes, purge audit history",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 requiredTextField: "confirmTableName",
                 requiredTextTitle: $"Type '{logicalName}' to confirm",
                 expectedTextValue: logicalName).ConfigureAwait(false);
@@ -973,7 +973,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                 "confirmPurgeAuditLogs",
                 "Yes, purge audit logs",
                 cancellationToken,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 requiredTextField: "confirmPhrase",
                 requiredTextTitle: $"Type '{confirmToken}' to confirm",
                 expectedTextValue: confirmToken).ConfigureAwait(false);
@@ -1099,9 +1099,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             string field,
             string title,
             CancellationToken cancellationToken,
-            bool bypassWhenUnsupported)
+            ElicitationBypassPolicy bypassPolicy)
         {
-            var outcome = await InteractiveConfirmation.RequestAsync(askUser, message, field, title, cancellationToken, bypassWhenUnsupported).ConfigureAwait(false);
+            var outcome = await InteractiveConfirmation.RequestAsync(askUser, message, field, title, cancellationToken, bypassPolicy).ConfigureAwait(false);
             if (outcome.Decision == ConfirmationDecision.Accepted)
                 return null;
 

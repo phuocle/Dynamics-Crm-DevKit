@@ -1,0 +1,889 @@
+#nullable enable
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Xml.Linq;
+
+namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
+{
+    internal sealed record UiFullEntityInfo(Guid MetadataId, string LogicalName, int ObjectTypeCode);
+
+    internal sealed record UiFormSummary(
+        Guid FormId,
+        string Name,
+        string Entity,
+        int FormType,
+        string FormTypeName,
+        bool IsDefault,
+        string? RelativeFilePath,
+        IReadOnlyList<string> JsLibraries,
+        int EventHandlerCount,
+        int SubgridCount,
+        IReadOnlyList<string> PcfControls);
+
+    internal sealed record UiViewSummary(
+        Guid SavedQueryId,
+        string Name,
+        string Entity,
+        int QueryType,
+        string QueryTypeName,
+        bool IsDefault,
+        string? RelativeFilePath);
+
+    internal sealed record UiChartSummary(
+        Guid ChartId,
+        string Name,
+        string Entity,
+        bool IsDefault);
+
+    internal sealed record UiTableGridSummary(
+        Guid ConfigId,
+        string Entity,
+        IReadOnlyList<string> PcfControls);
+
+    internal sealed record UiAppActionSummary(
+        Guid AppActionId,
+        string Name,
+        string? UniqueName,
+        string? ContextEntity,
+        int? Location,
+        int? OnClickEventType,
+        string? JsFunctionName);
+
+    internal sealed record UiEntityCounts(
+        string Entity,
+        int? ObjectTypeCode,
+        bool IsFullEntity,
+        int FormsTotal,
+        Dictionary<string, int> FormsByType,
+        int ViewsTotal,
+        Dictionary<string, int> ViewsByQueryType,
+        int ChartsCount,
+        int TableGridPcfCount,
+        int AppActionsCount);
+
+    internal sealed record UiReverseResult(
+        string SolutionName,
+        string Mode,
+        string OutputDirectory,
+        string ManifestPath,
+        string PlanMarkdownPath,
+        string? CommandsFilePath,
+        int FullEntitiesCount,
+        int FormsCount,
+        int ViewsCount,
+        int ChartsCount,
+        int DashboardsCount,
+        int DialogsCount,
+        int TableGridPcfCount,
+        int AppActionsCount,
+        int SiteMapsCount,
+        IReadOnlyList<UiEntityCounts> PerEntitySummary);
+
+    /// <summary>
+    /// Extracts Dataverse UI blueprints (Forms, Views, Charts, Dashboards, Dialogs, Table Grid PCF bindings,
+    /// and Modern Commands / appaction) across BOTH <c>fullEntities</c> (<c>rootcomponentbehavior = 0</c>,
+    /// resolving each entity's integer <c>ObjectTypeCode</c>) AND explicit <c>solutioncomponent</c> rows
+    /// (types 26, 59, 60, 62, 10358). Writes all XML/JSON payloads to disk under <c>&lt;checkpoint_dir&gt;/03-ui/</c>
+    /// so inline MCP responses stay compact (well under 128 KB).
+    /// </summary>
+    internal static class UiReversePipeline
+    {
+        public const int EntityComponentType = 1;
+        public const int SavedQueryComponentType = 26;
+        public const int ChartComponentType = 59;
+        public const int SystemFormComponentType = 60;
+        public const int SystemFormLegacyComponentType = 24;
+        public const int SiteMapComponentType = 62;
+        public const int AppActionComponentType = 10358;
+
+        private const string SubgridClassId = "{E7A81278-8635-4D9E-8D4D-59480B391C5B}";
+
+        public static UiReverseResult Run(
+            IOrganizationService orgService,
+            Guid solutionId,
+            string solutionName,
+            string checkpointDir,
+            string mode,
+            string? targetEnv = null,
+            string? targetSolutionName = null)
+        {
+            ArgumentNullException.ThrowIfNull(orgService);
+            if (solutionId == Guid.Empty)
+                throw new ArgumentException("solutionId cannot be empty.", nameof(solutionId));
+            if (string.IsNullOrWhiteSpace(checkpointDir))
+                throw new ArgumentException("checkpointDir is required.", nameof(checkpointDir));
+
+            var normalizedMode = (mode ?? "extract").Trim().ToLowerInvariant();
+            if (normalizedMode is not ("plan" or "extract"))
+                throw new ArgumentException($"Invalid mode '{mode}'. Use 'plan' or 'extract'.", nameof(mode));
+
+            var components = LoadSolutionComponents(orgService, solutionId);
+            var fullEntityIds = components
+                .Where(c => c.ComponentType == EntityComponentType && c.RootComponentBehavior == 0)
+                .Select(c => c.ObjectId)
+                .Distinct()
+                .ToList();
+
+            var explicitViewIds = components.Where(c => c.ComponentType == SavedQueryComponentType).Select(c => c.ObjectId).Distinct().ToList();
+            var explicitChartIds = components.Where(c => c.ComponentType == ChartComponentType).Select(c => c.ObjectId).Distinct().ToList();
+            var explicitFormIds = components
+                .Where(c => c.ComponentType is SystemFormComponentType or SystemFormLegacyComponentType)
+                .Select(c => c.ObjectId)
+                .Distinct()
+                .ToList();
+            var explicitSiteMapIds = components.Where(c => c.ComponentType == SiteMapComponentType).Select(c => c.ObjectId).Distinct().ToList();
+            var explicitAppActionIds = components.Where(c => c.ComponentType == AppActionComponentType).Select(c => c.ObjectId).Distinct().ToList();
+
+            var fullEntities = ResolveFullEntities(orgService, fullEntityIds);
+            var otcToLogical = fullEntities.ToDictionary(e => e.ObjectTypeCode, e => e.LogicalName);
+            var fullEntitySet = fullEntities.Select(e => e.LogicalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var formEntities = QuerySystemForms(orgService, fullEntities, explicitFormIds);
+            var viewEntities = QuerySavedQueries(orgService, fullEntities, explicitViewIds);
+            var chartEntities = QueryCharts(orgService, fullEntities, explicitChartIds);
+            var gridEntities = QueryTableGridConfigs(orgService, fullEntities);
+            var appActionEntities = QueryAppActions(orgService, explicitAppActionIds);
+
+            var stageDir = Path.Combine(Path.GetFullPath(checkpointDir), "03-ui");
+            Directory.CreateDirectory(stageDir);
+
+            var forms = new List<UiFormSummary>();
+            var dashboards = new List<UiFormSummary>();
+            var dialogs = new List<UiFormSummary>();
+            var usedFormFiles = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var row in formEntities.OrderBy(e => ResolveEntityKey(e, "objecttypecode", otcToLogical), StringComparer.OrdinalIgnoreCase)
+                                            .ThenBy(e => e.GetAttributeValue<string>("name") ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                var entity = ResolveEntityKey(row, "objecttypecode", otcToLogical);
+                var name = row.GetAttributeValue<string>("name")?.Trim() ?? row.Id.ToString("D");
+                var formType = row.GetAttributeValue<OptionSetValue>("type")?.Value ?? 2;
+                var formTypeName = MapFormTypeName(formType);
+                var isDefault = row.GetAttributeValue<bool>("isdefault");
+                var formXml = row.GetAttributeValue<string>("formxml") ?? "";
+                var parsed = ParseFormXml(formXml);
+
+                var isDashboard = formType is 0 or 10 or 13;
+                var isDialog = formType == 8;
+                string? relPath = null;
+
+                if (normalizedMode == "extract")
+                {
+                    if (isDashboard)
+                    {
+                        var dir = Path.Combine(stageDir, "dashboards");
+                        Directory.CreateDirectory(dir);
+                        var fileName = MakeUniqueFileName("dashboards", SanitizeFileName(name) + ".xml", usedFormFiles);
+                        File.WriteAllText(ResolveSafeChildPath(dir, fileName), formXml, new UTF8Encoding(false));
+                        relPath = $"dashboards/{fileName}";
+                    }
+                    else if (isDialog)
+                    {
+                        var dir = Path.Combine(stageDir, "dialogs");
+                        Directory.CreateDirectory(dir);
+                        var fileName = MakeUniqueFileName("dialogs", SanitizeFileName(name) + ".xml", usedFormFiles);
+                        File.WriteAllText(ResolveSafeChildPath(dir, fileName), formXml, new UTF8Encoding(false));
+                        relPath = $"dialogs/{fileName}";
+                    }
+                    else
+                    {
+                        var entityFolder = SanitizeFileName(entity);
+                        var dir = Path.Combine(stageDir, "forms", entityFolder);
+                        Directory.CreateDirectory(dir);
+                        var fileName = MakeUniqueFileName($"forms/{entityFolder}", SanitizeFileName(name) + ".xml", usedFormFiles);
+                        File.WriteAllText(ResolveSafeChildPath(dir, fileName), formXml, new UTF8Encoding(false));
+                        relPath = $"forms/{entityFolder}/{fileName}";
+                    }
+                }
+
+                var summary = new UiFormSummary(
+                    FormId: row.Id,
+                    Name: name,
+                    Entity: entity,
+                    FormType: formType,
+                    FormTypeName: formTypeName,
+                    IsDefault: isDefault,
+                    RelativeFilePath: relPath,
+                    JsLibraries: parsed.JsLibraries,
+                    EventHandlerCount: parsed.EventHandlerCount,
+                    SubgridCount: parsed.SubgridCount,
+                    PcfControls: parsed.PcfControls);
+
+                if (isDashboard)
+                    dashboards.Add(summary);
+                else if (isDialog)
+                    dialogs.Add(summary);
+                else
+                    forms.Add(summary);
+            }
+
+            var views = new List<UiViewSummary>();
+            var usedViewFiles = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var jsonOpts = new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+            foreach (var row in viewEntities.OrderBy(e => ResolveEntityKey(e, "returnedtypecode", otcToLogical), StringComparer.OrdinalIgnoreCase)
+                                            .ThenBy(e => e.GetAttributeValue<string>("name") ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                var entity = ResolveEntityKey(row, "returnedtypecode", otcToLogical);
+                var name = row.GetAttributeValue<string>("name")?.Trim() ?? row.Id.ToString("D");
+                var queryType = row.GetAttributeValue<int?>("querytype") ?? 0;
+                var queryTypeName = MapQueryTypeName(queryType);
+                var isDefault = row.GetAttributeValue<bool>("isdefault");
+                string? relPath = null;
+
+                if (normalizedMode == "extract")
+                {
+                    var entityFolder = SanitizeFileName(entity);
+                    var dir = Path.Combine(stageDir, "views", entityFolder);
+                    Directory.CreateDirectory(dir);
+                    var fileName = MakeUniqueFileName($"views/{entityFolder}", SanitizeFileName(name) + ".json", usedViewFiles);
+                    File.WriteAllText(ResolveSafeChildPath(dir, fileName), JsonSerializer.Serialize(new
+                    {
+                        savedQueryId = row.Id,
+                        name,
+                        entity,
+                        queryType,
+                        queryTypeName,
+                        isDefault,
+                        description = row.GetAttributeValue<string>("description"),
+                        fetchXml = row.GetAttributeValue<string>("fetchxml"),
+                        layoutXml = row.GetAttributeValue<string>("layoutxml")
+                    }, jsonOpts), new UTF8Encoding(false));
+                    relPath = $"views/{entityFolder}/{fileName}";
+                }
+
+                views.Add(new UiViewSummary(row.Id, name, entity, queryType, queryTypeName, isDefault, relPath));
+            }
+
+            var charts = chartEntities
+                .Select(c => new UiChartSummary(
+                    ChartId: c.Id,
+                    Name: c.GetAttributeValue<string>("name")?.Trim() ?? c.Id.ToString("D"),
+                    Entity: ResolveEntityKey(c, "primaryentitytypecode", otcToLogical),
+                    IsDefault: c.GetAttributeValue<bool>("isdefault")))
+                .OrderBy(c => c.Entity, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var tableGrids = gridEntities
+                .Select(g => new UiTableGridSummary(
+                    ConfigId: g.Id,
+                    Entity: ResolveEntityKey(g, "primaryentitytypecode", otcToLogical),
+                    PcfControls: ExtractPcfControlNames(g.GetAttributeValue<string>("controldescriptionxml") ?? "")))
+                .OrderBy(g => g.Entity, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var appActions = appActionEntities
+                .Select(a => new UiAppActionSummary(
+                    AppActionId: a.Id,
+                    Name: a.GetAttributeValue<string>("name")?.Trim() ?? a.Id.ToString("D"),
+                    UniqueName: a.GetAttributeValue<string>("uniquename"),
+                    ContextEntity: a.GetAttributeValue<string>("contextentity")?.Trim(),
+                    Location: a.GetAttributeValue<OptionSetValue>("location")?.Value,
+                    OnClickEventType: a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+                    JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname")))
+                .OrderBy(a => a.ContextEntity ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            string? commandsFilePath = null;
+            if (normalizedMode == "extract" && appActionEntities.Count > 0)
+            {
+                var cmdDir = Path.Combine(stageDir, "commands");
+                Directory.CreateDirectory(cmdDir);
+                commandsFilePath = Path.Combine(cmdDir, "appactions.json");
+                var serializedActions = appActionEntities.Select(a => new
+                {
+                    appActionId = a.Id,
+                    name = a.GetAttributeValue<string>("name"),
+                    uniqueName = a.GetAttributeValue<string>("uniquename"),
+                    contextEntity = a.GetAttributeValue<string>("contextentity"),
+                    location = a.GetAttributeValue<OptionSetValue>("location")?.Value,
+                    type = a.GetAttributeValue<OptionSetValue>("type")?.Value,
+                    onClickEventType = a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
+                    onClickEventJavaScriptFunctionName = a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+                    onClickEventJavaScriptWebResourceId = a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
+                    onClickEventFormulaDefinition = a.GetAttributeValue<string>("onclickeventformuladefinition"),
+                    visibilityType = a.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value,
+                    visibilityFormulaDefinition = a.GetAttributeValue<string>("visibilityformuladefinition"),
+                    sequenceNumber = a.GetAttributeValue<decimal?>("sequencenumber"),
+                    appModuleUniqueId = a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id,
+                    parentAppActionId = a.GetAttributeValue<EntityReference>("parentappactionid")?.Id
+                }).ToList();
+                File.WriteAllText(commandsFilePath, JsonSerializer.Serialize(serializedActions, jsonOpts), new UTF8Encoding(false));
+            }
+
+            // Build per-entity counts across all discovered entities
+            var allEntities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var fe in fullEntities) allEntities.Add(fe.LogicalName);
+            foreach (var f in forms) allEntities.Add(f.Entity);
+            foreach (var v in views) allEntities.Add(v.Entity);
+            foreach (var c in charts) allEntities.Add(c.Entity);
+            foreach (var g in tableGrids) allEntities.Add(g.Entity);
+            foreach (var a in appActions)
+            {
+                if (!string.IsNullOrWhiteSpace(a.ContextEntity))
+                    allEntities.Add(a.ContextEntity!);
+            }
+
+            var otcByLogical = fullEntities.ToDictionary(e => e.LogicalName, e => (int?)e.ObjectTypeCode, StringComparer.OrdinalIgnoreCase);
+            var perEntity = allEntities
+                .OrderBy(e => e, StringComparer.OrdinalIgnoreCase)
+                .Select(entity =>
+                {
+                    var eForms = forms.Where(f => string.Equals(f.Entity, entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var eViews = views.Where(v => string.Equals(v.Entity, entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                    var eCharts = charts.Count(c => string.Equals(c.Entity, entity, StringComparison.OrdinalIgnoreCase));
+                    var eGrids = tableGrids.Count(g => string.Equals(g.Entity, entity, StringComparison.OrdinalIgnoreCase));
+                    var eCmds = appActions.Count(a => string.Equals(a.ContextEntity, entity, StringComparison.OrdinalIgnoreCase));
+
+                    return new UiEntityCounts(
+                        Entity: entity,
+                        ObjectTypeCode: otcByLogical.TryGetValue(entity, out var otc) ? otc : null,
+                        IsFullEntity: fullEntitySet.Contains(entity),
+                        FormsTotal: eForms.Count,
+                        FormsByType: eForms.GroupBy(f => f.FormTypeName).ToDictionary(g => g.Key, g => g.Count()),
+                        ViewsTotal: eViews.Count,
+                        ViewsByQueryType: eViews.GroupBy(v => v.QueryTypeName).ToDictionary(g => g.Key, g => g.Count()),
+                        ChartsCount: eCharts,
+                        TableGridPcfCount: eGrids,
+                        AppActionsCount: eCmds);
+                })
+                .ToList();
+
+            var manifestPath = Path.Combine(stageDir, "ui-manifest.json");
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(new
+            {
+                solutionName,
+                mode = normalizedMode,
+                totals = new
+                {
+                    fullEntities = fullEntities.Count,
+                    forms = forms.Count,
+                    views = views.Count,
+                    charts = charts.Count,
+                    dashboards = dashboards.Count,
+                    dialogs = dialogs.Count,
+                    tableGridPcfs = tableGrids.Count,
+                    appActions = appActions.Count,
+                    siteMaps = explicitSiteMapIds.Count
+                },
+                fullEntities,
+                perEntity,
+                dashboards,
+                dialogs,
+                tableGrids,
+                appActions
+            }, jsonOpts), new UTF8Encoding(false));
+
+            var planPath = Path.Combine(stageDir, "REA-UI-PLAN.md");
+            var md = BuildPlanMarkdown(
+                solutionName,
+                checkpointDir,
+                targetEnv,
+                targetSolutionName,
+                perEntity,
+                forms,
+                views,
+                charts,
+                dashboards,
+                dialogs,
+                tableGrids,
+                appActions,
+                explicitSiteMapIds.Count);
+            File.WriteAllText(planPath, md, new UTF8Encoding(false));
+
+            return new UiReverseResult(
+                SolutionName: solutionName,
+                Mode: normalizedMode,
+                OutputDirectory: stageDir,
+                ManifestPath: manifestPath,
+                PlanMarkdownPath: planPath,
+                CommandsFilePath: commandsFilePath,
+                FullEntitiesCount: fullEntities.Count,
+                FormsCount: forms.Count,
+                ViewsCount: views.Count,
+                ChartsCount: charts.Count,
+                DashboardsCount: dashboards.Count,
+                DialogsCount: dialogs.Count,
+                TableGridPcfCount: tableGrids.Count,
+                AppActionsCount: appActions.Count,
+                SiteMapsCount: explicitSiteMapIds.Count,
+                PerEntitySummary: perEntity);
+        }
+
+        private static string BuildPlanMarkdown(
+            string solutionName,
+            string checkpointDir,
+            string? targetEnv,
+            string? targetSolutionName,
+            IReadOnlyList<UiEntityCounts> perEntity,
+            IReadOnlyList<UiFormSummary> forms,
+            IReadOnlyList<UiViewSummary> views,
+            IReadOnlyList<UiChartSummary> charts,
+            IReadOnlyList<UiFormSummary> dashboards,
+            IReadOnlyList<UiFormSummary> dialogs,
+            IReadOnlyList<UiTableGridSummary> tableGrids,
+            IReadOnlyList<UiAppActionSummary> appActions,
+            int siteMapsCount)
+        {
+            var effectiveTargetEnv = string.IsNullOrWhiteSpace(targetEnv) ? "<target_env>" : targetEnv.Trim();
+            var effectiveTargetSol = string.IsNullOrWhiteSpace(targetSolutionName) ? "<target_solution_name>" : targetSolutionName.Trim();
+            var checkpointNormalized = Path.GetFullPath(checkpointDir).Replace('\\', '/');
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"# UI Parity Reverse Plan — `{solutionName}`");
+            sb.AppendLine();
+            sb.AppendLine($"- **Full Entities (`isFullEntity=true`):** {perEntity.Count(e => e.IsFullEntity)}");
+            sb.AppendLine($"- **Entity Forms:** {forms.Count} | **Views:** {views.Count} | **Charts:** {charts.Count} | **Table Grid PCFs:** {tableGrids.Count}");
+            sb.AppendLine($"- **Dashboards:** {dashboards.Count} | **Dialogs (`type=8`):** {dialogs.Count} | **Modern Commands (`appaction`):** {appActions.Count} | **SiteMaps:** {siteMapsCount}");
+            sb.AppendLine();
+
+            sb.AppendLine("## Per-Entity Checklist");
+            foreach (var ec in perEntity)
+            {
+                var tag = ec.IsFullEntity ? $"fullEntity, OTC={ec.ObjectTypeCode}" : "explicit";
+                sb.AppendLine($"### `{ec.Entity}` ({tag})");
+
+                var eForms = forms.Where(f => string.Equals(f.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (eForms.Count > 0)
+                {
+                    sb.AppendLine("- **Forms:**");
+                    foreach (var f in eForms)
+                    {
+                        var extras = new List<string>();
+                        if (f.JsLibraries.Count > 0) extras.Add($"JS libs=[{string.Join(", ", f.JsLibraries)}]");
+                        if (f.EventHandlerCount > 0) extras.Add($"events={f.EventHandlerCount}");
+                        if (f.SubgridCount > 0) extras.Add($"subgrids={f.SubgridCount}");
+                        if (f.PcfControls.Count > 0) extras.Add($"PCF=[{string.Join(", ", f.PcfControls)}]");
+                        var extraText = extras.Count > 0 ? $" — {string.Join(", ", extras)}" : "";
+                        var fileRef = !string.IsNullOrWhiteSpace(f.RelativeFilePath) ? $" (`{f.RelativeFilePath}`)" : "";
+                        sb.AppendLine($"  - [ ] `{f.Name}` (`{f.FormTypeName}`, default={f.IsDefault}){extraText}{fileRef}");
+                    }
+                }
+
+                var eViews = views.Where(v => string.Equals(v.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (eViews.Count > 0)
+                {
+                    sb.AppendLine("- **Views:**");
+                    foreach (var v in eViews)
+                    {
+                        var fileRef = !string.IsNullOrWhiteSpace(v.RelativeFilePath) ? $" (`{v.RelativeFilePath}`)" : "";
+                        sb.AppendLine($"  - [ ] `{v.Name}` (`{v.QueryTypeName}`, default={v.IsDefault}){fileRef}");
+                    }
+                }
+
+                var eCharts = charts.Where(c => string.Equals(c.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (eCharts.Count > 0)
+                {
+                    sb.AppendLine("- **Charts:**");
+                    foreach (var c in eCharts)
+                        sb.AppendLine($"  - [ ] `{c.Name}` (default={c.IsDefault})");
+                }
+
+                var eGrids = tableGrids.Where(g => string.Equals(g.Entity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (eGrids.Count > 0)
+                {
+                    sb.AppendLine("- **Table Grid PCFs:**");
+                    foreach (var g in eGrids)
+                        sb.AppendLine($"  - [ ] Grid PCF (`{string.Join(", ", g.PcfControls)}`)");
+                }
+
+                var eCmds = appActions.Where(a => string.Equals(a.ContextEntity, ec.Entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (eCmds.Count > 0)
+                    sb.AppendLine($"- **Modern Commands (`appaction`):** {eCmds.Count} command(s) (see `commands/appactions.json`)");
+                sb.AppendLine();
+            }
+
+            if (dashboards.Count > 0)
+            {
+                sb.AppendLine("## Dashboards");
+                foreach (var d in dashboards)
+                {
+                    var fileRef = !string.IsNullOrWhiteSpace(d.RelativeFilePath) ? $" (`{d.RelativeFilePath}`)" : "";
+                    sb.AppendLine($"- [ ] `{d.Name}` (`{d.FormTypeName}`){fileRef}");
+                }
+                sb.AppendLine();
+            }
+
+            if (dialogs.Count > 0)
+            {
+                sb.AppendLine("## Dialogs (`formtype=8`)");
+                foreach (var d in dialogs)
+                {
+                    var fileRef = !string.IsNullOrWhiteSpace(d.RelativeFilePath) ? $" (`{d.RelativeFilePath}`)" : "";
+                    sb.AppendLine($"- [ ] `{d.Name}`{fileRef}");
+                }
+                sb.AppendLine();
+            }
+
+            sb.AppendLine("## Replay Order & MCP Routes");
+            sb.AppendLine($"1. **Views first** (`manage_ui(resource='view', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): replay Public, QuickFind, Lookup, and Associated views, recording every `oldViewId -> newViewId` into `{checkpointNormalized}/id-map.json`.");
+            sb.AppendLine($"2. **Charts** (`manage_ui(resource='chart', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): record `oldChartId -> newChartId` into `{checkpointNormalized}/id-map.json`.");
+            sb.AppendLine($"3. **Table Grid PCFs** (`manage_ui(resource='table_grid', ...)`): bind read-only / editable grid PCF controls after PCF controls are deployed.");
+            sb.AppendLine($"4. **Forms & Dialogs** (`manage_ui(resource='form'|'dialog', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): remap all subgrid `<ViewId>` / `<ViewIds>` and lookup `<DefaultViewId>` / `<AvailableViewIds>` GUIDs via `{checkpointNormalized}/id-map.json`, preserving JS libraries, form events, and PCF control bindings.");
+            sb.AppendLine($"5. **Dashboards** (`manage_ui(resource='dashboard', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): remap every `<ViewId>` and `<VisualizationId>` via `{checkpointNormalized}/id-map.json`.");
+            sb.AppendLine($"6. **Modern Commands (`appaction`) & Ribbon** (`manage_commanding(resource='command'|'ribbon', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): replay all {appActions.Count} `appaction` command(s) from `commands/appactions.json` after Model-Driven App + Web Resources exist.");
+            return sb.ToString();
+        }
+
+        private sealed record ComponentRow(Guid ObjectId, int ComponentType, int RootComponentBehavior);
+
+        private static List<ComponentRow> LoadSolutionComponents(IOrganizationService orgService, Guid solutionId)
+        {
+            var query = new QueryExpression("solutioncomponent")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("objectid", "componenttype", "rootcomponentbehavior"),
+                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 },
+                Criteria = new FilterExpression
+                {
+                    Conditions = { new ConditionExpression("solutionid", ConditionOperator.Equal, solutionId) }
+                }
+            };
+
+            var rows = new List<ComponentRow>();
+            while (true)
+            {
+                var page = orgService.RetrieveMultiple(query);
+                if (page?.Entities != null)
+                {
+                    foreach (var row in page.Entities)
+                    {
+                        var objId = row.GetAttributeValue<Guid>("objectid");
+                        var compType = row.GetAttributeValue<OptionSetValue>("componenttype")?.Value ?? 0;
+                        var behavior = row.GetAttributeValue<OptionSetValue>("rootcomponentbehavior")?.Value ?? 0;
+                        if (objId != Guid.Empty)
+                            rows.Add(new ComponentRow(objId, compType, behavior));
+                    }
+                }
+                if (page == null || !page.MoreRecords) break;
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            }
+            return rows;
+        }
+
+        private static List<UiFullEntityInfo> ResolveFullEntities(IOrganizationService orgService, List<Guid> entityMetadataIds)
+        {
+            var resolved = new List<UiFullEntityInfo>();
+            foreach (var id in entityMetadataIds)
+            {
+                try
+                {
+                    var resp = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                    {
+                        MetadataId = id,
+                        EntityFilters = EntityFilters.Entity
+                    });
+                    var meta = resp?.EntityMetadata;
+                    if (meta != null && !string.IsNullOrWhiteSpace(meta.LogicalName) && meta.ObjectTypeCode.HasValue)
+                        resolved.Add(new UiFullEntityInfo(id, meta.LogicalName, meta.ObjectTypeCode.Value));
+                }
+                catch
+                {
+                    // Skip unresolvable entity metadata IDs gracefully.
+                }
+            }
+            return resolved.OrderBy(e => e.LogicalName, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static List<Entity> QuerySystemForms(
+            IOrganizationService orgService,
+            List<UiFullEntityInfo> fullEntities,
+            List<Guid> explicitFormIds)
+        {
+            var cols = new ColumnSet("formid", "name", "objecttypecode", "type", "formxml", "description", "isdefault", "uniquename", "formactivationstate");
+            var byId = new Dictionary<Guid, Entity>();
+
+            if (fullEntities.Count > 0)
+            {
+                var otcs = fullEntities.Select(e => (object)e.ObjectTypeCode).ToArray();
+                foreach (var row in RetrieveAllPagesSafe(orgService, "systemform", cols, "objecttypecode", otcs))
+                    byId[row.Id] = row;
+            }
+
+            if (explicitFormIds.Count > 0)
+            {
+                foreach (var row in RetrieveInBatchesSafe(orgService, "systemform", cols, "formid", explicitFormIds))
+                    byId[row.Id] = row;
+            }
+
+            return byId.Values.ToList();
+        }
+
+        private static List<Entity> QuerySavedQueries(
+            IOrganizationService orgService,
+            List<UiFullEntityInfo> fullEntities,
+            List<Guid> explicitViewIds)
+        {
+            var cols = new ColumnSet("savedqueryid", "name", "returnedtypecode", "querytype", "fetchxml", "layoutxml", "isdefault", "isquickfindquery", "statecode", "description");
+            var byId = new Dictionary<Guid, Entity>();
+
+            if (fullEntities.Count > 0)
+            {
+                var otcs = fullEntities.Select(e => (object)e.ObjectTypeCode).ToArray();
+                foreach (var row in RetrieveAllPagesSafe(orgService, "savedquery", cols, "returnedtypecode", otcs))
+                    byId[row.Id] = row;
+            }
+
+            if (explicitViewIds.Count > 0)
+            {
+                foreach (var row in RetrieveInBatchesSafe(orgService, "savedquery", cols, "savedqueryid", explicitViewIds))
+                    byId[row.Id] = row;
+            }
+
+            return byId.Values.ToList();
+        }
+
+        private static List<Entity> QueryCharts(
+            IOrganizationService orgService,
+            List<UiFullEntityInfo> fullEntities,
+            List<Guid> explicitChartIds)
+        {
+            var cols = new ColumnSet("savedqueryvisualizationid", "name", "primaryentitytypecode", "isdefault", "description");
+            var byId = new Dictionary<Guid, Entity>();
+
+            if (fullEntities.Count > 0)
+            {
+                var otcs = fullEntities.Select(e => (object)e.ObjectTypeCode).ToArray();
+                foreach (var row in RetrieveAllPagesSafe(orgService, "savedqueryvisualization", cols, "primaryentitytypecode", otcs))
+                    byId[row.Id] = row;
+            }
+
+            if (explicitChartIds.Count > 0)
+            {
+                foreach (var row in RetrieveInBatchesSafe(orgService, "savedqueryvisualization", cols, "savedqueryvisualizationid", explicitChartIds))
+                    byId[row.Id] = row;
+            }
+
+            return byId.Values.ToList();
+        }
+
+        private static List<Entity> QueryTableGridConfigs(IOrganizationService orgService, List<UiFullEntityInfo> fullEntities)
+        {
+            if (fullEntities.Count == 0) return [];
+            var cols = new ColumnSet("customcontroldefaultconfigid", "primaryentitytypecode", "controldescriptionxml");
+            var otcs = fullEntities.Select(e => (object)e.ObjectTypeCode).ToArray();
+            return RetrieveAllPagesSafe(orgService, "customcontroldefaultconfig", cols, "primaryentitytypecode", otcs);
+        }
+
+        private static List<Entity> QueryAppActions(IOrganizationService orgService, List<Guid> explicitAppActionIds)
+        {
+            if (explicitAppActionIds.Count == 0) return [];
+            var cols = new ColumnSet(
+                "appactionid", "name", "uniquename", "contextentity", "location", "type",
+                "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventjavascriptwebresourceid",
+                "onclickeventformuladefinition", "visibilitytype", "visibilityformuladefinition",
+                "sequencenumber", "appmoduleuniqueid", "parentappactionid");
+            return RetrieveInBatchesSafe(orgService, "appaction", cols, "appactionid", explicitAppActionIds);
+        }
+
+        private static List<Entity> RetrieveInBatchesSafe(
+            IOrganizationService orgService,
+            string entityName,
+            ColumnSet columns,
+            string idAttribute,
+            List<Guid> ids)
+        {
+            var all = new List<Entity>();
+            var seen = new HashSet<Guid>();
+            const int batchSize = 500;
+            for (var i = 0; i < ids.Count; i += batchSize)
+            {
+                var batch = ids.Skip(i).Take(batchSize).Cast<object>().ToArray();
+                foreach (var row in RetrieveAllPagesSafe(orgService, entityName, columns, idAttribute, batch))
+                {
+                    if (row.Id == Guid.Empty || seen.Add(row.Id))
+                        all.Add(row);
+                }
+            }
+            return all;
+        }
+
+        private static List<Entity> RetrieveAllPagesSafe(
+            IOrganizationService orgService,
+            string entityName,
+            ColumnSet columns,
+            string filterAttribute,
+            object[] filterValues)
+        {
+            if (filterValues.Length == 0) return [];
+            var results = new List<Entity>();
+            var seen = new HashSet<Guid>();
+            try
+            {
+                var query = new QueryExpression(entityName)
+                {
+                    NoLock = true,
+                    ColumnSet = columns,
+                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 },
+                    Criteria = new FilterExpression
+                    {
+                        Conditions = { new ConditionExpression(filterAttribute, ConditionOperator.In, filterValues) }
+                    }
+                };
+                while (true)
+                {
+                    var page = orgService.RetrieveMultiple(query);
+                    if (page?.Entities != null)
+                    {
+                        foreach (var row in page.Entities)
+                        {
+                            if (row.Id == Guid.Empty || seen.Add(row.Id))
+                                results.Add(row);
+                        }
+                    }
+                    if (page == null || !page.MoreRecords) break;
+                    query.PageInfo.PageNumber++;
+                    query.PageInfo.PagingCookie = page.PagingCookie;
+                }
+            }
+            catch
+            {
+                // Degrade gracefully when an org lacks a UI table or specific attribute.
+            }
+            return results;
+        }
+
+        private static string ResolveEntityKey(Entity row, string attrName, Dictionary<int, string> otcToLogical)
+        {
+            if (row.Attributes.TryGetValue(attrName, out var raw) && raw != null)
+            {
+                if (raw is int otc && otcToLogical.TryGetValue(otc, out var mapped))
+                    return mapped;
+                if (raw is string s && !string.IsNullOrWhiteSpace(s))
+                {
+                    if (int.TryParse(s.Trim(), out var parsedOtc) && otcToLogical.TryGetValue(parsedOtc, out var mappedFromStr))
+                        return mappedFromStr;
+                    return s.Trim().ToLowerInvariant();
+                }
+            }
+            return "none";
+        }
+
+        private sealed record ParsedFormInfo(
+            IReadOnlyList<string> JsLibraries,
+            int EventHandlerCount,
+            int SubgridCount,
+            IReadOnlyList<string> PcfControls);
+
+        private static ParsedFormInfo ParseFormXml(string formXml)
+        {
+            if (string.IsNullOrWhiteSpace(formXml))
+                return new ParsedFormInfo([], 0, 0, []);
+            try
+            {
+                var doc = XDocument.Parse(formXml);
+                var libs = doc.Descendants("Library")
+                    .Select(e => e.Attribute("name")?.Value?.Trim())
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Cast<string>()
+                    .ToList();
+
+                var handlers = doc.Descendants("Handler").Count();
+
+                var subgrids = doc.Descendants("control")
+                    .Count(c => string.Equals(c.Attribute("classid")?.Value?.Trim(), SubgridClassId, StringComparison.OrdinalIgnoreCase));
+
+                var pcfs = ExtractPcfControlNames(doc);
+                return new ParsedFormInfo(libs, handlers, subgrids, pcfs);
+            }
+            catch
+            {
+                return new ParsedFormInfo([], 0, 0, []);
+            }
+        }
+
+        private static IReadOnlyList<string> ExtractPcfControlNames(string xml)
+        {
+            if (string.IsNullOrWhiteSpace(xml)) return [];
+            try { return ExtractPcfControlNames(XDocument.Parse(xml)); }
+            catch { return []; }
+        }
+
+        private static IReadOnlyList<string> ExtractPcfControlNames(XDocument doc) =>
+            doc.Descendants("customControl")
+                .Select(e => e.Attribute("name")?.Value?.Trim())
+                .Where(n => !string.IsNullOrWhiteSpace(n) && !n.StartsWith("MscrmControls.", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Cast<string>()
+                .ToList();
+
+        private static string SanitizeFileName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "item";
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(raw.Length);
+            foreach (var ch in raw.Trim())
+                sb.Append(Array.IndexOf(invalid, ch) >= 0 || ch is '/' or '\\' ? '_' : ch);
+            var cleaned = sb.ToString().Trim('.', ' ');
+            return string.IsNullOrWhiteSpace(cleaned) ? "item" : cleaned;
+        }
+
+        private static string MakeUniqueFileName(string scopeKey, string fileName, Dictionary<string, HashSet<string>> usedByScope)
+        {
+            if (!usedByScope.TryGetValue(scopeKey, out var used))
+            {
+                used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                usedByScope[scopeKey] = used;
+            }
+            if (used.Add(fileName)) return fileName;
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            var ext = Path.GetExtension(fileName);
+            var n = 2;
+            while (true)
+            {
+                var candidate = $"{stem}_{n}{ext}";
+                if (used.Add(candidate)) return candidate;
+                n++;
+            }
+        }
+
+        private static string ResolveSafeChildPath(string canonicalRoot, string fileName)
+        {
+            var root = Path.GetFullPath(canonicalRoot);
+            var combined = Path.GetFullPath(Path.Combine(root, fileName));
+            var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            if (!combined.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"UI artifact path '{combined}' escapes root '{root}'.");
+            return combined;
+        }
+
+        private static string MapFormTypeName(int typeCode) => typeCode switch
+        {
+            0 => "Dashboard",
+            2 => "Main",
+            5 => "MobileExpress",
+            6 => "QuickView",
+            7 => "QuickCreate",
+            8 => "Dialog",
+            10 => "InteractionCentricDashboard",
+            11 => "Card",
+            12 => "MainInteractionCentric",
+            13 => "PowerBIDashboard",
+            _ => $"FormType_{typeCode}"
+        };
+
+        private static string MapQueryTypeName(int queryType) => queryType switch
+        {
+            0 => "Public",
+            1 => "AdvancedFind",
+            2 => "Associated",
+            4 => "QuickFind",
+            16 => "SubGrid",
+            64 => "Lookup",
+            1024 => "Offline",
+            _ => $"QueryType_{queryType}"
+        };
+    }
+}

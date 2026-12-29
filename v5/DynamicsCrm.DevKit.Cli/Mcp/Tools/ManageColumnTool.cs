@@ -3745,7 +3745,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     var envName = string.IsNullOrWhiteSpace(_envFolder) ? "default" : _envFolder;
                     var optBlocked = await InteractiveConfirmation.ConfirmAsync(
-                        AskUser, _context.BypassElicitation,
+                        AskUser, _context.ElicitationPolicy,
                         $"Delete option value(s) ({deleteOptions.Trim()}) from \"{entityName}.{attributeName}\" in {envName}?\n" +
                         "Existing records using these values will lose their labels. Backup saved automatically.",
                         "confirmDeleteColumnOptions",

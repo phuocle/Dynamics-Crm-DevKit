@@ -178,7 +178,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     "confirm_disable_org_search",
                     "Yes, disable Dataverse Search",
                     cancellationToken,
-                    conn.Context.BypassElicitation).ConfigureAwait(false);
+                    conn.Context.ElicitationPolicy).ConfigureAwait(false);
                 if (outcome.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(outcome, "Disabling Dataverse Search", new { action = "set_org" });
             }

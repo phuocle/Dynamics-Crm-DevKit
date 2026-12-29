@@ -465,7 +465,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
                 var removeBlocked = await InteractiveConfirmation.ConfirmAsync(
-                    AskUser, _context.BypassElicitation,
+                    AskUser, _context.ElicitationPolicy,
                     $"Remove {parsedRemove.Count} option(s) ({string.Join(", ", parsedRemove)}) from global choice \"{name}\" in {envName}?\n" +
                     "Affects all tables using this choice. Backup saved automatically.",
                     "confirmRemoveChoiceOptions",
@@ -723,7 +723,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var envName = string.IsNullOrWhiteSpace(EnvironmentLabel) ? "default" : EnvironmentLabel;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
-                AskUser, _context.BypassElicitation,
+                AskUser, _context.ElicitationPolicy,
                 $"Delete global choice \"{displayName ?? name}\" ({name}, {optionCount} option(s)) in {envName}?\n" +
                 "Backup saved automatically. Cannot be undone.",
                 "confirmDeleteChoice",

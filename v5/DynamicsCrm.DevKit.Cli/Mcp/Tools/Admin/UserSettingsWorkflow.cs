@@ -53,7 +53,7 @@ internal sealed partial class UserSettingsWorkflow(
     private Task<CallToolResult?> Confirm(string description, int count)
     {
         var large = count > 20;
-        return InteractiveConfirmation.ConfirmAsync(askUser, !large && connection.Context.BypassElicitation,
+        return InteractiveConfirmation.ConfirmAsync(askUser, connection.Context.ElicitationPolicy,
             $"Update user settings ({operation}) in {connection.EnvFolderName}?\n• {description}", "confirmUserSettings", "Yes, apply settings",
             operation, cancellationToken: token, treatFalseAsDeclined: true,
             requiredTextField: large ? "confirmCount" : null, requiredTextTitle: large ? $"Type '{count}' to confirm" : null,

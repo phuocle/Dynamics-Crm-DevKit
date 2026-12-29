@@ -1651,7 +1651,7 @@ public sealed class SolutionReaEndToEndMcpTests
                 try { Directory.Delete(disallowedReuseCp, recursive: true); } catch { }
             }
 
-            // R4-02 Full 7-row confirmation matrix for omitted record_ids (full-table replay):
+            // Confirmation matrix for omitted record_ids (full-table replay):
             // Row 1: handler=null, bypass=false -> BLOCK
             var r1 = await toolNoHandler.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
@@ -1659,48 +1659,35 @@ public sealed class SolutionReaEndToEndMcpTests
             StringAssert.Contains(r1.StructuredContent?.GetRawText() ?? "", "confirmation_unavailable");
             Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
 
-            // Row 2: handler=null, bypass=true -> STILL BLOCKED (BypassElicitation MUST NOT auto-approve full-table replay!)
-            var r2 = await toolNoHandler.InvokeAsync(resource: "solution", action: "rea_replay_config",
-                solution_name: "ContosoUnmanaged",
-                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_BYPASS", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
-            StringAssert.Contains(r2.StructuredContent?.GetRawText() ?? "", "confirmation_unavailable");
-            Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
-
-            // Row 3 & 4: handler=decline, bypass=false & bypass=true -> BLOCK
+            // Row 2: handler=decline, bypass=false -> BLOCK
             var declineCb = 0;
             var toolDecline = new ManageAdminTool(resolver)
             {
                 ConfirmationHandler = (_, _) => { declineCb++; return Task.FromResult(new ElicitResult { Action = "decline" }); }
             };
-            foreach (var envAlias in new[] { "DEV2", "DEV2_BYPASS" })
-            {
-                var rDec = await toolDecline.InvokeAsync(resource: "solution", action: "rea_replay_config",
-                    solution_name: "ContosoUnmanaged",
-                    payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = envAlias, ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
-                StringAssert.Contains(rDec.StructuredContent?.GetRawText() ?? "", "confirmation_declined");
-                Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
-            }
-            Assert.AreEqual(2, declineCb);
+            var rDec = await toolDecline.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
+            StringAssert.Contains(rDec.StructuredContent?.GetRawText() ?? "", "confirmation_declined");
+            Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+            Assert.AreEqual(1, declineCb);
 
-            // Row 5: handler=cancel, bypass=false & true -> BLOCK
+            // Row 3: handler=cancel, bypass=false -> BLOCK
             var cancelCb = 0;
             var toolCancel = new ManageAdminTool(resolver)
             {
                 ConfirmationHandler = (_, _) => { cancelCb++; return Task.FromResult(new ElicitResult { Action = "cancel" }); }
             };
-            foreach (var envAlias in new[] { "DEV2", "DEV2_BYPASS" })
-            {
-                var rCancel = await toolCancel.InvokeAsync(resource: "solution", action: "rea_replay_config",
-                    solution_name: "ContosoUnmanaged",
-                    payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = envAlias, ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
-                var rCancelJson = rCancel.StructuredContent?.GetRawText() ?? "";
-                StringAssert.Contains(rCancelJson, "confirmation_declined");
-                StringAssert.Contains(rCancelJson, "\"rawOutcome\":\"cancel\"");
-                Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
-            }
-            Assert.AreEqual(2, cancelCb);
+            var rCancel = await toolCancel.InvokeAsync(resource: "solution", action: "rea_replay_config",
+                solution_name: "ContosoUnmanaged",
+                payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
+            var rCancelJson = rCancel.StructuredContent?.GetRawText() ?? "";
+            StringAssert.Contains(rCancelJson, "confirmation_declined");
+            StringAssert.Contains(rCancelJson, "\"rawOutcome\":\"cancel\"");
+            Assert.AreEqual(0, dstCreates + dstUpdates + dstDeletes + dstSetStates);
+            Assert.AreEqual(1, cancelCb);
 
-            // Row 6: handler=accept, bypass=false -> SUCCESS (1 callback, 1 create)
+            // Row 4: handler=accept, bypass=false -> SUCCESS (1 callback, 1 create)
             var rAcc1 = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
                 payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
@@ -1708,12 +1695,12 @@ public sealed class SolutionReaEndToEndMcpTests
             Assert.AreEqual(1, acceptCallbacks);
             Assert.AreEqual(1, dstCreates);
 
-            // Row 7: handler=accept, bypass=true -> explicit approval STILL invoked (acceptCallbacks increments to 2); idempotent via persisted id-map.json (0 duplicate creates)
+            // Row 5: bypass=true (DEV2_BYPASS) -> bypasses confirmation for ALL clients (0 additional callbacks; idempotent via persisted id-map.json)
             var rAcc2 = await toolAccept.InvokeAsync(resource: "solution", action: "rea_replay_config",
                 solution_name: "ContosoUnmanaged",
                 payload: new JsonObject { ["source_env"] = "PROD", ["target_env"] = "DEV2_BYPASS", ["checkpoint_dir"] = cpDir, ["tables"] = new JsonArray("queue") });
             Assert.IsFalse(rAcc2.IsError == true, rAcc2.Content[0].ToString());
-            Assert.AreEqual(2, acceptCallbacks);
+            Assert.AreEqual(1, acceptCallbacks);
             Assert.AreEqual(1, dstCreates, "Second run against same checkpoint_dir must be idempotent via persisted id-map.json.");
         }
         finally

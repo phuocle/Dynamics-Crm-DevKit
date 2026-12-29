@@ -702,7 +702,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             var envName = string.IsNullOrWhiteSpace(conn.EnvFolderName) ? "default" : conn.EnvFolderName;
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser,
-                conn.Context.BypassElicitation,
+                conn.Context.ElicitationPolicy,
                 $"Delete attribute map '{p.SourceEntity}.{p.SourceAttribute}' -> '{p.TargetEntity}.{p.TargetAttribute}' ({p.AttributeMapId}) in {envName}?\n" +
                 $"Only this attribute map will be deleted; the shared parent entity map ({p.EntityMapId}) will NOT be deleted.",
                 "confirmDeleteAttributeMap",

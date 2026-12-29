@@ -186,7 +186,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                         $"Would back up and permanently delete Personal View '{viewName}' ({viewId:D}) on '{entity}'.{shareWarning}",
                         Details("not_executed"));
 
-                if ((askUser == null && !connection.Context.BypassElicitation) || string.IsNullOrWhiteSpace(envHost))
+                if ((askUser == null && !connection.Context.ElicitationPolicy.AllowsWhenUnsupported) ||
+                    (!connection.Context.ElicitationPolicy.BypassAll && string.IsNullOrWhiteSpace(envHost)))
                     return InteractiveConfirmation.BuildUnavailableResult($"Deleting Personal View '{viewName}'", Details("confirmation_unavailable"));
 
                 var shortShare = sharedCount > 0 ? $"Shared with {sharedCount} user(s)/team(s). " : "";
@@ -194,7 +195,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     $"Delete Personal View \"{viewName}\" on \"{entity}\" in {connection.EnvFolderName}?\n" +
                     $"{shortShare}Backup saved automatically.",
                     "confirmDeletePersonalView", "Yes, delete Personal View", cancellationToken,
-                    connection.Context.BypassElicitation).ConfigureAwait(false);
+                    connection.Context.ElicitationPolicy).ConfigureAwait(false);
 
                 if (confirmation.Decision != ConfirmationDecision.Accepted)
                     return InteractiveConfirmation.BuildBlockedResult(confirmation, $"Deleting Personal View '{viewName}'", Details("confirmation_unavailable"));
