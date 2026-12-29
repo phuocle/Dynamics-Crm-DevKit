@@ -972,8 +972,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             foreach (var ent in entitiesToPublish)
                 EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
 
-            var published = true;
-            if (entitiesToPublish.Count > 0)
+            var suppressPublish = PublishHelper.IsPublishSuppressed;
+            var published = !suppressPublish;
+            if (!suppressPublish && entitiesToPublish.Count > 0)
             {
                 await McpDeletePipeline.ReportStageAsync(reporter, 70, $"Deleted relationship '{relationshipName}'. Publishing affected table(s)...", cancellationToken).ConfigureAwait(false);
                 published = PublishHelper.PublishEntities(_context, _orgService, entitiesToPublish);
@@ -997,8 +998,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 LinksCaptured = linkCapture.LinksCaptured,
                 LinksTruncated = linkCapture.LinksTruncated,
                 LinksMissingReason = linkCapture.LinksMissingReason,
-                Status = published ? "Deleted" : "deleted_publish_failed"
+                Status = suppressPublish ? "deleted" : (published ? "Deleted" : "deleted_publish_failed")
             };
+
+            if (suppressPublish)
+                return Success($"Deleted relationship '{relationshipName}' ({typeLabel}). Publish skipped (publish=false); call manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}') when finished. Backup saved to '{backupPath}'.", structured);
 
             if (!published)
                 return Partial($"Deleted relationship '{relationshipName}' ({typeLabel}), but publishing {string.Join(", ", entitiesToPublish)} failed. Backup saved to '{backupPath}'. Retry with manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}').", structured);

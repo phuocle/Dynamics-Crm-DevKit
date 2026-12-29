@@ -777,15 +777,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             await McpDeletePipeline.ReportStageAsync(progress, 80, $"Deleting global choice '{name}' from Dataverse...", cancellationToken).ConfigureAwait(false);
 
+            var suppressPublish = PublishHelper.IsPublishSuppressed;
             using (progress.StartHeartbeat($"Deleting global choice '{name}'", 85, 100))
             {
                 DataverseMutationExecutor.Execute(_context, _orgService, new DeleteOptionSetRequest { Name = name });
-                MetadataOperationWaitHelper.WaitAfterMutation();
+                if (!suppressPublish)
+                    MetadataOperationWaitHelper.WaitAfterMutation();
             }
 
             await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted global choice '{name}'.", cancellationToken).ConfigureAwait(false);
 
-            return Success($"Deleted global option set '{name}' ({optionCount} option(s)). Backup: {backupPath}", new ManageChoiceResult
+            var deleteMessage = suppressPublish
+                ? $"Deleted global option set '{name}' ({optionCount} option(s)). Publish skipped (publish=false); call manage_admin(resource='publish') when finished. Backup: {backupPath}"
+                : $"Deleted global option set '{name}' ({optionCount} option(s)). Backup: {backupPath}";
+
+            return Success(deleteMessage, new ManageChoiceResult
             {
                 Action = "delete",
                 OptionSetName = name,
@@ -795,7 +801,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 OptionCount = optionCount,
                 BackupPath = backupPath,
                 Status = "deleted",
-                Published = true
+                Published = !suppressPublish
             });
         }
 

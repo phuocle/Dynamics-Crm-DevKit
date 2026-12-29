@@ -359,6 +359,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 }
 
                 EntityParserHelper.InvalidateAttributeMetadata(orgService, entityLogical);
+                var suppressPublish = PublishHelper.IsPublishSuppressed;
+                if (suppressPublish)
+                {
+                    var verifiedDeletedNoPub = ReadBackColumnDeleted(orgService, entityLogical, attributeLogical);
+                    await reporter.ReportAsync(100, 100, $"Deleted column '{columnLabel}' (publish skipped).", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
+                    return McpToolResults.Success(
+                        $"Deleted custom column '{columnLabel}' (type '{attributeType}'). Publish skipped (publish=false); call manage_admin(resource='publish', target='{string.Join(",", entitiesToPublish)}') when finished. Schema snapshot saved to '{backupPath}'.",
+                        Details("deleted", published: false, dependencyCheck: dependencyCheck, publishedEntities: Array.Empty<string>(), backupPath: backupPath, verifiedDeleted: verifiedDeletedNoPub));
+                }
+
                 await reporter.ReportAsync(40, 100, $"Deleted column '{columnLabel}'. Publishing {publishTargetLabel}...", force: true, cancellationToken: cancellationToken).ConfigureAwait(false);
 
                 var published = PublishHelper.PublishEntities(connection.Context, orgService, entitiesToPublish);

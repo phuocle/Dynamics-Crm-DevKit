@@ -304,18 +304,58 @@ public sealed class TaskServerHelperCoverageTests_Unregister
         var result = handler.Execute(new UnregisterRequest { TargetType = "package", Id = pkgId.ToString("D") }, _ => true);
 
         Assert.IsTrue(result.Succeeded);
+        Assert.AreEqual(1, result.Plan.AffectedAssemblies.Count);
         Assert.AreEqual(2, result.Plan.AffectedPluginTypes.Count);
+        Assert.AreEqual(3, result.Plan.CascadeDeletedByDataverse.Count);
+        Assert.IsTrue(result.Plan.CascadeDeletedByDataverse.Any(i => i.LogicalName == "pluginassembly" && i.Id == asmId));
+        Assert.IsTrue(result.Plan.CascadeDeletedByDataverse.Any(i => i.LogicalName == "plugintype" && i.Id == type1Id));
+        Assert.IsTrue(result.Plan.CascadeDeletedByDataverse.Any(i => i.LogicalName == "plugintype" && i.Id == type2Id));
+
+        // Dataverse cascades child plugintypes and pluginassemblies automatically when pluginpackage is deleted;
+        // Delete must NEVER be called directly on plugintype or pluginassembly for a package unregister.
         CollectionAssert.AreEqual(
             new[]
             {
                 ("sdkmessageprocessingstepimage", image1Id),
                 ("sdkmessageprocessingstep", step1Id),
-                ("plugintype", type1Id),
-                ("plugintype", type2Id),
-                ("pluginassembly", asmId),
                 ("pluginpackage", pkgId)
             },
             org.DeletedTargets);
+        Assert.IsFalse(org.DeletedTargets.Any(t => t.LogicalName is "plugintype" or "pluginassembly"));
+    }
+
+    [TestMethod]
+    public void Unregister_AssemblyBelongingToPackage_FailsEarlyWithPackageCommandHint()
+    {
+        var org = new InMemoryUnregisterOrg();
+        var pkgId = Guid.NewGuid();
+        var asmId = Guid.NewGuid();
+        var typeId = Guid.NewGuid();
+
+        org.Packages.Add(new Entity("pluginpackage", pkgId) { ["name"] = "abiz_Abiz.UnionHub.Server3", ["ismanaged"] = false });
+        org.Assemblies.Add(new Entity("pluginassembly", asmId)
+        {
+            ["name"] = "Abiz.UnionHub.Server3",
+            ["packageid"] = new EntityReference("pluginpackage", pkgId),
+            ["ismanaged"] = false
+        });
+        org.PluginTypes.Add(new Entity("plugintype", typeId)
+        {
+            ["typename"] = "Abiz.UnionHub.Server3.Plugin",
+            ["pluginassemblyid"] = new EntityReference("pluginassembly", asmId),
+            ["ismanaged"] = false
+        });
+
+        var handler = new TaskServerUnregister(org.CreateFakeService());
+        var result = handler.Execute(new UnregisterRequest { TargetType = "assembly", Id = asmId.ToString("D") }, _ => true);
+
+        Assert.IsFalse(result.Succeeded);
+        Assert.IsFalse(result.Plan.CanDelete);
+        Assert.AreEqual(0, org.DeletedTargets.Count);
+        Assert.AreEqual(0, result.Plan.AffectedPluginTypes.Count, "Should fail early before scanning child types/steps.");
+        Assert.IsTrue(result.Plan.Blockers.Any(b =>
+            b.Contains($"devkit server --type unregister --target-type package --id {pkgId:D}", StringComparison.OrdinalIgnoreCase)),
+            string.Join(" | ", result.Plan.Blockers));
     }
 
     [TestMethod]

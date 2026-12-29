@@ -86,6 +86,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public List<UnregisterExternalDependency> ExternalDependencies { get; } = new();
         public List<UnregisterSolutionImpact> AffectedSolutions { get; } = new();
         public List<UnregisterPlanItem> DeleteOrder { get; } = new();
+        public List<UnregisterPlanItem> CascadeDeletedByDataverse { get; } = new();
         public List<string> Blockers { get; } = new();
         public List<string> Warnings { get; } = new();
 
@@ -390,7 +391,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
             if (assemblyItem.ParentId.HasValue && assemblyItem.ParentId.Value != Guid.Empty)
             {
-                plan.Blockers.Add($"Assembly '{assemblyItem.Name}' ({assemblyItem.Id:D}) belongs to plugin package '{assemblyItem.ParentId.Value:D}'. Unregister the package instead.");
+                plan.Blockers.Add(
+                    $"Assembly '{assemblyItem.Name}' ({assemblyItem.Id:D}) belongs to plugin package '{assemblyItem.ParentId.Value:D}' and cannot be deleted directly. " +
+                    $"Run instead: devkit server --type unregister --target-type package --id {assemblyItem.ParentId.Value:D}");
+                return;
             }
 
             var pluginTypes = QueryPluginTypesByAssemblyIds(new[] { assemblyId });
@@ -575,13 +579,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
             if (plan.Blockers.Count == 0)
             {
-                // Reverse order: images -> steps -> unshared secure configs -> plugin types -> assemblies -> package.
+                // Dataverse forbids directly deleting child plugintypes or pluginassemblies that belong to a pluginpackage;
+                // deleting the pluginpackage automatically cascades removal of its child assemblies and plugin types.
+                // Reverse order: images -> steps -> unshared secure configs -> package.
                 plan.DeleteOrder.AddRange(plan.AffectedImages);
                 plan.DeleteOrder.AddRange(plan.AffectedSteps);
                 AppendUnsharedSecureConfigsToDeleteOrder(plan);
-                plan.DeleteOrder.AddRange(plan.AffectedPluginTypes);
-                plan.DeleteOrder.AddRange(plan.AffectedAssemblies);
                 plan.DeleteOrder.Add(packageItem);
+
+                plan.CascadeDeletedByDataverse.AddRange(plan.AffectedPluginTypes);
+                plan.CascadeDeletedByDataverse.AddRange(plan.AffectedAssemblies);
             }
         }
 
@@ -944,6 +951,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 foreach (var item in plan.DeleteOrder)
                 {
                     SpectreLog.ActionWithLevel2($"{stepIndex++}.", item.TargetType, $"{item.Name} ({item.Id:D})");
+                }
+            }
+
+            if (plan.CascadeDeletedByDataverse.Count > 0)
+            {
+                SpectreLog.ActionWithLevel1("Cascade",
+                    $"{plan.CascadeDeletedByDataverse.Count} child component(s) will be automatically cascade-deleted by Dataverse when '{plan.TargetName}' is deleted:");
+                foreach (var item in plan.CascadeDeletedByDataverse)
+                {
+                    SpectreLog.ActionWithLevel2("cascade", item.TargetType, $"{item.Name} ({item.Id:D})");
                 }
             }
         }

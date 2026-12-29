@@ -73,8 +73,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string SolutionWarning { get; set; }
 
         [JsonPropertyName("published")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public bool Published { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Published { get; set; }
 
         [JsonPropertyName("status")]
         public string Status { get; set; }
