@@ -1637,8 +1637,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     await OrgServiceAsync.UpdateAsync(update);
                 }
                 await DeletePluginStepsAsync();
-                XrmHelper.COUNT_DeleteAsync++;
-                await OrgServiceAsync.DeleteAsync("plugintype", pluginTypeId);
+                if (deployFileType != DeployFileType.Nuget)
+                {
+                    XrmHelper.COUNT_DeleteAsync++;
+                    await OrgServiceAsync.DeleteAsync("plugintype", pluginTypeId);
+                }
                 return true;
             }
             catch (Exception fe)

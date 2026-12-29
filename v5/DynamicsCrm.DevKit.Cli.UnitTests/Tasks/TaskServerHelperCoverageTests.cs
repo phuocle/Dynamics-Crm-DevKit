@@ -610,6 +610,50 @@ public sealed class TaskServerHelperCoverageTests
     }
 
     [TestMethod]
+    public async Task TaskServer_UnregisterPluginType_Nuget_DeletesStepsAndSkipsPluginTypeDelete()
+    {
+        var service = A.Fake<IOrganizationServiceAsync2>();
+        var stepId = Guid.NewGuid();
+        var pluginTypeId = Guid.NewGuid();
+        var customApiId = Guid.NewGuid();
+
+        A.CallTo(() => service.RetrieveMultipleAsync(A<QueryBase>.Ignored))
+            .Returns(Task.FromResult(new EntityCollection(new[]
+            {
+                new Entity("sdkmessageprocessingstep", stepId)
+            })));
+        A.CallTo(() => service.UpdateAsync(A<Entity>.Ignored)).Returns(Task.CompletedTask);
+        A.CallTo(() => service.DeleteAsync(A<string>.Ignored, A<Guid>.Ignored)).Returns(Task.CompletedTask);
+
+        var task = NewTask();
+        task.OrgServiceAsync = service;
+        var type = new InspectedPluginType { FullName = "Abiz.UnionHub.Server3.SamplePlugin", Name = "SamplePlugin" };
+        var attribute = new CrmPluginRegistrationAttribute { Message = "abiz_SampleApi", Name = "SamplePlugin", Unregister = true };
+
+        var cache = (List<KeyValuePair<string, Entity>>)typeof(TaskServer)
+            .GetField("_PluginTypesCache", PrivateInstance)!.GetValue(task)!;
+        cache.Add(new KeyValuePair<string, Entity>(type.FullName!, new Entity("plugintype", pluginTypeId)
+        {
+            ["plugintypeid"] = pluginTypeId
+        }));
+
+        var customApi = (List<KeyValuePair<string, Entity>>)typeof(TaskServer)
+            .GetField("_CustomApisCache", PrivateInstance)!.GetValue(task)!;
+        customApi.Add(new KeyValuePair<string, Entity>("abiz_SampleApi", new Entity("customapi", customApiId)));
+
+        var method = typeof(TaskServer).GetMethod("UnregisterPluginTypeAsync", PrivateInstance)!;
+        var result = (Task<bool?>)method.Invoke(task, new object?[] { Guid.NewGuid(), type, attribute, DeployFileType.Nuget })!;
+
+        Assert.IsTrue(await result);
+        A.CallTo(() => service.UpdateAsync(A<Entity>.That.Matches(e => e.LogicalName == "customapi" && e.Id == customApiId && e["plugintypeid"] == null)))
+            .MustHaveHappenedOnceExactly();
+        A.CallTo(() => service.DeleteAsync("sdkmessageprocessingstep", stepId))
+            .MustHaveHappenedOnceExactly();
+        A.CallTo(() => service.DeleteAsync("plugintype", A<Guid>.Ignored))
+            .MustNotHaveHappened();
+    }
+
+    [TestMethod]
     public async Task TaskServer_CustomApiStep_CoversActivateAndDeactivate()
     {
         var service = A.Fake<IOrganizationServiceAsync2>();

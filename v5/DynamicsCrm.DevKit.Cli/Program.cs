@@ -113,9 +113,11 @@ namespace DynamicsCrm.DevKit.Cli
 
                     // Server commands (plugin/workflow deployment)
                     config.AddCommand<ServerCommand>("server")
-                          .WithDescription("Deploy plugins, workflows, dataproviders; Create datasource (set Unregister = true in [[CrmPluginRegistration(...)]] to unregister/rename an existing plugin type/step on deploy without PRT)")
+                          .WithDescription("Deploy plugins, workflows, dataproviders; create datasources; unregister image/step/assembly/package; manage plugin managed identities (set Unregister = true in [[CrmPluginRegistration(...)]] to unregister/rename on deploy)")
                           .WithExample(new[] { "server", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG" })
-                          .WithExample(new[] { "server", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG", "-t", "plugins", "-o" });
+                          .WithExample(new[] { "server", "--json", "DynamicsCrm.DevKit.Cli.json", "--profile", "DEBUG", "-t", "plugins", "-o" })
+                          .WithExample(new[] { "server", "--env", "DEV", "--type", "unregister", "--target-type", "package", "--id", "00000000-0000-0000-0000-000000000000", "--dry-run" })
+                          .WithExample(new[] { "server", "--env", "DEV", "--type", "unregister", "--target-type", "package", "--id", "00000000-0000-0000-0000-000000000000", "--yes" });
 
                     config.AddCommand<PluginCommand>("plugin")
                           .WithDescription("[red]DEPRECATED[/] Use: devkit server");

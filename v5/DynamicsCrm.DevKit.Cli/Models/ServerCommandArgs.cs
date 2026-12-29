@@ -28,7 +28,7 @@ namespace DynamicsCrm.DevKit.Shared.Models
         public string Action { get; set; }
 
         [CommandOption("--target-type")]
-        [Description("Target component type: image, step, assembly, package (for unregister) or assembly, package (for managedidentity bind/unbind)")]
+        [Description("Target component type: image, step, assembly, package (for unregister; 'package' deletes steps/images then package and lets Dataverse cascade child assemblies/types; package-owned assemblies must use 'package') or assembly, package (for managedidentity bind/unbind)")]
         public string TargetType { get; set; }
 
         [CommandOption("--id")]
