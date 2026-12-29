@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "live-solution-rea": {
-      "command": "devkit",
-      "args": [ "mcp", "anti-live-solution-rea" ],
-      "timeoutSeconds": 600
-    }
-  }
-}
