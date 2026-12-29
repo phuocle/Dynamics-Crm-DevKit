@@ -54,70 +54,76 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             var hasEntityFilter = !string.IsNullOrWhiteSpace(entityNameFilter);
             var isAppRibbonFilter = hasEntityFilter && RibbonXmlHelpers.IsApplicationRibbon(entityNameFilter!);
 
-            // Primary query on ribbondiffs (avoid OrderBy on diffid/difftype which some Dataverse orgs reject)
-            try
+            foreach (var diffTable in new[] { "ribbondiff", "ribbondiffs" })
             {
-                var query = new QueryExpression("ribbondiffs")
+                // Primary query on ribbondiff/ribbondiffs (avoid OrderBy on diffid/difftype which some Dataverse orgs reject)
+                try
                 {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("entity", "difftype", "rdx", "solutionid"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                if (hasEntityFilter)
-                {
-                    if (isAppRibbonFilter)
-                        query.Criteria.AddCondition("entity", ConditionOperator.Null);
-                    else
-                        query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityNameFilter!.Trim().ToLowerInvariant());
-                }
-                if (solutionId.HasValue && solutionId.Value != Guid.Empty)
-                    query.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId.Value);
-                else if (unmanagedOnly)
-                    query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-
-                rows.AddRange(RetrieveAll(orgService, query));
-                anyQuerySucceeded = true;
-            }
-            catch
-            {
-                // Fall through to per-entity query fallback below.
-            }
-
-            // Fallback when filtering by solutionid threw or returned 0: query by entity directly and filter solutionid in memory
-            if (rows.Count == 0 && (hasEntityFilter || (solutionId.HasValue && solutionId.Value != Guid.Empty)))
-            {
-                var candidateEntities = hasEntityFilter
-                    ? new List<string> { isAppRibbonFilter ? RibbonXmlHelpers.ApplicationRibbonTarget : entityNameFilter!.Trim().ToLowerInvariant() }
-                    : ResolveSolutionEntityLogicalNames(orgService, solutionId!.Value);
-
-                foreach (var entity in candidateEntities)
-                {
-                    try
+                    var query = new QueryExpression(diffTable)
                     {
-                        var perEntity = new QueryExpression("ribbondiffs")
-                        {
-                            NoLock = true,
-                            ColumnSet = new ColumnSet("entity", "difftype", "rdx", "solutionid"),
-                            PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                        };
-                        if (RibbonXmlHelpers.IsApplicationRibbon(entity))
-                            perEntity.Criteria.AddCondition("entity", ConditionOperator.Null);
+                        NoLock = true,
+                        ColumnSet = new ColumnSet("entity", "difftype", "rdx", "solutionid"),
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                    };
+                    if (hasEntityFilter)
+                    {
+                        if (isAppRibbonFilter)
+                            query.Criteria.AddCondition("entity", ConditionOperator.Null);
                         else
-                            perEntity.Criteria.AddCondition("entity", ConditionOperator.Equal, entity);
+                            query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityNameFilter!.Trim().ToLowerInvariant());
+                    }
+                    if (solutionId.HasValue && solutionId.Value != Guid.Empty)
+                        query.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId.Value);
+                    else if (unmanagedOnly)
+                        query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
 
-                        var fetched = RetrieveAll(orgService, perEntity);
-                        anyQuerySucceeded = true;
-                        foreach (var r in fetched)
+                    rows.AddRange(RetrieveAll(orgService, query));
+                    anyQuerySucceeded = true;
+                }
+                catch
+                {
+                    // Fall through to per-entity query or alternate logical name below.
+                }
+
+                // Fallback when filtering by solutionid threw or returned 0: query by entity directly and filter solutionid in memory
+                if (rows.Count == 0 && (hasEntityFilter || (solutionId.HasValue && solutionId.Value != Guid.Empty)))
+                {
+                    var candidateEntities = hasEntityFilter
+                        ? new List<string> { isAppRibbonFilter ? RibbonXmlHelpers.ApplicationRibbonTarget : entityNameFilter!.Trim().ToLowerInvariant() }
+                        : ResolveSolutionEntityLogicalNames(orgService, solutionId!.Value);
+
+                    foreach (var entity in candidateEntities)
+                    {
+                        try
                         {
-                            if (MatchesSolutionOrUnscoped(r, solutionId, isAppRibbon: RibbonXmlHelpers.IsApplicationRibbon(entity)))
-                                rows.Add(r);
+                            var perEntity = new QueryExpression(diffTable)
+                            {
+                                NoLock = true,
+                                ColumnSet = new ColumnSet("entity", "difftype", "rdx", "solutionid"),
+                                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                            };
+                            if (RibbonXmlHelpers.IsApplicationRibbon(entity))
+                                perEntity.Criteria.AddCondition("entity", ConditionOperator.Null);
+                            else
+                                perEntity.Criteria.AddCondition("entity", ConditionOperator.Equal, entity);
+
+                            var fetched = RetrieveAll(orgService, perEntity);
+                            anyQuerySucceeded = true;
+                            foreach (var r in fetched)
+                            {
+                                if (MatchesSolutionOrUnscoped(r, solutionId, isAppRibbon: RibbonXmlHelpers.IsApplicationRibbon(entity)))
+                                    rows.Add(r);
+                            }
+                        }
+                        catch
+                        {
+                            // Skip entity if unreadable.
                         }
                     }
-                    catch
-                    {
-                        // Skip entity if unreadable.
-                    }
                 }
+
+                if (rows.Count > 0)
+                    break;
             }
 
             if (!anyQuerySucceeded)
@@ -170,13 +176,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 return [];
 
             var diffs = QueryRibbonTableBySolutionOrEntities(
-                orgService, "ribbondiffs", new ColumnSet("entity", "diffid", "difftype", "rdx", "sequence"),
+                orgService, ["ribbondiff", "ribbondiffs"], new ColumnSet("entity", "diffid", "difftype", "rdx", "sequence"),
                 solutionId, candidateEntities, includeApplicationRibbon);
             var commands = QueryRibbonTableBySolutionOrEntities(
-                orgService, "ribboncommands", new ColumnSet("entity", "command", "commanddefinition"),
+                orgService, ["ribboncommand", "ribboncommands"], new ColumnSet("entity", "command", "commanddefinition"),
                 solutionId, candidateEntities, includeApplicationRibbon);
             var rules = QueryRibbonTableBySolutionOrEntities(
-                orgService, "ribbonrules", new ColumnSet("entity", "ruleid", "ruletype", "ruledefinition"),
+                orgService, ["ribbonrule", "ribbonrules"], new ColumnSet("entity", "ruleid", "ruletype", "ruledefinition"),
                 solutionId, candidateEntities, includeApplicationRibbon);
 
             var entityNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -289,7 +295,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
         private static List<Entity> QueryRibbonTableBySolutionOrEntities(
             IOrganizationService orgService,
-            string tableName,
+            string[] tableNames,
             ColumnSet columns,
             Guid solutionId,
             IReadOnlyCollection<string> candidateEntities,
@@ -301,67 +307,75 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (!colsWithSol.Columns.Contains("solutionid"))
                 colsWithSol.AddColumn("solutionid");
 
-            // 1. Try direct solutionid query (independent try/catch so a failure never skips per-entity queries)
-            if (solutionId != Guid.Empty)
+            foreach (var tableName in tableNames)
             {
-                try
+                // 1. Try direct solutionid query (no ismanaged filter — works for both Managed and Unmanaged solutions)
+                if (solutionId != Guid.Empty)
                 {
-                    var bySol = new QueryExpression(tableName)
+                    try
                     {
-                        NoLock = true,
-                        ColumnSet = colsWithSol,
-                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                    };
-                    bySol.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
-                    foreach (var row in RetrieveAll(orgService, bySol))
+                        var bySol = new QueryExpression(tableName)
+                        {
+                            NoLock = true,
+                            ColumnSet = colsWithSol,
+                            PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                        };
+                        bySol.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
+                        foreach (var row in RetrieveAll(orgService, bySol))
+                        {
+                            if (row.Id == Guid.Empty || seen.Add(row.Id))
+                                results.Add(row);
+                        }
+                    }
+                    catch
                     {
-                        if (row.Id == Guid.Empty || seen.Add(row.Id))
-                            results.Add(row);
+                        // Some Dataverse orgs reject solutionid filter or table name; fall through to per-entity queries.
                     }
                 }
-                catch
+
+                // 2. Query per-entity (works even if solutionid-only query threw or returned 0)
+                if (results.Count == 0)
                 {
-                    // Some Dataverse orgs reject solutionid filter on ribbon tables; fall through to per-entity queries.
-                }
-            }
+                    var targets = new List<string>(candidateEntities.Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase));
+                    if (includeApplicationRibbon)
+                        targets.Add(RibbonXmlHelpers.ApplicationRibbonTarget);
 
-            // 2. Query per-entity (same battle-tested pattern as TryReadUnmanagedRibbonLayer) so custom tables
-            //    with rootcomponentbehavior=0 and managed layers are never missed even if bySol returned 0 or threw.
-            var targets = new List<string>(candidateEntities.Where(e => !string.IsNullOrWhiteSpace(e)).Distinct(StringComparer.OrdinalIgnoreCase));
-            if (includeApplicationRibbon)
-                targets.Add(RibbonXmlHelpers.ApplicationRibbonTarget);
-
-            foreach (var entity in targets)
-            {
-                var isAppRibbon = RibbonXmlHelpers.IsApplicationRibbon(entity);
-                try
-                {
-                    var perEntity = new QueryExpression(tableName)
+                    foreach (var entity in targets)
                     {
-                        NoLock = true,
-                        ColumnSet = colsWithSol,
-                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                    };
-                    if (isAppRibbon)
-                        perEntity.Criteria.AddCondition("entity", ConditionOperator.Null);
-                    else
-                        perEntity.Criteria.AddCondition("entity", ConditionOperator.Equal, entity.Trim().ToLowerInvariant());
+                        var isAppRibbon = RibbonXmlHelpers.IsApplicationRibbon(entity);
+                        try
+                        {
+                            var perEntity = new QueryExpression(tableName)
+                            {
+                                NoLock = true,
+                                ColumnSet = colsWithSol,
+                                PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                            };
+                            if (isAppRibbon)
+                                perEntity.Criteria.AddCondition("entity", ConditionOperator.Null);
+                            else
+                                perEntity.Criteria.AddCondition("entity", ConditionOperator.Equal, entity.Trim().ToLowerInvariant());
 
-                    if (solutionId != Guid.Empty && isAppRibbon)
-                        perEntity.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
+                            if (solutionId != Guid.Empty && isAppRibbon)
+                                perEntity.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
 
-                    foreach (var row in RetrieveAll(orgService, perEntity))
-                    {
-                        if (!MatchesSolutionOrUnscoped(row, solutionId == Guid.Empty ? null : solutionId, isAppRibbon))
-                            continue;
-                        if (row.Id == Guid.Empty || seen.Add(row.Id))
-                            results.Add(row);
+                            foreach (var row in RetrieveAll(orgService, perEntity))
+                            {
+                                if (!MatchesSolutionOrUnscoped(row, solutionId == Guid.Empty ? null : solutionId, isAppRibbon))
+                                    continue;
+                                if (row.Id == Guid.Empty || seen.Add(row.Id))
+                                    results.Add(row);
+                            }
+                        }
+                        catch
+                        {
+                            // Skip unreadable entity/table gracefully.
+                        }
                     }
                 }
-                catch
-                {
-                    // Skip unreadable entity/table gracefully.
-                }
+
+                if (results.Count > 0)
+                    break;
             }
 
             return results;
