@@ -55,7 +55,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         private static readonly string[] LayerDeltaKeys =
         [
             "source_env", "source_solution", "component_type", "object_id",
-            "include_changes", "include_component_json"
+            "include_changes", "include_component_json", "output_path"
         ];
 
         private static readonly string[] CanvasAppKeys =
@@ -419,9 +419,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 includeChanges: payload.GetBool("include_changes", true),
                 includeComponentJson: payload.GetBool("include_component_json", false));
 
+            var summary = $"Extracted solution layer delta for {delta.LayerComponentName} ({objectId:D}) in '{solName}'.";
+            var outputPath = payload.GetNullableString("output_path")?.Trim();
+            var candidate = McpToolResults.Success(summary, delta);
+            var exceedsBudget = McpResponseSizeGuard.ExceedsBudget(candidate, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes);
+            if (!exceedsBudget && string.IsNullOrWhiteSpace(outputPath))
+                return candidate;
+
+            var deltaNode = JsonSerializer.SerializeToNode(delta) as JsonObject ?? new JsonObject();
+            McpResponseSizeGuard.UnwrapAndDeduplicateJsonPair(deltaNode, "ChangesJson", "ComponentJson");
+            var fullJson = deltaNode.ToJsonString(McpResponseSizeGuard.RelaxedIndentedJsonOptions);
+
+            var filePath = !string.IsNullOrWhiteSpace(outputPath)
+                ? DevKitWorkspaceHelper.ResolveBackupPath(outputPath, null)
+                : McpResponseSizeGuard.BuildUniqueMetadataOverflowPath(
+                    null,
+                    conn.EnvFolderName,
+                    "rea_layer_delta",
+                    $"{solName}_{objectId:N}");
+            var fileSizeBytes = McpResponseSizeGuard.WriteJsonFile(filePath, fullJson);
+
+            if (!exceedsBudget)
+            {
+                var inlineNode = JsonSerializer.SerializeToNode(delta) as JsonObject ?? new JsonObject();
+                inlineNode["savedToFile"] = filePath;
+                inlineNode["fileSizeBytes"] = fileSizeBytes;
+                var savedInline = McpToolResults.Success(summary, inlineNode);
+                if (!McpResponseSizeGuard.ExceedsBudget(savedInline, McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes))
+                    return savedInline;
+            }
+
+            var compact = new
+            {
+                objectId = delta.ObjectId,
+                componentType = delta.ComponentType,
+                layerComponentName = delta.LayerComponentName,
+                solutionUniqueName = delta.SolutionUniqueName,
+                targetLayerOrder = delta.TargetLayerOrder,
+                targetLayerVersion = delta.TargetLayerVersion,
+                foundInTargetSolution = delta.FoundInTargetSolution,
+                hasHigherStackedLayers = delta.HasHigherStackedLayers,
+                hasActiveLayer = delta.HasActiveLayer,
+                otherSolutionLayers = delta.OtherSolutionLayers,
+                truncated = true,
+                savedToFile = filePath,
+                fileSizeBytes
+            };
+            var hint =
+                $"Full layer delta saved to '{filePath}' ({fileSizeBytes:N0} bytes). " +
+                "Read or query the saved JSON file directly (e.g. grep or targeted line-range read — do NOT load the whole file at once).";
             return McpToolResults.Success(
-                $"Extracted solution layer delta for {delta.LayerComponentName} ({objectId:D}) in '{solName}'.",
-                delta);
+                $"{summary} Response exceeded the {McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes / 1024} KB inline limit; full JSON ({fileSizeBytes:N0} bytes) saved to '{filePath}'.",
+                compact,
+                hint: hint);
         }
 
         // ── 3. Canvas App / Custom Page / Component Library (Phase 3 + 4) ─────

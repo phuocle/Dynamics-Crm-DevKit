@@ -98,12 +98,16 @@ public sealed class GetSolutionComponentsOverflowTests
         StringAssert.Contains(hint, savedToFile);
         StringAssert.Contains(hint, "rea_layer_delta");
 
-        // Verify full file on disk is valid JSON containing all 25 components and layer deltas
-        using var doc = JsonDocument.Parse(File.ReadAllText(savedToFile));
+        // Verify full file on disk is valid JSON with unwrapped objects and no \u0022 escaping
+        var savedRawText = File.ReadAllText(savedToFile);
+        Assert.IsFalse(savedRawText.Contains("\\u0022", StringComparison.Ordinal), "Saved JSON must not contain \\u0022 escaped quotes.");
+        using var doc = JsonDocument.Parse(savedRawText);
         Assert.AreEqual(25, doc.RootElement.GetProperty("components").GetArrayLength());
-        StringAssert.Contains(
-            doc.RootElement.GetProperty("components")[0].GetProperty("targetLayerChanges").GetString(),
-            "XXXX");
+        var savedFirst = doc.RootElement.GetProperty("components")[0];
+        Assert.AreEqual(JsonValueKind.Object, savedFirst.GetProperty("targetLayerChanges").ValueKind);
+        StringAssert.Contains(savedFirst.GetProperty("targetLayerChanges").GetProperty("diff").GetString(), "XXXX");
+        Assert.AreEqual(JsonValueKind.Object, savedFirst.GetProperty("targetLayerComponentJson").ValueKind);
+        StringAssert.Contains(savedFirst.GetProperty("targetLayerComponentJson").GetProperty("payload").GetString(), "YYYY");
 
         // Verify text content does not contain the inline huge delta payload
         var contentText = ((TextContentBlock)result.Content[0]).Text;
@@ -213,6 +217,32 @@ public sealed class GetSolutionComponentsOverflowTests
         Assert.IsFalse(result.IsError == true, ((TextContentBlock)result.Content[0]).Text);
         Assert.IsTrue(File.Exists(outputPath));
         Assert.AreEqual(Path.GetFullPath(outputPath), result.StructuredContent!.Value.GetProperty("savedToFile").GetString());
+    }
+
+    [TestMethod]
+    public void GetSolutionComponents_IdenticalLayerChangesAndComponentJson_DeduplicatesComponentJson()
+    {
+        var solId = Guid.NewGuid();
+        var componentIds = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid()).ToList();
+        var sharedJson = JsonSerializer.Serialize(new { LogicalName = "Entity", Id = componentIds[0].ToString(), payload = new string('D', 10_000) });
+
+        using var fake = CreateFakeClient(solId, "dedup_sol", componentIds, new HashSet<Guid>(), sharedJson, sharedJson);
+        var outputPath = Path.Combine(_tempDir, ".solution-rea", "dedup_sol", "01-inventory.json");
+
+        var tool = new GetSolutionComponentsTool(fake.Client)
+        {
+            WorkspaceFolder = _tempDir,
+            EnvironmentLabel = "dev"
+        };
+        var result = tool.get_solution_components("dedup_sol", include_layer_delta: true, output_path: outputPath);
+
+        Assert.IsFalse(result.IsError == true);
+        var raw = File.ReadAllText(outputPath);
+        Assert.IsFalse(raw.Contains("\\u0022", StringComparison.Ordinal));
+        using var doc = JsonDocument.Parse(raw);
+        var first = doc.RootElement.GetProperty("components")[0];
+        Assert.AreEqual(JsonValueKind.Object, first.GetProperty("targetLayerChanges").ValueKind);
+        Assert.IsFalse(first.TryGetProperty("targetLayerComponentJson", out _), "Identical targetLayerComponentJson must be omitted.");
     }
 
     [TestMethod]

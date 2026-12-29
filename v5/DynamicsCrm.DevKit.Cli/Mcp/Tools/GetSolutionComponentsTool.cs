@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -157,7 +158,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (structured.Components != null && structured.Components.Count > InlineComponentLimit)
                 {
                     var solutionFolder = string.IsNullOrWhiteSpace(structured.Solution?.UniqueName) ? "solution" : structured.Solution.UniqueName;
-                    var fullJson = JsonSerializer.Serialize(structured, new JsonSerializerOptions { WriteIndented = true });
+                    var fullJson = SerializeInventoryJson(structured);
                     string filePath;
                     long fileSizeBytes;
                     if (hasExplicitOutputPath)
@@ -202,7 +203,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (hasExplicitOutputPath)
                 {
-                    var fullJson = JsonSerializer.Serialize(structured, new JsonSerializerOptions { WriteIndented = true });
+                    var fullJson = SerializeInventoryJson(structured);
                     var filePath = DevKitWorkspaceHelper.ResolveBackupPath(output_path, WorkspaceFolder);
                     var fileSizeBytes = McpResponseSizeGuard.WriteJsonFile(filePath, fullJson);
                     structured.SavedToFile = filePath;
@@ -239,7 +240,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
             else
             {
-                var fullJson = JsonSerializer.Serialize(fullResult, new JsonSerializerOptions { WriteIndented = true });
+                var fullJson = SerializeInventoryJson(fullResult);
                 if (!string.IsNullOrWhiteSpace(outputPath))
                 {
                     filePath = DevKitWorkspaceHelper.ResolveBackupPath(outputPath, WorkspaceFolder);
@@ -324,6 +325,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             compact.CountsByComponentType = null;
             return Success(compactSummaryText, compact, hint: hint);
+        }
+
+        /// <summary>
+        /// Serializes solution component inventory JSON for disk storage without double-encoded
+        /// \u0022 escaping: uses relaxed escaping, unwraps embedded JSON strings in
+        /// targetLayerChanges / targetLayerComponentJson into real JSON nodes, and omits
+        /// targetLayerComponentJson when it is identical to targetLayerChanges.
+        /// </summary>
+        internal static string SerializeInventoryJson(GetSolutionComponentsResult result)
+        {
+            var root = JsonSerializer.SerializeToNode(result) as JsonObject;
+            if (root == null)
+                return JsonSerializer.Serialize(result, McpResponseSizeGuard.RelaxedIndentedJsonOptions);
+
+            if (root["components"] is JsonArray components)
+            {
+                foreach (var item in components.OfType<JsonObject>())
+                    McpResponseSizeGuard.UnwrapAndDeduplicateJsonPair(item, "targetLayerChanges", "targetLayerComponentJson");
+            }
+
+            return root.ToJsonString(McpResponseSizeGuard.RelaxedIndentedJsonOptions);
         }
 
         // ── Query helpers ────────────────────────────────────────────────────────
@@ -537,7 +559,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         HasHigherStackedLayers = delta != null ? delta.HasHigherStackedLayers : null,
                         OtherSolutionLayers = delta is { OtherSolutionLayers.Length: > 0 } ? delta.OtherSolutionLayers : null,
                         TargetLayerChanges = !string.IsNullOrWhiteSpace(delta?.ChangesJson) ? delta.ChangesJson : null,
-                        TargetLayerComponentJson = !string.IsNullOrWhiteSpace(delta?.ComponentJson) ? delta.ComponentJson : null
+                        TargetLayerComponentJson = !string.IsNullOrWhiteSpace(delta?.ComponentJson) &&
+                            !string.Equals(delta.ComponentJson, delta.ChangesJson, StringComparison.Ordinal)
+                            ? delta.ComponentJson
+                            : null
                     };
                 }))
                 .ToList();

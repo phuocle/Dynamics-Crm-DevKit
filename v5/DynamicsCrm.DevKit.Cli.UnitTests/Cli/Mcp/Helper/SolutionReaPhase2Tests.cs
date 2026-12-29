@@ -131,6 +131,94 @@ public sealed class SolutionReaPhase2Tests
     }
 
     [TestMethod]
+    public void FilterByTargetSolution_IdenticalComponentJson_IsDeduplicated()
+    {
+        var objectId = Guid.NewGuid();
+        const string sharedJson = "{\"LogicalName\":\"Entity\",\"Attributes\":[]}";
+        var rows = new[]
+        {
+            new Entity("msdyn_componentlayer")
+            {
+                ["msdyn_order"] = 1,
+                ["msdyn_solutionname"] = "TargetSol",
+                ["msdyn_changes"] = sharedJson,
+                ["msdyn_componentjson"] = sharedJson
+            }
+        };
+
+        var delta = SolutionLayerDeltaHelper.FilterByTargetSolution(
+            rows, "TargetSol", componentType: 1, objectId, "Entity");
+
+        Assert.AreEqual(sharedJson, delta.ChangesJson);
+        Assert.IsNull(delta.ComponentJson);
+    }
+
+    [TestMethod]
+    public async Task ReaLayerDelta_OversizedPayload_AutoSavesUnwrappedJsonAndBoundsResponse()
+    {
+        var formId = Guid.NewGuid();
+        var largeChanges = JsonSerializer.Serialize(new { LogicalName = "SystemForm", formxml = new string('F', 140_000) });
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit-rea-delta-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        var outputPath = Path.Combine(tempDir, "delta.json");
+        var previousClient = McpToolResults.ClientName;
+        McpToolResults.ClientName = "antigravity";
+
+        try
+        {
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieveMultiple = _ => new EntityCollection(
+            [
+                new Entity("msdyn_componentlayer")
+                {
+                    ["msdyn_order"] = 1,
+                    ["msdyn_solutionname"] = "TargetSol",
+                    ["msdyn_changes"] = largeChanges,
+                    ["msdyn_componentjson"] = largeChanges
+                }
+            ]);
+
+            using var bundle = new DynamicsCrm.DevKit.Cli.Mcp.ConnectionBundle("dev", fake.Client, false, null, fake.Client, fake.Client, null!, null!, null!);
+            var result = await DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging.SolutionReaOperations.RunAsync(
+                new SingleResolver(bundle),
+                "rea_layer_delta",
+                target: formId.ToString("D"),
+                solutionName: "TargetSol",
+                payload: DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing.McpPayload.From(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["source_env"] = "dev",
+                    ["component_type"] = 60,
+                    ["include_changes"] = true,
+                    ["include_component_json"] = true,
+                    ["output_path"] = outputPath
+                }),
+                defaultEnv: "dev",
+                askUser: null,
+                resolveWorkspace: null,
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsFalse(result.IsError == true);
+            Assert.IsTrue(McpResponseSizeGuard.MeasureCombinedPayloadBytes(result) <= McpResponseSizeGuard.DefaultMaxCombinedPayloadBytes);
+            var sc = result.StructuredContent!.Value;
+            Assert.IsTrue(sc.GetProperty("truncated").GetBoolean());
+            Assert.AreEqual(Path.GetFullPath(outputPath), sc.GetProperty("savedToFile").GetString());
+            Assert.IsFalse(sc.TryGetProperty("changesJson", out _));
+            Assert.IsFalse(sc.TryGetProperty("componentJson", out _));
+
+            var raw = File.ReadAllText(outputPath);
+            Assert.IsFalse(raw.Contains("\\u0022", StringComparison.Ordinal));
+            using var doc = JsonDocument.Parse(raw);
+            Assert.AreEqual(JsonValueKind.Object, doc.RootElement.GetProperty("ChangesJson").ValueKind);
+            Assert.IsFalse(doc.RootElement.TryGetProperty("ComponentJson", out _));
+        }
+        finally
+        {
+            McpToolResults.ClientName = previousClient;
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [TestMethod]
     public void GetSolutionComponents_IncludeLayerDelta_EnrichesEntriesWithStackedLayerMetadata()
     {
         var solId = Guid.NewGuid();

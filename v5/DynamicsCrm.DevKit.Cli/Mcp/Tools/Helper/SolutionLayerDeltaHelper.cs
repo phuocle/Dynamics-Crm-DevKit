@@ -112,6 +112,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 }
             }
 
+            var changesJson = targetRow?.GetAttributeValue<string>("msdyn_changes");
+            var componentJson = targetRow?.GetAttributeValue<string>("msdyn_componentjson");
+            if (!string.IsNullOrEmpty(componentJson) &&
+                string.Equals(componentJson, changesJson, StringComparison.Ordinal))
+            {
+                componentJson = null;
+            }
+
             return new SolutionLayerDelta(
                 ObjectId: objectId,
                 ComponentType: componentType,
@@ -123,8 +131,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 HasHigherStackedLayers: hasHigherStackedLayers,
                 HasActiveLayer: hasActiveLayer,
                 OtherSolutionLayers: otherSolutions.ToArray(),
-                ChangesJson: targetRow?.GetAttributeValue<string>("msdyn_changes"),
-                ComponentJson: targetRow?.GetAttributeValue<string>("msdyn_componentjson"));
+                ChangesJson: changesJson,
+                ComponentJson: componentJson);
         }
     }
 }
