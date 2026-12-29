@@ -21,7 +21,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
         private const string SystemSolution = "System";
         internal const string EmptyRibbonDiffXml = "<RibbonDiffXml><CustomActions /><Templates><RibbonTemplates Id=\"Mscrm.Templates\" /></Templates><CommandDefinitions /><RuleDefinitions><TabDisplayRules /><DisplayRules /><EnableRules /></RuleDefinitions><LocLabels /></RibbonDiffXml>";
 
-        internal static (bool Succeeded, List<(string Name, int ButtonCount)> Entities) TryListEntitiesWithUnmanagedRibbon(IOrganizationService? orgService)
+        internal sealed record SolutionRibbonExtract(
+            string Entity,
+            string RibbonDiffXml,
+            int CustomActionCount,
+            int HideActionCount,
+            int CommandDefinitionCount,
+            int RuleCount,
+            int LocLabelCount,
+            IReadOnlyList<string> ReferencedJsWebResources);
+
+        internal static (bool Succeeded, List<(string Name, int ButtonCount)> Entities) TryListEntitiesWithUnmanagedRibbon(IOrganizationService? orgService) =>
+            TryListEntitiesWithRibbonCore(orgService, solutionId: null, unmanagedOnly: true);
+
+        internal static (bool Succeeded, List<(string Name, int ButtonCount)> Entities) TryListEntitiesWithRibbon(IOrganizationService? orgService, Guid? solutionId = null) =>
+            TryListEntitiesWithRibbonCore(orgService, solutionId, unmanagedOnly: false);
+
+        private static (bool Succeeded, List<(string Name, int ButtonCount)> Entities) TryListEntitiesWithRibbonCore(
+            IOrganizationService? orgService,
+            Guid? solutionId,
+            bool unmanagedOnly)
         {
             if (orgService == null)
                 return (false, []);
@@ -34,7 +53,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     ColumnSet = new ColumnSet("entity", "difftype", "rdx"),
                     PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
                 };
-                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+                if (solutionId.HasValue && solutionId.Value != Guid.Empty)
+                    query.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId.Value);
+                else if (unmanagedOnly)
+                    query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+
                 // Avoid sorting by picklist 'difftype' (0x80040250).
                 query.AddOrder("entity", OrderType.Ascending);
                 query.AddOrder("diffid", OrderType.Ascending);
@@ -73,6 +96,196 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             {
                 return (false, []);
             }
+        }
+
+        /// <summary>
+        /// Extracts all Classic Ribbon (<c>RibbonDiffXml</c>) customizations belonging to <paramref name="solutionId"/>
+        /// across both custom tables (<c>isFullEntity=true</c>), system tables, and global <c>applicationribbon</c>.
+        /// Queries <c>ribbondiffs</c>, <c>ribboncommands</c>, and <c>ribbonrules</c> directly (including managed layers),
+        /// never relying solely on <c>solutioncomponent</c> type 50/55 rows.
+        /// </summary>
+        internal static List<SolutionRibbonExtract> ExtractSolutionRibbons(
+            IOrganizationService orgService,
+            Guid solutionId,
+            IReadOnlyCollection<string> candidateEntities,
+            bool includeApplicationRibbon = true)
+        {
+            if (orgService == null)
+                return [];
+
+            var diffs = QueryRibbonTableBySolutionOrEntities(
+                orgService, "ribbondiffs", new ColumnSet("entity", "diffid", "difftype", "rdx", "sequence"),
+                solutionId, candidateEntities, includeApplicationRibbon);
+            var commands = QueryRibbonTableBySolutionOrEntities(
+                orgService, "ribboncommands", new ColumnSet("entity", "command", "commanddefinition"),
+                solutionId, candidateEntities, includeApplicationRibbon);
+            var rules = QueryRibbonTableBySolutionOrEntities(
+                orgService, "ribbonrules", new ColumnSet("entity", "ruleid", "ruletype", "ruledefinition"),
+                solutionId, candidateEntities, includeApplicationRibbon);
+
+            var entityNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in diffs.Concat(commands).Concat(rules))
+                entityNames.Add(NormalizeRibbonEntity(row.GetAttributeValue<string>("entity")));
+
+            var extracts = new List<SolutionRibbonExtract>();
+            foreach (var entity in entityNames.OrderBy(e => e, StringComparer.OrdinalIgnoreCase))
+            {
+                var eDiffs = diffs.Where(r => string.Equals(NormalizeRibbonEntity(r.GetAttributeValue<string>("entity")), entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                var eCommands = commands.Where(r => string.Equals(NormalizeRibbonEntity(r.GetAttributeValue<string>("entity")), entity, StringComparison.OrdinalIgnoreCase)).ToList();
+                var eRules = rules.Where(r => string.Equals(NormalizeRibbonEntity(r.GetAttributeValue<string>("entity")), entity, StringComparison.OrdinalIgnoreCase)).ToList();
+
+                var customActions = new XElement("CustomActions");
+                var locLabels = new XElement("LocLabels");
+                var commandDefinitions = new XElement("CommandDefinitions");
+                var displayRules = new XElement("DisplayRules");
+                var enableRules = new XElement("EnableRules");
+
+                var customActionCount = 0;
+                var hideActionCount = 0;
+
+                foreach (var row in eDiffs)
+                {
+                    var diffType = row.GetAttributeValue<OptionSetValue>("difftype")?.Value ?? row.GetAttributeValue<int?>("difftype") ?? -1;
+                    var rdx = row.GetAttributeValue<string>("rdx");
+                    if (string.IsNullOrWhiteSpace(rdx)) continue;
+                    var el = TryParseElement(rdx);
+                    if (el == null) continue;
+
+                    if (string.Equals(el.Name.LocalName, "HideCustomAction", StringComparison.OrdinalIgnoreCase))
+                    {
+                        customActions.Add(el);
+                        hideActionCount++;
+                    }
+                    else if (diffType is 0 or 1 || string.Equals(el.Name.LocalName, "CustomAction", StringComparison.OrdinalIgnoreCase))
+                    {
+                        customActions.Add(el);
+                        customActionCount++;
+                    }
+                    else if (diffType == 3 || string.Equals(el.Name.LocalName, "LocLabel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        locLabels.Add(el);
+                    }
+                }
+
+                foreach (var row in eCommands)
+                {
+                    var defXml = row.GetAttributeValue<string>("commanddefinition");
+                    if (string.IsNullOrWhiteSpace(defXml)) continue;
+                    var el = TryParseElement(defXml);
+                    if (el != null)
+                        commandDefinitions.Add(el);
+                }
+
+                foreach (var row in eRules)
+                {
+                    var ruleDef = row.GetAttributeValue<string>("ruledefinition");
+                    if (string.IsNullOrWhiteSpace(ruleDef)) continue;
+                    var el = TryParseElement(ruleDef);
+                    if (el == null) continue;
+                    var ruleType = row.GetAttributeValue<OptionSetValue>("ruletype")?.Value ?? row.GetAttributeValue<int?>("ruletype") ?? -1;
+                    if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 0)
+                        displayRules.Add(el);
+                    else
+                        enableRules.Add(el);
+                }
+
+                var cmdCount = commandDefinitions.Elements().Count();
+                var ruleCount = displayRules.Elements().Count() + enableRules.Elements().Count();
+                var labelCount = locLabels.Elements().Count();
+
+                // Only emit entities that have actual custom RibbonDiffXml content
+                if (customActionCount == 0 && hideActionCount == 0 && cmdCount == 0 && ruleCount == 0 && labelCount == 0)
+                    continue;
+
+                var root = new XElement("RibbonDiffXml",
+                    customActions,
+                    new XElement("Templates", new XElement("RibbonTemplates", new XAttribute("Id", "Mscrm.Templates"))),
+                    commandDefinitions,
+                    new XElement("RuleDefinitions", new XElement("TabDisplayRules"), displayRules, enableRules),
+                    locLabels);
+
+                var jsLibs = root.Descendants()
+                    .Where(e => string.Equals(e.Name.LocalName, "JavaScriptFunction", StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(e.Name.LocalName, "CustomRule", StringComparison.OrdinalIgnoreCase))
+                    .Select(e => e.Attribute("Library")?.Value?.Trim())
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Select(v => v!.StartsWith("$webresource:", StringComparison.OrdinalIgnoreCase) ? v["$webresource:".Length..] : v)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(v => v, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                extracts.Add(new SolutionRibbonExtract(
+                    Entity: entity,
+                    RibbonDiffXml: root.ToString(SaveOptions.None),
+                    CustomActionCount: customActionCount,
+                    HideActionCount: hideActionCount,
+                    CommandDefinitionCount: cmdCount,
+                    RuleCount: ruleCount,
+                    LocLabelCount: labelCount,
+                    ReferencedJsWebResources: jsLibs));
+            }
+
+            return extracts;
+        }
+
+        private static string NormalizeRibbonEntity(string? rawEntity) =>
+            string.IsNullOrWhiteSpace(rawEntity) ? RibbonXmlHelpers.ApplicationRibbonTarget : rawEntity.Trim().ToLowerInvariant();
+
+        private static List<Entity> QueryRibbonTableBySolutionOrEntities(
+            IOrganizationService orgService,
+            string tableName,
+            ColumnSet columns,
+            Guid solutionId,
+            IReadOnlyCollection<string> candidateEntities,
+            bool includeApplicationRibbon)
+        {
+            var results = new List<Entity>();
+            var seen = new HashSet<Guid>();
+            try
+            {
+                if (solutionId != Guid.Empty)
+                {
+                    var bySol = new QueryExpression(tableName)
+                    {
+                        NoLock = true,
+                        ColumnSet = columns,
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                    };
+                    bySol.Criteria.AddCondition("solutionid", ConditionOperator.Equal, solutionId);
+                    foreach (var row in RetrieveAll(orgService, bySol))
+                    {
+                        if (row.Id == Guid.Empty || seen.Add(row.Id))
+                            results.Add(row);
+                    }
+                }
+
+                if (results.Count == 0 && (candidateEntities.Count > 0 || includeApplicationRibbon))
+                {
+                    var filter = new FilterExpression(LogicalOperator.Or);
+                    if (candidateEntities.Count > 0)
+                        filter.AddCondition("entity", ConditionOperator.In, candidateEntities.Cast<object>().ToArray());
+                    if (includeApplicationRibbon)
+                        filter.AddCondition("entity", ConditionOperator.Null);
+
+                    var byEntity = new QueryExpression(tableName)
+                    {
+                        NoLock = true,
+                        ColumnSet = columns,
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 },
+                        Criteria = filter
+                    };
+                    foreach (var row in RetrieveAll(orgService, byEntity))
+                    {
+                        if (row.Id == Guid.Empty || seen.Add(row.Id))
+                            results.Add(row);
+                    }
+                }
+            }
+            catch
+            {
+                // Degrade gracefully when ribbon metadata table is unavailable.
+            }
+            return results;
         }
 
         internal static string? TryReadUnmanagedRibbonDiffXml(IOrganizationService? orgService, string entityName)

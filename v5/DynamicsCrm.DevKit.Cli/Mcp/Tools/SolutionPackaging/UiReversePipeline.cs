@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
@@ -54,8 +55,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string? UniqueName,
         string? ContextEntity,
         int? Location,
+        int? ActionType,
+        bool Hidden,
         int? OnClickEventType,
-        string? JsFunctionName);
+        string? JsFunctionName,
+        Guid? JsWebResourceId,
+        Guid? AppModuleId);
+
+    internal sealed record UiRibbonSummary(
+        string Entity,
+        string? RelativeFilePath,
+        int CustomActionCount,
+        int HideActionCount,
+        int CommandDefinitionCount,
+        int RuleCount,
+        int LocLabelCount,
+        IReadOnlyList<string> ReferencedJsWebResources);
 
     internal sealed record UiEntityCounts(
         string Entity,
@@ -84,7 +99,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int DialogsCount,
         int TableGridPcfCount,
         int AppActionsCount,
+        int RibbonsCount,
         int SiteMapsCount,
+        IReadOnlyList<UiRibbonSummary> Ribbons,
         IReadOnlyList<UiEntityCounts> PerEntitySummary);
 
     /// <summary>
@@ -288,8 +305,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     UniqueName: a.GetAttributeValue<string>("uniquename"),
                     ContextEntity: a.GetAttributeValue<string>("contextentity")?.Trim(),
                     Location: a.GetAttributeValue<OptionSetValue>("location")?.Value,
+                    ActionType: a.GetAttributeValue<OptionSetValue>("type")?.Value,
+                    Hidden: a.GetAttributeValue<bool>("hidden"),
                     OnClickEventType: a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
-                    JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname")))
+                    JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
+                    JsWebResourceId: a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
+                    AppModuleId: a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id))
                 .OrderBy(a => a.ContextEntity ?? "", StringComparer.OrdinalIgnoreCase)
                 .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -319,6 +340,38 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     parentAppActionId = a.GetAttributeValue<EntityReference>("parentappactionid")?.Id
                 }).ToList();
                 File.WriteAllText(commandsFilePath, JsonSerializer.Serialize(serializedActions, jsonOpts), new UTF8Encoding(false));
+            }
+
+            // Extract Classic Ribbon (RibbonDiffXml) for all solution entities (including fullEntities) + applicationribbon
+            var candidateRibbonEntities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var fe in fullEntities) candidateRibbonEntities.Add(fe.LogicalName);
+            foreach (var f in forms) if (!string.Equals(f.Entity, "none", StringComparison.OrdinalIgnoreCase)) candidateRibbonEntities.Add(f.Entity);
+            foreach (var v in views) if (!string.Equals(v.Entity, "none", StringComparison.OrdinalIgnoreCase)) candidateRibbonEntities.Add(v.Entity);
+
+            var rawRibbons = RibbonLayerReader.ExtractSolutionRibbons(
+                orgService, solutionId, candidateRibbonEntities, includeApplicationRibbon: true);
+
+            var ribbons = new List<UiRibbonSummary>(rawRibbons.Count);
+            foreach (var r in rawRibbons)
+            {
+                string? relPath = null;
+                if (normalizedMode == "extract")
+                {
+                    var ribbonDir = Path.Combine(stageDir, "ribbon");
+                    Directory.CreateDirectory(ribbonDir);
+                    var fileName = $"{SanitizeFileName(r.Entity)}.ribbondiff.xml";
+                    File.WriteAllText(ResolveSafeChildPath(ribbonDir, fileName), r.RibbonDiffXml, new UTF8Encoding(false));
+                    relPath = $"ribbon/{fileName}";
+                }
+                ribbons.Add(new UiRibbonSummary(
+                    Entity: r.Entity,
+                    RelativeFilePath: relPath,
+                    CustomActionCount: r.CustomActionCount,
+                    HideActionCount: r.HideActionCount,
+                    CommandDefinitionCount: r.CommandDefinitionCount,
+                    RuleCount: r.RuleCount,
+                    LocLabelCount: r.LocLabelCount,
+                    ReferencedJsWebResources: r.ReferencedJsWebResources));
             }
 
             // Build per-entity counts across all discovered entities
@@ -374,6 +427,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     dialogs = dialogs.Count,
                     tableGridPcfs = tableGrids.Count,
                     appActions = appActions.Count,
+                    ribbons = ribbons.Count,
                     siteMaps = explicitSiteMapIds.Count
                 },
                 fullEntities,
@@ -381,6 +435,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 dashboards,
                 dialogs,
                 tableGrids,
+                ribbons,
                 appActions
             }, jsonOpts), new UTF8Encoding(false));
 
@@ -397,6 +452,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 dashboards,
                 dialogs,
                 tableGrids,
+                ribbons,
                 appActions,
                 explicitSiteMapIds.Count);
             File.WriteAllText(planPath, md, new UTF8Encoding(false));
@@ -416,7 +472,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 DialogsCount: dialogs.Count,
                 TableGridPcfCount: tableGrids.Count,
                 AppActionsCount: appActions.Count,
+                RibbonsCount: ribbons.Count,
                 SiteMapsCount: explicitSiteMapIds.Count,
+                Ribbons: ribbons,
                 PerEntitySummary: perEntity);
         }
 
@@ -432,6 +490,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             IReadOnlyList<UiFormSummary> dashboards,
             IReadOnlyList<UiFormSummary> dialogs,
             IReadOnlyList<UiTableGridSummary> tableGrids,
+            IReadOnlyList<UiRibbonSummary> ribbons,
             IReadOnlyList<UiAppActionSummary> appActions,
             int siteMapsCount)
         {
@@ -444,7 +503,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             sb.AppendLine();
             sb.AppendLine($"- **Full Entities (`isFullEntity=true`):** {perEntity.Count(e => e.IsFullEntity)}");
             sb.AppendLine($"- **Entity Forms:** {forms.Count} | **Views:** {views.Count} | **Charts:** {charts.Count} | **Table Grid PCFs:** {tableGrids.Count}");
-            sb.AppendLine($"- **Dashboards:** {dashboards.Count} | **Dialogs (`type=8`):** {dialogs.Count} | **Modern Commands (`appaction`):** {appActions.Count} | **SiteMaps:** {siteMapsCount}");
+            sb.AppendLine($"- **Dashboards:** {dashboards.Count} | **Dialogs (`type=8`):** {dialogs.Count} | **Classic Ribbons:** {ribbons.Count} | **Modern Commands (`appaction`):** {appActions.Count} | **SiteMaps:** {siteMapsCount}");
             sb.AppendLine();
 
             sb.AppendLine("## Per-Entity Checklist");
@@ -525,13 +584,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 sb.AppendLine();
             }
 
+            sb.AppendLine("## Classic Ribbon Replay Plan");
+            if (ribbons.Count == 0)
+            {
+                sb.AppendLine("- No custom Classic Ribbon (`RibbonDiffXml`) detected in source solution.");
+            }
+            else
+            {
+                sb.AppendLine("Replay AFTER Web Resources are deployed to target:");
+                foreach (var r in ribbons)
+                {
+                    var xmlPath = $"{checkpointNormalized}/03-ui/{r.RelativeFilePath ?? $"ribbon/{SanitizeFileName(r.Entity)}.ribbondiff.xml"}";
+                    var jsInfo = r.ReferencedJsWebResources.Count > 0
+                        ? $" | JS deps: [{string.Join(", ", r.ReferencedJsWebResources)}]"
+                        : "";
+                    sb.AppendLine($"- [ ] **`{r.Entity}`** (customActions={r.CustomActionCount}, hideActions={r.HideActionCount}, commands={r.CommandDefinitionCount}, rules={r.RuleCount}{jsInfo})");
+                    sb.AppendLine($"  - `manage_commanding(resource='ribbon', action='update', env='{effectiveTargetEnv}', entity_name='{r.Entity}', solution_name='{effectiveTargetSol}', payload={{\"ribbonxml\":\"{xmlPath}\",\"publish\":false}})`");
+                }
+            }
+            sb.AppendLine();
+
+            sb.AppendLine("## Modern Commands (`appaction`) Replay Plan");
+            if (appActions.Count == 0)
+            {
+                sb.AppendLine("- No Modern Commands (`appaction`) detected in source solution.");
+            }
+            else
+            {
+                var hideCommands = appActions.Where(a => a.Hidden).ToList();
+                var customCommands = appActions.Where(a => !a.Hidden).ToList();
+                sb.AppendLine("Replay AFTER Web Resources & Model-Driven App exist on target. Always remap `app_id` to the target Model-Driven App GUID from `id-map.json` and verify JS webresource dependencies first:");
+                sb.AppendLine($"- **Hide OOB Commands (`action='hide'`):** {hideCommands.Count} command(s)");
+                foreach (var h in hideCommands)
+                    sb.AppendLine($"  - [ ] `{h.Name}` on `{h.ContextEntity ?? "(global)"}` -> `manage_commanding(resource='command', action='hide', env='{effectiveTargetEnv}', entity_name='{h.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"name\":\"{h.Name}\",\"app_id\":\"<remapped_target_app_id>\"}})`");
+                sb.AppendLine($"- **Custom Button / Flyout / Split (`action='create'|'add_flyout'|'add_split_button'`):** {customCommands.Count} command(s)");
+                foreach (var c in customCommands)
+                {
+                    var cmdAction = c.ActionType switch { 1 => "add_flyout", 2 => "add_split_button", _ => "create" };
+                    var jsNote = !string.IsNullOrWhiteSpace(c.JsFunctionName) ? $" (JS fn=`{c.JsFunctionName}`)" : "";
+                    sb.AppendLine($"  - [ ] `{c.Name}` (`{c.UniqueName ?? ""}`) on `{c.ContextEntity ?? "(global)"}`{jsNote} -> `manage_commanding(resource='command', action='{cmdAction}', env='{effectiveTargetEnv}', entity_name='{c.ContextEntity ?? ""}', solution_name='{effectiveTargetSol}', payload={{\"app_id\":\"<remapped_target_app_id>\", ...}})` (full spec in `commands/appactions.json`)");
+                }
+            }
+            sb.AppendLine();
+
             sb.AppendLine("## Replay Order & MCP Routes");
             sb.AppendLine($"1. **Views first** (`manage_ui(resource='view', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): replay Public, QuickFind, Lookup, and Associated views, recording every `oldViewId -> newViewId` into `{checkpointNormalized}/id-map.json`.");
             sb.AppendLine($"2. **Charts** (`manage_ui(resource='chart', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): record `oldChartId -> newChartId` into `{checkpointNormalized}/id-map.json`.");
             sb.AppendLine($"3. **Table Grid PCFs** (`manage_ui(resource='table_grid', ...)`): bind read-only / editable grid PCF controls after PCF controls are deployed.");
             sb.AppendLine($"4. **Forms & Dialogs** (`manage_ui(resource='form'|'dialog', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): remap all subgrid `<ViewId>` / `<ViewIds>` and lookup `<DefaultViewId>` / `<AvailableViewIds>` GUIDs via `{checkpointNormalized}/id-map.json`, preserving JS libraries, form events, and PCF control bindings.");
             sb.AppendLine($"5. **Dashboards** (`manage_ui(resource='dashboard', action='create'|'update', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): remap every `<ViewId>` and `<VisualizationId>` via `{checkpointNormalized}/id-map.json`.");
-            sb.AppendLine($"6. **Modern Commands (`appaction`) & Ribbon** (`manage_commanding(resource='command'|'ribbon', env='{effectiveTargetEnv}', solution_name='{effectiveTargetSol}', ...)`): replay all {appActions.Count} `appaction` command(s) from `commands/appactions.json` after Model-Driven App + Web Resources exist.");
+            sb.AppendLine($"6. **Classic Ribbon & Modern Commands (`appaction`)**: replay all {ribbons.Count} Classic Ribbon entity diff(s) from `03-ui/ribbon/*.ribbondiff.xml` (`manage_commanding(resource='ribbon', action='update')`) and all {appActions.Count} `appaction` command(s) from `03-ui/commands/appactions.json` (`manage_commanding(resource='command')`) after Web Resources & Model-Driven App exist.");
             return sb.ToString();
         }
 
@@ -680,7 +782,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         {
             if (explicitAppActionIds.Count == 0) return [];
             var cols = new ColumnSet(
-                "appactionid", "name", "uniquename", "contextentity", "location", "type",
+                "appactionid", "name", "uniquename", "contextentity", "location", "type", "hidden",
                 "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventjavascriptwebresourceid",
                 "onclickeventformuladefinition", "visibilitytype", "visibilityformuladefinition",
                 "sequencenumber", "appmoduleuniqueid", "parentappactionid");

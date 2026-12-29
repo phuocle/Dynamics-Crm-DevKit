@@ -1019,7 +1019,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             // Keep inline response compact (< 128 KB): all raw XML/JSON blueprints live on disk under 03-ui/.
             return McpToolResults.Success(
-                $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, appActions={result.AppActionsCount}).",
+                $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, ribbons={result.RibbonsCount}, appActions={result.AppActionsCount}).",
                 new
                 {
                     action = "rea_ui",
@@ -1040,9 +1040,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         dashboards = result.DashboardsCount,
                         dialogs = result.DialogsCount,
                         tableGridPcfs = result.TableGridPcfCount,
+                        ribbons = result.RibbonsCount,
                         appActions = result.AppActionsCount,
                         siteMaps = result.SiteMapsCount
                     },
+                    ribbons = result.Ribbons,
                     perEntitySummary = result.PerEntitySummary
                 });
         }

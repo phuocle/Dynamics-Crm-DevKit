@@ -20,25 +20,59 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         // ── Action: list ─────────────────────────────────────────────────
 
-        private CallToolResult ListEntitiesWithRibbon()
+        private CallToolResult ListEntitiesWithRibbon(string solutionName = "")
         {
-            // Prefer read-only unmanaged ribbon layer query to avoid ExportSolution overhead.
-            var (layerReadOk, layerEntities) = RibbonLayerReader.TryListEntitiesWithUnmanagedRibbon(_orgService);
-            if (layerReadOk && layerEntities.Count > 0)
+            var trimmedSolution = (solutionName ?? "").Trim();
+            if (!string.IsNullOrWhiteSpace(trimmedSolution))
             {
-                var layerSummary = string.Join(", ", layerEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
+                var sol = FindSolutionByName(_orgService, trimmedSolution);
+                if (sol == null)
+                    return Error($"Solution '{trimmedSolution}' not found.",
+                        "Use manage_admin(resource='solution', action='list') to verify the solution unique or display name.");
+
+                var (solReadOk, solEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, sol.Id);
+                if (solReadOk)
+                {
+                    if (solEntities.Count == 0)
+                    {
+                        return Success(
+                            $"manage_commanding(resource='ribbon') list — 0 entities with ribbon customizations in solution '{trimmedSolution}'.",
+                            new ManageRibbonResult
+                            {
+                                Action = "list",
+                                Status = "ok",
+                                Entities = []
+                            });
+                    }
+
+                    var solSummary = string.Join(", ", solEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
+                    return Success(
+                        $"manage_commanding(resource='ribbon') list — {solEntities.Count} {(solEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations in '{trimmedSolution}': {solSummary}.",
+                        new ManageRibbonResult
+                        {
+                            Action = "list",
+                            Status = "ok",
+                            Entities = solEntities.Select(e => e.Name).ToList()
+                        });
+                }
+            }
+
+            // No solution_name supplied: return all entities with ribbondiffs (read-only layer query).
+            var (allReadOk, allEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, solutionId: null);
+            if (allReadOk && allEntities.Count > 0)
+            {
+                var layerSummary = string.Join(", ", allEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
                 return Success(
-                    $"manage_commanding(resource='ribbon') list — {layerEntities.Count} {(layerEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations: {layerSummary}.",
+                    $"manage_commanding(resource='ribbon') list — {allEntities.Count} {(allEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations: {layerSummary}.",
                     new ManageRibbonResult
                     {
                         Action = "list",
                         Status = "ok",
-                        Entities = layerEntities.Select(e => e.Name).ToList()
+                        Entities = allEntities.Select(e => e.Name).ToList()
                     });
             }
 
-            // The devkit_ribbon solution is created on the first ribbon update; if it does not
-            // exist yet there is nothing to list. Probe explicitly instead of catching the export.
+            // Fallback when ribbondiffs table query is unavailable: inspect devkit_ribbon solution if it exists.
             if (GetSolutionId() == null)
             {
                 return Success(
@@ -91,6 +125,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     Status = "ok",
                     Entities = entities.Select(e => e.Name).ToList()
                 });
+        }
+
+        private static Entity FindSolutionByName(IOrganizationService orgService, string solutionName)
+        {
+            if (orgService == null || string.IsNullOrWhiteSpace(solutionName))
+                return null;
+            var q = new Microsoft.Xrm.Sdk.Query.QueryExpression("solution")
+            {
+                NoLock = true,
+                TopCount = 1,
+                ColumnSet = new Microsoft.Xrm.Sdk.Query.ColumnSet("solutionid", "uniquename", "friendlyname", "ismanaged")
+            };
+            var orFilter = new Microsoft.Xrm.Sdk.Query.FilterExpression(Microsoft.Xrm.Sdk.Query.LogicalOperator.Or);
+            orFilter.AddCondition("uniquename", Microsoft.Xrm.Sdk.Query.ConditionOperator.Equal, solutionName);
+            orFilter.AddCondition("friendlyname", Microsoft.Xrm.Sdk.Query.ConditionOperator.Equal, solutionName);
+            q.Criteria.AddFilter(orFilter);
+            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
         }
 
         // ── Action: buttons ──────────────────────────────────────────────

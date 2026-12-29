@@ -94,7 +94,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entity_name ?? "",
                             p.GetJsonString("operations"),
                             p.GetString("ribbonxml"),
-                            p.GetString("backup_path")).ConfigureAwait(false);
+                            p.GetString("backup_path"),
+                            solution_name ?? "").ConfigureAwait(false);
                     }
 
                     var labelArg = p.GetString("label");

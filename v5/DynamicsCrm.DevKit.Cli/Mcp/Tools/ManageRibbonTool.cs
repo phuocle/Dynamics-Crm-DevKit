@@ -93,7 +93,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Entity Display Name or logical name, or 'applicationribbon' (alias 'global') for the global ApplicationRibbon. Required: detail/update/undo/buttons.")] string entity_name = "",
             [Description(OperationsDescription)] string operations = "",
             [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
-            [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "")
+            [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "",
+            [Description("Optional solution unique or display name for action='list'.")] string solution_name = "")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
 
@@ -106,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 switch (actionName)
                 {
                     case "list":
-                        return ListEntitiesWithRibbon();
+                        return ListEntitiesWithRibbon(solution_name);
 
                     case "buttons":
                         if (string.IsNullOrWhiteSpace(entity_name))
