@@ -392,10 +392,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var parts = key.Split('.');
                 return parts.Last();
             }
-            if (labelText.StartsWith("$Resources:", StringComparison.OrdinalIgnoreCase))
+            if (labelText.StartsWith("$Resources", StringComparison.OrdinalIgnoreCase))
             {
-                var key = labelText.Substring("$Resources:".Length);
-                return key.Split('.').Last();
+                var colonIdx = labelText.IndexOf(':');
+                if (colonIdx > 0 && colonIdx < labelText.Length - 1)
+                {
+                    var key = labelText.Substring(colonIdx + 1);
+                    return key.Split('.').Last();
+                }
             }
             if (labelText.StartsWith("{!"))
             {

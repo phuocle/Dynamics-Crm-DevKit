@@ -38,6 +38,7 @@ public sealed class ManageCommandHideShowFakeSdkTests
     private EntityMetadata _accountMeta = null!;
     private List<Entity> _labelLookupRows = new();
     private List<Entity> _oobTemplateRows = new();
+    private Dictionary<RibbonLocationFilters, byte[]> _entityRibbonZips = new();
     private Entity? _entityRecord;
     private byte[]? _ribbonSolutionZip;
     private readonly List<Entity> _updatedEntities = new();
@@ -60,6 +61,7 @@ public sealed class ManageCommandHideShowFakeSdkTests
         };
         _labelLookupRows = new List<Entity>();
         _oobTemplateRows = new List<Entity>();
+        _entityRibbonZips = new Dictionary<RibbonLocationFilters, byte[]>();
         _entityRecord = new Entity("entity", Guid.NewGuid()) { ["logicalname"] = "account" };
         // Default export has no LocLabel matching the test label — classic-ribbon
         // detection returns false so hide/show proceeds. The blocked test swaps it.
@@ -88,8 +90,12 @@ public sealed class ManageCommandHideShowFakeSdkTests
         _fake.OnDelete = (entityName, id) => _deletedIds.Add(id);
         _fake.OnCreate = entity =>
         {
+            var id = Guid.NewGuid();
+            entity.Id = id;
             _createdEntities.Add(entity);
-            return Guid.NewGuid();
+            if (entity.LogicalName == "appaction")
+                _appActions.Add(entity);
+            return id;
         };
     }
 
@@ -109,6 +115,11 @@ public sealed class ManageCommandHideShowFakeSdkTests
         {
             Results = { ["EntityMetadata"] = _accountMeta }
         },
+        RetrieveEntityRibbonRequest ribbonReq when _entityRibbonZips.TryGetValue(ribbonReq.RibbonLocationFilter, out var compressed) =>
+            new RetrieveEntityRibbonResponse
+            {
+                Results = { ["CompressedEntityXml"] = compressed }
+            },
         ExportSolutionRequest => new ExportSolutionResponse
         {
             Results = { ["ExportSolutionFile"] = _ribbonSolutionZip ?? Array.Empty<byte>() }
@@ -131,10 +142,62 @@ public sealed class ManageCommandHideShowFakeSdkTests
                     var match = _appActions.FirstOrDefault(a => a.Id == Guid.Parse(idValue));
                     return match != null ? new EntityCollection(new[] { match }) : new EntityCollection();
                 }
-                if (fetch.Contains("buttonlabeltext"))
-                    return new EntityCollection(_labelLookupRows);
-                if (fetch.Contains("attribute='name'"))
+
+                // Global OOB template queries (context=0)
+                if (fetch.Contains("attribute='context' operator='eq' value='0'"))
+                {
+                    if (fetch.Contains("attribute='buttonlabeltext' operator='eq'"))
+                    {
+                        var labelVal = ExtractFetchConditionValue(fetch, "buttonlabeltext");
+                        var matched = _oobTemplateRows
+                            .Where(t => string.Equals(t.GetAttributeValue<string>("buttonlabeltext"), labelVal, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        if (matched.Count > 0)
+                            return new EntityCollection(matched);
+                        return new EntityCollection(_labelLookupRows);
+                    }
                     return new EntityCollection(_oobTemplateRows);
+                }
+
+                // Scoped command lookup by name (FindCommandByNameScoped)
+                if (fetch.Contains("attribute='contextvalue'") && fetch.Contains("attribute='name' operator='eq'"))
+                {
+                    var locVal = int.TryParse(ExtractFetchConditionValue(fetch, "location"), out var parsedLoc) ? parsedLoc : -1;
+                    var requireNullApp = fetch.Contains("attribute='appmoduleid' operator='null'");
+                    var appIdFilter = ExtractFetchConditionValue(fetch, "appmoduleid");
+                    var scopedMatches = _appActions
+                        .Concat(_labelLookupRows)
+                        .GroupBy(e => e.Id)
+                        .Select(g => g.First())
+                        .Where(e =>
+                            (locVal < 0 || e.GetAttributeValue<OptionSetValue>("location")?.Value == locVal)
+                            && (!requireNullApp || e.GetAttributeValue<EntityReference>("appmoduleid") == null)
+                            && (string.IsNullOrWhiteSpace(appIdFilter)
+                                || string.Equals(e.GetAttributeValue<EntityReference>("appmoduleid")?.Id.ToString(), appIdFilter, StringComparison.OrdinalIgnoreCase))
+                            && !string.IsNullOrWhiteSpace(e.GetAttributeValue<string>("contextvalue"))
+                            && !string.IsNullOrWhiteSpace(e.GetAttributeValue<string>("name"))
+                            && fetch.Contains($"value='{e.GetAttributeValue<string>("name")}'", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                    return new EntityCollection(scopedMatches);
+                }
+
+                // OOB template lookup by name (FindOobTemplate)
+                if (fetch.Contains("attribute='name' operator='eq'"))
+                {
+                    var nameVal = ExtractFetchConditionValue(fetch, "name");
+                    var locVal = int.TryParse(ExtractFetchConditionValue(fetch, "location"), out var parsedLoc) ? parsedLoc : -1;
+                    var namedMatches = _oobTemplateRows
+                        .Where(t =>
+                            (locVal < 0 || !t.Contains("location") || t.GetAttributeValue<OptionSetValue>("location")?.Value == locVal)
+                            && (string.IsNullOrWhiteSpace(t.GetAttributeValue<string>("name"))
+                                || string.Equals(t.GetAttributeValue<string>("name"), nameVal, StringComparison.OrdinalIgnoreCase)))
+                        .ToList();
+                    return new EntityCollection(namedMatches);
+                }
+
+                if (fetch.Contains("attribute='buttonlabeltext' operator='eq'"))
+                    return new EntityCollection(_labelLookupRows);
+
                 return new EntityCollection();
             }
             if (fetch.Contains("entity name='entity'"))
@@ -175,6 +238,28 @@ public sealed class ManageCommandHideShowFakeSdkTests
         };
         _appActions.Add(e);
         return e;
+    }
+
+    private static string ExtractFetchConditionValue(string fetchXml, string attributeName)
+    {
+        var marker = $"attribute='{attributeName}' operator='eq' value='";
+        var idx = fetchXml.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0) return "";
+        var start = idx + marker.Length;
+        var end = fetchXml.IndexOf('\'', start);
+        return end > start ? fetchXml.Substring(start, end - start) : "";
+    }
+
+    private static byte[] BuildRibbonXmlZip(string ribbonXml)
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("RibbonXml.xml");
+            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
+            writer.Write(ribbonXml);
+        }
+        return ms.ToArray();
     }
 
     private static byte[] RibbonZip(string label) => BuildZip($"""
@@ -379,39 +464,207 @@ public sealed class ManageCommandHideShowFakeSdkTests
         _labelLookupRows.Clear();
         var template = new Entity("appaction", Guid.NewGuid())
         {
+            ["name"] = "Mscrm.Form.{!EntityLogicalName}.Activate",
+            ["buttonlabeltext"] = "Activate",
+            ["context"] = new OptionSetValue(0),
+            ["location"] = new OptionSetValue(0),
             ["sequence"] = 42m,
             ["fonticon"] = "Accept",
-            ["onclickeventtype"] = new OptionSetValue(0),
+            ["onclickeventtype"] = new OptionSetValue(2),
+            ["onclickeventjavascriptfunctionname"] = "XrmCore.Commands.Activate.activatePrimaryRecord",
             ["visibilitytype"] = new OptionSetValue(0)
         };
         _oobTemplateRows = new List<Entity> { template };
 
-        var result = NewTool().manage_command(action: "hide", label: "My Button",
+        var result = NewTool().manage_command(action: "hide", label: "Activate",
             entity_name: "Account", location: "form", app_id: _appModules[0].Id.ToString());
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         StringAssert.Contains(result.GetText(), "Created appaction override");
         StringAssert.Contains(result.GetText(), "is now hidden");
         var created = _createdEntities.Single(e => e.LogicalName == "appaction");
-        Assert.AreEqual("Mscrm.Form.{!EntityLogicalName}.MyButton", created.GetAttributeValue<string>("name"));
+        Assert.AreEqual("Mscrm.Form.{!EntityLogicalName}.Activate", created.GetAttributeValue<string>("name"));
         Assert.AreEqual(42m, created.GetAttributeValue<decimal>("sequence"));
         Assert.AreEqual("Accept", created.GetAttributeValue<string>("fonticon"));
+        Assert.AreEqual(2, created.GetAttributeValue<OptionSetValue>("onclickeventtype").Value);
         Assert.AreEqual(true, created.GetAttributeValue<bool>("hidden"));
     }
 
     [TestMethod]
-    public void Hide_LabelNotFound_NoOobTemplate_DefaultsSequence()
+    public void Hide_LabelNotFound_NoMatchingCommand_ReturnsErrorWithoutCreatingStub()
     {
         _labelLookupRows.Clear();
         _oobTemplateRows.Clear();
 
-        var result = NewTool().manage_command(action: "hide", label: "My Button",
+        var result = NewTool().manage_command(action: "hide", label: "NonExistentButton",
             entity_name: "Account", location: "form", app_name: "Sales Hub");
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "Command 'NonExistentButton' not found");
+        Assert.AreEqual(0, _createdEntities.Count, "Must not synthesize an orphan appaction stub.");
+        Assert.AreEqual(0, _updatedEntities.Count);
+    }
+
+    [TestMethod]
+    public void Hide_SubGrid_New_ResolvesToAddNewStandard_ViaRibbonResourceToken()
+    {
+        _labelLookupRows.Clear();
+        _entityRibbonZips[RibbonLocationFilters.SubGrid] = BuildRibbonXmlZip("""
+<RibbonDefinitions>
+  <Group Id="Mscrm.SubGrid.account.MainTab.Actions">
+    <Controls>
+      <Button Id="Mscrm.SubGrid.account.AddNewStandard" Sequence="10" LabelText="$Resources(EntityDisplayName):Ribbon.SubGrid.AddNew" SolutionUniqueName="System" />
+      <Button Id="Mscrm.SubGrid.account.AddExistingStandard" Sequence="20" LabelText="$Resources(EntityDisplayName):Ribbon.SubGrid.AddExisting" SolutionUniqueName="System" />
+    </Controls>
+  </Group>
+</RibbonDefinitions>
+""");
+        var addNewTemplate = new Entity("appaction", Guid.NewGuid())
+        {
+            ["name"] = "Mscrm.SubGrid.{!EntityLogicalName}.AddNewStandard",
+            ["buttonlabeltext"] = "$Resources(EntityDisplayName):Ribbon.SubGrid.AddNew",
+            ["context"] = new OptionSetValue(0),
+            ["location"] = new OptionSetValue(2),
+            ["sequence"] = 10m,
+            ["fonticon"] = "$clientsvg:Add",
+            ["onclickeventtype"] = new OptionSetValue(2),
+            ["onclickeventjavascriptfunctionname"] = "XrmCore.Commands.Open.addNewFromSubGridStandard",
+            ["visibilitytype"] = new OptionSetValue(2)
+        };
+        _oobTemplateRows = new List<Entity> { addNewTemplate };
+
+        var result = NewTool().manage_command(
+            action: "hide",
+            label: "New",
+            entity_name: "Account",
+            location: "sub_grid",
+            app_name: "Sales Hub");
 
         Assert.IsFalse(result.IsError == true, result.GetText());
         StringAssert.Contains(result.GetText(), "Created appaction override");
         var created = _createdEntities.Single(e => e.LogicalName == "appaction");
-        Assert.AreEqual(100m, created.GetAttributeValue<decimal>("sequence"));
+        Assert.AreEqual("Mscrm.SubGrid.{!EntityLogicalName}.AddNewStandard", created.GetAttributeValue<string>("name"));
+        Assert.AreEqual(2, created.GetAttributeValue<OptionSetValue>("onclickeventtype").Value);
+        Assert.AreEqual("XrmCore.Commands.Open.addNewFromSubGridStandard", created.GetAttributeValue<string>("onclickeventjavascriptfunctionname"));
+        Assert.AreEqual(10m, created.GetAttributeValue<decimal>("sequence"));
+        Assert.AreEqual(true, created.GetAttributeValue<bool>("hidden"));
+    }
+
+    [TestMethod]
+    public void Hide_SubGrid_And_AssociatedGrid_New_ResolvesToAddNewStandard_ViaGlobalTemplateFallback()
+    {
+        _labelLookupRows.Clear();
+        var addNewTemplate = new Entity("appaction", Guid.NewGuid())
+        {
+            ["name"] = "Mscrm.SubGrid.{!EntityLogicalName}.AddNewStandard",
+            ["buttonlabeltext"] = "$Resources(EntityDisplayName):Ribbon.SubGrid.AddNew",
+            ["context"] = new OptionSetValue(0),
+            ["sequence"] = 10m,
+            ["onclickeventtype"] = new OptionSetValue(2),
+            ["onclickeventjavascriptfunctionname"] = "XrmCore.Commands.Open.addNewFromSubGridStandard",
+            ["visibilitytype"] = new OptionSetValue(2)
+        };
+        _oobTemplateRows = new List<Entity> { addNewTemplate };
+
+        var subGridRes = NewTool().manage_command(
+            action: "hide",
+            label: "Add New",
+            entity_name: "Account",
+            location: "sub_grid",
+            app_name: "Sales Hub");
+        Assert.IsFalse(subGridRes.IsError == true, subGridRes.GetText());
+        Assert.AreEqual("Mscrm.SubGrid.{!EntityLogicalName}.AddNewStandard",
+            _createdEntities.Last().GetAttributeValue<string>("name"));
+
+        var assocGridRes = NewTool().manage_command(
+            action: "hide",
+            label: "New",
+            entity_name: "Account",
+            location: "associated_grid",
+            app_name: "Sales Hub");
+        Assert.IsFalse(assocGridRes.IsError == true, assocGridRes.GetText());
+        Assert.AreEqual("Mscrm.SubGrid.{!EntityLogicalName}.AddNewStandard",
+            _createdEntities.Last().GetAttributeValue<string>("name"));
+        Assert.AreEqual(3, _createdEntities.Last().GetAttributeValue<OptionSetValue>("location").Value);
+    }
+
+    [TestMethod]
+    public void Hide_SubGrid_NonExistentButton_ReturnsErrorWithSuggestionsAndZeroWrites()
+    {
+        _labelLookupRows.Clear();
+        _entityRibbonZips[RibbonLocationFilters.SubGrid] = BuildRibbonXmlZip("""
+<RibbonDefinitions>
+  <Group Id="Mscrm.SubGrid.account.MainTab.Actions">
+    <Controls>
+      <Button Id="Mscrm.SubGrid.account.AddNewStandard" Sequence="10" LabelText="$Resources(EntityDisplayName):Ribbon.SubGrid.AddNew" SolutionUniqueName="System" />
+      <Button Id="Mscrm.SubGrid.account.AddExistingStandard" Sequence="20" LabelText="$Resources(EntityDisplayName):Ribbon.SubGrid.AddExisting" SolutionUniqueName="System" />
+    </Controls>
+  </Group>
+</RibbonDefinitions>
+""");
+
+        var result = NewTool().manage_command(
+            action: "hide",
+            label: "NonExistentButton",
+            entity_name: "Account",
+            location: "sub_grid",
+            app_name: "Sales Hub");
+
+        Assert.IsTrue(result.IsError == true, result.GetText());
+        StringAssert.Contains(result.GetText(), "Command 'NonExistentButton' not found in 'SubGrid' for 'account'");
+        StringAssert.Contains(result.GetText(), "Mscrm.SubGrid.account.AddNewStandard");
+        Assert.AreEqual(0, _createdEntities.Count, "No stub record should be created.");
+        Assert.AreEqual(0, _updatedEntities.Count);
+    }
+
+    [TestMethod]
+    public void Hide_MainGrid_And_Form_New_ResolvesToNewRecord_Idempotently()
+    {
+        _labelLookupRows.Clear();
+        var mainGridTpl = new Entity("appaction", Guid.NewGuid())
+        {
+            ["name"] = "Mscrm.HomepageGrid.{!EntityLogicalName}.NewRecord",
+            ["buttonlabeltext"] = "New",
+            ["context"] = new OptionSetValue(0),
+            ["location"] = new OptionSetValue(1),
+            ["sequence"] = 10m,
+            ["onclickeventtype"] = new OptionSetValue(2),
+            ["onclickeventjavascriptfunctionname"] = "XrmCore.Commands.Open.openNewRecord"
+        };
+        var formTpl = new Entity("appaction", Guid.NewGuid())
+        {
+            ["name"] = "Mscrm.Form.{!EntityLogicalName}.NewRecord",
+            ["buttonlabeltext"] = "New",
+            ["context"] = new OptionSetValue(0),
+            ["location"] = new OptionSetValue(0),
+            ["sequence"] = 10m,
+            ["onclickeventtype"] = new OptionSetValue(2),
+            ["onclickeventjavascriptfunctionname"] = "XrmCore.Commands.Open.openNewRecord"
+        };
+        _oobTemplateRows = new List<Entity> { mainGridTpl, formTpl };
+        var tool = NewTool();
+
+        // MainGrid: first hide creates override, second hide is idempotent no-op
+        var mainFirst = tool.manage_command(action: "hide", label: "New", entity_name: "Account", location: "main_grid", app_name: "Sales Hub");
+        Assert.IsFalse(mainFirst.IsError == true, mainFirst.GetText());
+        Assert.AreEqual(1, _createdEntities.Count);
+        Assert.AreEqual("Mscrm.HomepageGrid.{!EntityLogicalName}.NewRecord", _createdEntities[0].GetAttributeValue<string>("name"));
+
+        var mainSecond = tool.manage_command(action: "hide", label: "New", entity_name: "Account", location: "main_grid", app_name: "Sales Hub");
+        Assert.IsFalse(mainSecond.IsError == true, mainSecond.GetText());
+        StringAssert.Contains(mainSecond.GetText(), "already hidden");
+        Assert.AreEqual(1, _createdEntities.Count);
+
+        // Form: first hide creates override, second hide is idempotent no-op
+        var formFirst = tool.manage_command(action: "hide", label: "New", entity_name: "Account", location: "form", app_name: "Sales Hub");
+        Assert.IsFalse(formFirst.IsError == true, formFirst.GetText());
+        Assert.AreEqual(2, _createdEntities.Count);
+        Assert.AreEqual("Mscrm.Form.{!EntityLogicalName}.NewRecord", _createdEntities[1].GetAttributeValue<string>("name"));
+
+        var formSecond = tool.manage_command(action: "hide", label: "New", entity_name: "Account", location: "form", app_name: "Sales Hub");
+        Assert.IsFalse(formSecond.IsError == true, formSecond.GetText());
+        StringAssert.Contains(formSecond.GetText(), "already hidden");
+        Assert.AreEqual(2, _createdEntities.Count);
     }
 
     // ── flyout / split update paths ──
@@ -495,6 +748,18 @@ public sealed class ManageCommandHideShowFakeSdkTests
         // Table not found -> creates table-scoped OOB override record (no appmoduleid)
         _labelLookupRows.Clear();
         _createdEntities.Clear();
+        _oobTemplateRows = new List<Entity>
+        {
+            new Entity("appaction", Guid.NewGuid())
+            {
+                ["name"] = "Mscrm.Form.{!EntityLogicalName}.Activate",
+                ["buttonlabeltext"] = "Activate",
+                ["context"] = new OptionSetValue(0),
+                ["location"] = new OptionSetValue(0),
+                ["sequence"] = 50m,
+                ["onclickeventtype"] = new OptionSetValue(2)
+            }
+        };
         var createdTableOverride = tool.manage_command(action: "hide", label: "Activate", entity_name: "Account", location: "form", scope: "table");
         Assert.IsFalse(createdTableOverride.IsError == true, createdTableOverride.GetText());
         StringAssert.Contains(createdTableOverride.GetText(), "Created appaction override");
@@ -584,7 +849,18 @@ public sealed class ManageCommandHideShowFakeSdkTests
     public void Hide_WhenDevKitRibbonSolutionDoesNotExist_DoesNotThrowAndCreatesOverride()
     {
         _labelLookupRows.Clear();
-        _oobTemplateRows.Clear();
+        _oobTemplateRows = new List<Entity>
+        {
+            new Entity("appaction", Guid.NewGuid())
+            {
+                ["name"] = "Mscrm.Form.{!EntityLogicalName}.Activate",
+                ["buttonlabeltext"] = "Activate",
+                ["context"] = new OptionSetValue(0),
+                ["location"] = new OptionSetValue(0),
+                ["sequence"] = 50m,
+                ["onclickeventtype"] = new OptionSetValue(2)
+            }
+        };
         _fake.OnExecute = request => request switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse

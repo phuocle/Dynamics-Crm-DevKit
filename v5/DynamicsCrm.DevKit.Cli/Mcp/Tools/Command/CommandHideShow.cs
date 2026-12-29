@@ -344,8 +344,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         "Pass app_id (app module GUID) or app_name. Use manage_ui(resource='app', action='list') to discover apps.");
             }
 
-            var (resolvedOobName, resolvedButtonLabel, resolvedOobTemplate) =
-                ResolveCanonicalOobCommand(trimmedLabel, entityLogical, locationValue, overrideCommandName);
+            var (resolvedOobName, resolvedButtonLabel, resolvedOobTemplate, oobCandidates) =
+                ResolveCanonicalOobCommand(trimmedLabel, entityLogical, locationValue, overrideCommandName, oobTemplateOverride);
 
             var found = !string.IsNullOrWhiteSpace(resolvedOobName)
                 ? FindCommandByNameScoped(resolvedOobName, entityLogical, locationValue, normalizedScope, resolvedAppId)
@@ -425,11 +425,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return Error($"'{trimmedLabel}' is a classic ribbon button defined via manage_commanding(resource='ribbon') and cannot be hidden using manage_commanding(resource='command').",
                     "Use manage_commanding(resource='ribbon') to hide it instead.");
 
-            var oobNamePrefix = LocationOobNamePrefix(locationValue);
-            var safeLabel = SanitizeLabelForUniqueName(trimmedLabel);
-            var overrideName = !string.IsNullOrWhiteSpace(resolvedOobName)
-                ? resolvedOobName
-                : $"Mscrm.{oobNamePrefix}.{{!EntityLogicalName}}.{safeLabel}";
+            // Never silently create an orphan stub when no existing custom or OOB command matched
+            if (string.IsNullOrWhiteSpace(resolvedOobName))
+                return BuildCommandNotFoundError(trimmedLabel, entityLogical, locationValue, oobCandidates);
+
+            var overrideName = resolvedOobName;
             var effectiveButtonLabel = !string.IsNullOrWhiteSpace(resolvedButtonLabel) ? resolvedButtonLabel : trimmedLabel;
             var appUniqueName = resolvedAppId.HasValue ? ResolveAppUniqueName(resolvedAppId.Value) : "global";
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
@@ -532,40 +532,280 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 : commandName;
         }
 
-        private (string CanonicalOobName, string DisplayLabel, Entity OobTemplate) ResolveCanonicalOobCommand(
-            string trimmedLabel, string entityLogical, int locationValue, string overrideCommandName)
+        private static readonly Dictionary<(string Prefix, string Alias), string[]> OobLabelAliasMap =
+            new(PrefixAliasComparer.Instance)
+            {
+                // SubGrid & AssociatedGrid (both use Mscrm.SubGrid.{!EntityLogicalName}.*)
+                [("SubGrid", "new")] = new[] { "AddNewStandard", "NewRecord" },
+                [("SubGrid", "add new")] = new[] { "AddNewStandard" },
+                [("SubGrid", "addnew")] = new[] { "AddNewStandard" },
+                [("SubGrid", "addnewstandard")] = new[] { "AddNewStandard" },
+                [("SubGrid", "add existing")] = new[] { "AddExistingStandard", "AddExistingAssoc" },
+                [("SubGrid", "addexisting")] = new[] { "AddExistingStandard", "AddExistingAssoc" },
+                [("SubGrid", "addexistingstandard")] = new[] { "AddExistingStandard" },
+                [("SubGrid", "addexistingassoc")] = new[] { "AddExistingAssoc" },
+                [("SubGrid", "delete")] = new[] { "DeleteSelectedRecord", "Delete" },
+                [("SubGrid", "edit")] = new[] { "Edit" },
+                [("SubGrid", "refresh")] = new[] { "Refresh" },
+                [("SubGrid", "export to excel")] = new[] { "ExportToExcel" },
+                [("SubGrid", "see associated records")] = new[] { "OpenAssociatedGridView" },
+                [("SubGrid", "open associated grid")] = new[] { "OpenAssociatedGridView" },
+                [("SubGrid", "word templates")] = new[] { "WordTemplate" },
+                [("SubGrid", "run report")] = new[] { "RunReport" },
+
+                // HomepageGrid (MainGrid)
+                [("HomepageGrid", "new")] = new[] { "NewRecord" },
+                [("HomepageGrid", "new record")] = new[] { "NewRecord" },
+                [("HomepageGrid", "newrecord")] = new[] { "NewRecord" },
+                [("HomepageGrid", "delete")] = new[] { "DeleteMenu", "Delete" },
+                [("HomepageGrid", "edit")] = new[] { "Edit" },
+                [("HomepageGrid", "activate")] = new[] { "Activate" },
+                [("HomepageGrid", "deactivate")] = new[] { "Deactivate" },
+                [("HomepageGrid", "refresh")] = new[] { "RefreshModern", "Refresh" },
+                [("HomepageGrid", "export to excel")] = new[] { "ExportToExcel" },
+
+                // Form
+                [("Form", "new")] = new[] { "NewRecord" },
+                [("Form", "new record")] = new[] { "NewRecord" },
+                [("Form", "newrecord")] = new[] { "NewRecord" },
+                [("Form", "save")] = new[] { "Save" },
+                [("Form", "save & close")] = new[] { "SaveAndClose" },
+                [("Form", "save and close")] = new[] { "SaveAndClose" },
+                [("Form", "saveandclose")] = new[] { "SaveAndClose" },
+                [("Form", "save & new")] = new[] { "SaveAndNew" },
+                [("Form", "save and new")] = new[] { "SaveAndNew" },
+                [("Form", "saveandnew")] = new[] { "SaveAndNew" },
+                [("Form", "delete")] = new[] { "Delete" },
+                [("Form", "activate")] = new[] { "Activate" },
+                [("Form", "deactivate")] = new[] { "Deactivate" },
+                [("Form", "refresh")] = new[] { "Refresh" },
+            };
+
+        private sealed class PrefixAliasComparer : IEqualityComparer<(string Prefix, string Alias)>
+        {
+            public static readonly PrefixAliasComparer Instance = new();
+            public bool Equals((string Prefix, string Alias) x, (string Prefix, string Alias) y) =>
+                string.Equals(x.Prefix, y.Prefix, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(x.Alias, y.Alias, StringComparison.OrdinalIgnoreCase);
+            public int GetHashCode((string Prefix, string Alias) obj) =>
+                HashCode.Combine(
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Prefix ?? ""),
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Alias ?? ""));
+        }
+
+        internal static string[] GetOobAliasSuffixes(string label, int locationValue)
+        {
+            if (string.IsNullOrWhiteSpace(label))
+                return Array.Empty<string>();
+            var prefix = LocationOobNamePrefix(locationValue);
+            var trimmed = label.Trim();
+            if (OobLabelAliasMap.TryGetValue((prefix, trimmed), out var suffixes))
+                return suffixes;
+            var sanitized = SanitizeLabelForUniqueName(trimmed);
+            if (!string.Equals(sanitized, trimmed, StringComparison.OrdinalIgnoreCase)
+                && OobLabelAliasMap.TryGetValue((prefix, sanitized), out var sanitizedSuffixes))
+                return sanitizedSuffixes;
+            return Array.Empty<string>();
+        }
+
+        private (string CanonicalOobName, string DisplayLabel, Entity OobTemplate, List<(string Name, string Label)> OobCandidates)
+            ResolveCanonicalOobCommand(
+                string trimmedLabel,
+                string entityLogical,
+                int locationValue,
+                string overrideCommandName,
+                Entity oobTemplateOverride = null)
         {
             if (!string.IsNullOrWhiteSpace(overrideCommandName))
-                return (ToOobTemplateName(overrideCommandName, entityLogical), trimmedLabel, null);
+                return (ToOobTemplateName(overrideCommandName, entityLogical), trimmedLabel, oobTemplateOverride, new List<(string, string)>());
 
+            var candidates = new List<(string Name, string Label)>();
+
+            // 1. Check ribbon XML for OOB buttons on this surface
+            var (ribbonOobName, ribbonDisplayLabel, ribbonCandidates) =
+                TryResolveOobCommandFromRibbon(trimmedLabel, entityLogical, locationValue);
+            if (ribbonCandidates != null && ribbonCandidates.Count > 0)
+                candidates.AddRange(ribbonCandidates);
+
+            if (!string.IsNullOrWhiteSpace(ribbonOobName))
+                return (ribbonOobName, !string.IsNullOrWhiteSpace(ribbonDisplayLabel) ? ribbonDisplayLabel : trimmedLabel, null, candidates);
+
+            // 2. If caller passed an explicit Mscrm.* name, verify it exists as a global OOB appaction template
             if (trimmedLabel.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase))
             {
                 var canonical = ToOobTemplateName(trimmedLabel, entityLogical);
-                var (_, ribbonLabel) = TryResolveOobCommandFromRibbon(trimmedLabel, entityLogical, locationValue);
-                return (canonical, !string.IsNullOrWhiteSpace(ribbonLabel) ? ribbonLabel : ExtractLabelFromCommandName(canonical), null);
+                var explicitTpl = FindOobTemplate(canonical, locationValue);
+                if (explicitTpl != null)
+                {
+                    var tplLabel = ResolveOobTemplateDisplayLabel(explicitTpl, canonical);
+                    return (canonical, tplLabel, explicitTpl, candidates);
+                }
             }
 
-            var (ribbonOobName, ribbonDisplayLabel) = TryResolveOobCommandFromRibbon(trimmedLabel, entityLogical, locationValue);
-            if (!string.IsNullOrWhiteSpace(ribbonOobName))
-                return (ribbonOobName, ribbonDisplayLabel ?? trimmedLabel, null);
+            // 3. Check known OOB label aliases for this location against global OOB appaction templates
+            var oobPrefix = LocationOobNamePrefix(locationValue);
+            var aliasSuffixes = GetOobAliasSuffixes(trimmedLabel, locationValue);
+            foreach (var suffix in aliasSuffixes)
+            {
+                var candidateName = $"Mscrm.{oobPrefix}.{{!EntityLogicalName}}.{suffix}";
+                var aliasTpl = FindOobTemplate(candidateName, locationValue);
+                if (aliasTpl != null)
+                {
+                    var tplName = aliasTpl.GetAttributeValue<string>("name");
+                    var canonicalName = !string.IsNullOrWhiteSpace(tplName)
+                        ? ToOobTemplateName(tplName, entityLogical)
+                        : candidateName;
+                    var tplLabel = ResolveOobTemplateDisplayLabel(aliasTpl, canonicalName);
+                    return (canonicalName, tplLabel, aliasTpl, candidates);
+                }
+            }
 
+            // 4. Exact buttonlabeltext match against global OOB appaction templates
             var templateByLabel = FindOobTemplateByLabel(trimmedLabel, locationValue);
             if (templateByLabel != null)
             {
                 var tplName = templateByLabel.GetAttributeValue<string>("name");
                 if (!string.IsNullOrWhiteSpace(tplName))
-                    return (ToOobTemplateName(tplName, entityLogical), trimmedLabel, templateByLabel);
+                    return (ToOobTemplateName(tplName, entityLogical), trimmedLabel, templateByLabel, candidates);
             }
 
-            return (null, trimmedLabel, null);
+            // 5. Fallback: scan global OOB appaction templates for this location to match
+            //    $Resources(...):Ribbon.* labels, command suffixes, and collect suggestions
+            var globalTemplates = ListGlobalOobTemplates(locationValue);
+            if (globalTemplates.Count > 0)
+            {
+                var sanitizedInput = SanitizeLabelForUniqueName(trimmedLabel);
+                var aliasSet = new HashSet<string>(aliasSuffixes, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var tpl in globalTemplates)
+                {
+                    var tplName = tpl.GetAttributeValue<string>("name") ?? "";
+                    var resolvedLbl = ResolveOobTemplateDisplayLabel(tpl, tplName);
+                    candidates.Add((NormalizeCommandName(tplName, entityLogical), resolvedLbl));
+                }
+
+                var matchedTpl = globalTemplates.FirstOrDefault(tpl =>
+                {
+                    var tplName = tpl.GetAttributeValue<string>("name") ?? "";
+                    var lastSeg = ExtractLabelFromCommandName(tplName);
+                    if (aliasSet.Count > 0 && aliasSet.Contains(lastSeg))
+                        return true;
+                    var resolvedLbl = ResolveOobTemplateDisplayLabel(tpl, tplName);
+                    return string.Equals(resolvedLbl, trimmedLabel, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(SanitizeLabelForUniqueName(resolvedLbl), sanitizedInput, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(lastSeg, sanitizedInput, StringComparison.OrdinalIgnoreCase);
+                });
+
+                if (matchedTpl != null)
+                {
+                    var tplName = matchedTpl.GetAttributeValue<string>("name");
+                    if (!string.IsNullOrWhiteSpace(tplName))
+                    {
+                        var canonical = ToOobTemplateName(tplName, entityLogical);
+                        return (canonical, ResolveOobTemplateDisplayLabel(matchedTpl, canonical), matchedTpl, candidates);
+                    }
+                }
+            }
+
+            return (null, trimmedLabel, null, candidates);
         }
 
-        private (string CanonicalOobName, string DisplayLabel) TryResolveOobCommandFromRibbon(
-            string labelOrName, string entityLogical, int locationValue)
+        private static string ResolveOobTemplateDisplayLabel(Entity template, string fallbackName)
         {
-            var surfaceEntry = CommandSurfaceMap.Values.FirstOrDefault(v => v.LocationValue == locationValue);
+            var rawLabel = template?.GetAttributeValue<string>("buttonlabeltext");
+            if (!string.IsNullOrWhiteSpace(rawLabel))
+                return ResolveLabel(rawLabel.Trim(), fallbackName ?? "", null);
+            return ExtractLabelFromCommandName(fallbackName);
+        }
+
+        private CallToolResult BuildCommandNotFoundError(
+            string trimmedLabel,
+            string entityLogical,
+            int locationValue,
+            List<(string Name, string Label)> oobCandidates)
+        {
+            var locationDisplay = LocationMap.TryGetValue(locationValue, out var locName) ? locName : locationValue.ToString();
+            var locationKey = LocationFilterMap.FirstOrDefault(kvp => kvp.Value == locationValue).Key ?? locationDisplay;
+            var message = $"Command '{trimmedLabel}' not found in '{locationDisplay}' for '{entityLogical}'.";
+
+            var suggestions = RankOobSuggestions(trimmedLabel, oobCandidates, 5);
+            if (suggestions.Count > 0)
+            {
+                var formatted = suggestions.Select(s =>
+                    !string.IsNullOrWhiteSpace(s.Label) && !string.Equals(s.Label, ExtractLabelFromCommandName(s.Name), StringComparison.OrdinalIgnoreCase)
+                        ? $"'{s.Name}' ({s.Label})"
+                        : $"'{s.Name}'");
+                return Error(message,
+                    $"Closest OOB commands in {locationDisplay}: {string.Join(", ", formatted)}. " +
+                    $"Pass an exact command name/label or call manage_commanding(resource='command', action='list', entity_name='{entityLogical}', location='{locationKey}') to inspect available commands.");
+            }
+
+            return Error(message,
+                $"No matching custom or OOB command exists in {locationDisplay} for '{entityLogical}'. " +
+                $"Call manage_commanding(resource='command', action='list', entity_name='{entityLogical}', location='{locationKey}') to inspect available commands.");
+        }
+
+        internal static List<(string Name, string Label)> RankOobSuggestions(
+            string query,
+            IEnumerable<(string Name, string Label)> candidates,
+            int maxCount)
+        {
+            if (candidates == null || maxCount <= 0)
+                return new List<(string, string)>();
+
+            var queryTrim = (query ?? "").Trim();
+            var queryTokens = queryTrim
+                .Split(new[] { ' ', '_', '-', '.' }, StringSplitOptions.RemoveEmptyEntries)
+                .ToArray();
+
+            var deduped = new Dictionary<string, (string Name, string Label)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(c.Name))
+                    continue;
+                if (!deduped.ContainsKey(c.Name))
+                    deduped[c.Name] = (c.Name, c.Label ?? "");
+            }
+
+            int Score((string Name, string Label) item)
+            {
+                var score = 0;
+                var lastSeg = ExtractLabelFromCommandName(item.Name);
+                if (!string.IsNullOrEmpty(queryTrim))
+                {
+                    if (item.Label.Contains(queryTrim, StringComparison.OrdinalIgnoreCase)
+                        || lastSeg.Contains(queryTrim, StringComparison.OrdinalIgnoreCase))
+                        score += 100;
+                    foreach (var token in queryTokens)
+                    {
+                        if (token.Length < 2) continue;
+                        if (item.Label.Contains(token, StringComparison.OrdinalIgnoreCase)
+                            || item.Name.Contains(token, StringComparison.OrdinalIgnoreCase))
+                            score += 30;
+                    }
+                }
+                if (IsPrimaryOobButtonId(item.Name))
+                    score += 10;
+                if (item.Name.Contains("ForBPF", StringComparison.OrdinalIgnoreCase))
+                    score -= 5;
+                return score;
+            }
+
+            return deduped.Values
+                .OrderByDescending(Score)
+                .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(maxCount)
+                .ToList();
+        }
+
+        private (string CanonicalOobName, string DisplayLabel, List<(string Name, string Label)> Candidates)
+            TryResolveOobCommandFromRibbon(string labelOrName, string entityLogical, int locationValue)
+        {
+            // associated_grid (3) shares the SubGrid (2) ribbon surface
+            var effectiveLocation = locationValue == 3 ? 2 : locationValue;
+            var surfaceEntry = CommandSurfaceMap.Values.FirstOrDefault(v => v.LocationValue == effectiveLocation);
             if (surfaceEntry.GroupSuffix == null)
-                return (null, null);
+                return (null, null, null);
 
             try
             {
@@ -576,11 +816,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 };
                 if (_orgService.Execute(request) is not RetrieveEntityRibbonResponse response
                     || response.CompressedEntityXml is not { Length: > 0 })
-                    return (null, null);
+                    return (null, null, null);
 
                 var ribbonXml = UnzipRibbonXml(response.CompressedEntityXml);
                 if (string.IsNullOrWhiteSpace(ribbonXml))
-                    return (null, null);
+                    return (null, null, null);
 
                 var locLabels = ribbonXml.Contains("$LocLabels:", StringComparison.OrdinalIgnoreCase)
                     ? LoadLocLabels(entityLogical)
@@ -592,13 +832,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .Where(b => b.IsOob || b.Id.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 if (oobButtons.Count == 0)
-                    return (null, null);
+                    return (null, null, null);
+
+                var candidateList = oobButtons
+                    .Select(b => (NormalizeCommandName(b.Id, entityLogical), b.Label ?? ""))
+                    .ToList();
 
                 var normalizedTarget = NormalizeCommandName(labelOrName, entityLogical);
                 var exactIdMatch = oobButtons.FirstOrDefault(b =>
                     string.Equals(NormalizeCommandName(b.Id, entityLogical), normalizedTarget, StringComparison.OrdinalIgnoreCase));
                 if (!string.IsNullOrWhiteSpace(exactIdMatch.Id))
-                    return (ToOobTemplateName(exactIdMatch.Id, entityLogical), exactIdMatch.Label);
+                    return (ToOobTemplateName(exactIdMatch.Id, entityLogical), exactIdMatch.Label, candidateList);
 
                 var exactLabelMatches = oobButtons
                     .Where(b => string.Equals(b.Label?.Trim(), labelOrName, StringComparison.OrdinalIgnoreCase))
@@ -608,7 +852,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .ThenBy(b => b.Id.Length)
                     .ToList();
                 if (exactLabelMatches.Count > 0)
-                    return (ToOobTemplateName(exactLabelMatches[0].Id, entityLogical), exactLabelMatches[0].Label);
+                    return (ToOobTemplateName(exactLabelMatches[0].Id, entityLogical), exactLabelMatches[0].Label, candidateList);
+
+                // Match known OOB aliases per location (e.g., sub_grid + "New" -> AddNewStandard)
+                var aliasSuffixes = GetOobAliasSuffixes(labelOrName, locationValue);
+                if (aliasSuffixes.Length > 0)
+                {
+                    foreach (var suffix in aliasSuffixes)
+                    {
+                        var aliasMatch = oobButtons
+                            .Where(b => string.Equals(ExtractLabelFromCommandName(b.Id), suffix, StringComparison.OrdinalIgnoreCase))
+                            .OrderBy(b => b.Id.Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                            .ThenBy(b => b.Sequence)
+                            .ThenBy(b => b.Id.Length)
+                            .FirstOrDefault();
+                        if (!string.IsNullOrWhiteSpace(aliasMatch.Id))
+                            return (ToOobTemplateName(aliasMatch.Id, entityLogical), aliasMatch.Label, candidateList);
+                    }
+                }
+
+                // Match normalized label or command suffix (e.g., "Add New" -> "AddNew")
+                var sanitizedTarget = SanitizeLabelForUniqueName(labelOrName);
+                var normalizedMatches = oobButtons
+                    .Where(b => string.Equals(SanitizeLabelForUniqueName(b.Label), sanitizedTarget, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(ExtractLabelFromCommandName(b.Id), sanitizedTarget, StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(b => b.Id.Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(b => IsPrimaryOobButtonId(b.Id) ? 0 : 1)
+                    .ThenBy(b => b.Sequence)
+                    .ThenBy(b => b.Id.Length)
+                    .ToList();
+                if (normalizedMatches.Count > 0)
+                    return (ToOobTemplateName(normalizedMatches[0].Id, entityLogical), normalizedMatches[0].Label, candidateList);
 
                 var prefix = labelOrName + " ";
                 var prefixLabelMatches = oobButtons
@@ -620,13 +894,62 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     .ThenBy(b => b.Id.Length)
                     .ToList();
                 if (prefixLabelMatches.Count > 0)
-                    return (ToOobTemplateName(prefixLabelMatches[0].Id, entityLogical), prefixLabelMatches[0].Label);
+                    return (ToOobTemplateName(prefixLabelMatches[0].Id, entityLogical), prefixLabelMatches[0].Label, candidateList);
 
-                return (null, null);
+                return (null, null, candidateList);
             }
             catch (Exception ex) when (!IsAuthOrPermissionError(ex))
             {
-                return (null, null);
+                return (null, null, null);
+            }
+        }
+
+        private List<Entity> ListGlobalOobTemplates(int locationValue)
+        {
+            var fetchXml = $@"<fetch>
+  <entity name='appaction'>
+    <attribute name='appactionid'/>
+    <attribute name='name'/>
+    <attribute name='buttonlabeltext'/>
+    <attribute name='context'/>
+    <attribute name='contextvalue'/>
+    <attribute name='sequence'/>
+    <attribute name='fonticon'/>
+    <attribute name='onclickeventtype'/>
+    <attribute name='onclickeventjavascriptfunctionname'/>
+    <attribute name='onclickeventjavascriptwebresourceid'/>
+    <attribute name='visibilitytype'/>
+    <filter type='and'>
+      <condition attribute='context' operator='eq' value='0'/>
+      <condition attribute='location' operator='eq' value='{locationValue}'/>
+      <condition attribute='statecode' operator='eq' value='0'/>
+    </filter>
+  </entity>
+</fetch>";
+
+            try
+            {
+                var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+                var oobPrefix = $"Mscrm.{LocationOobNamePrefix(locationValue)}.";
+                return result.Entities
+                    .Where(e =>
+                    {
+                        var ctx = e.GetAttributeValue<OptionSetValue>("context")?.Value;
+                        var ctxVal = e.GetAttributeValue<string>("contextvalue");
+                        var isGlobal = ctx == 0 || string.Equals(ctxVal, "{!EntityLogicalName}", StringComparison.OrdinalIgnoreCase);
+                        var name = e.GetAttributeValue<string>("name") ?? "";
+                        return isGlobal
+                            && name.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase)
+                            && name.Contains("{!EntityLogicalName}", StringComparison.OrdinalIgnoreCase);
+                    })
+                    .OrderBy(e => (e.GetAttributeValue<string>("name") ?? "").StartsWith(oobPrefix, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                    .ThenBy(e => (e.GetAttributeValue<string>("name") ?? "").Contains("ForBPF", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                    .ThenBy(e => IsPrimaryOobButtonId(e.GetAttributeValue<string>("name")) ? 0 : 1)
+                    .ToList();
+            }
+            catch (Exception ex) when (!IsAuthOrPermissionError(ex))
+            {
+                return new List<Entity>();
             }
         }
 
@@ -797,6 +1120,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var fetchXml = $@"<fetch top='1'>
   <entity name='appaction'>
     <attribute name='appactionid'/>
+    <attribute name='name'/>
+    <attribute name='buttonlabeltext'/>
     <attribute name='sequence'/>
     <attribute name='fonticon'/>
     <attribute name='onclickeventtype'/>
