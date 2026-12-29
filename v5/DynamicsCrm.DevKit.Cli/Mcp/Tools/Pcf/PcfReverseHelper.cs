@@ -118,7 +118,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
 
         public static PcfReverseWorkspaceResult PrepareReverseWorkspace(
             PcfExtractResult extracted,
-            string workspaceDirectory)
+            string workspaceDirectory,
+            string? devkitWorkspaceDirectory = null)
         {
             ArgumentNullException.ThrowIfNull(extracted);
             if (string.IsNullOrWhiteSpace(workspaceDirectory))
@@ -140,8 +141,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
             var indexTsPath = Path.Combine(srcDir, "index.ts");
             File.WriteAllText(indexTsPath, BuildTypeScriptSkeleton(controlName), new UTF8Encoding(false));
 
-            var planPath = Path.Combine(workspaceDirectory, "REA-REVERSE-PLAN.md");
-            File.WriteAllText(planPath, BuildReversePlanMarkdown(extracted, analysis, controlName), new UTF8Encoding(false));
+            var planPath = Path.Combine(workspaceDirectory, "REA-PCF-PLAN.md");
+            File.WriteAllText(planPath, BuildReversePlanMarkdown(extracted, analysis, controlName, devkitWorkspaceDirectory), new UTF8Encoding(false));
 
             return new PcfReverseWorkspaceResult(
                 WorkspaceDirectory: workspaceDirectory,
@@ -193,27 +194,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Pcf
         private static string BuildReversePlanMarkdown(
             PcfExtractResult extracted,
             PcfBundleAnalysis analysis,
-            string controlName)
+            string controlName,
+            string? devkitWorkspaceDirectory)
         {
+            var targetWorkspace = string.IsNullOrWhiteSpace(devkitWorkspaceDirectory)
+                ? "<workspace_root>/<SolutionName>/"
+                : devkitWorkspaceDirectory.Replace('\\', '/');
+
             var sb = new StringBuilder();
-            sb.AppendLine($"# PCF Reverse-Engineering Workspace — `{extracted.Name}`");
+            sb.AppendLine($"# PCF Reverse-Engineering Plan — `{extracted.Name}`");
             sb.AppendLine();
             sb.AppendLine($"- **Namespace:** `{extracted.Namespace ?? "(unknown)"}`");
             sb.AppendLine($"- **Constructor:** `{controlName}`");
             sb.AppendLine($"- **Version:** `{extracted.Version ?? "1.0.0"}`");
             sb.AppendLine($"- **Recommended Strategy:** `{analysis.RecommendedStrategy}`");
+            sb.AppendLine($"- **DevKit Source Workspace:** `{targetWorkspace}`");
             sb.AppendLine($"- **Bundle Size:** {analysis.BundleBytes} bytes (`webpack={analysis.IsWebpackBundle}`, `sourceMap={analysis.HasSourceMap}`, `obfuscated={analysis.IsHeavilyObfuscated}`)");
             sb.AppendLine();
             sb.AppendLine("## Steps");
-            sb.AppendLine("1. Inspect `src/" + controlName + "/ControlManifest.Input.xml` for the 100% exact property/dataset contract.");
+            sb.AppendLine($"1. Initialize or place the PCF TypeScript/React project under `{targetWorkspace}/pcf/{controlName}/` and inspect `src/{controlName}/ControlManifest.Input.xml` for the 100% exact property/dataset contract.");
             if (analysis.IsWebpackBundle && !analysis.IsHeavilyObfuscated)
                 sb.AppendLine("2. Unbundle webpack modules: `npx webcrack extracted/bundle.js -o unbundled` (separates PCF code from `node_modules`).");
             else if (analysis.HasSourceMap)
-                sb.AppendLine("2. Extract original TypeScript/React sources from the embedded/attached `.js.map` file.");
+                sb.AppendLine("2. Extract original TypeScript/React sources from the embedded/attached `.js.map` file (or run `npx webcrack extracted/bundle.js -o unbundled`).");
             else
                 sb.AppendLine("2. Beautify `extracted/bundle.js` (or keep Mode 1 Repackage if heavily obfuscated).");
             sb.AppendLine($"3. Reconstruct `src/{controlName}/index.ts` (`init`, `updateView`, `getOutputs`, `destroy`) and copy CSS/RESX assets from `extracted/`.");
-            sb.AppendLine("4. Run `npm run build` and deploy via `pac pcf push` or DevKit CLI.");
+            sb.AppendLine("4. Run `npm run build` and deploy via `pac pcf push` or `devkit pcf` into `<target_solution_name>` on `<target_env>`.");
             return sb.ToString();
         }
     }

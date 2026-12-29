@@ -2,6 +2,7 @@
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
@@ -549,5 +550,313 @@ public sealed class PluginReversePipelineTests
         Assert.HasCount(1, extracted.Types[1].Steps);
         Assert.AreEqual(img1, extracted.Types[0].Steps[0].Images[0].ImageId);
         Assert.AreEqual(img2, extracted.Types[1].Steps[0].Images[0].ImageId);
+    }
+
+    [TestMethod]
+    public void ExtractAssembly_PluginPackage_EmptyContent_FallsBackToPackageFileStreamDownload_And_ReportsExactErrorWhenBothFail()
+    {
+        var assemblyId = Guid.NewGuid();
+        var packageId = Guid.NewGuid();
+        var fakeDll = new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03 };
+        var nupkg = BuildSampleNupkg("Abiz.Union.Package", fakeDll);
+
+        // 1. content is null/empty, package File attribute returns .nupkg bytes via InitializeFileBlocksDownloadRequest / DownloadBlockRequest
+        using (var fake = new FakeSdkClient())
+        {
+            var downloadedAttr = "";
+            fake.OnRetrieve = (entityName, id, _) => entityName switch
+            {
+                "pluginassembly" => new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Abiz.Union.Package",
+                    ["version"] = "1.0.0.0",
+                    ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeFileStore),
+                    ["isolationmode"] = new OptionSetValue(2),
+                    ["packageid"] = new EntityReference("pluginpackage", packageId)
+                },
+                "pluginpackage" => new Entity("pluginpackage", packageId)
+                {
+                    ["name"] = "abiz_UnionPackage",
+                    ["content"] = null, // empty content forces File attribute fallback
+                    ["package"] = Guid.NewGuid()
+                },
+                _ => throw new InvalidOperationException($"Unexpected retrieve: {entityName}")
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is InitializeFileBlocksDownloadRequest initReq)
+                {
+                    downloadedAttr = initReq.FileAttributeName;
+                    return new InitializeFileBlocksDownloadResponse
+                    {
+                        Results =
+                        {
+                            ["FileContinuationToken"] = "pkg_tok_1",
+                            ["FileSizeInBytes"] = (long)nupkg.Length,
+                            ["FileName"] = "Abiz.Union.Package.nupkg"
+                        }
+                    };
+                }
+                if (req is DownloadBlockRequest)
+                {
+                    return new DownloadBlockResponse
+                    {
+                        Results = { ["Data"] = nupkg }
+                    };
+                }
+                throw new InvalidOperationException($"Unexpected Execute: {req.GetType().Name}");
+            };
+            fake.OnRetrieveMultiple = _ => new EntityCollection();
+
+            var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId);
+            Assert.IsTrue(extracted.IsPackage);
+            Assert.AreEqual("package", downloadedAttr);
+            Assert.AreEqual("Abiz.Union.Package.dll", extracted.PrimaryDllFileName);
+            CollectionAssert.AreEqual(fakeDll, extracted.PrimaryDllBytes);
+            CollectionAssert.AreEqual(nupkg, extracted.NupkgBytes);
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "devkit_pkg_fallback_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var mdPath = PluginReversePipeline.SaveReverseWorkspace(extracted, tempDir, "Abiz.sln");
+                Assert.IsTrue(File.Exists(mdPath));
+                Assert.IsTrue(File.Exists(Path.Combine(tempDir, "Abiz.Union.Package.nupkg")));
+                Assert.IsTrue(File.Exists(Path.Combine(tempDir, "Abiz.Union.Package.dll")));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        }
+
+        // 2. Both content empty AND package file download blocked -> throws with exact diagnostic reason
+        using (var fakeBlocked = new FakeSdkClient())
+        {
+            fakeBlocked.OnRetrieve = (entityName, id, _) => entityName switch
+            {
+                "pluginassembly" => new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Abiz.Union.Blocked",
+                    ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeFileStore),
+                    ["packageid"] = new EntityReference("pluginpackage", packageId)
+                },
+                "pluginpackage" => new Entity("pluginpackage", packageId)
+                {
+                    ["name"] = "abiz_BlockedPkg",
+                    ["content"] = ""
+                },
+                _ => throw new InvalidOperationException($"Unexpected retrieve: {entityName}")
+            };
+            fakeBlocked.OnExecute = _ => throw new InvalidOperationException("File download blocked: missing prvReadPluginPackage");
+
+            var ex = Assert.Throws<InvalidOperationException>(() => PluginReversePipeline.ExtractAssembly(fakeBlocked.Client, assemblyId));
+            StringAssert.Contains(ex.Message, "pluginpackage.content is null/empty");
+            StringAssert.Contains(ex.Message, "File attribute 'package' download failed");
+            StringAssert.Contains(ex.Message, "missing prvReadPluginPackage");
+        }
+    }
+
+    [TestMethod]
+    public void SaveReverseWorkspace_DuplicateClassNamesAcrossEntities_CustomApi_Workflow_And_DataProvider_EmitsCollisionFreePlan()
+    {
+        var assemblyId = Guid.NewGuid();
+        var memberPluginTypeId = Guid.NewGuid();
+        var unionPluginTypeId = Guid.NewGuid();
+        var customApiTypeId = Guid.NewGuid();
+        var workflowTypeId = Guid.NewGuid();
+        var dpRetrieveTypeId = Guid.NewGuid();
+        var dpRetrieveMultipleTypeId = Guid.NewGuid();
+        var memberStepId = Guid.NewGuid();
+        var unionStepId = Guid.NewGuid();
+        var preImageId = Guid.NewGuid();
+        var postImageId = Guid.NewGuid();
+        var customApiId = Guid.NewGuid();
+        var dataProviderId = Guid.NewGuid();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "pluginassembly")
+            {
+                return new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Abiz.UnionHub.Plugins",
+                    ["version"] = "1.0.0.0",
+                    ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeDatabase),
+                    ["isolationmode"] = new OptionSetValue(2),
+                    ["content"] = Convert.ToBase64String(new byte[] { 0x4D, 0x5A, 0x01, 0x02 })
+                };
+            }
+            throw new InvalidOperationException($"Unexpected retrieve: {entityName}");
+        };
+
+        fake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "plugintype")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("plugintype", memberPluginTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.Member.PreCreateSynchronous",
+                        ["isworkflowactivity"] = false
+                    },
+                    new Entity("plugintype", unionPluginTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.Union.PreCreateSynchronous",
+                        ["isworkflowactivity"] = false
+                    },
+                    new Entity("plugintype", customApiTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.GetUnionSummaryApi",
+                        ["isworkflowactivity"] = false
+                    },
+                    new Entity("plugintype", workflowTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.SyncMemberActivity",
+                        ["isworkflowactivity"] = true,
+                        ["workflowactivitygroupname"] = "Union Hub"
+                    },
+                    new Entity("plugintype", dpRetrieveTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.DataProvider.Retrieve",
+                        ["isworkflowactivity"] = false
+                    },
+                    new Entity("plugintype", dpRetrieveMultipleTypeId)
+                    {
+                        ["typename"] = "Abiz.UnionHub.Plugins.DataProvider.RetrieveMultiple",
+                        ["isworkflowactivity"] = false
+                    }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstep")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstep", memberStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", memberPluginTypeId),
+                        ["name"] = "Member PreCreate",
+                        ["stage"] = new OptionSetValue(20),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["filteringattributes"] = "abiz_fullname,abiz_email",
+                        ["statecode"] = new OptionSetValue(0),
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Create"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "abiz_member")
+                    },
+                    new Entity("sdkmessageprocessingstep", unionStepId)
+                    {
+                        ["plugintypeid"] = new EntityReference("plugintype", unionPluginTypeId),
+                        ["name"] = "Union PreCreate",
+                        ["stage"] = new OptionSetValue(20),
+                        ["mode"] = new OptionSetValue(0),
+                        ["rank"] = 1,
+                        ["filteringattributes"] = "abiz_code",
+                        ["statecode"] = new OptionSetValue(0),
+                        ["msg.name"] = new AliasedValue("sdkmessage", "name", "Create"),
+                        ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "abiz_union")
+                    }
+                ]);
+            }
+            if (qe.EntityName == "sdkmessageprocessingstepimage")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("sdkmessageprocessingstepimage", preImageId)
+                    {
+                        ["sdkmessageprocessingstepid"] = new EntityReference("sdkmessageprocessingstep", memberStepId),
+                        ["name"] = "PreImage",
+                        ["entityalias"] = "PreImage",
+                        ["imagetype"] = new OptionSetValue(0),
+                        ["attributes"] = "abiz_fullname",
+                        ["messagepropertyname"] = "Target"
+                    },
+                    new Entity("sdkmessageprocessingstepimage", postImageId)
+                    {
+                        ["sdkmessageprocessingstepid"] = new EntityReference("sdkmessageprocessingstep", unionStepId),
+                        ["name"] = "PostImage",
+                        ["entityalias"] = "PostImage",
+                        ["imagetype"] = new OptionSetValue(1),
+                        ["attributes"] = "abiz_code",
+                        ["messagepropertyname"] = "id"
+                    }
+                ]);
+            }
+            if (qe.EntityName == "customapi")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("customapi", customApiId)
+                    {
+                        ["uniquename"] = "abiz_GetUnionSummary",
+                        ["boundentitylogicalname"] = "abiz_union",
+                        ["plugintypeid"] = new EntityReference("plugintype", customApiTypeId)
+                    }
+                ]);
+            }
+            if (qe.EntityName == "entitydataprovider")
+            {
+                return new EntityCollection(
+                [
+                    new Entity("entitydataprovider", dataProviderId)
+                    {
+                        ["name"] = "Abiz Union Provider",
+                        ["datasourcelogicalname"] = "abiz_uniondatasource",
+                        ["retrieveplugin"] = dpRetrieveTypeId,
+                        ["retrievemultipleplugin"] = dpRetrieveMultipleTypeId
+                    }
+                ]);
+            }
+            return new EntityCollection();
+        };
+
+        var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId);
+        var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, "Abiz.sln", "./src");
+
+        // 1. Duplicate PreCreateSynchronous classes across abiz_member and abiz_union get distinct entity --out folders
+        Assert.IsTrue(plan.ItemCommands.Any(c =>
+            c.Contains("devkit new-item --type Plugin --name \"PreCreateSynchronous\" --project \"Abiz.UnionHub.Plugins\" --entity \"abiz_member\"") &&
+            c.Contains("--out \"Abiz.UnionHub.Plugins/abiz_member\"")));
+        Assert.IsTrue(plan.ItemCommands.Any(c =>
+            c.Contains("devkit new-item --type Plugin --name \"PreCreateSynchronous\" --project \"Abiz.UnionHub.Plugins\" --entity \"abiz_union\"") &&
+            c.Contains("--out \"Abiz.UnionHub.Plugins/abiz_union\"")));
+
+        // 2. Custom API, Workflow, and Virtual Entity Data Provider emit distinct devkit new-item commands
+        Assert.IsTrue(plan.ItemCommands.Any(c =>
+            c.Contains("devkit new-item --type CustomApi --name \"GetUnionSummaryApi\" --project \"Abiz.UnionHub.Plugins\" --entity \"abiz_union\" --message \"abiz_GetUnionSummary\"")));
+        Assert.IsTrue(plan.ItemCommands.Any(c =>
+            c.Contains("devkit new-item --type Workflow --name \"SyncMemberActivity\" --project \"Abiz.UnionHub.Plugins\"")));
+        Assert.IsTrue(plan.ItemCommands.Any(c =>
+            c.Contains("devkit new-item --type DataProvider --project \"Abiz.UnionHub.Plugins\" --datasource \"abiz_uniondatasource\"")));
+
+        // 3. REA-PLUGIN-PLAN.md includes exact filteringAttributes, PreImage/PostImage, .snk confirmation, dotnet build, devkit server, and CustomAPI.PluginTypeId
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_plugin_plan_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var mdPath = PluginReversePipeline.SaveReverseWorkspace(extracted, tempDir, "Abiz.sln", targetEnv: "DEV2", targetSolutionName: "abiz_union_hub_unmanaged");
+            var md = File.ReadAllText(mdPath);
+
+            StringAssert.Contains(md, "### Standard Plugins (grouped per entity folder)");
+            StringAssert.Contains(md, "### Custom APIs");
+            StringAssert.Contains(md, "### Custom Workflow Activities");
+            StringAssert.Contains(md, "### Virtual Entity Data Providers");
+            StringAssert.Contains(md, "--out \"Abiz.UnionHub.Plugins/abiz_member\"");
+            StringAssert.Contains(md, "--out \"Abiz.UnionHub.Plugins/abiz_union\"");
+            StringAssert.Contains(md, "`filteringAttributes`: `abiz_fullname,abiz_email`");
+            StringAssert.Contains(md, "`PreImage` (`PreImage` / `PreImage`): attributes=`abiz_fullname`");
+            StringAssert.Contains(md, "`PostImage` (`PostImage` / `PostImage`): attributes=`abiz_code`");
+            StringAssert.Contains(md, "automatically generates a fresh `<ProjectName>.snk` strong-name key");
+            StringAssert.Contains(md, "dotnet build \"Abiz.UnionHub.Plugins/Abiz.UnionHub.Plugins.csproj\" -c Release");
+            StringAssert.Contains(md, "devkit server --type servers");
+            StringAssert.Contains(md, "DEV2");
+            StringAssert.Contains(md, "abiz_union_hub_unmanaged");
+            StringAssert.Contains(md, "CustomAPI.PluginTypeId");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 }

@@ -41,6 +41,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "rea_canvas_app",
             "rea_pcf",
             "rea_plugin",
+            "rea_webresource",
+            "rea_report",
             "rea_scan_guids",
             "rea_connector",
             "rea_replay_config"
@@ -49,13 +51,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         private static readonly string[] PreflightKeys =
         [
             "source_env", "target_env", "source_solution", "target_solution",
-            "checkpoint_dir", "allow_reuse_unmanaged"
+            "checkpoint_dir", "workspace_dir", "allow_reuse_unmanaged"
         ];
 
         private static readonly string[] LayerDeltaKeys =
         [
             "source_env", "source_solution", "component_type", "object_id",
-            "include_changes", "include_component_json", "output_path"
+            "include_changes", "include_component_json", "output_path", "workspace_dir"
         ];
 
         private static readonly string[] CanvasAppKeys =
@@ -66,7 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "source_instance_url", "target_instance_url",
             "connection_reference_map",
             "publisher_unique_name", "publisher_display_name", "publisher_prefix",
-            "checkpoint_dir"
+            "checkpoint_dir", "workspace_dir"
         ];
 
         private static readonly string[] PcfKeys =
@@ -74,18 +76,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "mode", "source_env", "target_env", "source_solution", "target_solution",
             "control_name", "output_dir",
             "publisher_unique_name", "publisher_display_name", "publisher_prefix",
-            "checkpoint_dir"
+            "checkpoint_dir", "workspace_dir"
         ];
 
         private static readonly string[] PluginKeys =
         [
-            "source_env", "source_solution", "assembly_id", "output_dir",
-            "solution_path", "include_unsecure_config"
+            "source_env", "source_solution", "target_env", "target_solution",
+            "assembly_id", "output_dir", "solution_path", "include_unsecure_config",
+            "workspace_dir"
+        ];
+
+        private static readonly string[] WebResourceKeys =
+        [
+            "source_env", "source_solution", "target_env", "target_solution",
+            "checkpoint_dir", "workspace_dir", "project_dir", "mode"
+        ];
+
+        private static readonly string[] ReportKeys =
+        [
+            "source_env", "source_solution", "target_env", "target_solution",
+            "checkpoint_dir", "workspace_dir", "project_dir", "mode"
         ];
 
         private static readonly string[] ScanGuidsKeys =
         [
-            "directory", "id_map_path", "rewrite", "extensions"
+            "directory", "id_map_path", "rewrite", "extensions", "workspace_dir"
         ];
 
         private static readonly string[] ConnectorKeys =
@@ -93,14 +108,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "mode", "source_env", "target_env", "source_solution", "target_solution",
             "connector_id",
             "publisher_unique_name", "publisher_display_name", "publisher_prefix",
-            "checkpoint_dir"
+            "checkpoint_dir", "workspace_dir"
         ];
 
         private static readonly string[] ReplayConfigKeys =
         [
             "source_env", "target_env", "source_solution", "target_solution",
             "tables", "seed_tables", "record_ids", "id_map_path",
-            "activate_parents", "checkpoint_dir"
+            "activate_parents", "checkpoint_dir", "workspace_dir"
         ];
 
         public static bool Handles(string? normalizedAction) =>
@@ -114,6 +129,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 "rea_canvas_app" => CanvasAppKeys,
                 "rea_pcf" => PcfKeys,
                 "rea_plugin" => PluginKeys,
+                "rea_webresource" => WebResourceKeys,
+                "rea_report" => ReportKeys,
                 "rea_scan_guids" => ScanGuidsKeys,
                 "rea_connector" => ConnectorKeys,
                 "rea_replay_config" => ReplayConfigKeys,
@@ -157,11 +174,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
                 return normalized switch
                 {
-                    "rea_preflight" => await RunPreflightAsync(connections, target, solutionName, payload, cancellationToken).ConfigureAwait(false),
+                    "rea_preflight" => await RunPreflightAsync(connections, target, solutionName, payload, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_layer_delta" => await RunLayerDeltaAsync(connections, target, solutionName, payload, defaultEnv, cancellationToken).ConfigureAwait(false),
                     "rea_canvas_app" => await RunCanvasAppAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
-                    "rea_pcf" => await RunPcfAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
-                    "rea_plugin" => await RunPluginAsync(connections, target, solutionName, payload, defaultEnv, cancellationToken).ConfigureAwait(false),
+                    "rea_pcf" => await RunPcfAsync(connections, target, solutionName, payload, defaultEnv, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "rea_plugin" => await RunPluginAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "rea_webresource" => await RunWebResourceAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
+                    "rea_report" => await RunReportAsync(connections, target, solutionName, payload, defaultEnv, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_scan_guids" => await RunScanGuidsAsync(connections, payload, defaultEnv, askUser, resolveWorkspace, cancellationToken).ConfigureAwait(false),
                     "rea_connector" => await RunConnectorAsync(connections, target, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
                     "rea_replay_config" => await RunReplayConfigAsync(connections, solutionName, payload, defaultEnv, askUser, cancellationToken).ConfigureAwait(false),
@@ -182,12 +201,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             }
         }
 
+        private static async Task<string> ResolveReaWorkspaceRootAsync(
+            McpPayload payload,
+            Func<Task<string>>? resolveWorkspace)
+        {
+            var explicitWs = payload.GetNullableString("workspace_dir")?.Trim();
+            if (!string.IsNullOrWhiteSpace(explicitWs))
+                return Path.GetFullPath(explicitWs);
+
+            string? hostWs = null;
+            if (resolveWorkspace != null)
+            {
+                try { hostWs = await resolveWorkspace().ConfigureAwait(false); }
+                catch { hostWs = null; }
+            }
+
+            return WorkspaceFolderHelper.ResolveProjectWorkspaceRoot(hostWs ?? WorkspaceFolderHelper.GetCurrentDirectory());
+        }
+
+        private static string? ResolveOptionalWorkspacePath(string? rawPath, string workspaceRoot) =>
+            string.IsNullOrWhiteSpace(rawPath) ? null : WorkspaceFolderHelper.ResolvePathUnderWorkspace(rawPath, workspaceRoot);
+
         // ── 1. Mandatory Server-Side Pre-Flight Fast-Fail Gate (P1-09, R2-07) ──
         private static async Task<CallToolResult> RunPreflightAsync(
             IMcpConnectionResolver connections,
             string? target,
             string? solutionName,
             McpPayload payload,
+            Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             var sourceEnv = payload.GetNullableString("source_env")?.Trim();
@@ -251,9 +292,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     $"Target solution '{targetSolutionName}' already exists as a MANAGED solution on '{targetEnv}'. Refusing REA.");
 
             // Checkpoint manifest & progress binding (P1-09, R2-07)
-            var checkpointDir = string.IsNullOrWhiteSpace(checkpointRoot)
-                ? null
-                : Path.GetFullPath(checkpointRoot);
+            var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+            var checkpointDir = ResolveOptionalWorkspacePath(checkpointRoot, workspaceRoot);
             var resumedFromCheckpoint = false;
             var completedBatches = new List<string>();
 
@@ -371,6 +411,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 {
                     action = "rea_preflight",
                     passed = true,
+                    workspaceRoot,
                     sourceEnv,
                     targetEnv,
                     sourceOrgId = srcOrgId.ToString("D"),
@@ -610,6 +651,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             McpPayload payload,
             string? defaultEnv,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
+            Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             // R2-02: Validate mode & required parameters BEFORE any Dataverse or filesystem I/O
@@ -685,7 +727,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             if (mode == "reverse")
             {
-                var ws = PcfReverseHelper.PrepareReverseWorkspace(extracted, outputDir!);
+                var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+                var resolvedOutputDir = ResolveOptionalWorkspacePath(outputDir, workspaceRoot)!;
+                var devkitSolName = sourceSol ?? targetSol;
+                var devkitWorkspaceDir = !string.IsNullOrWhiteSpace(devkitSolName)
+                    ? Path.Combine(workspaceRoot, devkitSolName)
+                    : workspaceRoot;
+                var ws = PcfReverseHelper.PrepareReverseWorkspace(extracted, resolvedOutputDir, devkitWorkspaceDir);
                 return McpToolResults.Success($"Prepared PCF Mode 2 reverse workspace for '{extracted.Name}'.", ws);
             }
 
@@ -716,14 +764,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             string? solutionName,
             McpPayload payload,
             string? defaultEnv,
+            Func<Task<string>>? resolveWorkspace,
             CancellationToken cancellationToken)
         {
             var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var targetSol = payload.GetNullableString("target_solution")?.Trim();
             var asmIdRaw = payload.GetNullableString("assembly_id") ?? target;
             var solName = (payload.GetNullableString("source_solution") ?? solutionName)?.Trim();
 
-            if (LooksLikeRawConnectionString(sourceEnv))
-                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env.");
+            if (LooksLikeRawConnectionString(sourceEnv) || LooksLikeRawConnectionString(targetEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env/target_env.");
             if (!Guid.TryParse(asmIdRaw?.Trim(), out var assemblyId) || assemblyId == Guid.Empty)
                 return McpToolResults.Error("target or payload.assembly_id must be a valid pluginassembly GUID for 'rea_plugin'.");
             // R2-09: Require solution scope (solutioncomponent type=92) for REA plugin extraction
@@ -742,11 +793,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             if (!includeUnsecureConfig)
                 extracted = RedactUnsecureConfig(extracted);
 
-            var outputDir = payload.GetNullableString("output_dir");
+            var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+            var outputDir = ResolveOptionalWorkspacePath(payload.GetNullableString("output_dir"), workspaceRoot);
             var slnPath = payload.GetNullableString("solution_path") ?? $"{extracted.Name}.sln";
             string? planMarkdownPath = null;
             if (!string.IsNullOrWhiteSpace(outputDir))
-                planMarkdownPath = PluginReversePipeline.SaveReverseWorkspace(extracted, outputDir, slnPath);
+                planMarkdownPath = PluginReversePipeline.SaveReverseWorkspace(extracted, outputDir, slnPath, targetEnv, targetSol);
 
             var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, slnPath, outputDir ?? ".");
 
@@ -768,6 +820,163 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     planMarkdownPath,
                     unsecureConfigIncluded = includeUnsecureConfig
                 });
+        }
+
+        // ── 5b. WebResource Reverse Pipeline (REA-WEBRESOURCE-PLAN.md) ────────
+        private static async Task<CallToolResult> RunWebResourceAsync(
+            IMcpConnectionResolver connections,
+            string? target,
+            string? solutionName,
+            McpPayload payload,
+            string? defaultEnv,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
+            if (mode is not ("plan" or "extract"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_webresource'. Use 'plan' or 'extract'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var solName = (payload.GetNullableString("source_solution") ?? solutionName ?? target)?.Trim();
+            var targetSol = payload.GetNullableString("target_solution")?.Trim();
+            var rawCheckpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+
+            if (LooksLikeRawConnectionString(sourceEnv) || LooksLikeRawConnectionString(targetEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env/target_env.");
+            if (string.IsNullOrWhiteSpace(solName))
+                return McpToolResults.Error("solution_name or payload.source_solution is required for 'rea_webresource'.");
+            if (string.IsNullOrWhiteSpace(rawCheckpointDir))
+                return McpToolResults.Error("payload.checkpoint_dir is required for 'rea_webresource'.");
+
+            // Reading from source_env is strictly read-only — allowed even when source_env has dryRun=true.
+            var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+            var srcSol = FindSolution(srcConn.OrgService, solName);
+            if (srcSol == null)
+                return McpToolResults.Error($"Solution '{solName}' not found on '{sourceEnv}'.");
+
+            var publisherPrefix = TryResolvePublisherPrefix(srcConn.OrgService, srcSol);
+            var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+            var checkpointDir = ResolveOptionalWorkspacePath(rawCheckpointDir, workspaceRoot)!;
+            var projectDir = ResolveOptionalWorkspacePath(payload.GetNullableString("project_dir"), workspaceRoot);
+
+            var result = WebResourceReversePipeline.Run(
+                srcConn.OrgService,
+                srcSol.Id,
+                solName,
+                publisherPrefix,
+                checkpointDir,
+                workspaceRoot,
+                projectDir,
+                mode,
+                targetEnv,
+                targetSol);
+
+            return McpToolResults.Success(
+                $"Processed {result.TotalCount} Web Resource(s) for '{solName}' (mode={result.Mode}, custom={result.CustomScriptsCount}, devkit={result.DevKitGeneratedCount}, static={result.StaticAssetsCount}).",
+                new
+                {
+                    action = "rea_webresource",
+                    workspaceRoot,
+                    checkpointDir,
+                    result.SolutionName,
+                    result.PublisherPrefix,
+                    result.Mode,
+                    result.HasTypeScriptOrSourceMaps,
+                    result.RecommendedProjectType,
+                    result.ManifestPath,
+                    result.PlanMarkdownPath,
+                    result.ExtractedDirectory,
+                    result.TotalCount,
+                    result.CustomScriptsCount,
+                    result.DevKitGeneratedCount,
+                    result.StaticAssetsCount,
+                    result.Items
+                });
+        }
+
+        // ── 5c. SSRS Report Reverse Pipeline (REA-REPORT-PLAN.md) ─────────────
+        private static async Task<CallToolResult> RunReportAsync(
+            IMcpConnectionResolver connections,
+            string? target,
+            string? solutionName,
+            McpPayload payload,
+            string? defaultEnv,
+            Func<Task<string>>? resolveWorkspace,
+            CancellationToken cancellationToken)
+        {
+            var mode = (payload.GetNullableString("mode") ?? "extract").Trim().ToLowerInvariant();
+            if (mode is not ("plan" or "extract"))
+                return McpToolResults.Error($"Invalid mode '{mode}' for 'rea_report'. Use 'plan' or 'extract'.");
+
+            var sourceEnv = payload.GetNullableString("source_env")?.Trim() ?? defaultEnv;
+            var targetEnv = payload.GetNullableString("target_env")?.Trim();
+            var solName = (payload.GetNullableString("source_solution") ?? solutionName ?? target)?.Trim();
+            var targetSol = payload.GetNullableString("target_solution")?.Trim();
+            var rawCheckpointDir = payload.GetNullableString("checkpoint_dir")?.Trim();
+
+            if (LooksLikeRawConnectionString(sourceEnv) || LooksLikeRawConnectionString(targetEnv))
+                return McpToolResults.Error("Raw connection strings or URLs are forbidden in source_env/target_env.");
+            if (string.IsNullOrWhiteSpace(solName))
+                return McpToolResults.Error("solution_name or payload.source_solution is required for 'rea_report'.");
+            if (string.IsNullOrWhiteSpace(rawCheckpointDir))
+                return McpToolResults.Error("payload.checkpoint_dir is required for 'rea_report'.");
+
+            // Reading from source_env is strictly read-only — allowed even when source_env has dryRun=true.
+            var srcConn = await connections.ResolveAsync(sourceEnv, cancellationToken).ConfigureAwait(false);
+            var srcSol = FindSolution(srcConn.OrgService, solName);
+            if (srcSol == null)
+                return McpToolResults.Error($"Solution '{solName}' not found on '{sourceEnv}'.");
+
+            var publisherPrefix = TryResolvePublisherPrefix(srcConn.OrgService, srcSol);
+            var workspaceRoot = await ResolveReaWorkspaceRootAsync(payload, resolveWorkspace).ConfigureAwait(false);
+            var checkpointDir = ResolveOptionalWorkspacePath(rawCheckpointDir, workspaceRoot)!;
+            var projectDir = ResolveOptionalWorkspacePath(payload.GetNullableString("project_dir"), workspaceRoot);
+
+            var result = ReportReversePipeline.Run(
+                srcConn.OrgService,
+                srcSol.Id,
+                solName,
+                publisherPrefix,
+                checkpointDir,
+                workspaceRoot,
+                projectDir,
+                mode,
+                targetEnv,
+                targetSol);
+
+            return McpToolResults.Success(
+                $"Processed {result.TotalCount} SSRS Report(s) for '{solName}' (mode={result.Mode}).",
+                new
+                {
+                    action = "rea_report",
+                    workspaceRoot,
+                    checkpointDir,
+                    result.SolutionName,
+                    result.PublisherPrefix,
+                    result.Mode,
+                    result.ManifestPath,
+                    result.PlanMarkdownPath,
+                    result.ExtractedDirectory,
+                    result.TotalCount,
+                    result.Items
+                });
+        }
+
+        private static string? TryResolvePublisherPrefix(IOrganizationService orgService, Entity solutionEntity)
+        {
+            var pubRef = solutionEntity.GetAttributeValue<EntityReference>("publisherid");
+            if (pubRef == null || pubRef.Id == Guid.Empty)
+                return null;
+            try
+            {
+                var pub = orgService.Retrieve("publisher", pubRef.Id, new ColumnSet("customizationprefix"));
+                return pub?.GetAttributeValue<string>("customizationprefix")?.Trim();
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         // ── 6. SmartGuidScanner (Phase 2 + 7, R2-11) ──────────────────────────

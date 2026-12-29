@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
@@ -13,6 +14,16 @@ using System.Xml.Linq;
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 {
     internal sealed record NugetDependency(string Id, string Version);
+
+    internal sealed record CustomApiBindingSpec(
+        Guid CustomApiId,
+        string UniqueName,
+        string BoundEntityLogicalName);
+
+    internal sealed record DataProviderBindingSpec(
+        Guid EntityDataProviderId,
+        string DataSourceLogicalName,
+        string EventName);
 
     internal sealed record PluginStepImageSpec(
         Guid ImageId,
@@ -50,7 +61,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         string ShortClassName,
         bool IsWorkflowActivity,
         string? WorkflowActivityGroupName,
-        IReadOnlyList<PluginStepSpec> Steps);
+        IReadOnlyList<PluginStepSpec> Steps,
+        IReadOnlyList<CustomApiBindingSpec>? CustomApis = null,
+        IReadOnlyList<DataProviderBindingSpec>? DataProviderBindings = null);
 
     internal sealed record PluginExtractResult(
         Guid AssemblyId,
@@ -169,13 +182,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                     throw new InvalidOperationException(
                         $"PluginAssembly '{name}' has sourcetype={sourceType} (FileStore/Package) but is missing packageid reference.");
 
-                var pkg = orgService.Retrieve("pluginpackage", packageRef!.Id, new ColumnSet("pluginpackageid", "name", "content", "version"))
-                    ?? throw new InvalidOperationException($"Referenced pluginpackage '{packageRef.Id:D}' for assembly '{name}' was not found.");
-                var pkgBase64 = pkg.GetAttributeValue<string>("content") ?? "";
-                if (string.IsNullOrWhiteSpace(pkgBase64))
-                    throw new InvalidOperationException($"PluginPackage '{packageRef.Id:D}' for assembly '{name}' has empty content.");
-
-                nupkgBytes = Convert.FromBase64String(pkgBase64);
+                nupkgBytes = ReadPluginPackageBytes(orgService, packageRef!.Id, name);
                 var unpacked = UnpackNupkg(nupkgBytes, name);
                 primaryDllBytes = unpacked.PrimaryDllBytes;
                 primaryDllFileName = unpacked.PrimaryDllFileName;
@@ -311,6 +318,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             return null;
         }
 
+        /// <summary>
+        /// Reads the .nupkg bytes for a Dataverse pluginpackage record.
+        /// Prefers pluginpackage.content (base64); when null/empty, falls back to downloading the File
+        /// attribute pluginpackage.package (and pluginpackage.fileid if populated) via
+        /// InitializeFileBlocksDownloadRequest / DownloadBlockRequest.
+        /// Throws with exact diagnostic details only when both content and file-stream download fail or return empty.
+        /// </summary>
+        internal static byte[] ReadPluginPackageBytes(IOrganizationService orgService, Guid packageId, string assemblyName)
+        {
+            var pkg = orgService.Retrieve(
+                "pluginpackage",
+                packageId,
+                new ColumnSet("pluginpackageid", "name", "content", "version", "package", "fileid"))
+                ?? throw new InvalidOperationException($"Referenced pluginpackage '{packageId:D}' for assembly '{assemblyName}' was not found.");
+
+            var diagnostics = new List<string>();
+            var pkgBase64 = pkg.GetAttributeValue<string>("content") ?? "";
+            if (!string.IsNullOrWhiteSpace(pkgBase64))
+            {
+                try
+                {
+                    var decoded = Convert.FromBase64String(pkgBase64);
+                    if (decoded.Length > 0)
+                        return decoded;
+                    diagnostics.Add("pluginpackage.content decoded to 0 bytes");
+                }
+                catch (FormatException ex)
+                {
+                    diagnostics.Add($"pluginpackage.content is not valid Base64 ({ex.Message})");
+                }
+            }
+            else
+            {
+                diagnostics.Add("pluginpackage.content is null/empty");
+            }
+
+            var targetRef = new EntityReference("pluginpackage", packageId);
+            if (TryDownloadPackageFileAttribute(orgService, targetRef, "package", out var packageBytes, out var packageError))
+                return packageBytes;
+            diagnostics.Add($"File attribute 'package' download failed: {packageError}");
+
+            var fileId = pkg.GetAttributeValue<Guid>("fileid");
+            if (fileId != Guid.Empty)
+            {
+                if (TryDownloadPackageFileAttribute(orgService, targetRef, "fileid", out var fileIdBytes, out var fileIdError))
+                    return fileIdBytes;
+                diagnostics.Add($"File attribute 'fileid' download failed: {fileIdError}");
+            }
+
+            throw new InvalidOperationException(
+                $"PluginPackage '{packageId:D}' for assembly '{assemblyName}' is unreadable: {string.Join("; ", diagnostics)}.");
+        }
+
+        private static bool TryDownloadPackageFileAttribute(
+            IOrganizationService orgService,
+            EntityReference targetRef,
+            string attributeLogicalName,
+            out byte[] data,
+            out string error)
+        {
+            try
+            {
+                var (downloaded, _) = FileColumnTransferHelper.Download(orgService, targetRef, attributeLogicalName);
+                if (downloaded is { Length: > 0 })
+                {
+                    data = downloaded;
+                    error = string.Empty;
+                    return true;
+                }
+                data = [];
+                error = "returned 0 bytes";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                data = [];
+                error = ex.Message;
+                return false;
+            }
+        }
+
         public static PluginScaffoldPlan GenerateScaffoldPlan(
             PluginExtractResult extracted,
             string solutionPath,
@@ -325,12 +413,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var itemCommands = new List<string>();
             var attrsByType = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
+            // Track (entityFolder, shortClassName) -> set of distinct PluginTypeNames to detect same-entity collisions
+            var typesPerEntityAndClass = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var type in extracted.Types)
+            {
+                if (type.IsWorkflowActivity) continue;
+                foreach (var step in type.Steps)
+                {
+                    if (step.Stage is not (10 or 20 or 40)) continue;
+                    var key = $"{SanitizeFolderSegment(step.PrimaryEntity, "Global")}|{type.ShortClassName}";
+                    if (!typesPerEntityAndClass.TryGetValue(key, out var set))
+                    {
+                        set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        typesPerEntityAndClass[key] = set;
+                    }
+                    set.Add(type.TypeName);
+                }
+            }
+
+            // Collect DataProvider bindings across all types so we emit one --type DataProvider command per distinct datasource
+            var dataProvidersBySource = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            var seenStandardItemCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (var type in extracted.Types)
             {
                 if (type.IsWorkflowActivity)
                 {
                     // P1-04: Always include --project so non-interactive devkit new-item succeeds
-                    itemCommands.Add($"devkit new-item --type Workflow --name \"{type.ShortClassName}\" --project \"{projectName}\"");
+                    itemCommands.Add($"devkit new-item --type Workflow --name \"{type.ShortClassName}\" --project \"{projectName}\" --out \"{projectName}/Workflows\"");
                     var groupName = string.IsNullOrWhiteSpace(type.WorkflowActivityGroupName) ? projectName : type.WorkflowActivityGroupName!;
                     attrsByType[type.TypeName] =
                     [
@@ -340,20 +450,85 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 }
 
                 var attrs = new List<string>();
+
+                // 1. Custom API bindings
+                if (type.CustomApis is { Count: > 0 })
+                {
+                    foreach (var api in type.CustomApis)
+                    {
+                        var boundEntity = string.IsNullOrWhiteSpace(api.BoundEntityLogicalName) ? "none" : api.BoundEntityLogicalName.Trim();
+                        itemCommands.Add(
+                            $"devkit new-item --type CustomApi --name \"{type.ShortClassName}\" --project \"{projectName}\" --entity \"{boundEntity}\" --message \"{api.UniqueName}\" --out \"{projectName}/CustomApis\"");
+                        var entityArg = string.Equals(boundEntity, "none", StringComparison.OrdinalIgnoreCase)
+                            ? ""
+                            : $", EntityLogicalName = \"{EscapeCSharp(boundEntity)}\"";
+                        attrs.Add(
+                            $"[CrmPluginRegistration(\"{EscapeCSharp(type.ShortClassName)}\", \"{EscapeCSharp(api.UniqueName)}\", PluginType.CustomApi{entityArg})]");
+                    }
+                }
+
+                // 2. Virtual Entity Data Provider bindings
+                if (type.DataProviderBindings is { Count: > 0 })
+                {
+                    foreach (var dp in type.DataProviderBindings)
+                    {
+                        var ds = dp.DataSourceLogicalName.Trim();
+                        if (!dataProvidersBySource.TryGetValue(ds, out var events))
+                        {
+                            events = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            dataProvidersBySource[ds] = events;
+                        }
+                        events.Add(dp.EventName);
+
+                        var dsFolder = SanitizeFolderSegment(ds, "DataSource");
+                        attrs.Add(
+                            $"[CrmPluginRegistration(\"{EscapeCSharp(projectName)}.DataProviders.{EscapeCSharp(dsFolder)}.{EscapeCSharp(dp.EventName)}\", \"{EscapeCSharp(dp.EventName)}\", PluginType.DataProvider, DataSource = \"{EscapeCSharp(ds)}\")]");
+                    }
+                }
+
+                // 3. Standard Plugin steps (grouped/namespaced per entity folder to prevent filename/namespace collisions)
                 foreach (var step in type.Steps)
                 {
                     // R2-09: Skip CLI command and [CrmPluginRegistration] for unrecognized stages (TaskNewItem rejects non-standard stages)
                     if (step.Stage is not (10 or 20 or 40))
                         continue;
 
+                    var entityFolder = SanitizeFolderSegment(step.PrimaryEntity, "Global");
+                    var collisionKey = $"{entityFolder}|{type.ShortClassName}";
+                    var targetFolder = entityFolder;
+                    if (typesPerEntityAndClass.TryGetValue(collisionKey, out var collidingTypes) && collidingTypes.Count > 1)
+                    {
+                        var nsSegment = ExtractDisambiguatingNamespaceSegment(type.TypeName, projectName);
+                        if (!string.IsNullOrWhiteSpace(nsSegment) &&
+                            !string.Equals(nsSegment, entityFolder, StringComparison.OrdinalIgnoreCase))
+                        {
+                            targetFolder = $"{entityFolder}/{nsSegment}";
+                        }
+                    }
+
                     // P1-04: Always include --project matching NewItemCommandArgs.Project
-                    itemCommands.Add(
-                        $"devkit new-item --type Plugin --name \"{type.ShortClassName}\" --project \"{projectName}\" --entity \"{step.PrimaryEntity}\" --message \"{step.MessageName}\" --stage {step.StageName} --execution {step.ExecutionModeName} --order {step.Rank}");
+                    var cmd =
+                        $"devkit new-item --type Plugin --name \"{type.ShortClassName}\" --project \"{projectName}\" --entity \"{step.PrimaryEntity}\" --message \"{step.MessageName}\" --stage {step.StageName} --execution {step.ExecutionModeName} --order {step.Rank} --out \"{projectName}/{targetFolder}\"";
+                    if (seenStandardItemCommands.Add(cmd))
+                        itemCommands.Add(cmd);
+
                     attrs.Add(BuildCrmPluginRegistrationAttribute(step, extracted.IsolationMode));
                 }
 
                 if (attrs.Count > 0)
                     attrsByType[type.TypeName] = attrs;
+            }
+
+            // Emit one DataProvider scaffold command per distinct DataSource logical name
+            foreach (var (dataSource, events) in dataProvidersBySource.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var needsAllEvents = events.Any(e =>
+                    e.Equals("Upsert", StringComparison.OrdinalIgnoreCase) ||
+                    e.EndsWith("Multiple", StringComparison.OrdinalIgnoreCase) && !e.Equals("RetrieveMultiple", StringComparison.OrdinalIgnoreCase));
+                var allEventsFlag = needsAllEvents ? " --all-events" : "";
+                var dsFolder = SanitizeFolderSegment(dataSource, "DataSource");
+                itemCommands.Add(
+                    $"devkit new-item --type DataProvider --project \"{projectName}\" --datasource \"{dataSource}\"{allEventsFlag} --out \"{projectName}/DataProviders/{dsFolder}\"");
             }
 
             return new PluginScaffoldPlan(projectCmd, itemCommands, attrsByType);
@@ -394,7 +569,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         public static string SaveReverseWorkspace(
             PluginExtractResult extracted,
             string workspaceDirectory,
-            string solutionPath)
+            string solutionPath,
+            string? targetEnv = null,
+            string? targetSolutionName = null)
         {
             ArgumentNullException.ThrowIfNull(extracted);
             if (string.IsNullOrWhiteSpace(workspaceDirectory))
@@ -405,6 +582,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 
             var safeDllName = SanitizeArtifactFileName(extracted.PrimaryDllFileName);
             var safeAsmName = SanitizeArtifactFileName(extracted.Name);
+            var effectiveTargetEnv = string.IsNullOrWhiteSpace(targetEnv) ? "<target_env>" : targetEnv.Trim();
+            var effectiveTargetSol = string.IsNullOrWhiteSpace(targetSolutionName) ? "<target_solution_name>" : targetSolutionName.Trim();
 
             if (extracted.PrimaryDllBytes.Length > 0)
             {
@@ -435,6 +614,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 plan
             }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
 
+            var standardPluginCmds = plan.ItemCommands.Where(c => c.Contains("--type Plugin ", StringComparison.Ordinal)).ToList();
+            var customApiCmds = plan.ItemCommands.Where(c => c.Contains("--type CustomApi ", StringComparison.Ordinal)).ToList();
+            var workflowCmds = plan.ItemCommands.Where(c => c.Contains("--type Workflow ", StringComparison.Ordinal)).ToList();
+            var dataProviderCmds = plan.ItemCommands.Where(c => c.Contains("--type DataProvider ", StringComparison.Ordinal)).ToList();
+
             var md = new StringBuilder();
             md.AppendLine($"# Plugin Reverse Plan — `{extracted.Name}`");
             md.AppendLine();
@@ -444,16 +628,134 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             if (extracted.NugetDependencies.Count > 0)
                 md.AppendLine($"- **NuGet Dependencies (.nuspec):** {string.Join(", ", extracted.NugetDependencies.Select(d => $"{d.Id} ({d.Version})"))}");
             md.AppendLine();
-            md.AppendLine("## Steps");
-            md.AppendLine($"1. Decompile: `ilspycmd -p -o decompiled \"{safeDllName}\"`");
-            md.AppendLine($"2. Scaffold project: `{plan.ProjectCommand}`");
+            md.AppendLine("## 1. Decompile");
+            md.AppendLine($"- `ilspycmd -p -o decompiled \"{safeDllName}\"`");
+            md.AppendLine();
+            md.AppendLine("## 2. Scaffold Project");
+            if (!extracted.IsPackage)
+            {
+                md.AppendLine("- **Strong-Name Key (`.snk`):** `devkit new-project --type Server` automatically generates a fresh `<ProjectName>.snk` strong-name key via `SigningService.GenerateKeyFile` (requires a `Shared` project in the solution first via `devkit new-project --type Shared`). No manual `sn -k` step is required.");
+            }
+            else
+            {
+                md.AppendLine("- **Plugin Package (`.nupkg`):** `devkit new-project --type Package` scaffolds a NuGet-packaged plugin project (no `.snk` strong-name key required) and deploys via `devkit server`.");
+            }
+            md.AppendLine($"- `{plan.ProjectCommand}`");
+
             if (plan.ItemCommands.Count > 0)
             {
-                md.AppendLine("3. Scaffold items:");
-                foreach (var cmd in plan.ItemCommands)
-                    md.AppendLine($"   - `{cmd}`");
+                md.AppendLine();
+                md.AppendLine("## 3. Scaffold Items (Collision-Free)");
+                if (standardPluginCmds.Count > 0)
+                {
+                    md.AppendLine("### Standard Plugins (grouped per entity folder)");
+                    foreach (var cmd in standardPluginCmds)
+                        md.AppendLine($"- `{cmd}`");
+                }
+                if (customApiCmds.Count > 0)
+                {
+                    md.AppendLine("### Custom APIs");
+                    foreach (var cmd in customApiCmds)
+                        md.AppendLine($"- `{cmd}`");
+                }
+                if (workflowCmds.Count > 0)
+                {
+                    md.AppendLine("### Custom Workflow Activities");
+                    foreach (var cmd in workflowCmds)
+                        md.AppendLine($"- `{cmd}`");
+                }
+                if (dataProviderCmds.Count > 0)
+                {
+                    md.AppendLine("### Virtual Entity Data Providers");
+                    foreach (var cmd in dataProviderCmds)
+                        md.AppendLine($"- `{cmd}`");
+                }
             }
-            md.AppendLine("4. Copy decompiled logic + `[CrmPluginRegistration]` attributes, run `SmartGuidScanner`, re-sign with a new `.snk` key, `dotnet build`, and deploy with `devkit server`.");
+
+            // Section 4: Exact Registration Specs (filteringAttributes, preImage/postImage, [CrmPluginRegistration])
+            md.AppendLine();
+            md.AppendLine("## 4. Registration Specs (`filteringAttributes`, `preImage` / `postImage`, `[CrmPluginRegistration]`)");
+            var anyRegistrationSpec = false;
+            foreach (var type in extracted.Types)
+            {
+                var hasSteps = type.Steps.Count > 0;
+                var hasApis = type.CustomApis is { Count: > 0 };
+                var hasDataProviders = type.DataProviderBindings is { Count: > 0 };
+                if (!hasSteps && !hasApis && !hasDataProviders && !type.IsWorkflowActivity)
+                    continue;
+
+                anyRegistrationSpec = true;
+                md.AppendLine($"### `{type.TypeName}`");
+
+                if (type.IsWorkflowActivity)
+                {
+                    md.AppendLine($"- **Workflow Activity Group:** `{type.WorkflowActivityGroupName ?? extracted.Name}`");
+                }
+
+                if (hasApis)
+                {
+                    foreach (var api in type.CustomApis!)
+                        md.AppendLine($"- **Custom API:** `{api.UniqueName}` (bound entity: `{api.BoundEntityLogicalName}`)");
+                }
+
+                if (hasDataProviders)
+                {
+                    foreach (var dp in type.DataProviderBindings!)
+                        md.AppendLine($"- **Data Provider:** `{dp.EventName}` on DataSource `{dp.DataSourceLogicalName}`");
+                }
+
+                foreach (var step in type.Steps)
+                {
+                    var filterDisplay = string.IsNullOrWhiteSpace(step.FilteringAttributes) ? "(all attributes)" : $"`{step.FilteringAttributes}`";
+                    md.AppendLine($"- **Step:** `{step.Name}` — `{step.MessageName}` on `{step.PrimaryEntity}` (`{step.StageName}`, `{step.ExecutionModeName}`, order `{step.Rank}`, state `{step.StateCode}`)");
+                    md.AppendLine($"  - `filteringAttributes`: {filterDisplay}");
+                    if (!string.IsNullOrWhiteSpace(step.UnsecureConfiguration))
+                        md.AppendLine($"  - `unsecureConfiguration`: `{step.UnsecureConfiguration}`");
+                    if (step.Images.Count > 0)
+                    {
+                        foreach (var img in step.Images)
+                        {
+                            var imgAttrs = string.IsNullOrWhiteSpace(img.Attributes) ? "(all attributes)" : $"`{img.Attributes}`";
+                            var msgProp = string.IsNullOrWhiteSpace(img.MessagePropertyName) ? "" : $", messagePropertyName=`{img.MessagePropertyName}`";
+                            md.AppendLine($"  - `{img.ImageTypeName}` (`{img.EntityAlias}` / `{img.Name}`): attributes={imgAttrs}{msgProp}");
+                        }
+                    }
+                    else
+                    {
+                        md.AppendLine("  - Images: none");
+                    }
+                }
+
+                if (plan.RegistrationAttributesByType.TryGetValue(type.TypeName, out var attrs) && attrs.Count > 0)
+                {
+                    md.AppendLine("```csharp");
+                    foreach (var attr in attrs)
+                        md.AppendLine(attr);
+                    md.AppendLine("```");
+                }
+            }
+            if (!anyRegistrationSpec)
+                md.AppendLine("- No registered steps, Custom APIs, workflows, or Data Provider bindings found in scope.");
+
+            // Section 5: Port, Scan GUIDs, Build & Deploy
+            var hasAnyCustomApi = extracted.Types.Any(t => t.CustomApis is { Count: > 0 });
+            md.AppendLine();
+            md.AppendLine("## 5. Port Logic, Scan GUIDs, Build & Deploy");
+            md.AppendLine("1. Copy decompiled logic from `decompiled/` into the scaffolded `.cs` files and apply the exact `[CrmPluginRegistration]` attributes above (preserving `FilteringAttributes`, `ExecutionOrder`, `Images`, and `UnsecureConfiguration`).");
+            md.AppendLine($"2. Scan and remap any hardcoded GUIDs via `manage_admin(resource='solution', action='rea_scan_guids', payload={{\"directory\":\"{canonicalRoot.Replace("\\", "/")}/{extracted.Name}\",\"id_map_path\":\"<checkpoint_dir>/id-map.json\",\"rewrite\":false|true}})`.");
+            md.AppendLine($"3. Build the assembly{(extracted.IsPackage ? " / NuGet package" : " (signed with the `.snk` generated by `devkit new-project --type Server`)")}:");
+            md.AppendLine($"   - `dotnet build \"{extracted.Name}/{extracted.Name}.csproj\" -c Release`");
+            md.AppendLine($"4. Configure `DynamicsCrm.DevKit.Cli.json` with `\"solution\": \"{effectiveTargetSol}\"` and deploy to `{effectiveTargetEnv}`:");
+            md.AppendLine($"   - `devkit server --type servers --json \"DynamicsCrm.DevKit.Cli.json\" --profile \"DEBUG\"` (targeting `{effectiveTargetEnv}` and solution `{effectiveTargetSol}` via `.env` or `--auth`/`--url`)");
+            if (hasAnyCustomApi)
+            {
+                md.AppendLine($"5. Verify `CustomAPI.PluginTypeId` binding on `{effectiveTargetEnv}` (auto-bound by `devkit server` when `[CrmPluginRegistration(..., PluginType.CustomApi)]` is present; otherwise update `customapi.plugintypeid` to the newly registered `plugintypeid`).");
+                md.AppendLine($"6. Verify all registered steps, images, and filtering attributes on `{effectiveTargetEnv}` via `inspect_automation(resource='plugins', assembly_name='{extracted.Name}', env='{effectiveTargetEnv}')`.");
+            }
+            else
+            {
+                md.AppendLine($"5. Verify all registered steps, images, and filtering attributes on `{effectiveTargetEnv}` via `inspect_automation(resource='plugins', assembly_name='{extracted.Name}', env='{effectiveTargetEnv}')`.");
+            }
 
             var reviewNotes = extracted.Types
                 .SelectMany(t => t.Steps)
@@ -470,6 +772,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var mdPath = ResolveCanonicalChildPath(canonicalRoot, "REA-PLUGIN-PLAN.md");
             File.WriteAllText(mdPath, md.ToString(), new UTF8Encoding(false));
             return mdPath;
+        }
+
+        private static string SanitizeFolderSegment(string? raw, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(raw) || string.Equals(raw.Trim(), "none", StringComparison.OrdinalIgnoreCase))
+                return fallback;
+            var sb = new StringBuilder(raw.Length);
+            foreach (var ch in raw.Trim())
+                sb.Append(char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_');
+            var cleaned = sb.ToString().Trim('_');
+            return string.IsNullOrWhiteSpace(cleaned) ? fallback : cleaned;
+        }
+
+        private static string? ExtractDisambiguatingNamespaceSegment(string fullTypeName, string assemblyName)
+        {
+            var lastDot = fullTypeName.LastIndexOf('.');
+            if (lastDot <= 0) return null;
+            var ns = fullTypeName[..lastDot];
+            if (ns.StartsWith(assemblyName + ".", StringComparison.OrdinalIgnoreCase))
+                ns = ns[(assemblyName.Length + 1)..];
+            var segments = ns.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 0) return null;
+            return SanitizeFolderSegment(segments[^1], "");
         }
 
         internal static string SanitizeArtifactFileName(string rawName)
@@ -612,6 +937,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 list.Add(spec);
             }
 
+            var customApisByType = LoadCustomApisByPluginType(orgService, typeIds);
+            var dataProvidersByType = LoadDataProviderBindingsByPluginType(orgService, typeEntities.Select(t => t.Id).ToHashSet());
+
             return typeEntities
                 .Select(t =>
                 {
@@ -623,10 +951,125 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                         ShortClassName: shortName,
                         IsWorkflowActivity: t.GetAttributeValue<bool>("isworkflowactivity"),
                         WorkflowActivityGroupName: t.GetAttributeValue<string>("workflowactivitygroupname"),
-                        Steps: stepsByType.TryGetValue(t.Id, out var list) ? list : []);
+                        Steps: stepsByType.TryGetValue(t.Id, out var list) ? list : [],
+                        CustomApis: customApisByType.TryGetValue(t.Id, out var apis) && apis.Count > 0 ? apis : null,
+                        DataProviderBindings: dataProvidersByType.TryGetValue(t.Id, out var dps) && dps.Count > 0 ? dps : null);
                 })
                 .OrderBy(t => t.TypeName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+        }
+
+        private static Dictionary<Guid, List<CustomApiBindingSpec>> LoadCustomApisByPluginType(
+            IOrganizationService orgService,
+            object[] typeIds)
+        {
+            var result = new Dictionary<Guid, List<CustomApiBindingSpec>>();
+            if (typeIds.Length == 0)
+                return result;
+
+            try
+            {
+                var query = new QueryExpression("customapi")
+                {
+                    NoLock = true,
+                    ColumnSet = new ColumnSet("customapiid", "uniquename", "name", "boundentitylogicalname", "plugintypeid"),
+                    Criteria = new FilterExpression
+                    {
+                        Conditions = { new ConditionExpression("plugintypeid", ConditionOperator.In, typeIds) }
+                    }
+                };
+                var rows = RetrieveAllPagesWithDedupe(orgService, query);
+                foreach (var row in rows)
+                {
+                    var ptId = row.GetAttributeValue<EntityReference>("plugintypeid")?.Id ?? Guid.Empty;
+                    if (ptId == Guid.Empty) continue;
+                    var uniqueName = row.GetAttributeValue<string>("uniquename")?.Trim()
+                        ?? row.GetAttributeValue<string>("name")?.Trim();
+                    if (string.IsNullOrWhiteSpace(uniqueName)) continue;
+                    var boundEntity = row.GetAttributeValue<string>("boundentitylogicalname")?.Trim();
+                    if (string.IsNullOrWhiteSpace(boundEntity))
+                        boundEntity = "none";
+
+                    if (!result.TryGetValue(ptId, out var list))
+                    {
+                        list = [];
+                        result[ptId] = list;
+                    }
+                    list.Add(new CustomApiBindingSpec(row.Id, uniqueName, boundEntity));
+                }
+            }
+            catch
+            {
+                // Older orgs or restricted permissions may not expose customapi; degrade gracefully.
+            }
+
+            return result;
+        }
+
+        private static readonly (string ColumnName, string EventName)[] DataProviderPluginColumns =
+        [
+            ("retrieveplugin", "Retrieve"),
+            ("retrievemultipleplugin", "RetrieveMultiple"),
+            ("createplugin", "Create"),
+            ("updateplugin", "Update"),
+            ("deleteplugin", "Delete"),
+            ("upsertplugin", "Upsert"),
+            ("createmultipleplugin", "CreateMultiple"),
+            ("updatemultipleplugin", "UpdateMultiple"),
+            ("deletemultipleplugin", "DeleteMultiple"),
+            ("upsertmultipleplugin", "UpsertMultiple")
+        ];
+
+        private static Dictionary<Guid, List<DataProviderBindingSpec>> LoadDataProviderBindingsByPluginType(
+            IOrganizationService orgService,
+            HashSet<Guid> typeIdSet)
+        {
+            var result = new Dictionary<Guid, List<DataProviderBindingSpec>>();
+            if (typeIdSet.Count == 0)
+                return result;
+
+            try
+            {
+                var query = new QueryExpression("entitydataprovider")
+                {
+                    NoLock = true,
+                    ColumnSet = new ColumnSet(true)
+                };
+                var rows = RetrieveAllPagesWithDedupe(orgService, query);
+                foreach (var row in rows)
+                {
+                    var dataSource = row.GetAttributeValue<string>("datasourcelogicalname")?.Trim();
+                    if (string.IsNullOrWhiteSpace(dataSource))
+                        dataSource = row.GetAttributeValue<string>("name")?.Trim() ?? row.Id.ToString("D");
+
+                    foreach (var (colName, eventName) in DataProviderPluginColumns)
+                    {
+                        if (!row.Attributes.TryGetValue(colName, out var rawVal) || rawVal == null)
+                            continue;
+                        var ptId = rawVal switch
+                        {
+                            Guid g => g,
+                            EntityReference er => er.Id,
+                            _ => Guid.Empty
+                        };
+                        if (ptId == Guid.Empty || !typeIdSet.Contains(ptId))
+                            continue;
+
+                        if (!result.TryGetValue(ptId, out var list))
+                        {
+                            list = [];
+                            result[ptId] = list;
+                        }
+                        list.Add(new DataProviderBindingSpec(row.Id, dataSource, eventName));
+                    }
+                }
+            }
+            catch
+            {
+                // Older orgs or restricted permissions may not expose entitydataprovider; degrade gracefully.
+            }
+
+            return result;
         }
 
         private static Dictionary<Guid, List<PluginStepImageSpec>> LoadImagesByStep(IOrganizationService orgService, Guid[] stepIds)

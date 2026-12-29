@@ -1760,23 +1760,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var folder = useCustomOutputFolder
                 ? ResolveFilePath(outputFolder, workspaceFolder)
                 : ResolveReportOutputFolder(workspaceFolder, entry.LanguageCode);
-            var dryRunRptproj = useCustomOutputFolder ? SyncSingleRptProj(folder, downloadFileName, dryRun: true) : (null, null);
-            if (_options.DryRun)
-            {
-                var dryRunResult = new ManageReportResult
-                {
-                    Action = "download",
-                    Status = "not_executed",
-                    TotalCount = 1,
-                    Reports = [entry],
-                    Sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(bodyText))).ToLowerInvariant(),
-                    RptprojPath = dryRunRptproj.RptProjPath,
-                    RptprojStatus = dryRunRptproj.Status
-                };
-                return DryRun(
-                    $"Would download report '{entry.Name}' ({resolved.Id.Value}) bodytext ({bodyText.Length:N0} chars) to '{folder}' as '{downloadFileName}'. No file written." + RptprojSummarySuffix(dryRunRptproj),
-                    dryRunResult);
-            }
+            // Downloading a report from Dataverse to a local file is a read-only Dataverse operation
+            // and must not be blocked when source_env has dryRun=true.
             Directory.CreateDirectory(folder);
             var savedPath = FileColumnTransferHelper.GetUniqueFilePath(folder, downloadFileName);
             await FileHelper.ForceWriteAllTextAsync(savedPath, bodyText);

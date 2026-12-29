@@ -257,6 +257,9 @@ public sealed class SolutionReaPhase8And9Tests
         StringAssert.Contains(promptText, "ContosoUnmanaged");
         StringAssert.Contains(promptText, "con_config");
         StringAssert.Contains(promptText, "decompile_pcf=True");
+        StringAssert.Contains(promptText, "DO NOT stop at `rea_plugin` extraction");
+        StringAssert.Contains(promptText, "ilspycmd -p -o decompiled");
+        StringAssert.Contains(promptText, "devkit server");
         Assert.Throws<ArgumentException>(() => DevKitPrompts.SolutionRea("AuthType=ClientSecret;Url=https://prod.crm.dynamics.com;ClientSecret=secret", "DEV2", "ContosoManaged"));
     }
 
@@ -279,6 +282,8 @@ public sealed class SolutionReaPhase8And9Tests
         StringAssert.Contains(text, "ismanaged != true");
         StringAssert.Contains(text, "auto-delete temp solution");
         StringAssert.Contains(text, "manage_logic(resource='bpf', action='create_definition'");
+        StringAssert.Contains(text, "DataSource Virtual Table (built-in provider b2112a7e-...) -> Build & Deploy DataProvider Plugin Assembly -> Create EntityDataProvider & EntityDataSource record -> Create Virtual Table -> Create Lookups/Views/Forms/SiteMap referencing the Virtual Table");
+        StringAssert.Contains(text, "DO NOT stop at `rea_plugin` extraction");
     }
 
     [TestMethod]

@@ -1361,28 +1361,34 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             var directory = new DirectoryInfo(Path.GetFullPath(startDirectory));
             while (directory != null)
             {
-                var match = Directory.GetFiles(directory.FullName, "*.csproj")
-                    .Concat(Directory.GetFiles(directory.FullName, "*.shproj"))
-                    .Concat(Directory.GetFiles(directory.FullName, "*.rptproj"))
-                    .FirstOrDefault(path => string.Equals(Path.GetFileNameWithoutExtension(path), projectName, StringComparison.OrdinalIgnoreCase));
-                if (match != null) return Path.GetDirectoryName(match);
+                if (directory.Exists)
+                {
+                    var match = Directory.GetFiles(directory.FullName, "*.csproj")
+                        .Concat(Directory.GetFiles(directory.FullName, "*.shproj"))
+                        .Concat(Directory.GetFiles(directory.FullName, "*.rptproj"))
+                        .FirstOrDefault(path => string.Equals(Path.GetFileNameWithoutExtension(path), projectName, StringComparison.OrdinalIgnoreCase));
+                    if (match != null) return Path.GetDirectoryName(match);
+                }
                 directory = directory.Parent;
             }
 
             directory = new DirectoryInfo(Path.GetFullPath(startDirectory));
             while (directory != null)
             {
-                var solution = Directory.GetFiles(directory.FullName, "*.slnx").FirstOrDefault() ??
-                               Directory.GetFiles(directory.FullName, "*.sln").FirstOrDefault();
-                if (solution != null)
+                if (directory.Exists)
                 {
-                    var solutionMatch = Directory.GetFiles(directory.FullName, "*.csproj", SearchOption.AllDirectories)
-                        .Concat(Directory.GetFiles(directory.FullName, "*.shproj", SearchOption.AllDirectories))
-                        .Concat(Directory.GetFiles(directory.FullName, "*.rptproj", SearchOption.AllDirectories))
-                        .Where(path => path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                       path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0)
-                        .FirstOrDefault(path => string.Equals(Path.GetFileNameWithoutExtension(path), projectName, StringComparison.OrdinalIgnoreCase));
-                    return solutionMatch != null ? Path.GetDirectoryName(solutionMatch) : null;
+                    var solution = Directory.GetFiles(directory.FullName, "*.slnx").FirstOrDefault() ??
+                                   Directory.GetFiles(directory.FullName, "*.sln").FirstOrDefault();
+                    if (solution != null)
+                    {
+                        var solutionMatch = Directory.GetFiles(directory.FullName, "*.csproj", SearchOption.AllDirectories)
+                            .Concat(Directory.GetFiles(directory.FullName, "*.shproj", SearchOption.AllDirectories))
+                            .Concat(Directory.GetFiles(directory.FullName, "*.rptproj", SearchOption.AllDirectories))
+                            .Where(path => path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                           path.Replace('\\', Path.DirectorySeparatorChar).IndexOf($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) < 0)
+                            .FirstOrDefault(path => string.Equals(Path.GetFileNameWithoutExtension(path), projectName, StringComparison.OrdinalIgnoreCase));
+                        return solutionMatch != null ? Path.GetDirectoryName(solutionMatch) : null;
+                    }
                 }
                 directory = directory.Parent;
             }

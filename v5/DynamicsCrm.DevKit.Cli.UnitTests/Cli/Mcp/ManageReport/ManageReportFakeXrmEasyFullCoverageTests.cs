@@ -447,13 +447,13 @@ public sealed class ManageReportFakeXrmEasyFullCoverageTests
     }
 
     [TestMethod]
-    public async Task Download_DryRun_NoFileWritten()
+    public async Task Download_DryRun_StillSucceedsAndWritesFile()
     {
         var id = SeedReport("Dry Down", bodyText: MinimalRdl());
         var result = await NewTool(dryRun: true).manage_report(null!, "download", report_id: id.ToString());
         Assert.IsFalse(result.IsError == true);
-        StringAssert.Contains(Text(result), "[DryRun]");
-        StringAssert.Contains(Text(result), "No file written");
+        StringAssert.Contains(Text(result), "saved to file");
+        Assert.IsTrue(Directory.Exists(Path.Combine(_tempDir, ".devkit", "default", "report", "downloads", "1033")));
     }
 
     [TestMethod]
