@@ -20,9 +20,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         // ── Action: list ─────────────────────────────────────────────────
 
-        private CallToolResult ListEntitiesWithRibbon(string solutionName = "")
+        private CallToolResult ListEntitiesWithRibbon(string solutionName = "", string entityName = "")
         {
             var trimmedSolution = (solutionName ?? "").Trim();
+            var trimmedEntity = (entityName ?? "").Trim();
+            string resolvedEntityFilter = "";
+            if (!string.IsNullOrWhiteSpace(trimmedEntity))
+            {
+                var (logical, entityErr) = ResolveEntityLogicalName(trimmedEntity);
+                if (entityErr != null) return entityErr;
+                resolvedEntityFilter = logical;
+            }
+
             if (!string.IsNullOrWhiteSpace(trimmedSolution))
             {
                 var sol = FindSolutionByName(_orgService, trimmedSolution);
@@ -30,35 +39,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"Solution '{trimmedSolution}' not found.",
                         "Use manage_admin(resource='solution', action='list') to verify the solution unique or display name.");
 
-                var (solReadOk, solEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, sol.Id);
-                if (solReadOk)
+                var (solReadOk, solEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, sol.Id, resolvedEntityFilter);
+                var scopeNote = string.IsNullOrWhiteSpace(resolvedEntityFilter)
+                    ? $"solution '{trimmedSolution}'"
+                    : $"entity '{resolvedEntityFilter}' in solution '{trimmedSolution}'";
+                if (!solReadOk || solEntities.Count == 0)
                 {
-                    if (solEntities.Count == 0)
-                    {
-                        return Success(
-                            $"manage_commanding(resource='ribbon') list — 0 entities with ribbon customizations in solution '{trimmedSolution}'.",
-                            new ManageRibbonResult
-                            {
-                                Action = "list",
-                                Status = "ok",
-                                Entities = []
-                            });
-                    }
-
-                    var solSummary = string.Join(", ", solEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
                     return Success(
-                        $"manage_commanding(resource='ribbon') list — {solEntities.Count} {(solEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations in '{trimmedSolution}': {solSummary}.",
+                        $"manage_commanding(resource='ribbon') list — 0 entities with ribbon customizations in {scopeNote}.",
                         new ManageRibbonResult
                         {
                             Action = "list",
                             Status = "ok",
-                            Entities = solEntities.Select(e => e.Name).ToList()
+                            Entities = []
                         });
                 }
+
+                var solSummary = string.Join(", ", solEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
+                return Success(
+                    $"manage_commanding(resource='ribbon') list — {solEntities.Count} {(solEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations in {scopeNote}: {solSummary}.",
+                    new ManageRibbonResult
+                    {
+                        Action = "list",
+                        Status = "ok",
+                        Entities = solEntities.Select(e => e.Name).ToList()
+                    });
             }
 
-            // No solution_name supplied: return all entities with ribbondiffs (read-only layer query).
-            var (allReadOk, allEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, solutionId: null);
+            // No solution_name supplied: query ribbondiffs directly (optionally scoped to entity_name).
+            var (allReadOk, allEntities) = RibbonLayerReader.TryListEntitiesWithRibbon(_orgService, solutionId: null, resolvedEntityFilter);
+            if (!string.IsNullOrWhiteSpace(resolvedEntityFilter))
+            {
+                if (!allReadOk || allEntities.Count == 0)
+                {
+                    return Success(
+                        $"manage_commanding(resource='ribbon') list — 0 ribbon customizations found for entity '{resolvedEntityFilter}'.",
+                        new ManageRibbonResult
+                        {
+                            Action = "list",
+                            Status = "ok",
+                            Entities = []
+                        });
+                }
+
+                var entityFilterSummary = string.Join(", ", allEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));
+                return Success(
+                    $"manage_commanding(resource='ribbon') list — {allEntities.Count} {(allEntities.Count == 1 ? "entity" : "entities")} with ribbon customizations: {entityFilterSummary}.",
+                    new ManageRibbonResult
+                    {
+                        Action = "list",
+                        Status = "ok",
+                        Entities = allEntities.Select(e => e.Name).ToList()
+                    });
+            }
+
             if (allReadOk && allEntities.Count > 0)
             {
                 var layerSummary = string.Join(", ", allEntities.Select(e => $"{e.Name} ({e.ButtonCount} buttons)"));

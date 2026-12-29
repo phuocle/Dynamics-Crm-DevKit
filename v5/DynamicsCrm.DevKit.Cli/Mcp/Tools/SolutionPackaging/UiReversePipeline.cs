@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
@@ -184,7 +185,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .ToList();
             var explicitSiteMapIds = components.Where(c => c.ComponentType == SiteMapComponentType).Select(c => c.ObjectId).Distinct().ToList();
             var explicitAppModuleIds = components.Where(c => c.ComponentType == AppModuleComponentType).Select(c => c.ObjectId).Distinct().ToList();
-            var explicitAppActionIds = components.Where(c => c.ComponentType == AppActionComponentType).Select(c => c.ObjectId).Distinct().ToList();
+            var appActionComponentTypes = ResolveAppActionComponentTypes(orgService);
+            var explicitAppActionIds = components
+                .Where(c => appActionComponentTypes.Contains(c.ComponentType))
+                .Select(c => c.ObjectId)
+                .Distinct()
+                .ToList();
 
             var allSolutionEntities = ResolveFullEntities(orgService, allSolutionEntityIds);
             var fullEntityIdSet = fullEntityIds.ToHashSet();
@@ -370,11 +376,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .Select(a =>
                 {
                     var loc = a.GetAttributeValue<OptionSetValue>("location")?.Value;
+                    var contextEntity = ResolveAppActionContextEntity(a);
+                    var appModId = ResolveAppActionAppModuleId(a);
                     return new UiAppActionSummary(
                         AppActionId: a.Id,
                         Name: a.GetAttributeValue<string>("name")?.Trim() ?? a.Id.ToString("D"),
                         UniqueName: a.GetAttributeValue<string>("uniquename"),
-                        ContextEntity: a.GetAttributeValue<string>("contextentity")?.Trim(),
+                        ContextEntity: contextEntity,
                         Location: loc,
                         LocationName: MapAppActionLocationName(loc),
                         ActionType: a.GetAttributeValue<OptionSetValue>("type")?.Value,
@@ -382,7 +390,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         OnClickEventType: a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
                         JsFunctionName: a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
                         JsWebResourceId: a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
-                        AppModuleId: a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id);
+                        AppModuleId: appModId);
                 })
                 .OrderBy(a => a.ContextEntity ?? "", StringComparer.OrdinalIgnoreCase)
                 .ThenBy(a => a.Location ?? -1)
@@ -403,19 +411,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         appActionId = a.Id,
                         name = a.GetAttributeValue<string>("name"),
                         uniqueName = a.GetAttributeValue<string>("uniquename"),
-                        contextEntity = a.GetAttributeValue<string>("contextentity"),
+                        buttonLabelText = a.GetAttributeValue<string>("buttonlabeltext"),
+                        contextEntity = ResolveAppActionContextEntity(a),
+                        context = a.GetAttributeValue<OptionSetValue>("context")?.Value,
+                        contextValue = a.GetAttributeValue<string>("contextvalue"),
                         location = loc,
                         locationName = MapAppActionLocationName(loc),
                         type = a.GetAttributeValue<OptionSetValue>("type")?.Value,
                         hidden = a.GetAttributeValue<bool>("hidden"),
+                        isDisabled = a.GetAttributeValue<bool>("isdisabled"),
+                        origin = a.GetAttributeValue<OptionSetValue>("origin")?.Value,
+                        sequence = a.GetAttributeValue<decimal?>("sequence"),
+                        buttonSequencePriority = a.GetAttributeValue<decimal?>("buttonsequencepriority"),
+                        fontIcon = a.GetAttributeValue<string>("fonticon"),
+                        iconWebResourceId = a.GetAttributeValue<EntityReference>("iconwebresourceid")?.Id,
+                        tooltipTitle = a.GetAttributeValue<string>("buttontooltiptitle"),
+                        tooltipDescription = a.GetAttributeValue<string>("buttontooltipdescription"),
                         onClickEventType = a.GetAttributeValue<OptionSetValue>("onclickeventtype")?.Value,
                         onClickEventJavaScriptFunctionName = a.GetAttributeValue<string>("onclickeventjavascriptfunctionname"),
                         onClickEventJavaScriptWebResourceId = a.GetAttributeValue<EntityReference>("onclickeventjavascriptwebresourceid")?.Id,
-                        onClickEventFormulaDefinition = a.GetAttributeValue<string>("onclickeventformuladefinition"),
+                        onClickEventJavaScriptParameters = a.GetAttributeValue<string>("onclickeventjavascriptparameters"),
+                        onClickEventFormulaComponentName = a.GetAttributeValue<string>("onclickeventformulacomponentname"),
+                        onClickEventFormulaFunctionName = a.GetAttributeValue<string>("onclickeventformulafunctionname"),
                         visibilityType = a.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value,
-                        visibilityFormulaDefinition = a.GetAttributeValue<string>("visibilityformuladefinition"),
-                        sequenceNumber = a.GetAttributeValue<decimal?>("sequencenumber"),
-                        appModuleUniqueId = a.GetAttributeValue<EntityReference>("appmoduleuniqueid")?.Id,
+                        visibilityFormulaComponentName = a.GetAttributeValue<string>("visibilityformulacomponentname"),
+                        visibilityFormulaFunctionName = a.GetAttributeValue<string>("visibilityformulafunctionname"),
+                        appModuleId = ResolveAppActionAppModuleId(a),
                         parentAppActionId = a.GetAttributeValue<EntityReference>("parentappactionid")?.Id
                     };
                 }).ToList();
@@ -1075,15 +1096,94 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             _ => location.HasValue ? $"Location_{location.Value}" : "Unknown"
         };
 
+        private static HashSet<int> ResolveAppActionComponentTypes(IOrganizationService orgService)
+        {
+            var types = new HashSet<int>();
+            // 1. Dynamic resolution via solutioncomponentdefinition (primaryentityname = 'appaction')
+            try
+            {
+                var defs = SolutionComponentDefinitions.Get(orgService);
+                foreach (var kv in defs)
+                {
+                    if (string.Equals(kv.Value.PrimaryEntityName, "appaction", StringComparison.OrdinalIgnoreCase))
+                        types.Add(kv.Key);
+                }
+            }
+            catch
+            {
+                // Fallback below when solutioncomponentdefinition is unavailable.
+            }
+
+            // 2. Dynamic resolution via EntityMetadata.ObjectTypeCode for 'appaction'
+            if (types.Count == 0)
+            {
+                try
+                {
+                    var resp = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                    {
+                        LogicalName = "appaction",
+                        EntityFilters = EntityFilters.Entity
+                    });
+                    if (resp?.EntityMetadata?.ObjectTypeCode is int otc && otc > 0)
+                        types.Add(otc);
+                }
+                catch
+                {
+                    // Fallback below.
+                }
+            }
+
+            // 3. Fallback constant (10358) when running against minimal mocks that don't seed solutioncomponentdefinition
+            if (types.Count == 0)
+                types.Add(AppActionComponentType);
+
+            return types;
+        }
+
         private static List<Entity> QueryAppActions(IOrganizationService orgService, List<Guid> explicitAppActionIds)
         {
             if (explicitAppActionIds.Count == 0) return [];
             var cols = new ColumnSet(
-                "appactionid", "name", "uniquename", "contextentity", "location", "type", "hidden",
-                "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventjavascriptwebresourceid",
-                "onclickeventformuladefinition", "visibilitytype", "visibilityformuladefinition",
-                "sequencenumber", "appmoduleuniqueid", "parentappactionid");
+                "appactionid", "name", "uniquename", "buttonlabeltext",
+                "context", "contextvalue", "contextentity",
+                "location", "type", "hidden", "isdisabled", "origin",
+                "sequence", "buttonsequencepriority",
+                "fonticon", "iconwebresourceid", "buttontooltiptitle", "buttontooltipdescription",
+                "onclickeventtype", "onclickeventjavascriptfunctionname", "onclickeventjavascriptwebresourceid", "onclickeventjavascriptparameters",
+                "onclickeventformulacomponentlibrary", "onclickeventformulacomponentlibraryid", "onclickeventformulacomponentname", "onclickeventformulafunctionname",
+                "visibilitytype", "visibilityformulacomponentlibrary", "visibilityformulacomponentlibraryid", "visibilityformulacomponentname", "visibilityformulafunctionname",
+                "appmoduleid", "parentappactionid");
             return RetrieveInBatchesSafe(orgService, "appaction", cols, "appactionid", explicitAppActionIds);
+        }
+
+        private static string? ResolveAppActionContextEntity(Entity a)
+        {
+            var cv = a.GetAttributeValue<string>("contextvalue")?.Trim();
+            if (!string.IsNullOrWhiteSpace(cv))
+                return cv;
+            if (a.Attributes.TryGetValue("contextentity", out var raw) && raw != null)
+            {
+                if (raw is string s && !string.IsNullOrWhiteSpace(s))
+                    return s.Trim();
+                if (raw is EntityReference er && !string.IsNullOrWhiteSpace(er.Name))
+                    return er.Name.Trim();
+            }
+            return null;
+        }
+
+        private static Guid? ResolveAppActionAppModuleId(Entity a)
+        {
+            if (a.Attributes.TryGetValue("appmoduleid", out var raw) && raw != null)
+            {
+                if (raw is EntityReference er && er.Id != Guid.Empty) return er.Id;
+                if (raw is Guid g && g != Guid.Empty) return g;
+            }
+            if (a.Attributes.TryGetValue("appmoduleuniqueid", out var legacy) && legacy != null)
+            {
+                if (legacy is EntityReference er && er.Id != Guid.Empty) return er.Id;
+                if (legacy is Guid g && g != Guid.Empty) return g;
+            }
+            return null;
         }
 
         private static List<Entity> RetrieveInBatchesSafe(

@@ -1130,4 +1130,161 @@ public sealed class SolutionReaWorkspaceAndPlansTests
         StringAssert.Contains(prompt, "componenttype=183");
         StringAssert.Contains(prompt, "Basic User");
     }
+
+    [TestMethod]
+    public async Task ReaUi_ResolvesDynamicAppActionComponentType_AndExtractsRibbonsWhenSolutionIdQueryFails()
+    {
+        var solId = Guid.NewGuid();
+        var docMetaId = Guid.NewGuid();
+        var feeMetaId = Guid.NewGuid();
+        var actionId = Guid.NewGuid();
+        var appModId = Guid.NewGuid();
+        const int dynamicAppActionType = 10421; // Non-10358 org-specific dynamic componenttype
+
+        using var srcFake = new FakeSdkClient();
+        srcFake.OnExecute = req =>
+        {
+            if (req is RetrieveEntityRequest re)
+            {
+                if (re.MetadataId == docMetaId)
+                {
+                    var m = new EntityMetadata { LogicalName = "abiz_document" };
+                    typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(m, 10920);
+                    var r = new RetrieveEntityResponse(); r.Results["EntityMetadata"] = m; return r;
+                }
+                if (re.MetadataId == feeMetaId)
+                {
+                    var m = new EntityMetadata { LogicalName = "abiz_union_fee" };
+                    typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(m, 10921);
+                    var r = new RetrieveEntityResponse(); r.Results["EntityMetadata"] = m; return r;
+                }
+            }
+            if (req is RetrieveAllEntitiesRequest)
+            {
+                var doc = new EntityMetadata { LogicalName = "abiz_document", SchemaName = "abiz_document" };
+                var fee = new EntityMetadata { LogicalName = "abiz_union_fee", SchemaName = "abiz_union_fee" };
+                var r = new RetrieveAllEntitiesResponse();
+                r.Results["EntityMetadata"] = new[] { doc, fee };
+                return r;
+            }
+            return new OrganizationResponse();
+        };
+        srcFake.OnRetrieveMultiple = query =>
+        {
+            var qe = (QueryExpression)query;
+            if (qe.EntityName == "solution")
+                return new EntityCollection([new Entity("solution", solId) { ["uniquename"] = "abiz_union_hub", ["ismanaged"] = true }]);
+            if (qe.EntityName == "solutioncomponentdefinition")
+                return new EntityCollection([new Entity("solutioncomponentdefinition", Guid.NewGuid())
+                {
+                    ["solutioncomponenttype"] = dynamicAppActionType,
+                    ["primaryentityname"] = "appaction",
+                    ["name"] = "App Action"
+                }]);
+            if (qe.EntityName == "solutioncomponent")
+                return new EntityCollection(
+                [
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = docMetaId, ["componenttype"] = new OptionSetValue(1), ["rootcomponentbehavior"] = new OptionSetValue(0) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = feeMetaId, ["componenttype"] = new OptionSetValue(1), ["rootcomponentbehavior"] = new OptionSetValue(0) },
+                    new Entity("solutioncomponent", Guid.NewGuid()) { ["objectid"] = actionId, ["componenttype"] = new OptionSetValue(dynamicAppActionType), ["rootcomponentbehavior"] = new OptionSetValue(0) }
+                ]);
+            if (qe.EntityName == "appaction")
+            {
+                // Verify we only request real Dataverse appaction columns (never non-existent appmoduleuniqueid/sequencenumber)
+                Assert.IsFalse(qe.ColumnSet.Columns.Contains("appmoduleuniqueid"));
+                Assert.IsFalse(qe.ColumnSet.Columns.Contains("sequencenumber"));
+                Assert.IsFalse(qe.ColumnSet.Columns.Contains("onclickeventformuladefinition"));
+                return new EntityCollection([new Entity("appaction", actionId)
+                {
+                    ["name"] = "NewRecord",
+                    ["uniquename"] = "abiz_HideNew",
+                    ["contextvalue"] = "abiz_document",
+                    ["location"] = new OptionSetValue(1),
+                    ["hidden"] = true,
+                    ["appmoduleid"] = new EntityReference("appmodule", appModId)
+                }]);
+            }
+            if (qe.EntityName == "ribbondiffs")
+            {
+                // Simulate Dataverse rejecting solutionid-only query without entity filter
+                var hasEntityCond = qe.Criteria.Conditions.Any(c => c.AttributeName == "entity");
+                if (!hasEntityCond)
+                    throw new InvalidOperationException("ribbondiffs requires entity filter");
+
+                var entityCond = qe.Criteria.Conditions.First(c => c.AttributeName == "entity");
+                if (entityCond.Operator == ConditionOperator.Equal && entityCond.Values[0]?.ToString() == "abiz_document")
+                {
+                    return new EntityCollection([new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_document",
+                        ["difftype"] = new OptionSetValue(0),
+                        ["solutionid"] = solId,
+                        ["rdx"] = "<CustomAction Id=\"abiz.doc.Btn\" Location=\"Mscrm.Form.abiz_document.MainTab.Save.Controls._children\" Sequence=\"10\" />"
+                    }]);
+                }
+                if (entityCond.Operator == ConditionOperator.Equal && entityCond.Values[0]?.ToString() == "abiz_union_fee")
+                {
+                    return new EntityCollection([new Entity("ribbondiffs", Guid.NewGuid())
+                    {
+                        ["entity"] = "abiz_union_fee",
+                        ["difftype"] = new OptionSetValue(0),
+                        ["solutionid"] = solId,
+                        ["rdx"] = "<HideCustomAction HideActionId=\"abiz.fee.Hide\" Location=\"Mscrm.Form.abiz_union_fee.Delete\" />"
+                    }]);
+                }
+            }
+            return new EntityCollection();
+        };
+
+        using var srcBundle = Bundle("PROD_DRY", srcFake, dryRun: true, host: "prod.crm.dynamics.com");
+        var resolver = new SimpleResolver(new Dictionary<string, ConnectionBundle> { ["PROD_DRY"] = srcBundle });
+        var adminTool = new ManageAdminTool(resolver);
+        var commandingTool = new ManageCommandingTool(resolver);
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "devkit_rea_ui_dyn_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            // 1. rea_ui extracts 2 ribbons + 1 dynamic-type appaction
+            var res = await adminTool.InvokeAsync(
+                resource: "solution",
+                action: "rea_ui",
+                solution_name: "abiz_union_hub",
+                payload: new JsonObject
+                {
+                    ["source_env"] = "PROD_DRY",
+                    ["target_env"] = "DEV2",
+                    ["target_solution"] = "abiz_union_hub_unmanaged",
+                    ["workspace_dir"] = tempRoot,
+                    ["checkpoint_dir"] = ".solution-rea/abiz_union_hub",
+                    ["mode"] = "extract"
+                });
+
+            Assert.IsFalse(res.IsError == true, res.Content[0].ToString());
+            var sc = res.StructuredContent!.Value;
+            Assert.AreEqual(2, sc.GetProperty("totals").GetProperty("ribbons").GetInt32());
+            Assert.AreEqual(1, sc.GetProperty("totals").GetProperty("appActions").GetInt32());
+            var cmdsPath = sc.GetProperty("CommandsFilePath").GetString();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(cmdsPath));
+            Assert.IsTrue(File.Exists(cmdsPath!));
+            StringAssert.Contains(File.ReadAllText(cmdsPath!), "abiz_HideNew");
+
+            // 2. manage_commanding(ribbon, list, entity_name='abiz_document', solution_name='abiz_union_hub')
+            //    respects both solution_name and entity_name and never falls back to devkit_ribbon
+            var listRes = await commandingTool.InvokeAsync(
+                server: null!,
+                resource: "ribbon",
+                action: "list",
+                entity_name: "abiz_document",
+                solution_name: "abiz_union_hub",
+                env: "PROD_DRY");
+            Assert.IsFalse(listRes.IsError == true, listRes.Content[0].ToString());
+            var listed = listRes.StructuredContent!.Value.GetProperty("entities").EnumerateArray().Select(e => e.GetString()).ToArray();
+            CollectionAssert.AreEqual(new[] { "abiz_document" }, listed);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

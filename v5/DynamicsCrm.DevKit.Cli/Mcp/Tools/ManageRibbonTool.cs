@@ -107,7 +107,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 switch (actionName)
                 {
                     case "list":
-                        return ListEntitiesWithRibbon(solution_name);
+                        return ListEntitiesWithRibbon(solution_name, entity_name);
 
                     case "buttons":
                         if (string.IsNullOrWhiteSpace(entity_name))
