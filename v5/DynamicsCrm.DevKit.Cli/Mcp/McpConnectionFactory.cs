@@ -11,6 +11,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 {
     internal static class McpConnectionFactory
     {
+        internal static async Task<bool> ValidateStartupOfflineAsync(McpCommandArgs settings)
+        {
+            var groupId = settings.UsedEnvironmentGroupFallback && !string.IsNullOrEmpty(settings.Env)
+                ? settings.Env
+                : null;
+
+            if (string.IsNullOrEmpty(settings.AuthType) && string.IsNullOrEmpty(settings.Connection))
+            {
+                if (groupId != null)
+                {
+                    LogError($"Environment group '{groupId}': {ProjectEnvironment.GetGroupKey(ProjectEnvironment.AuthType, groupId)} (or --auth) or {ProjectEnvironment.GetGroupKey(ProjectEnvironment.Connection, groupId)} (or --conn) is required for MCP server.");
+                }
+                else
+                {
+                    LogError("--auth or --conn is required for MCP server. Provide connection arguments or set DEVKIT_* values in a project .env file.");
+                }
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(settings.AuthType))
+            {
+                await BuildAndValidateModernConnectionAsync(settings).ConfigureAwait(false);
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(settings.Connection))
+            {
+                LogError(groupId != null
+                    ? $"Environment group '{groupId}' ({ProjectEnvironment.GetGroupKey(ProjectEnvironment.Connection, groupId)}): Invalid connection string."
+                    : "Invalid connection string.");
+                return false;
+            }
+
+            return true;
+        }
+
         internal static async Task<ServiceClient> ConnectAsync(McpCommandArgs settings)
         {
             var groupId = settings.UsedEnvironmentGroupFallback && !string.IsNullOrEmpty(settings.Env)
@@ -65,7 +101,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             return serviceClient;
         }
 
-        internal static async Task<ServiceClient> ConnectModernAsync(McpCommandArgs settings)
+        private static async Task<(IConnectionBuilder Builder, CrmConnection Connection)> BuildAndValidateModernConnectionAsync(McpCommandArgs settings)
         {
             var groupId = settings.UsedEnvironmentGroupFallback && !string.IsNullOrEmpty(settings.Env)
                 ? settings.Env
@@ -121,6 +157,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     throw new Exception($"Environment group '{groupId}' (DEVKIT_{groupId}_*): Validation failed: {error}");
                 throw new Exception($"Validation failed: {error}");
             }
+
+            return (builder, connection);
+        }
+
+        internal static async Task<ServiceClient> ConnectModernAsync(McpCommandArgs settings)
+        {
+            var (builder, connection) = await BuildAndValidateModernConnectionAsync(settings).ConfigureAwait(false);
 
             if (builder is DeviceCodeConnectionBuilder deviceCodeBuilder)
             {
@@ -216,7 +259,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 serviceClient = await ConnectAsync(args).ConfigureAwait(false);
                 if (serviceClient == null) throw new InvalidOperationException("Connection failed.");
                 cancellationToken.ThrowIfCancellationRequested();
-                var display = ApplyConfiguredImpersonation(serviceClient, args.AsUser);
+                LogInfo($"Org: {serviceClient.ConnectedOrgFriendlyName} ({serviceClient.ConnectedOrgUniqueName})");
+                LogInfo($"Version: {serviceClient.ConnectedOrgVersion}");
+                string display = null;
+                if (!string.IsNullOrWhiteSpace(args.AsUser))
+                {
+                    if (args.IgnoreInvalidAsUser)
+                    {
+                        if (RoleGateHelper.IsSystemAdministrator(serviceClient))
+                        {
+                            var impersonatedUserId = Commands.McpCommand.ResolveAsUser(serviceClient, args.AsUser, out display);
+                            if (impersonatedUserId.HasValue)
+                            {
+                                serviceClient.CallerId = impersonatedUserId.Value;
+                                LogInfo($"Impersonating: {display}");
+                            }
+                            else
+                            {
+                                display = null;
+                                LogInfo($"WARNING: --as-user '{args.AsUser}' was ignored. Target user could not be resolved or is disabled. MCP server will run as the connecting user.");
+                            }
+                        }
+                        else
+                        {
+                            var roles = RoleGateHelper.GetCurrentRoleNames(serviceClient);
+                            var rolesList = roles.Count > 0 ? string.Join(", ", roles) : "(none)";
+                            LogInfo($"WARNING: --as-user '{args.AsUser}' was ignored. The connecting user is not a System Administrator (roles: {rolesList}). MCP server will run as the connecting user.");
+                        }
+                    }
+                    else
+                    {
+                        display = ApplyConfiguredImpersonation(serviceClient, args.AsUser);
+                    }
+                }
                 return new ConnectionBundle(id, serviceClient, args.DryRun, display, args.BypassElicitation, args.BypassUnsupportedElicitation);
             }
             catch { serviceClient?.Dispose(); throw; }

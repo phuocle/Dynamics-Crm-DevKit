@@ -236,6 +236,7 @@ namespace DynamicsCrm.DevKit.Cli
                           .WithExample(new[] { "mcp", "--setup-guide" })
                           .WithExample(new[] { "mcp", "--tools" })
                           .WithExample(new[] { "mcp", "--prompts" })
+                          .WithExample(new[] { "mcp", "--export-skills", ".agents/skills" })
                           .WithExample(new[] { "mcp", "--auth", "FromPac" })
                           .WithExample(new[] { "mcp", "devkit-codex", "--auth", "FromPac", "--pacprofile", "PAC_PROFILE_NAME", "--dry-run" });
                 });
@@ -281,6 +282,8 @@ namespace DynamicsCrm.DevKit.Cli
                 var mcpInfoOrHelp = isMcp && args.Any(a =>
                     a.Equals("--tools", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("--prompts", StringComparison.OrdinalIgnoreCase) ||
+                    a.Equals("--export-skills", StringComparison.OrdinalIgnoreCase) ||
+                    a.StartsWith("--export-skills=", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("--setup-guide", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
                     a.Equals("-h", StringComparison.OrdinalIgnoreCase));

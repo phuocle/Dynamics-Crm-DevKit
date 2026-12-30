@@ -59,6 +59,11 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                     return 0;
                 }
 
+                if (settings.ExportSkillsDir != null)
+                {
+                    return ExportSkills(settings.ExportSkillsDir);
+                }
+
                 var dryRunFlag = settings.DryRun;
                 var bypassElicitationFlag = settings.BypassElicitation;
                 var bypassUnsupportedElicitationFlag = settings.BypassUnsupportedElicitation;
@@ -66,63 +71,32 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 var snapshot = Mcp.McpStartupConfiguration.Resolve(settings, context?.Arguments, context?.Data is true);
 
                 LogConnectionInfo(settings);
-                var serviceClient = await ConnectAsync(settings);
-                if (serviceClient == null) return 2;
+                if (!await Mcp.McpConnectionFactory.ValidateStartupOfflineAsync(settings)) return 2;
 
-                LogInfo($"Org: {serviceClient.ConnectedOrgFriendlyName} ({serviceClient.ConnectedOrgUniqueName})");
-                LogInfo($"Version: {serviceClient.ConnectedOrgVersion}");
+                settings.IgnoreInvalidAsUser = legacyAsUser;
                 if (settings.DryRun)
                     LogInfo("DRY-RUN MODE: Mutating operations will NOT execute.");
                 if (!string.IsNullOrEmpty(settings.Name))
                     LogInfo($"Instance: {settings.Name}");
-
-                // ── Impersonation (--as-user) ────────────────────────────────────
-                // Resolve and validate before starting the server. If the connecting
-                // user is not a System Administrator (or lacks prvActOnBehalfOfAnotherUser),
-                // the setting is IGNORED with a warning rather than failing the server.
-                Guid? impersonatedUserId = null;
-                string impersonatedUserDisplay = null;
-                if (!legacyAsUser && !string.IsNullOrWhiteSpace(settings.AsUser))
-                {
-                    try { impersonatedUserDisplay = Mcp.McpConnectionFactory.ApplyConfiguredImpersonation(serviceClient, settings.AsUser); impersonatedUserId = serviceClient.CallerId; }
-                    catch { serviceClient.Dispose(); throw; }
-                }
-                else if (!string.IsNullOrWhiteSpace(settings.AsUser))
-                {
-                    if (RoleGateHelper.IsSystemAdministrator(serviceClient))
-                    {
-                        impersonatedUserId = ResolveAsUser(serviceClient, settings.AsUser, out impersonatedUserDisplay);
-                        if (impersonatedUserId.HasValue)
-                        {
-                            serviceClient.CallerId = impersonatedUserId.Value;
-                            LogInfo($"Impersonating: {impersonatedUserDisplay}");
-                        }
-                        else
-                        {
-                            LogInfo($"WARNING: --as-user '{settings.AsUser}' was ignored. Target user could not be resolved or is disabled. MCP server will run as the connecting user.");
-                        }
-                    }
-                    else
-                    {
-                        var roles = RoleGateHelper.GetCurrentRoleNames(serviceClient);
-                        var rolesList = roles.Count > 0 ? string.Join(", ", roles) : "(none)";
-                        LogInfo($"WARNING: --as-user '{settings.AsUser}' was ignored. The connecting user is not a System Administrator (roles: {rolesList}). MCP server will run as the connecting user.");
-                    }
-                }
-
+                LogInfo("Lazy connect enabled: Dataverse connection will be established on first live tool call.");
                 LogInfo($"Starting MCP server v{Shared.Const.Version}...");
 
-                var startupBundle = new Mcp.ConnectionBundle(snapshot.StartupEnvId, serviceClient, settings.DryRun, impersonatedUserDisplay, settings.BypassElicitation, settings.BypassUnsupportedElicitation);
-                await using var connections = new Mcp.McpConnectionRegistry(snapshot, settings, dryRunFlag, startupBundle, bypassElicitationFlag: bypassElicitationFlag, bypassUnsupportedElicitationFlag: bypassUnsupportedElicitationFlag);
-                var host = new Mcp.McpServerHost(serviceClient, connections);
+                await using var connections = new Mcp.McpConnectionRegistry(
+                    snapshot,
+                    settings,
+                    dryRunFlag,
+                    startup: null,
+                    bypassElicitationFlag: bypassElicitationFlag,
+                    bypassUnsupportedElicitationFlag: bypassUnsupportedElicitationFlag);
+                var host = new Mcp.McpServerHost(connections);
                 await host.RunAsync(
                     settings.DryRun,
                     settings.Name,
-                    impersonatedUserId,
-                    impersonatedUserDisplay,
-                    settings.Env,
-                    settings.ResolvedConnectionSource,
-                    settings.UsedEnvironmentFallback);
+                    impersonatedUserId: null,
+                    impersonatedUserDisplay: null,
+                    envGroup: settings.Env,
+                    connectionSource: settings.ResolvedConnectionSource,
+                    usedFallback: settings.UsedEnvironmentFallback);
 
                 return 0;
             }
@@ -426,11 +400,33 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 VS Code Copilot (.vscode/mcp.json)
                 {"servers":{"dynamicscrm-devkit":{"type":"stdio","command":"devkit","args":["mcp","devkit-copilot"]}}}
 
-                Antigravity (.agents/mcp_config.json or ~/.gemini/config/mcp_config.json)
-                {"mcpServers":{"dynamicscrm-devkit":{"command":"devkit","args":["mcp","devkit-antigravity"],"timeoutSeconds":600}}}
+                Antigravity (.agents/mcp_config.json, .agents/plugins/<name>/mcp_config.json, or ~/.gemini/config/mcp_config.json)
+                {"mcpServers":{"dynamicscrm-devkit":{"command":"devkit","args":["mcp","devkit-antigravity"],"timeoutSeconds":600,"tools":{"get_context":{"eager":true}}}}}
+                (Keep get_context eager so the agent sees built-in playbooks immediately; keep the other 13 tools lazy-loaded to save tokens.)
 
                 ZCode (.zcode/config.json or ~/.zcode/cli/config.json)
                 {"mcp":{"servers":{"dynamicscrm-devkit":{"type":"stdio","command":"devkit","args":["mcp","devkit-zcode"],"timeoutMs":600000}}}}
+                """);
+            Console.WriteLine();
+
+            WriteGuideHeading("Antigravity plugin UX (optional)");
+            Console.WriteLine("""
+                When packaging DevKit inside an Antigravity plugin (.agents/plugins/<name>/):
+                1. Eager-load only get_context in mcp_config.json (see above).
+                2. Add up to 3 starter prompts in plugin.json so new users see one-click entry points:
+                   {
+                     "suggestedPrompts": [
+                       "Inspect configured Dataverse environments and verify my connection",
+                       "List available DevKit workflow playbooks and recommend one for my task",
+                       "Run a pre-release audit on a Dataverse solution"
+                     ]
+                   }
+                3. Add a concise always-on rules/AGENTS.md (5-8 lines):
+                   - Call get_context(action='connections') before targeting a non-default env.
+                   - Call get_context(action='prompts') when onboarding or when a task matches a built-in DevKit workflow (impact analysis, ERD, plugin debug, pre-release audit, security troubleshoot, ribbon flyout, dialog, MDA module, solution REA).
+                   - Retrieve any playbook offline via get_context(action='prompts', input='<name>', arguments={...}).
+                4. Optionally export static slash-command skills from the built-in prompt registry:
+                   devkit mcp --export-skills .agents/plugins/<name>/skills
                 """);
             Console.WriteLine();
 
@@ -438,8 +434,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Console.WriteLine("""
                 - MCP reads the nearest .env found by searching upward from the launch directory.
                   Each group uses its own connection settings and may use a different auth type.
-                  A missing or incomplete startup group stops the server. Other groups connect
-                  on their first tool call. get_context(action='connections') lists groups without connecting them.
+                  A missing or incomplete startup group stops the server. All groups (including the
+                  startup group) connect lazily on their first live Dataverse tool call.
+                  get_context(action='connections') and get_context(action='prompts') run offline without connecting.
                 - Use positive numeric IDs without leading zeros (1, 2, 100). Aliases must be unique
                   ignoring case, start with an ASCII letter, and use only ASCII letters, digits, _ or -.
                   The alias default is reserved.
@@ -454,9 +451,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                   the client does not support Elicitation.Form; if the client supports Elicitation
                   and BYPASS_ELICITATION is false, the confirmation form is still shown.
                   Neither flag is exposed as an AI tool parameter.
-                - Restart the server after editing .env. get_context(action='connections'), read_instruction and
-                  resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
-                  for built-in prompt playbooks.
+                - Restart the server after editing .env. get_context(action='connections'), get_context(action='prompts'),
+                  read_instruction and resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
+                  for built-in prompt playbooks, or --export-skills <dir> to generate SKILL.md files.
 
                 Authentication settings per group
                 Set AUTH_TYPE and the matching fields with prefix DEVKIT_ or DEVKIT_<id>_.
@@ -540,7 +537,41 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
             Console.WriteLine();
             Console.WriteLine("=========================================================================");
-            Console.WriteLine("Run 'devkit mcp --tools' to list tools or '--setup-guide' for setup instructions.");
+            Console.WriteLine("Run 'devkit mcp --tools' to list tools, '--export-skills <dir>' to export skills, or '--setup-guide' for setup instructions.");
+        }
+
+        private static int ExportSkills(string outputDir)
+        {
+            if (string.IsNullOrWhiteSpace(outputDir))
+            {
+                LogError("--export-skills requires a non-empty output directory path.");
+                return 2;
+            }
+
+            var rootDir = Path.GetFullPath(outputDir.Trim());
+            Directory.CreateDirectory(rootDir);
+
+            var prompts = Mcp.Prompts.DevKitPromptCatalog.GetCatalog();
+            var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+            Console.WriteLine();
+            Console.WriteLine($"Exporting DevKit MCP Prompts as Skills ({prompts.Count}) -> {rootDir}");
+            Console.WriteLine("=========================================================================");
+
+            foreach (var prompt in prompts)
+            {
+                var kebab = Mcp.Prompts.DevKitPromptCatalog.ToKebabCase(prompt.Name);
+                var skillDir = Path.Combine(rootDir, kebab);
+                Directory.CreateDirectory(skillDir);
+                var skillFile = Path.Combine(skillDir, "SKILL.md");
+                var markdown = Mcp.Prompts.DevKitPromptCatalog.BuildSkillMarkdown(prompt);
+                File.WriteAllText(skillFile, markdown, utf8NoBom);
+                Console.WriteLine($"  + {kebab}/SKILL.md  (prompt: {prompt.Name})");
+            }
+
+            Console.WriteLine("=========================================================================");
+            Console.WriteLine($"Exported {prompts.Count} skill(s) to '{rootDir}'.");
+            return 0;
         }
     }
 }

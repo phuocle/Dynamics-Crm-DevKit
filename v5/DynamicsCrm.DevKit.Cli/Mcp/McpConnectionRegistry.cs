@@ -102,12 +102,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             bool bypassUnsupportedElicitationFlag = false)
         {
             _snapshot = snapshot;
-            if (startup != null)
-                startup.EnvAlias ??= _snapshot.Alias(StartupEnvId);
             _settings = snapshot.GroupIds.ToDictionary(id => id, id => id == StartupEnvId ? startupArgs : snapshot.CreateGroupArgs(id, dryRunFlag, bypassElicitationFlag, bypassUnsupportedElicitationFlag));
             _factory = factory ?? McpConnectionFactory.ConnectBundleAsync;
-            _entries.Add(StartupEnvId, new Lazy<Task<ConnectionBundle>>(() => Task.FromResult(startup)));
-            _attempts.Add(_entries[StartupEnvId].Value);
+            if (startup != null)
+            {
+                startup.EnvAlias ??= _snapshot.Alias(StartupEnvId);
+                _entries.Add(StartupEnvId, new Lazy<Task<ConnectionBundle>>(() => Task.FromResult(startup)));
+                _attempts.Add(_entries[StartupEnvId].Value);
+            }
         }
 
         public IDisposable BeginInvocation()
@@ -168,15 +170,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             }
             try { return await attempt.WaitAsync(cancellationToken).ConfigureAwait(false); }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception)
+            catch (Exception ex)
             {
                 lock (_gate)
                     if (_entries.TryGetValue(id, out var current) && ReferenceEquals(current.Value, attempt)) _entries.Remove(id);
                 var args = _settings[id];
                 var missing = string.IsNullOrEmpty(args.AuthType) && string.IsNullOrEmpty(args.Connection);
-                throw new McpConnectionSelectionException(missing
-                    ? $"Environment group '{id}': {McpConnectionSnapshot.Key(id, "AUTH_TYPE")} or {McpConnectionSnapshot.Key(id, "CONNECTION")} is required for MCP server."
-                    : $"Connection failed for group '{id}': authentication, authorization or connection validation failed.",
+                var message = ex is McpConnectionConfigurationException
+                    ? ex.Message
+                    : missing
+                        ? $"Environment group '{id}': {McpConnectionSnapshot.Key(id, "AUTH_TYPE")} or {McpConnectionSnapshot.Key(id, "CONNECTION")} is required for MCP server."
+                        : $"Connection failed for group '{id}': authentication, authorization or connection validation failed.";
+                throw new McpConnectionSelectionException(message,
                     missing ? "Add the required connection keys to the project .env and restart the MCP server; use get_context(action='connections') to inspect groups."
                     : "Retry for a transient connection failure. If you change the project .env, restart the MCP server before retrying.",
                     new { requested = SafeSelector(env), env = id, authType = args.AuthType, url = SafeUrl(args.Url) });

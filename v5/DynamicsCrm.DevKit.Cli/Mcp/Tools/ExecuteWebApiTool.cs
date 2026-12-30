@@ -40,7 +40,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         public ExecuteWebApiTool(IWebApiExecutor webApi, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(webApi, options, context, connectionInfo, null) { }
 
-        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
         public ExecuteWebApiTool(IWebApiExecutor webApi, McpDryRunOptions options, McpExecutionContext context, IMcpConnectionInfo connectionInfo, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
             _connections = connections;
@@ -48,6 +47,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             _connectionInfo = connectionInfo;
             _options = options ?? throw new ArgumentNullException(nameof(options));
             _context = context ?? throw new ArgumentNullException(nameof(context));
+        }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public ExecuteWebApiTool(DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
+        {
+            _connections = connections ?? throw new ArgumentNullException(nameof(connections));
         }
 
         [McpServerTool(Name = "execute_webapi", Title = "Execute a raw Web API request",

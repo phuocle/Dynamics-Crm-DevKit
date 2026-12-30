@@ -228,7 +228,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 Required: [],
                 Enums: new(StringComparer.Ordinal)
                 {
-                    ["action"] = ["whoami", "connections", "parse_url"]
+                    ["action"] = ["whoami", "connections", "prompts", "parse_url"]
+                },
+                ObjectParamName: "arguments",
+                ObjectProperties: new()
+                {
+                    ["entity_name"] = Str("Prompt argument (e.g. impact_analysis, dynamic_ribbon_flyout)"),
+                    ["solution_name"] = Str("Prompt argument (e.g. pre_release_audit, scaffold_mda_module, solution_rea)"),
+                    ["source_env"] = Str("Prompt argument (solution_rea)"),
+                    ["target_env"] = Str("Prompt argument (solution_rea)")
                 }),
 
             ["query_data"] = new(

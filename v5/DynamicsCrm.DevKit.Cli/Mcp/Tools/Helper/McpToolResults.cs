@@ -103,6 +103,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             if (structured is ReadInstructionResult instruction && !string.IsNullOrEmpty(instruction.Content))
                 return $"\n\n{instruction.Content}";
 
+            if (structured is Prompts.PromptRenderResult promptRender && !string.IsNullOrEmpty(promptRender.Content))
+                return $"\n\n{promptRender.Content}";
+
             if (structured is WebApiResult webApi)
                 return string.IsNullOrWhiteSpace(webApi.ResponseBody)
                     ? string.Empty

@@ -25,6 +25,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             _serviceClient = serviceClient;
         }
 
+        internal McpServerHost(IMcpConnectionResolver connections)
+        {
+            _connections = connections ?? throw new ArgumentNullException(nameof(connections));
+        }
+
         internal McpServerHost(ServiceClient serviceClient, IMcpConnectionResolver connections) : this(serviceClient)
         {
             _connections = connections;
@@ -53,7 +58,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             var tools = GetToolCatalog();
             var prompts = GetPromptCatalog();
 
-            var builder = Host.CreateApplicationBuilder();
+            var builder = Host.CreateEmptyApplicationBuilder(settings: null);
 
             builder.Logging.AddConsole(options =>
             {
@@ -62,6 +67,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
             if (_connections == null)
                 RegisterSharedServices(builder.Services, _serviceClient, dryRun, impersonatedUserDisplay);
+            else if (_serviceClient == null)
+            {
+                // Lazy startup mode: do NOT connect to Dataverse before serving initialize/tools/prompts/resources.
+                // Every Dataverse tool resolves its connection on demand through IMcpConnectionResolver.
+                builder.Services.AddSingleton(_connections);
+            }
             else
             {
                 var startup = await _connections.ResolveAsync(null, System.Threading.CancellationToken.None);
@@ -81,6 +92,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ? DefaultServerName
                 : instanceName;
 
+            var startupGroup = _serviceClient == null
+                ? _connections?.ListGroups().FirstOrDefault(g => g.IsStartupDefault)
+                : null;
+            var instructionUri = _serviceClient != null
+                ? _serviceClient.ConnectedOrgUriActual
+                : (Uri.TryCreate(startupGroup?.Url, UriKind.Absolute, out var parsedStartupUri) ? parsedStartupUri : null);
+
             builder.Services
                 .AddMcpServer(options =>
                 {
@@ -93,10 +111,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     options.ServerInstructions = BuildServerInstructions(
                         serverName,
                         tools.Count,
-                        _serviceClient.ConnectedOrgUriActual,
-                        _serviceClient.ConnectedOrgFriendlyName,
-                        _serviceClient.ConnectedOrgUniqueName,
-                        _serviceClient.ConnectedOrgVersion,
+                        instructionUri,
+                        _serviceClient?.ConnectedOrgFriendlyName,
+                        _serviceClient?.ConnectedOrgUniqueName,
+                        _serviceClient?.ConnectedOrgVersion,
                         impersonatedUserDisplay,
                         envGroup,
                         connectionSource,
@@ -187,14 +205,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
         {
             if (connections == null) return "";
             var groups = connections.ListGroups();
-            if (groups.Count == 1 && groups[0].Alias == null) return "";
+            if (groups.Count == 1 && groups[0].Alias == null)
+                return groups[0].DryRun ? " | Dry-run mode: mutations blocked." : "";
             var labels = groups.Select(g => g.Env +
                 (g.Alias == null ? "" : $" ({g.Alias})") +
                 (g.IsStartupDefault ? " (startup)" : "") +
                 (g.DryRun ? " (dry-run: mutations blocked)" : ""));
             return $" | Startup connection: {connections.StartupEnvId}. Connection groups: {string.Join(", ", labels)}. " +
                 "Omit env to use the startup connection; pass an ID, alias, or default for the unnumbered group. " +
-                "Call get_context(action='connections') for details. Dataverse tools accept env; read_instruction and get_context(action='connections') do not.";
+                "Call get_context(action='connections') for details. Dataverse tools accept env; read_instruction, get_context(action='connections') and get_context(action='prompts') do not.";
         }
 
         /// <summary>
@@ -246,28 +265,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
         internal record McpPromptInfo(string Name, string Title, string Description);
 
-        internal static List<McpPromptInfo> GetPromptCatalog()
-        {
-            var assembly = Assembly.GetExecutingAssembly();
-            var promptTypes = assembly.GetTypes()
-                .Where(t => t.GetCustomAttribute<McpServerPromptTypeAttribute>() != null);
-
-            var prompts = new List<McpPromptInfo>();
-            foreach (var type in promptTypes)
-            {
-                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
-                {
-                    var attr = method.GetCustomAttribute<McpServerPromptAttribute>();
-                    if (attr == null) continue;
-                    var name = attr.Name ?? method.Name;
-                    var title = attr.Title ?? name;
-                    var desc = method.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? "";
-                    prompts.Add(new McpPromptInfo(name, title, desc));
-                }
-            }
-
-            return prompts.OrderBy(p => p.Name, StringComparer.Ordinal).ToList();
-        }
+        internal static List<McpPromptInfo> GetPromptCatalog() =>
+            Prompts.DevKitPromptCatalog.GetCatalog()
+                .Select(p => new McpPromptInfo(p.Name, p.Title, p.Description))
+                .ToList();
 
         internal static int GetResourceCount()
         {
@@ -326,13 +327,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
 
             var resolvedPrompts = promptNames ?? GetPromptCatalog().Select(p => p.Name);
 
+            var hasLiveOrg = !string.IsNullOrEmpty(connectedOrgFriendlyName)
+                || !string.IsNullOrEmpty(connectedOrgUniqueName)
+                || connectedOrgVersion != null;
+            var environmentSection = hasLiveOrg
+                ? $"Connected to Dataverse environment: {envBaseUrl} | " +
+                  $"Org: {connectedOrgFriendlyName} ({connectedOrgUniqueName}) | " +
+                  $"Version: {connectedOrgVersion} | "
+                : string.IsNullOrEmpty(envBaseUrl)
+                    ? "Dataverse environment: connects lazily on first live Dataverse tool call | "
+                    : $"Dataverse environment: {envBaseUrl} (connects lazily on first live Dataverse tool call) | ";
+
             return
                 $"Instance: {resolvedName} | " +
                 $"Fallback group: {fallbackGroupText} | " +
                 $"Connection source: {sourceText} | " +
-                $"Connected to Dataverse environment: {envBaseUrl} | " +
-                $"Org: {connectedOrgFriendlyName} ({connectedOrgUniqueName}) | " +
-                $"Version: {connectedOrgVersion} | " +
+                environmentSection +
                 $"Available tools: {toolCount}. " +
                 "Use tools directly when inputs are clear. Never guess fields. " +
                 "Only if needed, call read_instruction(name, section) with exact keys from one guide. " +

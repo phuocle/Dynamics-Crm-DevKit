@@ -29,6 +29,10 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [DefaultValue(false)]
         public bool ListPrompts { get; set; }
 
+        [CommandOption("--export-skills <DIR>")]
+        [Description("Export built-in MCP prompts as Antigravity SKILL.md files into the target directory without connecting")]
+        public string ExportSkillsDir { get; set; }
+
         [CommandOption("--dry-run")]
         [Description("Args-only mutation protection. Requires complete connection arguments; cannot accompany --env. In .env mode use the group's DRY_RUN key.")]
         [DefaultValue(false)]
@@ -54,5 +58,6 @@ namespace DynamicsCrm.DevKit.Shared.Models
         internal bool UsedEnvironmentFallback { get; set; }
         internal bool UsedEnvironmentGroupFallback { get; set; }
         internal string ResolvedConnectionSource { get; set; }
+        internal bool IgnoreInvalidAsUser { get; set; }
     }
 }

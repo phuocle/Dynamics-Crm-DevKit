@@ -414,7 +414,7 @@ public sealed class McpInputSchemaEnricherTests
 
         var ctxProps = ParseSchema(tools["get_context"])["properties"]!.AsObject();
         CollectionAssert.AreEquivalent(
-            new[] { "whoami", "connections", "parse_url" },
+            new[] { "whoami", "connections", "prompts", "parse_url" },
             GetStringArray(ctxProps["action"]!.AsObject(), "enum"));
 
         var metaProps = ParseSchema(tools["inspect_metadata"])["properties"]!.AsObject();
