@@ -43,11 +43,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         private const string WfActivitiesNamespace = "http://schemas.microsoft.com/netfx/2009/xaml/activities";
         private const string DataverseWorkflowActivitiesPrefix = "clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities";
         private const string DataverseQueryNamespacePrefix = "clr-namespace:Microsoft.Xrm.Sdk.Query";
-        private static readonly HashSet<string> AllowedConditionBranchPropertyKeys = new(StringComparer.Ordinal)
-        {
-            "Then",
-            "Condition"
-        };
 
         public static readonly string[] AuthoringKeys =
         [
@@ -1553,32 +1548,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                             SourceActivityType = "ConditionSequence",
                             Message = "ConditionSequence is missing required property <x:Boolean x:Key=\"ContainsElseBranch\">False</x:Boolean> (or True when an Else branch is present) inside <mxswa:ActivityReference.Properties>."
                         });
-                    }
-                }
-
-                // 3. ConditionBranch: reject unsupported property keys (e.g. x:Key="Description") inside ActivityReference.Properties
-                var isConditionBranch =
-                    string.Equals(local, "ActivityReference", StringComparison.Ordinal) &&
-                    aqn.Contains(".ConditionBranch", StringComparison.Ordinal);
-                if (isConditionBranch)
-                {
-                    var propsEl = element.Elements().FirstOrDefault(e => e.Name.LocalName == "ActivityReference.Properties");
-                    if (propsEl != null)
-                    {
-                        foreach (var propChild in propsEl.Elements())
-                        {
-                            var key = propChild.Attributes().FirstOrDefault(a => a.Name.LocalName == "Key")?.Value;
-                            if (!string.IsNullOrWhiteSpace(key) && !AllowedConditionBranchPropertyKeys.Contains(key))
-                            {
-                                issues.Add(new WorkflowParseIssue
-                                {
-                                    Code = "UNSUPPORTED_CONDITION_BRANCH_PROPERTY",
-                                    SourceDisplayName = displayName,
-                                    SourceActivityType = "ConditionBranch",
-                                    Message = $"ConditionBranch has unsupported property x:Key=\"{key}\" (<{propChild.Name.LocalName} x:Key=\"{key}\">). Remove it from <mxswa:ActivityReference.Properties> (supported keys: {string.Join(", ", AllowedConditionBranchPropertyKeys)})."
-                                });
-                            }
-                        }
                     }
                 }
             }
