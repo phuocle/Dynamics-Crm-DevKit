@@ -252,7 +252,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L300_2_UpdateNavigation_DryRun_PerformsZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appId = Guid.NewGuid();
             var appUniqueId = Guid.NewGuid();
             var siteMapId = Guid.NewGuid();
@@ -288,7 +288,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L301_1_SiteMapListAndDetail_ReadOnlyZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appAwareId = Guid.NewGuid();
             var standaloneId = Guid.NewGuid();
             var writeCount = 0;
@@ -383,7 +383,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L301_1_SiteMapUpdate_AppSpecificAndConfirmedStandaloneSucceed_PreservesExtensionNodes()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var siteMapId = Guid.NewGuid();
             var standaloneId = Guid.NewGuid();
             string? capturedXml = null;
@@ -498,7 +498,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L301_1_SiteMapUpdate_BlocksManaged_SuspectedOrgDefault_UnsafeXml_AndDryRunWithZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var managedId = Guid.NewGuid();
             var suspectedDefaultId = Guid.NewGuid();
             var appSpecificId = Guid.NewGuid();
@@ -640,7 +640,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L301_2_AddComponents_RepeatedCall_PreventsDuplicatesWithZeroAddRequests()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appId = Guid.NewGuid();
             var appUniqueId = Guid.NewGuid();
             var pageId = Guid.NewGuid();
@@ -693,7 +693,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task L301_2_UpdateNavigation_WithWebResource_StillWorks()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appId = Guid.NewGuid();
             var appUniqueId = Guid.NewGuid();
             var siteMapId = Guid.NewGuid();

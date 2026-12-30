@@ -30,7 +30,7 @@ public sealed class ManageChartFakeSdkExtraCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _fake.OnExecute = request => request switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse

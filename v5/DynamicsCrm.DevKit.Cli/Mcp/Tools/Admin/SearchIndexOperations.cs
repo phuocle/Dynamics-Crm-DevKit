@@ -420,7 +420,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
             query.Criteria.AddCondition("querytype", ConditionOperator.Equal, QuickFindQueryType);
             query.Criteria.AddCondition("statecode", ConditionOperator.Equal, 0);
 
-            var views = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var views = DraftReader.Read(orgService, query)?.Entities?.ToList() ?? [];
             return views.FirstOrDefault(v => v.GetAttributeValue<bool?>("isdefault") == true) ?? views.FirstOrDefault();
         }
 

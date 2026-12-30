@@ -19,6 +19,49 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp;
 public sealed class AppSettingsTests
 {
     [TestMethod]
+    [DataRow("set_setting", null, false)]
+    [DataRow("set_setting", true, false)]
+    [DataRow("set_setting", false, false)]
+    [DataRow("set_setting", true, true)]
+    [DataRow("set_settings", null, false)]
+    [DataRow("set_settings", true, false)]
+    [DataRow("set_settings", false, false)]
+    [DataRow("set_settings", true, true)]
+    [DataRow("reset_setting", null, false)]
+    [DataRow("reset_setting", true, false)]
+    [DataRow("reset_setting", false, false)]
+    [DataRow("reset_setting", true, true)]
+    public async Task SettingsRouter_ReportsActualPublish(string action, bool? publish, bool fail)
+    {
+        using var probe = new Probe { FailPublish = fail };
+        if (action == "reset_setting") probe.AddOverride("appsetting", probe.Definition.Id, "true");
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        if (action == "set_settings")
+            payload["settings"] = new System.Text.Json.Nodes.JsonObject { ["TestSetting"] = true };
+        else
+        {
+            payload["setting_name"] = "TestSetting";
+            if (action == "set_setting") payload["value"] = true;
+        }
+        var server = FakeItEasy.A.Fake<ModelContextProtocol.Server.McpServer>();
+        var result = await probe.Router.InvokeAsync(server, resource: "app", action: action, id: probe.App.Id.ToString(), payload: payload);
+        var status = action == "reset_setting" ? "reset" : "updated";
+        var data = Success(result, fail ? status + "_publish_failed" : status);
+        Assert.AreEqual(publish == false ? 0 : 1, probe.Publishes);
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+        Assert.AreEqual(1, probe.Saves.Count + probe.Deletes.Count);
+        if (publish == false) StringAssert.Contains(data.GetProperty("summary").GetString()!, "Publish skipped");
+
+        var undoPayload = new System.Text.Json.Nodes.JsonObject { ["backup_path"] = data.GetProperty("backupPath").GetString() };
+        if (publish.HasValue) undoPayload["publish"] = publish.Value;
+        var undo = await probe.Router.InvokeAsync(resource: "app", action: "undo", payload: undoPayload);
+        var restored = Success(undo, fail ? "undone_publish_failed" : "undone");
+        Assert.AreEqual(publish == false ? 0 : 2, probe.Publishes);
+        Assert.AreEqual(publish != false && !fail, restored.GetProperty("published").GetBoolean());
+    }
+
+    [TestMethod]
     [DataRow(0, true, true, true, "app", false)]
     [DataRow(0, true, false, true, "environment", true)]
     [DataRow(1, true, true, true, "environment", true)]
@@ -427,7 +470,8 @@ public sealed class AppSettingsTests
 
     private sealed class Probe : IDisposable
     {
-        private readonly FakeSdkClient _fake = new();
+        private readonly FakeSdkClient _fake = new() { MirrorDraftReads = true };
+        internal ManageUiTool Router => new(DraftFixture.Resolver(_fake.Client));
         internal Entity App { get; } = new("appmodule", Guid.NewGuid()) { ["name"] = "Test App", ["uniquename"] = "test_app" };
         internal Entity Definition { get; } = new("settingdefinition", Guid.NewGuid())
         {

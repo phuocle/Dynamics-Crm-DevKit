@@ -347,6 +347,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 "Use tools directly when inputs are clear. Never guess fields. " +
                 "Only if needed, call read_instruction(name, section) with exact keys from one guide. " +
                 "Choose only needed keys from one semicolon-separated group and omit any 'label=' prefix. " +
+                "Batch app navigation in one operations array. Use payload.publish=false only for supported edits with draft-aware reads and known final publish targets. Never defer ribbon rebuild_cache. " +
                 "Use resources/read for schema:// XML schemas." +
                 BuildPromptInstructions(resolvedPrompts) +
                 (string.IsNullOrEmpty(impersonatedUserDisplay)

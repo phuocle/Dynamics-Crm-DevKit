@@ -259,7 +259,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                 TopCount = 1
             };
             existingQuery.Criteria.AddCondition("name", ConditionOperator.Equal, wrName);
-            var existingWr = orgService.RetrieveMultiple(existingQuery)?.Entities?.FirstOrDefault();
+            var defer = PublishHelper.IsPublishSuppressed;
+            // Confirm the app-scoped message is supported before writing either component.
+            if (defer && appModule != null)
+                DraftReader.Read(orgService, BuildSettingOverrideQuery(settingDef.Id, appModule.Id));
+            var existingWr = DraftReader.Read(orgService, existingQuery)?.Entities?.FirstOrDefault();
 
             var base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(xml));
             Guid wrId;
@@ -301,15 +305,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             // Publish WebResource and target AppModule BEFORE published readback:
             // SaveSettingValue creates/updates appsetting in unpublished state (componentstate=1),
             // which only becomes visible to standard RetrieveMultiple after PublishAppModule.
-            var wrPublished = PublishWebResource(connection, wrId);
-            var appPublished = appModule == null || PublishHelper.PublishAppModule(connection.Context, orgService, appModule.Id);
+            var wrPublished = PublishHelper.PublishWebResource(connection.Context, orgService, wrId);
+            var appPublished = !defer && (appModule == null || PublishHelper.PublishAppModule(connection.Context, orgService, appModule.Id));
 
             var overrideTable = appModule != null ? "appsetting" : "organizationsetting";
-            var verifiedRow = ReadSettingOverride(orgService, settingDef.Id, appModule?.Id);
+            var verifiedRow = defer && appModule != null
+                ? DraftReader.Read(orgService, BuildSettingOverrideQuery(settingDef.Id, appModule.Id)).Entities.SingleOrDefault()
+                : ReadSettingOverride(orgService, settingDef.Id, appModule?.Id);
             var persistenceMethod = "SaveSettingValue";
-            if (verifiedRow == null || !string.Equals(verifiedRow.GetAttributeValue<string>("value"), wrName, StringComparison.Ordinal))
+            if (!defer && appPublished && (verifiedRow == null || !string.Equals(verifiedRow.GetAttributeValue<string>("value"), wrName, StringComparison.Ordinal)))
             {
-                var existingOverride = verifiedRow ?? ReadSettingOverrideUnpublished(orgService, settingDef.Id, appModule?.Id);
+                var existingOverride = appModule == null ? verifiedRow
+                    : DraftReader.Read(orgService, BuildSettingOverrideQuery(settingDef.Id, appModule.Id)).Entities.SingleOrDefault();
                 if (existingOverride != null)
                 {
                     DataverseMutationExecutor.Update(connection.Context, orgService, new Entity(overrideTable, existingOverride.Id)
@@ -358,11 +365,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             }
 
             return McpToolResults.Success(
-                $"Applied modern theme via XML web resource '{wrName}' ({wrAction}, {wrId:D}) and bound to '{canonicalSettingName}'{(canonicalAppUniqueName != null ? $" on app '{canonicalAppUniqueName}'" : "")}{(published ? " and published" : "")}.",
+                $"Applied modern theme via XML web resource '{wrName}' ({wrAction}, {wrId:D}) and bound to '{canonicalSettingName}'{(canonicalAppUniqueName != null ? $" on app '{canonicalAppUniqueName}'" : "")}{PublishHelper.Suffix(published)}",
                 new
                 {
                     action = "apply_modern",
-                    status = published ? "applied" : "applied_publish_failed",
+                    status = PublishHelper.Status(published, "applied"),
                     webResourceId = wrId,
                     webResourceName = wrName,
                     webResourceAction = wrAction,
@@ -839,24 +846,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             return orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
         }
 
-        private static Entity? ReadSettingOverrideUnpublished(IOrganizationService orgService, Guid settingDefinitionId, Guid? appModuleId)
-        {
-            try
-            {
-                var query = BuildSettingOverrideQuery(settingDefinitionId, appModuleId);
-                var resp = orgService.Execute(new RetrieveUnpublishedMultipleRequest { Query = query });
-                if (resp is RetrieveUnpublishedMultipleResponse typed)
-                    return typed.EntityCollection?.Entities?.FirstOrDefault();
-                if (resp?.Results != null && resp.Results.TryGetValue("EntityCollection", out var raw) && raw is EntityCollection ec)
-                    return ec.Entities?.FirstOrDefault();
-            }
-            catch
-            {
-                // Ignore if environment/test harness does not support RetrieveUnpublishedMultipleRequest
-            }
-            return null;
-        }
-
         private static QueryExpression BuildSettingOverrideQuery(Guid settingDefinitionId, Guid? appModuleId)
         {
             var table = appModuleId.HasValue ? "appsetting" : "organizationsetting";
@@ -872,26 +861,5 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             return query;
         }
 
-        private static bool PublishWebResource(ConnectionBundle connection, Guid webResourceId)
-        {
-            try
-            {
-                var reporter = McpProgressContext.Current;
-                reporter.Report(1, 2, $"Publishing theme web resource '{webResourceId:D}'...", force: true);
-                using (reporter.StartHeartbeat($"Publishing theme web resource '{webResourceId:D}'", 1, 2))
-                {
-                    DataverseMutationExecutor.Execute(connection.Context, connection.OrgService, new PublishXmlRequest
-                    {
-                        ParameterXml = $"<importexportxml><webresources><webresource>{webResourceId:B}</webresource></webresources></importexportxml>"
-                    });
-                }
-                reporter.Report(2, 2, $"Published theme web resource '{webResourceId:D}'.", force: true);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
     }
 }

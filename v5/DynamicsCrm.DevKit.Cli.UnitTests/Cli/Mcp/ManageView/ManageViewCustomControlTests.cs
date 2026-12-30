@@ -25,14 +25,26 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
             """<grid name="resultset" object="1" jump="name" select="1" icon="1" preview="1"><row name="result" id="accountid"><cell name="name" width="200" /></row></grid>""";
 
         [TestMethod]
-        public async Task BindUpdateUnbind_PowerAppsOneGrid_WithNestedGrid_WorksEndToEnd()
+        [DataRow(null, false)]
+        [DataRow(true, false)]
+        [DataRow(false, false)]
+        [DataRow(true, true)]
+        public async Task BindUpdateUnbind_PowerAppsOneGrid_WithNestedGrid_WorksEndToEnd(bool? publish, bool fail)
         {
             using var fake = new FakeSdkClient();
+            void CheckOutcome(ModelContextProtocol.Protocol.CallToolResult result)
+            {
+                Assert.AreEqual(fail, result.IsError == true);
+                var data = result.StructuredContent!.Value;
+                Assert.AreEqual(fail ? "updated_publish_failed" : "updated", data.GetProperty("status").GetString());
+                Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+            }
+            int publishes = 0;
             var viewId = Guid.NewGuid();
             var nestedViewId = Guid.NewGuid();
             var currentLayout = SampleLayoutXml;
 
-            fake.OnRetrieveMultiple = q =>
+            EntityCollection ReadDraft(QueryBase q)
             {
                 if (q is QueryExpression qe && qe.EntityName == "savedquery")
                 {
@@ -46,13 +58,32 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                     }]);
                 }
                 return new EntityCollection();
-            };
+            }
             fake.OnUpdate = e =>
             {
                 if (e.LogicalName == "savedquery" && e.Contains("layoutxml"))
                     currentLayout = (string)e["layoutxml"];
             };
-            fake.OnExecute = req => req is RetrieveEntityRequest read ? TestMetadata.PublishedTable(read) : req is PublishXmlRequest ? new PublishXmlResponse() : new OrganizationResponse();
+            // Published layout stays stale throughout. Only the draft includes the previous control change.
+            fake.OnRetrieveMultiple = _ => new EntityCollection();
+            fake.OnExecute = req =>
+            {
+                if (req is RetrieveUnpublishedMultipleRequest readDraft)
+                    return new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = ReadDraft(readDraft.Query) } };
+                if (req is RetrieveEntityRequest read) return TestMetadata.PublishedTable(read);
+                if (req is PublishXmlRequest)
+                {
+                    publishes++;
+                    if (fail) throw new InvalidOperationException("Publish fault");
+                    return new PublishXmlResponse();
+                }
+                throw new InvalidOperationException(req.RequestName);
+            };
+            JsonObject Options(JsonObject options)
+            {
+                if (publish.HasValue) options["publish"] = publish.Value;
+                return options;
+            }
 
             var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
 
@@ -82,7 +113,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 resource: "view",
                 action: "bind_control",
                 id: viewId.ToString("D"),
-                payload: new JsonObject
+                payload: Options(new JsonObject
                 {
                     ["enable_editing"] = true,
                     ["enable_grouping"] = true,
@@ -93,8 +124,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                         ["relationship_name"] = "contact_customer_accounts",
                         ["parent_entity_reference"] = "parentcustomerid"
                     }
-                });
-            Assert.IsFalse(bindRes.IsError == true);
+                }));
+            CheckOutcome(bindRes);
             StringAssert.Contains(currentLayout, ViewCustomControlOperations.PowerAppsOneGridName);
             StringAssert.Contains(currentLayout, "<data-set name=\"Items\"><columnsDefaultView /></data-set>");
             StringAssert.Contains(currentLayout, "<data-set name=\"ChildItems\">");
@@ -110,12 +141,12 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 resource: "view",
                 action: "update_control",
                 id: viewId.ToString("D"),
-                payload: new JsonObject
+                payload: Options(new JsonObject
                 {
                     ["enable_jump_bar"] = true,
                     ["form_factors"] = new JsonArray(0)
-                });
-            Assert.IsFalse(updRes.IsError == true);
+                }));
+            CheckOutcome(updRes);
             StringAssert.Contains(currentLayout, "<EnableJumpBar type=\"Enum\" static=\"true\">yes</EnableJumpBar>");
             var phoneParams = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
                 .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "0")
@@ -130,7 +161,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                 resource: "view",
                 action: "update_control",
                 id: viewId.ToString("D"),
-                payload: new JsonObject
+                payload: Options(new JsonObject
                 {
                     ["enable_aggregation"] = true,
                     ["nested_grid"] = new JsonObject
@@ -141,8 +172,8 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
                         ["parent_entity_reference"] = "abiz_document_id"
                     },
                     ["form_factors"] = new JsonArray(0)
-                });
-            Assert.IsFalse(updNestedRes.IsError == true);
+                }));
+            CheckOutcome(updNestedRes);
             var phoneParamsAfterNested = System.Xml.Linq.XDocument.Parse(currentLayout).Root!
                 .Descendants("customControl").Single(c => (string?)c.Attribute("formFactor") == "0")
                 .Element("parameters")!;
@@ -160,15 +191,16 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
             var unbindRes = await tool.InvokeAsync(
                 resource: "view",
                 action: "unbind_control",
-                id: viewId.ToString("D"));
-            Assert.IsFalse(unbindRes.IsError == true);
+                id: viewId.ToString("D"), payload: Options(new JsonObject()));
+            CheckOutcome(unbindRes);
+            Assert.AreEqual(publish == false ? 0 : 4, publishes);
             Assert.IsFalse(currentLayout.Contains("controlDescriptions", StringComparison.OrdinalIgnoreCase));
         }
 
         [TestMethod]
         public async Task BindControl_ByEntityAndViewTypeAssociated_AndAllNewOptions_Works()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var assocViewId = Guid.NewGuid();
             var currentLayout = SampleLayoutXml;
 

@@ -135,6 +135,65 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
+    [DataRow("create", null, false)]
+    [DataRow("create", true, false)]
+    [DataRow("create", false, false)]
+    [DataRow("create", true, true)]
+    [DataRow("update", null, false)]
+    [DataRow("update", true, false)]
+    [DataRow("update", false, false)]
+    [DataRow("update", true, true)]
+    public async Task WebResourceRouter_PublishIsNotInferredFromFailure(string action, bool? publish, bool fail)
+    {
+        var payload = new System.Text.Json.Nodes.JsonObject { ["description"] = "Updated" };
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        string? id = null;
+        if (action == "create")
+        {
+            SeedSolution("MySolution", "My Solution", "v4");
+            payload["file_path"] = WriteSourceFile("demo.js", "var demo = 1;");
+            payload["type"] = "js";
+        }
+        else id = SeedWebResource("v4_/js/Demo.js").ToString();
+        _service.FailPublish = fail;
+        var tool = new ManageAssetsTool(Infrastructure.DraftFixture.Resolver(_service));
+        var result = await tool.InvokeAsync(resource: "webresource", action: action, id: id,
+            name: id == null ? "v4_/js/Demo.js" : null, solution_name: id == null ? "MySolution" : null, payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(publish == false ? 0 : 1, _service.Publishes, Text(result));
+        Assert.AreEqual(publish != false && !fail, result.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        Assert.AreEqual(publish == false, Text(result).Contains("publish=false"));
+        Assert.AreEqual(fail, Text(result).Contains("publishing failed"));
+        if (fail)
+            Assert.AreEqual(action + "d_publish_failed", result.StructuredContent.Value.GetProperty("status").GetString());
+    }
+
+    [TestMethod]
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task Undo_RouterRestoresFileAndReportsPublish(bool? publish, bool fail)
+    {
+        var id = SeedWebResource("v4_/js/Demo.js");
+        var tool = new ManageAssetsTool(Infrastructure.DraftFixture.Resolver(_service));
+        var deleted = await tool.InvokeAsync(resource: "webresource", action: "delete", id: id.ToString());
+        Assert.IsFalse(deleted.IsError == true, Text(deleted));
+        _service.FailPublish = fail;
+        var payload = new System.Text.Json.Nodes.JsonObject
+        {
+            ["backup_path"] = deleted.StructuredContent!.Value.GetProperty("backupPath").GetString()
+        };
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var result = await tool.InvokeAsync(resource: "webresource", action: "undo", payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(publish == false ? 0 : 1, _service.Publishes);
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+        Assert.AreEqual(fail ? "undone_publish_failed" : "undone", data.GetProperty("status").GetString());
+    }
+
+    [TestMethod]
     public void List_InvalidTypeFilter_ReturnsError()
     {
         var result = NewTool().manage_webresource("list", type_filter: "bogus");
@@ -843,6 +902,7 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
         public int Updates;
         public int Deletes;
         public int Publishes;
+        public bool FailPublish;
         public int AddsToSolution;
         public bool FailAddToSolution;
         public bool FailList;
@@ -877,9 +937,11 @@ public sealed class ManageWebResourceFakeXrmEasyFullCoverageTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (Infrastructure.DraftFixture.TryRead(this, request) is { } draft) return draft;
             if (request is PublishXmlRequest)
             {
                 Publishes++;
+                if (FailPublish) throw new InvalidOperationException("Publish fault");
                 return new OrganizationResponse();
             }
             if (request is AddSolutionComponentRequest)

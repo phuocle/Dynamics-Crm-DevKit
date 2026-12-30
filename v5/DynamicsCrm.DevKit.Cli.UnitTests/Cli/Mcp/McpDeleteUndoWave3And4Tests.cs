@@ -206,7 +206,7 @@ public sealed class McpDeleteUndoWave3And4Tests
     [TestMethod]
     public async Task Wave3_PersonalView_DeleteSavesSharedPrincipals_AndUndoNeverAutoReshares()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var viewId = Guid.NewGuid();
         var sharedUserId = Guid.NewGuid();
         var created = new List<Entity>();
@@ -276,7 +276,7 @@ public sealed class McpDeleteUndoWave3And4Tests
     [TestMethod]
     public async Task Wave3_WebResourceAndReport_BinaryUndoRoundTrip()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var wrId = Guid.NewGuid();
         var reportId = Guid.NewGuid();
         var created = new List<Entity>();
@@ -600,6 +600,7 @@ public sealed class McpDeleteUndoWave3And4Tests
     {
         using var fake = new FakeSdkClient();
         var executed = new List<OrganizationRequest>();
+        bool failPublish = false;
         fake.OnExecute = req =>
         {
             executed.Add(req);
@@ -609,6 +610,8 @@ public sealed class McpDeleteUndoWave3And4Tests
                 CreateOptionSetRequest => new CreateOptionSetResponse(),
                 InsertOptionValueRequest => new InsertOptionValueResponse { Results = { ["NewOptionValue"] = 100000001 } },
                 UpdateOptionValueRequest => new UpdateOptionValueResponse(),
+                RetrieveEntityRequest table => TestMetadata.PublishedTable(table),
+                PublishXmlRequest when failPublish => throw new InvalidOperationException("Publish fault"),
                 PublishXmlRequest => new PublishXmlResponse(),
                 _ => new OrganizationResponse()
             };
@@ -675,6 +678,25 @@ public sealed class McpDeleteUndoWave3And4Tests
         var colOptUndo = colTool.HandleUndoOptions(colOptBak, "");
         Assert.IsFalse(colOptUndo.IsError == true, Text(colOptUndo));
         Assert.IsTrue(executed.OfType<InsertOptionValueRequest>().Any(r => r.EntityLogicalName == "account" && r.AttributeLogicalName == "dev_tier"));
+
+        var schema = new ManageSchemaTool(Infrastructure.DraftFixture.Resolver(conn));
+        foreach (var (resource, backup) in new[] { ("choice", choiceDelBak), ("choice", choiceRemBak), ("column", colOptBak) })
+        {
+            foreach (var (publish, fail) in new (bool? Publish, bool Fail)[] { (null, false), (true, false), (false, false), (true, true) })
+            {
+                executed.Clear();
+                failPublish = fail;
+                var payload = new JsonObject { ["backup_path"] = backup };
+                if (publish.HasValue) payload["publish"] = publish.Value;
+                var restored = await schema.InvokeAsync(resource: resource, action: "undo", payload: payload);
+                Assert.IsFalse(restored.IsError == true, Text(restored));
+                var data = restored.StructuredContent!.Value;
+                Assert.AreEqual(fail ? "undone_publish_failed" : "undone", data.GetProperty("status").GetString(), $"{backup}, publish={publish}, fail={fail}: {string.Join(", ", executed.Select(r => r.RequestName))}");
+                Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+                Assert.AreEqual(publish == false ? 0 : 1, executed.OfType<PublishXmlRequest>().Count());
+                Assert.AreEqual(publish == false, Text(restored).Contains("Publish skipped"));
+            }
+        }
 
         var colDelBak = Path.Combine(_tempDir, "delete.column.json");
         File.WriteAllText(colDelBak, TestBackupEnvelopeHelper.Wrap("column", new { entityName = "account", logicalName = "dev_old" },

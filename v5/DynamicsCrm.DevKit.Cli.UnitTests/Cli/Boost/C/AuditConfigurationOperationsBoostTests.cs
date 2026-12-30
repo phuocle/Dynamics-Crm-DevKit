@@ -1,5 +1,7 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.A;
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -171,6 +173,29 @@ public sealed class AuditConfigurationOperationsBoostTests
         using var notAdmin = Seed(tableAudit: false);
         notAdmin.IsAdmin = false;
         Assert.AreEqual(true, (await Run(notAdmin, "set_table", entity: "account", payload: new JsonObject { ["is_audit_enabled"] = true })).IsError);
+    }
+
+    [TestMethod]
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task SetColumn_RouterReportsActualPublish(bool? publish, bool fail)
+    {
+        using var store = Seed();
+        var execute = store.ExecuteOverride;
+        store.ExecuteOverride = req => fail && req is PublishXmlRequest
+            ? throw new InvalidOperationException("Publish fault")
+            : execute!(req);
+        var payload = new JsonObject { ["is_audit_enabled"] = true, ["columns"] = new JsonArray("name") };
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var router = new ManageAdminTool(DraftFixture.Resolver(store.Bundle(false, true)));
+        var result = await router.InvokeAsync(resource: "audit", action: "set_column", entity_name: "account", payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual(fail ? "updated_publish_failed" : "updated", Status(result));
+        Assert.AreEqual(publish != false && !fail, result.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        Assert.AreEqual(publish == false ? 0 : 1, store.Executed.Count(req => req is PublishXmlRequest));
+        Assert.AreEqual(1, store.Executed.Count(req => req is UpdateAttributeRequest));
     }
 
     [TestMethod]

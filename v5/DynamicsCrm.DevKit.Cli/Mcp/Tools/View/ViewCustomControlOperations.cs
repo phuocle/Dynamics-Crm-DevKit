@@ -201,8 +201,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     solutionWarning = assoc.AddToSolutionWarning;
                 }
 
-                var published = !publish || PublishHelper.PublishEntity(connection.Context, orgService, entity);
-                var status = published ? "updated" : "updated_publish_failed";
+                var published = publish && PublishHelper.PublishEntity(connection.Context, orgService, entity);
+                var status = publish ? PublishHelper.Status(published, "updated") : "updated";
                 var details = new
                 {
                     action,
@@ -221,10 +221,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     fetchBackupPath
                 };
 
-                if (!published)
+                if (publish && PublishHelper.Failed(published))
                     return McpToolResults.Partial($"Saved changes ({summary}), but publishing table '{entity}' failed.", details);
 
-                return McpToolResults.Success($"Successfully {summary}{(publish ? " and published" : "")}.", details);
+                return McpToolResults.Success($"Successfully {summary}{(published ? " and published." : ". " + PublishHelper.Skipped)}", details);
             }
             catch (InvalidOperationException ex)
             {
@@ -274,7 +274,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
 
                 var query = new QueryExpression("savedquery") { ColumnSet = columns, TopCount = 1 };
                 query.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId.Value);
-                var found = orgService.RetrieveMultiple(query)?.Entities?.FirstOrDefault();
+                var found = DraftReader.Read(orgService, query)?.Entities?.FirstOrDefault();
                 if (found == null)
                 {
                     var personalQuery = new QueryExpression("userquery")
@@ -311,7 +311,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
             if (!string.IsNullOrWhiteSpace(viewName))
                 listQuery.Criteria.AddCondition("name", ConditionOperator.Equal, viewName.Trim());
 
-            var matches = orgService.RetrieveMultiple(listQuery)?.Entities?.ToList() ?? [];
+            var matches = DraftReader.Read(orgService, listQuery)?.Entities?.ToList() ?? [];
             if (matches.Count == 0)
             {
                 var scope = queryType.HasValue ? $"view_type='{viewTypeRaw}'" : $"name='{viewName}'";

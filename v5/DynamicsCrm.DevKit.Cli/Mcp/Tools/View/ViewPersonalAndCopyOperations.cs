@@ -263,7 +263,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                     TopCount = 1
                 };
                 q.Criteria.AddCondition(idAttr, ConditionOperator.Equal, sourceViewId);
-                var source = orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+                var source = DraftReader.Read(orgService, q)?.Entities?.FirstOrDefault();
                 if (source == null)
                     return McpToolResults.Error($"{(isPersonalView ? "Personal" : "System")} View '{sourceViewId:D}' was not found.");
 
@@ -295,7 +295,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
 
                 var createdId = DataverseMutationExecutor.Create(connection.Context, orgService, newView);
                 var addedToSolution = false;
-                var published = true;
+                var published = false;
                 if (!isPersonalView)
                 {
                     if (!string.IsNullOrWhiteSpace(solutionName))
@@ -305,8 +305,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.View
                 }
 
                 return McpToolResults.Success(
-                    $"Copied {kind} '{sourceName}' ({sourceViewId:D}) to '{trimmedName}' ({createdId:D}) on '{entity}'{(!isPersonalView && published ? " and published" : "")}.",
-                    new { action = "copy", isPersonalView, status = published ? "created" : "created_publish_failed", sourceViewId, sourceName, viewId = createdId, name = trimmedName, entity, published, isAddToSolution = addedToSolution });
+                    $"Copied {kind} '{sourceName}' ({sourceViewId:D}) to '{trimmedName}' ({createdId:D}) on '{entity}'{(isPersonalView ? "." : PublishHelper.Suffix(published))}",
+                    new { action = "copy", isPersonalView, status = isPersonalView ? "created" : PublishHelper.Status(published, "created"), sourceViewId, sourceName, viewId = createdId, name = trimmedName, entity, published, isAddToSolution = addedToSolution });
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

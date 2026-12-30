@@ -88,6 +88,7 @@ public sealed class McpResultAuditTests
             ["flt.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account") }).ToList();
         return new FakeSdkClient
         {
+            MirrorDraftReads = true,
             OnExecute = req => req switch
             {
                 RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { account } } },

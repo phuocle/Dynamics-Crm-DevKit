@@ -1041,10 +1041,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             if (skippedMissingEndpoints > 0)
                 warnings.Add($"Skipped {skippedMissingEndpoints} link(s) because one or both endpoint records no longer exist.");
 
-            if (!published)
+            if (PublishHelper.Failed(published))
                 warnings.Add($"Publishing affected table(s) ({string.Join(", ", entitiesToPublish)}) failed.");
 
-            var isPartial = linkDataIncomplete || skippedMissingEndpoints > 0 || failedLinks > 0 || !published;
+            var isPartial = linkDataIncomplete || skippedMissingEndpoints > 0 || failedLinks > 0 || PublishHelper.Failed(published);
 
             var structured = new ManageRelationshipResult
             {
@@ -1084,7 +1084,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             }
 
             return McpToolResults.Success(
-                $"Restored {relationshipType} relationship '{relationshipName}' (new MetadataId '{newMetadataId:D}', metadataIdChanged=true) and {restoredLinks} link(s) from '{loaded.ResolvedPath}'.",
+                $"Restored {relationshipType} relationship '{relationshipName}' (new MetadataId '{newMetadataId:D}', metadataIdChanged=true) and {restoredLinks} link(s) from '{loaded.ResolvedPath}'.{(published ? "" : " " + PublishHelper.Skipped)}",
                 structured);
         }
 

@@ -164,6 +164,21 @@ public sealed class RibbonRebuildCacheTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task RebuildCache_RejectsDeferredPublishBeforeMarkerImport(bool dryRun)
+    {
+        using var env = new RebuildTestEnv(ExistingCustomRibbonXml, serverDryRun: dryRun);
+        var result = await env.Tool.InvokeAsync(resource: "ribbon", action: "rebuild_cache", entity_name: "account",
+            payload: new System.Text.Json.Nodes.JsonObject { ["publish"] = false });
+        Assert.IsTrue(result.IsError == true, Raw(result));
+        StringAssert.Contains(Raw(result), "requires publishing");
+        Assert.AreEqual(0, env.MutationSequence.Count);
+        Assert.AreEqual(0, env.ImportedRibbonXmls.Count);
+        Assert.AreEqual(0, env.PublishXmlParameters.Count);
+    }
+
+    [TestMethod]
     public async Task RebuildCache_DryRun_PreviewsWithoutMutating()
     {
         using var env = new RebuildTestEnv(ExistingCustomRibbonXml, serverDryRun: true);

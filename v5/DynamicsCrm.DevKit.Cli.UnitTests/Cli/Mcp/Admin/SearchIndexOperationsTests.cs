@@ -72,6 +72,48 @@ public sealed class SearchIndexOperationsTests
          q is FetchExpression fe2 && fe2.Query.Contains("entity name=\"role\"", StringComparison.OrdinalIgnoreCase));
 
     [TestMethod]
+    public async Task QuickFind_TwoDeferredEditsPreserveColumnsFromDraft()
+    {
+        var table = TestMetadata.Entity("account", "Account", TestMetadata.String("name", "Name"),
+            TestMetadata.String("telephone1", "Phone"), TestMetadata.String("emailaddress1", "Email"));
+        const string original = "<fetch><entity name='account'><filter type='or' isquickfindfields='1'><condition attribute='name' operator='like' value='{0}'/></filter></entity></fetch>";
+        string draft = original;
+        int reads = 0, writes = 0, publishes = 0;
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieveMultiple = query => IsRoleQuery(query) ? new EntityCollection([MakeSysAdminRole()])
+            : new EntityCollection([MakeQuickFindView(original)]);
+        fake.OnExecute = req =>
+        {
+            if (req is RetrieveUnpublishedMultipleRequest { Query: QueryExpression { EntityName: "savedquery" } })
+            {
+                reads++;
+                return new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([MakeQuickFindView(draft)]) } };
+            }
+            if (req is PublishXmlRequest or PublishAllXmlRequest or PublishAllXmlAsyncRequest) publishes++;
+            return req switch
+            {
+                WhoAmIRequest => new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } },
+                RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { table } } },
+                RetrieveEntityRequest => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = table } },
+                _ => throw new InvalidOperationException(req.RequestName)
+            };
+        };
+        fake.OnUpdate = row => { writes++; draft = row.GetAttributeValue<string>("fetchxml"); };
+        var tool = new DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageAdminTool(DraftFixture.Resolver(MakeBundle(fake)));
+        foreach (var column in new[] { "emailaddress1", "telephone1" })
+        {
+            var result = await tool.InvokeAsync(resource: "search_index", action: "set_find_columns", entity_name: "account",
+                payload: new JsonObject { ["add_columns"] = new JsonArray(column), ["publish"] = false });
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            Assert.IsFalse(result.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        }
+        Assert.AreEqual(2, reads);
+        Assert.AreEqual(2, writes);
+        Assert.AreEqual(0, publishes);
+        CollectionAssert.AreEquivalent(new[] { "name", "emailaddress1", "telephone1" }, SearchIndexOperations.ExtractQuickFindColumns(draft));
+    }
+
+    [TestMethod]
     public async Task Status_OrgAndTable_ReturnsIndexedTablesAndQuickFindColumns()
     {
         var acc = TestMetadata.Entity("account", "Account");
@@ -86,7 +128,7 @@ public sealed class SearchIndexOperationsTests
 
         var qfFetch = "<fetch><entity name='account'><attribute name='name'/><filter type='and'><condition attribute='statecode' operator='eq' value='0'/></filter><filter type='or' isquickfindfields='1'><condition attribute='name' operator='like' value='{0}'/><condition attribute='telephone1' operator='like' value='{0}'/></filter></entity></fetch>";
 
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnRetrieveMultiple = q => q is QueryExpression qe && qe.EntityName == "organization"
             ? new EntityCollection(new List<Entity> { MakeOrg(true) })
             : new EntityCollection(new List<Entity> { MakeQuickFindView(qfFetch) });
@@ -248,7 +290,7 @@ public sealed class SearchIndexOperationsTests
         account.CanEnableSyncToExternalSearchIndex = new BooleanManagedProperty(true);
         const string fetchXml = "<fetch><entity name='account'><filter type='or' isquickfindfields='1'><condition attribute='name' operator='like' value='{0}'/></filter></entity></fetch>";
 
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnExecute = request => request switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { account } } },
@@ -291,7 +333,7 @@ public sealed class SearchIndexOperationsTests
         string? savedReturnedTypeCode = null;
         var published = false;
 
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnRetrieveMultiple = q => IsRoleQuery(q)
             ? new EntityCollection(new List<Entity> { MakeSysAdminRole() })
             : new EntityCollection(new List<Entity> { MakeQuickFindView(qfFetch) });

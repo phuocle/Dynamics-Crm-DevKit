@@ -39,6 +39,59 @@ public sealed class ManageCommandDeleteTests
     }
 
     [TestMethod]
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task CommandDeleteAndUndoRouter_ReportsOnlyActualFailures(bool? publish, bool fail)
+    {
+        var id = AddCommand(onTable: true);
+        _service.FailPublish = fail;
+        var tool = new ManageCommandingTool(Infrastructure.DraftFixture.Resolver(_service));
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var result = await tool.InvokeAsync(resource: "command", action: "delete", id: id.ToString(), payload: payload);
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsFalse(_service.Exists("appaction", id));
+        Assert.AreEqual(publish == false ? 0 : 1, _service.PublishRequests.Count);
+        Assert.AreEqual(fail, result.GetText().Contains("Publishing table 'account' failed"));
+        Assert.AreEqual(publish == false, result.GetText().Contains("Publish skipped"));
+
+        payload["backup_path"] = result.StructuredContent!.Value.GetProperty("backupPath").GetString();
+        var undo = await tool.InvokeAsync(resource: "command", action: "undo", payload: payload);
+        Assert.IsFalse(undo.IsError == true, undo.GetText());
+        Assert.AreEqual(publish == false ? 0 : 2, _service.PublishRequests.Count);
+        Assert.AreEqual(fail, undo.GetText().Contains("Publishing table 'account' failed"));
+        Assert.AreEqual(publish == false, undo.GetText().Contains("Publish skipped"));
+    }
+
+    [TestMethod]
+    [DataRow("delete_group", null, false)]
+    [DataRow("delete_group", true, false)]
+    [DataRow("delete_group", false, false)]
+    [DataRow("delete_group", true, true)]
+    [DataRow("remove_flyout_item", null, false)]
+    [DataRow("remove_flyout_item", true, false)]
+    [DataRow("remove_flyout_item", false, false)]
+    [DataRow("remove_flyout_item", true, true)]
+    public async Task ContainerDelete_PublishesOnlyWhenRequested(string action, bool? publish, bool fail)
+    {
+        var id = action == "delete_group"
+            ? AddCommand(type: 3, onTable: true)
+            : AddCommand(parent: AddCommand(type: 1), onTable: true);
+        _service.FailPublish = fail;
+        var router = new ManageCommandingTool(Infrastructure.DraftFixture.Resolver(_service));
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var result = await router.InvokeAsync(resource: "command", action: action, id: id.ToString(), payload: payload);
+        Assert.IsFalse(result.IsError == true, result.GetText());
+        Assert.IsFalse(_service.Exists("appaction", id));
+        Assert.AreEqual(publish == false ? 0 : 1, _service.PublishRequests.Count);
+        Assert.AreEqual(fail, result.GetText().Contains("Publishing table 'account' failed"));
+        Assert.AreEqual(publish == false, result.GetText().Contains("Publish skipped"));
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
     public void DeleteById_DeletesExclusiveRulesThenNestedChildrenAndParent_BeforePublishing(int containerType)

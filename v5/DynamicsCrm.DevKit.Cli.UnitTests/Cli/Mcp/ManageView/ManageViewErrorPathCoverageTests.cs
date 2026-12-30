@@ -44,7 +44,7 @@ public sealed class ManageViewErrorPathCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _webApi = new FakeWebApi();
         _savedQueries.Clear();
         _userQueries.Clear();

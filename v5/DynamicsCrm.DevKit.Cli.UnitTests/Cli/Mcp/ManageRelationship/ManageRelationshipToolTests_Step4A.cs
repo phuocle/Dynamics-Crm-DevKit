@@ -496,7 +496,11 @@ public sealed class ManageRelationshipToolTests_Step4A
     }
 
     [TestMethod]
-    public void L240_4_Delete_And_Undo_ManyToMany_RestoresAllValidLinksWithAssociate()
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task L240_4_Delete_And_Undo_ManyToMany_RestoresAllValidLinksWithAssociate(bool? publish, bool fail)
     {
         var acc1 = Guid.NewGuid();
         var con1 = Guid.NewGuid();
@@ -511,19 +515,24 @@ public sealed class ManageRelationshipToolTests_Step4A
             }
         };
 
-        var delResult = NewTool().manage_relationship(
+        var delResult = NewTool(environmentHost: "test.crm.dynamics.com").manage_relationship(
             action: "delete",
             relationship_name: "devkit_account_contact_nn");
         Assert.IsFalse(delResult.IsError == true, Text(delResult));
         var backupPath = delResult.StructuredContent!.Value.GetProperty("backupPath").GetString()!;
 
-        var undoResult = NewTool().manage_relationship(
-            action: "undo",
-            backup_path: backupPath);
-
-        Assert.IsFalse(undoResult.IsError == true, Text(undoResult));
+        var before = _service.Publishes;
+        using var workspace = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_tempWorkspace);
+        _service.FailPublish = fail;
+        var router = new ManageSchemaTool(Infrastructure.DraftFixture.Resolver(_service));
+        var payload = new System.Text.Json.Nodes.JsonObject { ["backup_path"] = backupPath };
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var undoResult = await router.InvokeAsync(resource: "relationship", action: "undo", payload: payload);
+        Assert.AreEqual(fail, undoResult.IsError == true, Text(undoResult));
         var undoJson = undoResult.StructuredContent!.Value;
-        Assert.AreEqual("undone", undoJson.GetProperty("status").GetString());
+        Assert.AreEqual(fail ? "partial" : "undone", undoJson.GetProperty("status").GetString());
+        Assert.AreEqual(publish != false && !fail, undoJson.GetProperty("published").GetBoolean());
+        Assert.AreEqual(before + (publish == false ? 0 : 1), _service.Publishes);
         Assert.IsTrue(undoJson.GetProperty("metadataIdChanged").GetBoolean());
         Assert.AreEqual(1, undoJson.GetProperty("restoredLinks").GetInt32());
         Assert.AreEqual(0, undoJson.GetProperty("skippedMissingEndpointLinks").GetInt32());
@@ -709,6 +718,7 @@ public sealed class ManageRelationshipToolTests_Step4A
         public int UpdateRelationships;
         public int DeleteRelationships;
         public int Publishes;
+        public bool FailPublish;
         public int TotalWrites => CreateRelationships + UpdateRelationships + DeleteRelationships + UpdateRecordRequests.Count + AssociateRequests.Count;
 
         public FakeRelationshipOrgService()
@@ -796,6 +806,7 @@ public sealed class ManageRelationshipToolTests_Step4A
             {
                 case PublishXmlRequest:
                     Publishes++;
+                    if (FailPublish) throw new InvalidOperationException("Publish fault");
                     return new OrganizationResponse();
                 case RetrieveAllEntitiesRequest:
                 {
@@ -826,6 +837,7 @@ public sealed class ManageRelationshipToolTests_Step4A
                 }
                 case RetrieveRelationshipRequest rr:
                 {
+                    Assert.IsTrue(rr.RetrieveAsIfPublished);
                     var resp = new RetrieveRelationshipResponse();
                     if (OneToMany.TryGetValue(rr.Name, out var otm))
                         resp.Results["RelationshipMetadata"] = otm;

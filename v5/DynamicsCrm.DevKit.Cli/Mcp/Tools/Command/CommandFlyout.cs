@@ -1016,10 +1016,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var message = $"Flyout item '{itemLabel}' ({itemName}) deleted successfully. Backup saved to '{backupPath}'.";
             if (publishEntity != null)
             {
-                await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
-                message += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
-                    ? $" Table '{publishEntity}' published."
-                    : $" Publishing table '{publishEntity}' failed. Use manage_admin(resource='publish') to retry the publish.";
+                if (!PublishHelper.IsPublishSuppressed)
+                    await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
+                message += PublishCommandTable(publishEntity);
             }
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Removed flyout item '{itemLabel}'.", cancellationToken).ConfigureAwait(false);
 

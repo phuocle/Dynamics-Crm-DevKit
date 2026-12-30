@@ -30,7 +30,7 @@ public sealed class ManageViewFakeSdkExtraCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         var contactMeta = TestMetadata.Entity("contact", "Contact",
             TestMetadata.String("fullname", "Full Name"),
             TestMetadata.Lookup("accountid", "Account", "account"));

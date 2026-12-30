@@ -235,7 +235,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (isPersonal && ownerGuid.HasValue)
                 query.Criteria.AddCondition("ownerid", ConditionOperator.Equal, ownerGuid.Value);
 
-            var result = _orgService.RetrieveMultiple(query);
+            var result = DraftReader.Read(_orgService, query);
             IEnumerable<Entity> entities = result.Entities;
             if (isPersonal && ownerGuid.HasValue)
             {
@@ -644,7 +644,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 text += solutionWarning == null
                     ? $" Added to solution '{resolvedSolutionUniqueName}'."
                     : $" Not added to solution '{resolvedSolutionUniqueName}' (see solutionWarning).";
-            if (!isPersonal && !published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += PublishNote(publish);
 
             return Success(text, new UpsertChartResult
             {
@@ -663,7 +663,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 DataDescription = hasRawDataDescription ? readBackDataXml : null,
                 SolutionName = resolvedSolutionUniqueName,
                 SolutionWarning = solutionWarning,
-                Status = "created",
+                Status = !isPersonal && publish ? PublishHelper.Status(published, "created") : "created",
                 NeedsConfirmation = false,
                 DefaultsApplied = defaultsApplied.Count > 0 ? defaultsApplied : null,
                 Validated = validate,
@@ -900,7 +900,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 text += solutionWarning == null
                     ? $" Added to solution '{resolvedSolutionUniqueName}'."
                     : $" Not added to solution '{resolvedSolutionUniqueName}' (see solutionWarning).";
-            if (!isPersonal && !published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += PublishNote(publish);
 
             return Success(text, new UpsertChartResult
             {
@@ -915,7 +915,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 DataDescription = hasRawDataDescription ? readBackDataXml : null,
                 SolutionName = resolvedSolutionUniqueName,
                 SolutionWarning = solutionWarning,
-                Status = "updated",
+                Status = !isPersonal && publish ? PublishHelper.Status(published, "updated") : "updated",
                 Validated = validateXml,
                 ValidationWarnings = valWarnings.Count > 0 ? valWarnings : null,
                 BackupPath = backupPath,
@@ -978,7 +978,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var text = $"Renamed {(isPersonal ? "personal " : "")}chart {chartId} to '{chartNameInput.Trim()}'. Backup saved.";
             if (!isPersonal && solutionWarning != null)
                 text += $" Not added to solution '{solutionName.Trim()}' (see solutionWarning).";
-            if (!isPersonal && !published) text += " Not published (publish=false).";
+            if (!isPersonal && !published) text += PublishNote(publish);
 
             return Success(text, new UpsertChartResult
             {
@@ -990,7 +990,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ChartName = chartNameInput.Trim(),
                 SolutionName = !isPersonal && !string.IsNullOrWhiteSpace(solutionName) ? solutionName.Trim() : null,
                 SolutionWarning = solutionWarning,
-                Status = "renamed",
+                Status = !isPersonal && publish ? PublishHelper.Status(published, "renamed") : "renamed",
                 BackupPath = backupPath,
                 Published = published
             });
@@ -1023,7 +1023,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             query.Criteria.AddCondition("primaryentitytypecode", ConditionOperator.Equal, primaryEntity);
             query.Criteria.AddCondition("isdefault", ConditionOperator.Equal, true);
 
-            var existingDefaults = _orgService.RetrieveMultiple(query);
+            var existingDefaults = DraftReader.Read(_orgService, query);
             foreach (var existing in existingDefaults.Entities)
             {
                 if (existing.Id == chartId) continue;
@@ -1035,7 +1035,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             bool published = publish && PublishHelper.PublishEntity(_context, _orgService, primaryEntity);
 
             var text = $"Set chart '{chartName}' ({chartId}) as default for '{primaryEntity}'.";
-            if (!published) text += " Not published (publish=false).";
+            if (!published) text += PublishNote(publish);
 
             return Success(text, new UpsertChartResult
             {
@@ -1043,7 +1043,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Entity = primaryEntity,
                 ChartId = chartId.ToString(),
                 ChartName = chartName,
-                Status = "default_set",
+                Status = publish ? PublishHelper.Status(published, "default_set") : "default_set",
                 Published = published
             });
         }
@@ -1058,7 +1058,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use manage_ui(resource='chart', action='list') to find the chart, then pass its GUID as id.");
 
             const string table = "savedqueryvisualization";
-            var chart = _orgService.Retrieve(table, chartId, new ColumnSet("name", "primaryentitytypecode", "ismanaged",
+            var chart = DraftReader.ReadChart(_orgService, table, chartId, new ColumnSet("name", "primaryentitytypecode", "ismanaged",
                 "isdefault", "canbedeleted", "description", "datadescription", "presentationdescription",
                 "charttype", "type", "webresourceid", "enablecrosspartition", "introducedversion"));
             if (chart == null)
@@ -1166,7 +1166,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Use manage_ui(resource='chart', action='list', payload={'scope':'personal'}) to find the chart, then pass its GUID as id.");
 
             const string table = "userqueryvisualization";
-            var chart = _orgService.Retrieve(table, chartId, new ColumnSet(
+            var chart = DraftReader.ReadChart(_orgService, table, chartId, new ColumnSet(
                 "userqueryvisualizationid", "name", "primaryentitytypecode", "description", "datadescription", "presentationdescription", "ownerid"));
             if (chart == null)
                 return Error($"Personal Chart '{chartId:D}' was not found in userqueryvisualization.",
@@ -1305,7 +1305,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TopCount = 1
             };
             existingQuery.Criteria.AddCondition(idCol, ConditionOperator.Equal, chartId);
-            var existingChart = _orgService.RetrieveMultiple(existingQuery).Entities.FirstOrDefault();
+            var existingChart = DraftReader.Read(_orgService, existingQuery).Entities.FirstOrDefault();
 
             if (isPersonal && existingChart != null && ownerGuid.HasValue)
             {
@@ -2134,7 +2134,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     hint = "Pass a chart GUID (e.g. from manage_ui(resource='chart', action='list')), or use chart_name instead.";
                     return null;
                 }
-                var entity = _orgService.Retrieve(table, guid, columns);
+                var entity = DraftReader.ReadChart(_orgService, table, guid, columns);
                 if (entity == null)
                 {
                     error = isPersonal
@@ -2177,7 +2177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (isPersonal && ownerGuid.HasValue)
                     query.Criteria.AddCondition("ownerid", ConditionOperator.Equal, ownerGuid.Value);
 
-                var res = _orgService.RetrieveMultiple(query);
+                var res = DraftReader.Read(_orgService, query);
                 var matches = res.Entities.ToList();
                 if (isPersonal && ownerGuid.HasValue)
                 {
@@ -2212,22 +2212,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
+        private static string PublishNote(bool requested) =>
+            requested && !PublishHelper.IsPublishSuppressed ? " Publishing failed." : " Not published (publish=false).";
+
         private string VerifyDataDescriptionReadBack(string table, string idCol, Guid chartId, string writtenDataXml, List<string> warnings)
         {
             try
             {
-                var readBack = _orgService.Retrieve(table, chartId, new ColumnSet(idCol, "datadescription"));
+                var readBack = DraftReader.ReadChart(_orgService, table, chartId, new ColumnSet(idCol, "datadescription"));
                 var storedXml = readBack?.GetAttributeValue<string>("datadescription");
                 if (string.IsNullOrWhiteSpace(storedXml))
+                {
+                    warnings?.Add("No chart XML was returned for verification. The returned dataDescription is the submitted value.");
                     return writtenDataXml;
+                }
 
                 if (!ChartDataDescriptionValidator.AreXmlEquivalent(writtenDataXml, storedXml))
                     warnings?.Add("Read-back datadescription XML differs from the submitted XML; inspect dataDescription in structuredContent.");
 
                 return storedXml;
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                warnings?.Add("Could not verify the stored chart XML. The returned dataDescription is the submitted value.");
                 return writtenDataXml;
             }
         }

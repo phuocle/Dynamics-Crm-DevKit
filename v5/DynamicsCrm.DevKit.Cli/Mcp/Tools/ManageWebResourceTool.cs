@@ -236,7 +236,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 </fetch>";
 
             var managedNote = includeManaged ? "" : " (managed excluded; pass include_managed=true to include)";
-            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            var result = DraftReader.Read(_orgService, new FetchExpression(fetchXml));
             if (result.Entities.Count == 0)
             {
                 var emptyResult = new ManageWebResourceResult { Action = "list", TotalCount = 0, IncludeManaged = includeManaged };
@@ -278,7 +278,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (includeContent)
                 query.ColumnSet.AddColumn("content");
             query.Criteria.AddCondition("webresourceid", ConditionOperator.Equal, resolved.Id.Value);
-            var result = _orgService.RetrieveMultiple(query);
+            var result = DraftReader.Read(_orgService, query);
             if (result.Entities.Count == 0)
                 return Error($"Web resource '{webResourceId}' not found.",
                              "Use action='list' to find valid web resource IDs.");
@@ -379,7 +379,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             name = name.Trim();
 
-            var existingByInput = DisplayNameFirstResolver.ResolveWebResource(_orgService, name, "manage_assets(resource='webresource')");
+            var existingByInput = DisplayNameFirstResolver.ResolveWebResource(_orgService, name, "manage_assets(resource='webresource')", readDraft: true);
             if (existingByInput.IsSuccess)
             {
                 var existingName = existingByInput.Value.GetAttributeValue<string>("name") ?? existingByInput.CanonicalName ?? existingByInput.Value.Id.ToString();
@@ -390,7 +390,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (!string.IsNullOrWhiteSpace(displayName))
             {
-                var existingByDisplayName = DisplayNameFirstResolver.ResolveWebResource(_orgService, displayName.Trim(), "manage_assets(resource='webresource')");
+                var existingByDisplayName = DisplayNameFirstResolver.ResolveWebResource(_orgService, displayName.Trim(), "manage_assets(resource='webresource')", readDraft: true);
                 if (existingByDisplayName.IsSuccess)
                 {
                     var existingName = existingByDisplayName.Value.GetAttributeValue<string>("name") ?? existingByDisplayName.CanonicalName ?? existingByDisplayName.Value.Id.ToString();
@@ -489,12 +489,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var summary = $"Created web resource '{name}' ({webResourceId}): type={typeLabel}" +
                 (solWarning == null
-                    ? $", added to solution '{solResult.UniqueName}', {(published ? "published." : "publish skipped (publish=false).")}"
-                    : $". Not added to solution '{solResult.UniqueName}' (see addToSolutionWarning). {(published ? "Published." : "Publish skipped (publish=false).")}");
+                    ? $", added to solution '{solResult.UniqueName}', {PublishNote(published)}"
+                    : $". Not added to solution '{solResult.UniqueName}' (see addToSolutionWarning). {PublishNote(published, startSentence: true)}");
 
             return Success(summary, new ManageWebResourceResult
             {
                 Action = "created",
+                Status = PublishHelper.Failed(published) ? "created_publish_failed" : null,
                 TotalCount = 1,
                 WebResources =
                 [
@@ -518,6 +519,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 AddToSolutionWarning = addResult.AddToSolutionWarning,
                 Published = published
             });
+        }
+
+        private static string PublishNote(bool published, bool startSentence = false)
+        {
+            var note = published ? "published."
+                : PublishHelper.IsPublishSuppressed ? "publish skipped (publish=false)." : "publishing failed.";
+            return startSentence ? char.ToUpperInvariant(note[0]) + note[1..] : note;
         }
 
         private CallToolResult HandleUpdate(string webResourceId, string displayName,
@@ -612,9 +620,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishHelper.PublishWebResource(_context, _orgService, id);
             var existingName = existing.GetAttributeValue<string>("name") ?? "";
 
-            return Success($"Updated web resource '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}, {(published ? "published." : "publish skipped (publish=false).")}", new ManageWebResourceResult
+            return Success($"Updated web resource '{existingName}' ({id}): fieldsUpdated={fieldsUpdated}, {PublishNote(published)}", new ManageWebResourceResult
             {
                 Action = "updated",
+                Status = PublishHelper.Failed(published) ? "updated_publish_failed" : null,
                 TotalCount = 1,
                 WebResources =
                 [
@@ -840,13 +849,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? $"original ID ({createdId:D}) preserved"
                 : $"assigned NEW ID ({createdId:D}; original {backupId:D} fallback)";
             var msg = $"Undid delete — re-created web resource '{wrName}' ({guidSummary}, type={typeLabel}, {loaded.ContentBytes.Length:N0} bytes)" +
-                      (published ? " and published." : " (publish failed).") +
+                      PublishHelper.Suffix(published) +
                       (!string.IsNullOrWhiteSpace(fallbackWarning) ? $" {fallbackWarning}" : "");
 
             return Success(msg, new ManageWebResourceResult
             {
                 Action = "undo",
-                Status = published ? "undone" : "undone_publish_failed",
+                Status = PublishHelper.Status(published, "undone"),
                 TotalCount = 1,
                 BackupPath = loaded.ResolvedContentPath,
                 MetaBackupPath = loaded.ResolvedMetaPath,
@@ -896,7 +905,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 },
                 TopCount = 1
             };
-            var result = _orgService.RetrieveMultiple(query);
+            var result = DraftReader.Read(_orgService, query);
             return result.Entities.FirstOrDefault();
         }
 
@@ -939,7 +948,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (_orgService == null)
                 return (null, $"'{trimmed}' is not a valid GUID. Use action='list' to find valid web resource IDs.");
 
-            var resolved = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_assets(resource='webresource')");
+            var resolved = DisplayNameFirstResolver.ResolveWebResource(_orgService, trimmed, "manage_assets(resource='webresource')", readDraft: true);
             if (!resolved.IsSuccess)
                 return (null, resolved.Error);
 

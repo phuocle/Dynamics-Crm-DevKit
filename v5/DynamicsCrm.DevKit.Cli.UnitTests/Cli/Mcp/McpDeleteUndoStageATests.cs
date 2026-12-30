@@ -130,7 +130,7 @@ public sealed class McpDeleteUndoStageATests
     [TestMethod]
     public async Task Dashboard_SystemAndPowerBi_DeleteThenUndo_RecreatesWithOriginalGuid()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var sysDashId = Guid.NewGuid();
         var pbiDashId = Guid.NewGuid();
         var store = new Dictionary<Guid, Entity>
@@ -245,7 +245,7 @@ public sealed class McpDeleteUndoStageATests
     [TestMethod]
     public async Task App_DeleteThenUndo_RecreatesAppWithSiteMapComponentsRolesAndSettings()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var appId = Guid.NewGuid();
         var appUniqueId = Guid.NewGuid();
         var siteMapId = Guid.NewGuid();
@@ -437,7 +437,7 @@ public sealed class McpDeleteUndoStageATests
     [TestMethod]
     public async Task WebResource_Delete_ReturnsBothContentBackupPathAndMetaBackupPath()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var wrId = Guid.NewGuid();
         var deleted = false;
         fake.OnExecute = req => req switch

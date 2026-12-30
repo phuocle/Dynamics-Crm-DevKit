@@ -324,7 +324,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             try
             {
-                var response = (RetrieveAllOptionSetsResponse)orgService.Execute(new RetrieveAllOptionSetsRequest());
+                var response = (RetrieveAllOptionSetsResponse)orgService.Execute(new RetrieveAllOptionSetsRequest { RetrieveAsIfPublished = true });
                 var candidates = response.OptionSetMetadata.Select(os => new DisplayNameFirstCandidate<OptionSetMetadataBase>
                 {
                     Value = os,
@@ -375,7 +375,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             IOrganizationService orgService,
             string input,
             string callerToolName,
-            bool withNotFoundTip = true)
+            bool withNotFoundTip = true,
+            bool readDraft = false)
         {
             return ResolveDataverseRecord(
                 orgService,
@@ -391,7 +392,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 ambiguousTag: "[AmbiguousWebResource]",
                 notFoundTag: "[NotFoundWebResource]",
                 notFoundTip: withNotFoundTip ? $"Hint: Use manage_assets(resource='webresource', action='list') before calling {callerToolName}." : null,
-                retryParameterName: "web_resource_id");
+                retryParameterName: "web_resource_id",
+                readDraft: readDraft);
         }
 
         internal static ResolveResult<Entity> ResolveReport(
@@ -453,7 +455,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string ambiguousTag,
             string notFoundTag,
             string notFoundTip,
-            string retryParameterName)
+            string retryParameterName,
+            bool readDraft = false)
         {
             if (orgService == null)
                 return Error<Entity>("IOrganizationService is null.");
@@ -482,7 +485,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
                 query.Criteria = filter;
 
-                var rows = orgService.RetrieveMultiple(query).Entities;
+                var rows = (readDraft ? DraftReader.Read(orgService, query) : orgService.RetrieveMultiple(query)).Entities;
                 var candidates = rows.Select(e => new DisplayNameFirstCandidate<Entity>
                 {
                     Value = e,

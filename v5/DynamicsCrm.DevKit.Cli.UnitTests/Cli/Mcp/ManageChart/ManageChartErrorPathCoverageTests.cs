@@ -42,7 +42,7 @@ public sealed class ManageChartErrorPathCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _charts.Clear();
         _solutions.Clear();
         _failAddToSolution = false;

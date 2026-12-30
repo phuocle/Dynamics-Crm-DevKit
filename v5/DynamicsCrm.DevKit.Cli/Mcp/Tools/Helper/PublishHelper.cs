@@ -17,6 +17,17 @@ public static class PublishHelper
 
         public static bool IsPublishSuppressed => SuppressPublishFlag.Value;
 
+        internal const string Skipped = "Publish skipped (publish=false).";
+
+        // A false return can mean either an intentional skip or an SDK failure.
+        internal static bool Failed(bool published) => !published && !IsPublishSuppressed;
+
+        internal static string Status(bool published, string success) =>
+            Failed(published) ? success + "_publish_failed" : success;
+
+        internal static string Suffix(bool published) => published ? " and published."
+            : IsPublishSuppressed ? ". " + Skipped : ". Publishing failed.";
+
         public static IDisposable SuppressPublish()
         {
             var previous = SuppressPublishFlag.Value;

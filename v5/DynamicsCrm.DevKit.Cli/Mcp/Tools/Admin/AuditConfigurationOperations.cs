@@ -733,16 +733,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     colScope.ReportStep(updatedCount, toUpdate.Count, $"Updated audit on column {updatedCount}/{toUpdate.Count} ('{attr.LogicalName}') of '{meta.LogicalName}'...");
             }
 
-            if (publish)
-                PublishHelper.PublishEntities(conn.Context, conn.OrgService, [meta.LogicalName]);
+            var published = publish && PublishHelper.PublishEntities(conn.Context, conn.OrgService, [meta.LogicalName]);
 
-            return McpToolResults.Success($"Updated IsAuditEnabled={reqAudit.Value} on {colNames.Length} column(s) of '{meta.LogicalName}'.", new
+            return McpToolResults.Success($"Updated IsAuditEnabled={reqAudit.Value} on {colNames.Length} column(s) of '{meta.LogicalName}'." + (publish && !published ? " Publishing failed." : ""), new
             {
-                status = "updated",
+                status = publish && !published ? "updated_publish_failed" : "updated",
                 table = meta.LogicalName,
                 columns = colNames,
                 isAuditEnabled = reqAudit.Value,
-                published = publish
+                published
             });
         }
 

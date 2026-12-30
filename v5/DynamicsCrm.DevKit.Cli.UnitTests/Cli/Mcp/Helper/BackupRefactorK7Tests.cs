@@ -529,6 +529,7 @@ public class BackupRefactorK7Tests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (Infrastructure.DraftFixture.TryRead(this, request) is { } draft) return draft;
             if (request is WhoAmIRequest)
             {
                 var r = new WhoAmIResponse();

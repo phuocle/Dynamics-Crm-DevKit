@@ -747,7 +747,7 @@ public sealed class ManageChartToolTests_Step6A
             return new EntityCollection(rows.Select(CloneEntity).ToList());
         }
 
-        public OrganizationResponse Execute(OrganizationRequest request) => request switch
+        public OrganizationResponse Execute(OrganizationRequest request) => DraftFixture.TryRead(this, request) ?? request switch
         {
             RetrieveAllEntitiesRequest => new RetrieveAllEntitiesResponse
             {

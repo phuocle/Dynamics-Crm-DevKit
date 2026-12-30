@@ -73,7 +73,7 @@ public class ManageWebResourceDependenciesTests
         var wrId = Guid.NewGuid();
         const string depXml = "<Dependencies><Dependency componentType=\"WebResource\"><Library name=\"abiz_/lib/shared.js\" displayName=\"Shared\" languagecode=\"\" description=\"\" libraryUniqueId=\"{11111111-1111-1111-1111-111111111111}\" /><Library name=\"abiz_/entities/devkit.js\" displayName=\"DevKit\" languagecode=\"\" description=\"\" libraryUniqueId=\"{22222222-2222-2222-2222-222222222222}\" /></Dependency></Dependencies>";
 
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnRetrieveMultiple = query =>
         {
             return new EntityCollection([new Entity("webresource", wrId)
@@ -116,7 +116,7 @@ public class ManageWebResourceDependenciesTests
         File.WriteAllText(tempFile, "console.log('hello');");
         try
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             fake.OnRetrieveMultiple = query =>
             {
                 if (query is QueryExpression qe)
@@ -206,7 +206,7 @@ public class ManageWebResourceDependenciesTests
         File.WriteAllText(tempFile, "console.log('hello');");
         try
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             fake.OnRetrieveMultiple = query =>
             {
                 if (query is QueryExpression qe && qe.EntityName == "solution")
@@ -259,7 +259,7 @@ public class ManageWebResourceDependenciesTests
         var depUniqueId = Guid.NewGuid();
         var updates = new List<Entity>();
 
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnRetrieve = (entity, id, _) =>
         {
             if (entity == "webresource" && id == wrId)

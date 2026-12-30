@@ -535,7 +535,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 solutionUniqueName = solution.UniqueName;
             }
 
-            var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(new RetrieveRelationshipRequest { Name = relationshipName });
+            var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(new RetrieveRelationshipRequest { Name = relationshipName, RetrieveAsIfPublished = true });
             var metadata = retrieveResponse.RelationshipMetadata;
 
             var changes = new Dictionary<string, UpdateAttributeChange>();
@@ -804,7 +804,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             cancellationToken.ThrowIfCancellationRequested();
             relationshipName = relationshipName.Trim();
 
-            var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(new RetrieveRelationshipRequest { Name = relationshipName });
+            var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(new RetrieveRelationshipRequest { Name = relationshipName, RetrieveAsIfPublished = true });
             var metadata = retrieveResponse?.RelationshipMetadata;
             if (metadata == null)
                 return Error($"Relationship '{relationshipName}' was not found.",
@@ -1238,7 +1238,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var prefix = attributeName.Split('_')[0];
                 relName = $"{prefix}_{referencedEntity}_{entityName}_{attributeName}";
                 var retrieveResponse = (RetrieveRelationshipResponse)_orgService.Execute(
-                    new RetrieveRelationshipRequest { Name = relName });
+                    new RetrieveRelationshipRequest { Name = relName, RetrieveAsIfPublished = true });
                 rel = retrieveResponse?.RelationshipMetadata as OneToManyRelationshipMetadata;
                 if (rel == null)
                     return Error($"Relationship '{relName}' for target '{referencedEntity}' on '{entityName}.{attributeName}' was not found.");
@@ -1352,7 +1352,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             foreach (var ent in entitiesToPublish)
                 EntityParserHelper.InvalidateAttributeMetadata(_orgService, ent);
 
-            await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Removed lookup target '{referencedEntity}'. Publishing affected table(s)...", cancellationToken).ConfigureAwait(false);
+            await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Removed lookup target '{referencedEntity}'. " +
+                (PublishHelper.IsPublishSuppressed ? PublishHelper.Skipped : "Publishing affected table(s)..."), cancellationToken).ConfigureAwait(false);
             var published = PublishHelper.PublishEntities(_context, _orgService, entitiesToPublish);
 
             // Post-publish readback: verify remaining targets in metadata and check whether existing records still retain references to the removed target.
@@ -1370,13 +1371,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 var countText = retainedHasMore == true ? $"{retainedCount.Value}+" : retainedCount.Value.ToString();
                 warnings.Add(
-                    $"Post-publish readback found {countText} existing '{entityName}' record(s) still retaining an orphaned EntityReference to removed target '{referencedEntity}' in '{attributeName}'. " +
+                    $"Readback found {countText} existing '{entityName}' record(s) still retaining an orphaned EntityReference to removed target '{referencedEntity}' in '{attributeName}'. " +
                     $"Dataverse deletes the 1:N relationship metadata without automatically clearing existing record values; clear or reassign those records explicitly if needed.");
             }
             else if (retainedCount == 0)
             {
                 warnings.Add(
-                    $"Post-publish readback found 0 '{entityName}' records referencing removed target '{referencedEntity}' in '{attributeName}'. " +
+                    $"Readback found 0 '{entityName}' records referencing removed target '{referencedEntity}' in '{attributeName}'. " +
                     "Existing form controls may still cache the previous target list — remove and re-add the field via manage_ui(resource='form') if needed.");
             }
             else
@@ -1403,10 +1404,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 Published = published,
                 BackupPath = backupPath,
                 Warnings = warnings,
-                Status = published ? "TargetRemoved" : "target_removed_publish_failed"
+                Status = PublishHelper.Failed(published) ? "target_removed_publish_failed" : "TargetRemoved"
             };
 
-            if (!published)
+            if (PublishHelper.Failed(published))
                 return Partial($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}'), but publishing failed.{remainingSummary} Backup saved to '{backupPath}'.", result);
 
             var retainedNote = retainedCount.HasValue && retainedCount.Value > 0
@@ -1415,7 +1416,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     ? $" Readback found 0 existing records referencing '{referencedEntity}'."
                     : " Note: Dataverse removes relationship metadata without automatically clearing existing record lookup values.";
 
-            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}').{remainingSummary}{retainedNote} Backup saved to '{backupPath}'.", result);
+            return Success($"Removed target '{referencedEntity}' from polymorphic lookup '{entityName}.{attributeName}' (deleted relationship '{relName}').{remainingSummary}{retainedNote}{(published ? "" : " " + PublishHelper.Skipped)} Backup saved to '{backupPath}'.", result);
         }
 
         private bool TryReadLookupTargetRelationships(string entityName, string attributeName, out OneToManyRelationshipMetadata[] relationships)

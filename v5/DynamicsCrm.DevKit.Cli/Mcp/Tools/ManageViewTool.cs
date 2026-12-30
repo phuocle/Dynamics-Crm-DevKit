@@ -923,13 +923,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var published = PublishHelper.PublishEntity(_context, _orgService, returnedTypeCode);
 
-            var text = $"Renamed view '{oldName}' to '{viewName}' ({renameId}) on '{entityName}', published. Backup saved.";
+            var text = $"Renamed view '{oldName}' to '{viewName}' ({renameId}) on '{entityName}'{PublishHelper.Suffix(published)} Backup saved.";
 
             return CompleteMutation(text, new UpsertViewResult
             {
                 Action = "renamed", Entity = entityName, ViewId = renameId.ToString(), ViewName = viewName,
-                Status = "renamed", Validated = false,
-                FetchXmlBackupPath = fetchBackupPath, LayoutXmlBackupPath = layoutBackupPath, Published = true
+                Status = PublishHelper.Status(published, "renamed"), Validated = false,
+                FetchXmlBackupPath = fetchBackupPath, LayoutXmlBackupPath = layoutBackupPath, Published = published
             }, renameId, solutionUniqueName);
         }
 
@@ -976,7 +976,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             prevQuery.Criteria.AddCondition("querytype", ConditionOperator.Equal, 0);
             prevQuery.Criteria.AddCondition("isdefault", ConditionOperator.Equal, true);
             prevQuery.Criteria.AddCondition("savedqueryid", ConditionOperator.NotEqual, targetId);
-            var previousDefaults = _orgService.RetrieveMultiple(prevQuery).Entities;
+            var previousDefaults = DraftReader.Read(_orgService, prevQuery).Entities;
 
             if (_options.DryRun)
                 return PreviewMutation($"Would SET DEFAULT view '{viewName}' ({targetId}) on entity '{entityName}'" +
@@ -1000,10 +1000,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
 
             var clearedText = previousDefaults.Count > 0 ? $", cleared {previousDefaults.Count} previous default(s)" : "";
-            return CompleteMutation($"Set default view for '{entityName}' to '{viewName}' ({targetId}){clearedText}, published.", new UpsertViewResult
+            return CompleteMutation($"Set default view for '{entityName}' to '{viewName}' ({targetId}){clearedText}{PublishHelper.Suffix(published)}", new UpsertViewResult
             {
                 Action = "set_default", Entity = entityName, ViewId = targetId.ToString(), ViewName = viewName,
-                Status = "set_default", Validated = false,
+                Status = PublishHelper.Status(published, "set_default"), Validated = false,
                 ClearedPreviousDefaults = previousDefaults.Count > 0 ? previousDefaults.Count : null,
                 Published = published
             }, targetId, solutionUniqueName);
@@ -1054,7 +1054,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (_options.DryRun)
             {
                 result.Status = "not_executed";
-                return DryRun($"Would set {label} to {requestedState} and publish table '{entityName}'.", result);
+                return DryRun($"Would set {label} to {requestedState} {(PublishHelper.IsPublishSuppressed ? "without publishing" : $"and publish table '{entityName}'")}.", result);
             }
 
             var request = new UpdateRequest
@@ -1071,8 +1071,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             result.IsActive = activate;
             result.Published = PublishHelper.PublishEntity(_context, _orgService, entityName);
-            result.Status = result.Published ? "state_changed" : "state_changed_publish_failed";
+            result.Status = PublishHelper.Status(result.Published, "state_changed");
             var message = $"Set {label} to {requestedState}.";
+            if (PublishHelper.IsPublishSuppressed)
+                return Success($"{message} {PublishHelper.Skipped}", result);
             return result.Published
                 ? Success($"{message} Published table '{entityName}'.", result)
                 : Partial($"{message} Publishing failed. Retry with manage_admin(resource='publish', target='{entityName}').", result);
@@ -1800,7 +1802,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             query.Criteria.AddCondition("querytype", ConditionOperator.Equal, queryType);
             query.AddOrder("name", OrderType.Ascending);
 
-            var matches = _orgService.RetrieveMultiple(query).Entities;
+            var matches = DraftReader.Read(_orgService, query).Entities;
             if (matches.Count == 0)
             {
                 var scope = isPersonalView ? "personal view" : "system view";
@@ -1905,7 +1907,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             query.Criteria.AddCondition("returnedtypecode", ConditionOperator.Equal, entityName);
             query.Criteria.AddCondition("name", ConditionOperator.Like, $"%{nameFilter}%");
             query.AddOrder("name", OrderType.Ascending);
-            return _orgService.RetrieveMultiple(query).Entities;
+            return DraftReader.Read(_orgService, query).Entities;
         }
 
         private DataCollection<Entity> FindPersonalViewsByNameContains(string entityName, string nameFilter)
@@ -1931,7 +1933,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             query.Criteria.AddCondition("returnedtypecode", ConditionOperator.Equal, entityName);
             query.AddOrder("querytype", OrderType.Ascending);
             query.AddOrder("name", OrderType.Ascending);
-            return _orgService.RetrieveMultiple(query).Entities;
+            return DraftReader.Read(_orgService, query).Entities;
         }
 
         private DataCollection<Entity> GetPersonalViews(string entityName)
@@ -1950,7 +1952,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         {
             var query = new QueryExpression("savedquery") { ColumnSet = new ColumnSet(true) };
             query.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId);
-            var result = _orgService.RetrieveMultiple(query);
+            var result = DraftReader.Read(_orgService, query);
             return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
@@ -2406,7 +2408,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (fields.Count == 0)
                     continue;
 
-                var request = new RetrieveEntityRequest { LogicalName = entity, EntityFilters = EntityFilters.Attributes };
+                var request = new RetrieveEntityRequest { LogicalName = entity, EntityFilters = EntityFilters.Attributes, RetrieveAsIfPublished = true };
                 var response = (RetrieveEntityResponse)_orgService.Execute(request);
                 var attributeNames = response.EntityMetadata.Attributes.Select(a => a.LogicalName).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var field in fields.Where(field => !attributeNames.Contains(field)))
@@ -2512,7 +2514,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             query.Criteria.AddCondition("name", ConditionOperator.Equal, name);
             query.Criteria.AddCondition("webresourcetype", ConditionOperator.Equal, 3); // JS only — icon provider must be a script
-            return _orgService.RetrieveMultiple(query).Entities.Count > 0;
+            return DraftReader.Read(_orgService, query).Entities.Count > 0;
         }
 
         private static (List<CellUpdateInstruction> Instructions, string Error) ParseCellUpdates(string cellUpdatesJson)
@@ -2585,7 +2587,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var request = new RetrieveEntityRequest
             {
                 LogicalName = entityName,
-                EntityFilters = EntityFilters.Entity
+                EntityFilters = EntityFilters.Entity,
+                RetrieveAsIfPublished = true
             };
             var response = (RetrieveEntityResponse)_orgService.Execute(request);
             var otc = response.EntityMetadata.ObjectTypeCode;
@@ -2602,7 +2605,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var request = new RetrieveEntityRequest
             {
                 LogicalName = entityName,
-                EntityFilters = EntityFilters.Entity | EntityFilters.Attributes
+                EntityFilters = EntityFilters.Entity | EntityFilters.Attributes,
+                RetrieveAsIfPublished = true
             };
             return ((RetrieveEntityResponse)_orgService.Execute(request)).EntityMetadata;
         }
@@ -2777,7 +2781,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ColumnSet = new ColumnSet("fetchxml", "layoutxml", "name", "returnedtypecode", "querytype", "iscustomizable", "ismanaged")
             };
             sqQuery.Criteria.AddCondition("savedqueryid", ConditionOperator.Equal, viewId);
-            var sqResult = _orgService.RetrieveMultiple(sqQuery);
+            var sqResult = DraftReader.Read(_orgService, sqQuery);
             if (sqResult.Entities.Count > 0) return sqResult.Entities[0];
 
             var uqQuery = new QueryExpression("userquery")

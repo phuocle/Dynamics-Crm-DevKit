@@ -188,6 +188,7 @@ public sealed class ManageAppRareBranchWave3CoverageTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (Infrastructure.DraftFixture.TryRead(this, request) is { } draft) return draft;
             switch (request.RequestName)
             {
                 case "RetrieveAllEntities":

@@ -98,16 +98,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var result = new ManageCommandResult
             {
                 Action = "revert",
-                Status = published ? "reverted" : "reverted_publish_failed",
+                Status = PublishHelper.Status(published, "reverted"),
                 CommandId = cmdGuid.ToString("D"),
                 Message = $"Reverted active customizations on managed command '{cmdLabel}' ({cmdGuid:D}).",
                 SolutionName = resolvedSolutionUniqueName
             };
 
-            if (!published)
+            if (PublishHelper.Failed(published))
                 return Partial($"Reverted '{cmdLabel}' ({cmdGuid:D}), but publishing table '{contextEntity}' failed. Retry with manage_admin(resource='publish').", result);
 
-            return Success($"Reverted active customizations on managed command '{cmdLabel}' ({cmdGuid:D}).", result);
+            if (!published)
+                result.Message += " " + PublishHelper.Skipped;
+            return Success(result.Message, result);
         }
     }
 }

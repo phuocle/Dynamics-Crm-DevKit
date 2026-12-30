@@ -177,6 +177,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 "form" when normalizedAction == "undo" => (FormUndoKeys, "docs://instructions_for_formxml"),
                 "form" => (FormKeys, "docs://instructions_for_formxml"),
                 "dashboard" => (DashboardKeys, "docs://instructions_for_formxml"),
+                "theme" when normalizedAction is "apply_modern" or "reset_modern" => ([.. ThemeKeys, "publish"], "docs://instructions_for_manage_app"),
                 "theme" => (ThemeKeys, "docs://instructions_for_manage_app"),
                 "view" when normalizedAction is "list" or "detail" => (ViewReadKeys, "docs://instructions_for_views"),
                 "view" when normalizedAction == "delete" => (ViewDeleteKeys, "docs://instructions_for_views"),

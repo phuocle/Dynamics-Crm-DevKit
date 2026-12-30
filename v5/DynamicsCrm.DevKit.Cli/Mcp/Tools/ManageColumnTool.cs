@@ -5338,13 +5338,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishHelper.PublishEntity(_context, _orgService, backup.EntityName);
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, backup.EntityName);
             return Success(
-                $"Undid formula update on '{backup.EntityName}.{backup.LogicalName}' from '{resolvedPath}'{(published ? " and published." : " (publish failed).")}",
+                $"Undid formula update on '{backup.EntityName}.{backup.LogicalName}' from '{resolvedPath}'{PublishHelper.Suffix(published)}",
                 new ManageColumnResult
                 {
                     EntityName = backup.EntityName,
                     AttributeName = backup.LogicalName,
                     LogicalName = backup.LogicalName,
-                    Status = published ? "undone" : "undone_publish_failed",
+                    Status = PublishHelper.Status(published, "undone"),
                     BackupPath = resolvedPath,
                     Changes = changes,
                     Published = published
@@ -5457,13 +5457,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var published = PublishHelper.PublishEntity(_context, _orgService, entityName);
             EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);
             return Success(
-                $"Undid delete_options on '{entityName}.{attributeName}' — re-inserted {optList.Count} local option(s) from '{loaded.ResolvedPath}'{(published ? " and published." : " (publish failed).")}",
+                $"Undid delete_options on '{entityName}.{attributeName}' — re-inserted {optList.Count} local option(s) from '{loaded.ResolvedPath}'{PublishHelper.Suffix(published)}",
                 new ManageColumnResult
                 {
                     EntityName = entityName,
                     AttributeName = attributeName,
                     LogicalName = attributeName,
-                    Status = published ? "undone" : "undone_publish_failed",
+                    Status = PublishHelper.Status(published, "undone"),
                     BackupPath = loaded.ResolvedPath,
                     Published = published
                 });

@@ -45,7 +45,7 @@ public sealed class ManageAppGapWave2CoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _appModule = new Entity("appmodule", Guid.NewGuid())
         {
             ["name"] = "Sales Hub",

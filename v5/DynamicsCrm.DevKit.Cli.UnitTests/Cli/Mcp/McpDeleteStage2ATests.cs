@@ -250,7 +250,7 @@ public sealed class McpDeleteStage2ATests
     [TestMethod]
     public async Task AppDelete_ManagedAndDependencyBlocked_And_HappyPathWithSharedSiteMapPreserved()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var appId = Guid.NewGuid();
         var appUniqueId = Guid.NewGuid();
         var otherAppId = Guid.NewGuid();
@@ -923,9 +923,13 @@ public sealed class McpDeleteStage2ATests
     }
 
     [TestMethod]
-    public async Task SiteMapDelete_Guards_DryRun_2FaMismatch_And_HappyPathWithBackupAndPublish()
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async Task SiteMapDelete_Guards_DryRun_2FaMismatch_And_HappyPathWithBackupAndPublish(bool? publish, bool fail)
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var siteMapId = Guid.NewGuid();
         var liveAppId = Guid.NewGuid();
         var liveAppUniqueId = Guid.NewGuid();
@@ -1007,6 +1011,7 @@ public sealed class McpDeleteStage2ATests
         OrganizationResponse HandlePublish(PublishXmlRequest pub)
         {
             publishes.Add(pub.ParameterXml);
+            if (fail) throw new InvalidOperationException("Publish fault");
             return new PublishXmlResponse();
         }
         fake.OnDelete = (entity, id) => deletes.Add((entity, id));
@@ -1086,16 +1091,20 @@ public sealed class McpDeleteStage2ATests
         StringAssert.Contains(Text(mismatch), "[Blocked]");
         Assert.AreEqual(0, deletes.Count);
 
-        // Happy path: backup + delete + publish
-        var deleted = await SiteMapDelete.RunAsync(
-            liveConn, siteMapId, () => Task.FromResult(_tempWorkspace), CancellationToken.None,
-            Accept2Fa("confirmDeleteSiteMap", "confirmSiteMapName", "abizt_mcp_delete_appSiteMap"));
+        using var workspace = WorkspaceFolderHelper.OverrideCurrentDirectory(_tempWorkspace);
+        var router = new ManageUiTool(DraftFixture.Resolver(MakeBundle(fake, bypassElicitation: true)));
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var deleted = await router.InvokeAsync(resource: "sitemap", action: "delete", id: siteMapId.ToString(), payload: payload);
         Assert.IsTrue(deleted.IsError != true, Text(deleted));
         StringAssert.Contains(Text(deleted), "Deleted SiteMap");
-        StringAssert.Contains(Text(deleted), "and published");
+        StringAssert.Contains(Text(deleted), fail ? "Publishing failed" : publish == false ? "Publish skipped" : "and published");
+        var data = deleted.StructuredContent!.Value;
+        Assert.AreEqual(fail ? "deleted_publish_failed" : "deleted", data.GetProperty("status").GetString());
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
         Assert.AreEqual(1, deletes.Count(d => d.Entity == "sitemap" && d.Id == siteMapId));
-        Assert.AreEqual(1, publishes.Count);
-        StringAssert.Contains(publishes[0], "<sitemaps>");
+        Assert.AreEqual(publish == false ? 0 : 1, publishes.Count);
+        if (publishes.Count > 0) StringAssert.Contains(publishes[0], "<sitemaps>");
 
         var backups = Directory.GetFiles(Path.Combine(_tempWorkspace, ".devkit", "dev", "sitemap"), "*delete.sitemap.json");
         Assert.AreEqual(1, backups.Length);

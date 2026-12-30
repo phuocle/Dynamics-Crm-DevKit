@@ -95,6 +95,49 @@ public sealed class ManageThemeToolBoostTests
             () => Task.FromResult(_dir));
 
     [TestMethod]
+    [DataRow("myapp", true)]
+    [DataRow("myapp", false)]
+    [DataRow(null, true)]
+    [DataRow(null, false)]
+    public async Task ApplyModern_RouterHonorsScopeAndPublish(string? app, bool publish)
+    {
+        using var store = Seed();
+        var tool = new DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageUiTool(DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.DraftFixture.Resolver(store.Bundle()));
+        var payload = new JsonObject
+        {
+            ["webresource_name"] = "cnt_theme",
+            ["colors"] = new JsonObject { ["background"] = "#112233" },
+            ["publish"] = publish
+        };
+        if (app != null) payload["app_unique_name"] = app;
+        var result = await tool.InvokeAsync(resource: "theme", action: "apply_modern", payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var data = Struct(result);
+        Assert.AreEqual("applied", Status(result));
+        Assert.AreEqual(publish, data.GetProperty("published").GetBoolean());
+        Assert.AreEqual(publish, data.GetProperty("webResourcePublished").GetBoolean());
+        Assert.AreEqual(app == null ? "environment" : "app", data.GetProperty("settingScope").GetString());
+        Assert.AreEqual("SaveSettingValue", data.GetProperty("persistenceMethod").GetString());
+        Assert.AreEqual(publish ? (app == null ? 1 : 2) : 0, store.Executed.Count(r => r.RequestName.StartsWith("Publish")));
+        Assert.AreEqual(1, store.Executed.Count(r => r.RequestName == "SaveSettingValue"));
+        Assert.AreEqual(1, store.Created.Count);
+    }
+
+    [TestMethod]
+    [DataRow("publish")]
+    [DataRow("create_classic")]
+    [DataRow("get_modern")]
+    public async Task OtherThemeActions_RejectPublishFlag(string action)
+    {
+        using var store = Seed();
+        var tool = new DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageUiTool(DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.DraftFixture.Resolver(store.Bundle()));
+        var result = await tool.InvokeAsync(resource: "theme", action: action, payload: new JsonObject { ["publish"] = false });
+        Assert.IsTrue(result.IsError == true);
+        StringAssert.Contains(Text(result), "Unknown option/payload key");
+        Assert.AreEqual(0, store.Executed.Count);
+    }
+
+    [TestMethod]
     public async Task List_Detail_Invalid()
     {
         using var s = Seed();

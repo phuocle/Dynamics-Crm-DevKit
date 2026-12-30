@@ -113,7 +113,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                     request["SolutionUniqueName"] = solutionUniqueName;
                 DataverseMutationExecutor.Execute(context, orgService, request);
                 published = PublishHelper.PublishAppModule(context, orgService, app.Id);
-                if (published == false)
+                if (published == false && !PublishHelper.IsPublishSuppressed)
                 {
                     status = "updated_publish_failed";
                     nextStep = $"Setting saved. Publish the App with manage_admin(resource='publish', payload={{appmodules:'{app.Id:D}'}}), then call get_settings.";
@@ -128,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        return McpToolResults.Error($"App setting was saved and published, but verification failed: {ex.Message}",
+                        return McpToolResults.Error($"App setting was saved{(published == true ? " and published" : "")}, but verification failed: {ex.Message}",
                             "Call get_settings to inspect the current value before retrying.");
                     }
                 }
@@ -141,7 +141,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 previousValue = before.effectiveValue, previousAppValue = before.appValue,
                 value = requestedValue, setting = FormatPublicEntry(after), published, backupPath, nextStep
             };
-            var summary = $"App '{result.appName}', setting '{before.settingName}': {status}.";
+            var summary = $"App '{result.appName}', setting '{before.settingName}': {status}." + (published == false && PublishHelper.IsPublishSuppressed ? " " + PublishHelper.Skipped : "");
             return options.DryRun ? McpToolResults.DryRun(summary, result) : McpToolResults.Success(summary, result);
         }
 
@@ -203,7 +203,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
 
             DataverseMutationExecutor.Delete(context, orgService, "appsetting", before.appSettingId.Value);
             var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
-            if (!published)
+            if (PublishHelper.Failed(published))
             {
                 return McpToolResults.Success(
                     $"App '{appName}', setting '{before.settingName}': reset_publish_failed.",
@@ -222,19 +222,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             if (after.appSettingId != null)
             {
                 return McpToolResults.Error(
-                    $"App setting override '{before.settingName}' was deleted and published, but readback still shows an app override.",
+                    $"App setting override '{before.settingName}' was deleted{(published ? " and published" : "")}, but readback still shows an app override.",
                     "Call get_settings to inspect the current value before retrying.");
             }
 
             return McpToolResults.Success(
-                $"Reset App '{appName}', setting '{before.settingName}' to {after.source} value ({JsonSerializer.Serialize(after.effectiveValue)}).",
+                $"Reset App '{appName}', setting '{before.settingName}' to {after.source} value ({JsonSerializer.Serialize(after.effectiveValue)})." + (published ? "" : " " + PublishHelper.Skipped),
                 new
                 {
                     action = "reset_setting", appModuleId = app.Id, appName,
                     settingName = before.settingName, before.dataType, status = "reset",
                     previousValue = before.effectiveValue, previousAppValue = before.appValue,
                     effectiveValue = after.effectiveValue, source = after.source,
-                    setting = FormatPublicEntry(after), published = true, backupPath
+                    setting = FormatPublicEntry(after), published, backupPath
                 });
         }
 
@@ -299,10 +299,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
             var after = ReadSettings(orgService, app.Id, settingName).SingleOrDefault();
             return McpToolResults.Success(
-                $"Undid App '{appName}', setting '{settingName}' from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}",
+                $"Undid App '{appName}', setting '{settingName}' from '{loaded.ResolvedPath}'{PublishHelper.Suffix(published)}",
                 new
                 {
-                    action = "undo", status = published ? "undone" : "undone_publish_failed",
+                    action = "undo", status = PublishHelper.Status(published, "undone"),
                     appModuleId = app.Id, appName, settingName,
                     restoredAppRaw = previousAppRaw,
                     effectiveValue = after?.effectiveValue,
@@ -407,7 +407,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             if (options.DryRun || context.MutationsBlocked)
             {
                 return McpToolResults.DryRun(
-                    $"Would update {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged) and publish once.",
+                    $"Would update {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged) {(PublishHelper.IsPublishSuppressed ? "without publishing" : "and publish once")}.",
                     new
                     {
                         action = "set_settings", appModuleId = app.Id, appName, status = "not_executed",
@@ -445,7 +445,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             }
 
             var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
-            if (!published)
+            if (PublishHelper.Failed(published))
             {
                 return McpToolResults.Success(
                     $"Saved {changedItems.Count} app setting(s) on App '{appName}', but publishing failed.",
@@ -463,11 +463,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
                 .ToArray();
 
             return McpToolResults.Success(
-                $"Updated {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged) and published.",
+                $"Updated {changedItems.Count} app setting(s) on App '{appName}' ({unchangedCount} unchanged){PublishHelper.Suffix(published)}",
                 new
                 {
                     action = "set_settings", appModuleId = app.Id, appName, status = "updated",
-                    updatedCount = changedItems.Count, unchangedCount, published = true, backupPath,
+                    updatedCount = changedItems.Count, unchangedCount, published, backupPath,
                     settings = updatedEntries
                 });
         }
@@ -542,10 +542,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
 
             var published = PublishHelper.PublishAppModule(context, orgService, app.Id);
             return McpToolResults.Success(
-                $"Undid {items.Count} app setting(s) on App '{appName}' from '{loaded.ResolvedPath}'{(published ? " and published." : ". Publishing failed.")}",
+                $"Undid {items.Count} app setting(s) on App '{appName}' from '{loaded.ResolvedPath}'{PublishHelper.Suffix(published)}",
                 new
                 {
-                    action = "undo", status = published ? "undone" : "undone_publish_failed",
+                    action = "undo", status = PublishHelper.Status(published, "undone"),
                     appModuleId = app.Id, appName, restoredCount = items.Count,
                     restoredSettings = items.Select(i => new { settingName = i.SettingName, restoredAppRaw = i.PreviousAppRaw }).ToArray(),
                     published,
@@ -811,7 +811,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.App
             EntityCollection page;
             do
             {
-                page = orgService.RetrieveMultiple(query);
+                page = query.EntityName == "appsetting"
+                    ? DraftReader.Read(orgService, query)
+                    : orgService.RetrieveMultiple(query);
                 rows.AddRange(page.Entities);
                 query.PageInfo.PageNumber++;
                 query.PageInfo.PagingCookie = page.PagingCookie;

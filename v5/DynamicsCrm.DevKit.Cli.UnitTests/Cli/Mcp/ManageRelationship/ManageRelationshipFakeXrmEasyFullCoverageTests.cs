@@ -158,6 +158,28 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
+    [DataRow(null, false)]
+    [DataRow(true, false)]
+    [DataRow(false, false)]
+    [DataRow(true, true)]
+    public async System.Threading.Tasks.Task RemoveTarget_ReportsOnlyActualPublishFailure(bool? publish, bool fail)
+    {
+        _service.OneToMany["new_contact_account_new_polymorphicid"] = MakeOneToMany(
+            "new_contact_account_new_polymorphicid", "contact", "account");
+        var router = new ManageSchemaTool(Infrastructure.DraftFixture.Resolver(_service));
+        _service.FailPublish = fail;
+        var payload = new System.Text.Json.Nodes.JsonObject { ["attribute_name"] = "new_polymorphicid", ["referenced_entity"] = "contact" };
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        var result = await router.InvokeAsync(resource: "relationship", action: "remove_target", entity_name: "account", payload: payload);
+        Assert.AreEqual(fail, result.IsError == true, Text(result));
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual(fail ? "target_removed_publish_failed" : "TargetRemoved", data.GetProperty("status").GetString());
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+        Assert.AreEqual(1, _service.DeleteRelationships);
+        Assert.AreEqual(publish == false ? 0 : 1, _service.Publishes);
+    }
+
+    [TestMethod]
     public void MissingAction_ReturnsError()
     {
         var result = NewTool().manage_relationship();
@@ -831,6 +853,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
         public int DeleteRelationships;
         public UpdateRelationshipRequest? LastUpdateRequest { get; private set; }
         public CreateOneToManyRequest? LastCreateOneToManyRequest { get; private set; }
+        public bool FailPublish;
         public Action<CreateOneToManyRequest>? OnCreateOneToMany;
         public bool ThrowDuplicateAttributeOnCreateOneToMany;
         public readonly List<AddSolutionComponentRequest> SolutionRequests = new();
@@ -849,6 +872,7 @@ public sealed class ManageRelationshipFakeXrmEasyFullCoverageTests
             {
                 case PublishXmlRequest:
                     Publishes++;
+                    if (FailPublish) throw new InvalidOperationException("Publish fault");
                     return new OrganizationResponse();
                 case RetrieveAllEntitiesRequest:
                 {

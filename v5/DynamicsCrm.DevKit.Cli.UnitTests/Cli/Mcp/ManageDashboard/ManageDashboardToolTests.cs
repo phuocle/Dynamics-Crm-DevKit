@@ -26,6 +26,72 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
     public sealed class ManageDashboardToolTests
     {
         [TestMethod]
+        [DataRow("update", null, false)]
+        [DataRow("update", true, false)]
+        [DataRow("update", false, false)]
+        [DataRow("update", true, true)]
+        [DataRow("rename", null, false)]
+        [DataRow("rename", true, false)]
+        [DataRow("rename", false, false)]
+        [DataRow("rename", true, true)]
+        [DataRow("set_default", null, false)]
+        [DataRow("set_default", true, false)]
+        [DataRow("set_default", false, false)]
+        [DataRow("set_default", true, true)]
+        public async Task DashboardRouter_UsesCurrentDraftAndActualPublish(string action, bool? publish, bool fail)
+        {
+            using var fake = new FakeSdkClient();
+            var id = Guid.NewGuid();
+            var calls = 0;
+            var writes = 0;
+            var draft = new Entity("systemform", id)
+            {
+                ["name"] = "Draft", ["type"] = new OptionSetValue(0), ["isdefault"] = false,
+                ["ismanaged"] = false, ["formxml"] = "<form><tabs /></form>"
+            };
+            fake.OnRetrieveMultiple = q => q is FetchExpression
+                ? new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }])
+                : new EntityCollection();
+            fake.OnExecute = request =>
+            {
+                if (request is RetrieveUnpublishedMultipleRequest)
+                    return new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([draft]) } };
+                if (request is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+                if (request is PublishXmlRequest)
+                {
+                    calls++;
+                    if (fail) throw new InvalidOperationException("Publish fault");
+                }
+                return new OrganizationResponse();
+            };
+            fake.OnUpdate = row => { Assert.AreEqual(id, row.Id); writes++; };
+            var tool = new ManageUiTool(new SingleResolver(CreateBundle(fake)));
+            var payload = new JsonObject();
+            if (publish.HasValue) payload["publish"] = publish.Value;
+            if (action == "update") payload["formxml"] = "<form><tabs><tab name='test' /></tabs></form>";
+            var result = await tool.InvokeAsync(resource: "dashboard", action: action, id: id.ToString(),
+                name: action == "rename" ? "New name" : null, payload: payload);
+            var data = result.StructuredContent!.Value;
+            Assert.IsFalse(result.IsError == true, data.ToString());
+            Assert.AreEqual(1, writes);
+            Assert.AreEqual(publish == false ? 0 : 1, calls);
+            Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+            Assert.AreEqual(fail, data.GetProperty("status").GetString()!.EndsWith("_publish_failed"));
+
+            if (action != "update") return;
+            var undoPayload = new JsonObject { ["backup_path"] = data.GetProperty("backupPath").GetString() };
+            if (publish.HasValue) undoPayload["publish"] = publish.Value;
+            var undo = await tool.InvokeAsync(resource: "dashboard", action: "undo", payload: undoPayload);
+            Assert.IsFalse(undo.IsError == true, undo.StructuredContent.ToString());
+            Assert.AreEqual(2, writes);
+            Assert.AreEqual(publish == false ? 0 : 2, calls);
+            var restored = undo.StructuredContent!.Value;
+            Assert.AreEqual(fail ? "undone_publish_failed" : "undone", restored.GetProperty("status").GetString());
+            Assert.AreEqual(publish != false && !fail, restored.GetProperty("published").GetBoolean());
+        }
+
+        [TestMethod]
         public void DashboardXmlBuilder_GeneratesValidChartViewWebResourceAndIframeTiles()
         {
             var viewId = Guid.NewGuid();
@@ -156,7 +222,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_StandardAndInteractive_LifecycleWorks()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var createdId = Guid.NewGuid();
             var viewId = Guid.NewGuid();
             var chartId = Guid.NewGuid();
@@ -317,7 +383,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_Delete_SystemCanBeDeletedFastFails()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var sysDashId = Guid.NewGuid();
             var deleted = new List<(string Entity, Guid Id)>();
 
@@ -485,7 +551,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_Update_AcceptsLayoutAndTilesWithPickerFlags()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var dashboardId = Guid.NewGuid();
             var viewId = Guid.NewGuid();
             var chartId = Guid.NewGuid();
@@ -689,7 +755,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_InteractiveSingle_CreateAndUpdate_ConformsToFormXmlXsd()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var dashboardId = Guid.NewGuid();
             var viewId = Guid.NewGuid();
             var createdEntities = new List<Entity>();
@@ -897,7 +963,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
             Assert.AreEqual("interactive_single", ManageDashboardTool.DetectDashboardKind(10, "abiz_document", null));
             Assert.AreEqual("interactive_multi", ManageDashboardTool.DetectDashboardKind(10, "none", null));
 
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var globalSingleId = Guid.NewGuid();
             var globalSingle = new Entity("systemform", globalSingleId)
             {
@@ -924,7 +990,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageApp_AddComponents_RejectsTableScopedDashboardButAllowsRemove()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appId = Guid.NewGuid();
             var appUniqueId = Guid.NewGuid();
             var tableDashId = Guid.NewGuid();

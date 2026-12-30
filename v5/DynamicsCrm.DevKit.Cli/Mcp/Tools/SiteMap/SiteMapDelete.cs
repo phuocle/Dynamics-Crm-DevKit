@@ -81,20 +81,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
                 foreach (var entity in orgService.RetrieveMultiple(appQuery).Entities)
                     RecordIfMatchesCandidate(entity, candidateIds, liveById);
 
-                try
-                {
-                    var unpublished = (RetrieveUnpublishedMultipleResponse)orgService.Execute(new RetrieveUnpublishedMultipleRequest
-                    {
-                        Query = appQuery
-                    });
-                    foreach (var entity in unpublished.EntityCollection.Entities)
-                        RecordIfMatchesCandidate(entity, candidateIds, liveById);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    // Some environments or mocks do not support unpublished reads; published results are still valid.
-                    System.Diagnostics.Debug.WriteLine($"SiteMapDelete: unpublished appmodule read skipped: {ex.Message}");
-                }
+                // Deletion is unsafe if either the live app or its draft references this site map.
+                foreach (var entity in DraftReader.Read(orgService, appQuery).Entities)
+                    RecordIfMatchesCandidate(entity, candidateIds, liveById);
             }
 
             return liveById.Values.ToList();
@@ -225,18 +214,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
                 DataverseMutationExecutor.Delete(conn.Context, conn.OrgService, "sitemap", siteMapId);
             }
 
-            await McpDeletePipeline.ReportStageAsync(progress, 95, $"Publishing SiteMap customizations...", cancellationToken).ConfigureAwait(false);
+            if (!PublishHelper.IsPublishSuppressed)
+                await McpDeletePipeline.ReportStageAsync(progress, 95, $"Publishing SiteMap customizations...", cancellationToken).ConfigureAwait(false);
 
             var published = PublishHelper.PublishSiteMap(conn.Context, conn.OrgService);
 
             await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted SiteMap '{uniqueName}'.", cancellationToken).ConfigureAwait(false);
 
             return McpToolResults.Success(
-                $"Deleted SiteMap '{displayLabel}' ({uniqueName}, {siteMapId:D}){(published ? " and published" : ". Publishing failed")}. Backup: {backupPath}",
+                $"Deleted SiteMap '{displayLabel}' ({uniqueName}, {siteMapId:D}){PublishHelper.Suffix(published)} Backup: {backupPath}",
                 new
                 {
                     action = "delete",
-                    status = published ? "deleted" : "deleted_publish_failed",
+                    status = PublishHelper.Status(published, "deleted"),
                     siteMapId = siteMapId.ToString("D"),
                     name,
                     uniqueName,
@@ -261,23 +251,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
                 }
             };
 
-            var found = orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
-            if (found != null)
-                return found;
-
-            try
-            {
-                var unpublished = (RetrieveUnpublishedMultipleResponse)orgService.Execute(new RetrieveUnpublishedMultipleRequest
-                {
-                    Query = query
-                });
-                return unpublished.EntityCollection.Entities.FirstOrDefault();
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                System.Diagnostics.Debug.WriteLine($"SiteMapDelete: unpublished sitemap read skipped: {ex.Message}");
-                return null;
-            }
+            return DraftReader.Read(orgService, query).Entities.FirstOrDefault();
         }
 
         private static void RecordIfMatchesCandidate(

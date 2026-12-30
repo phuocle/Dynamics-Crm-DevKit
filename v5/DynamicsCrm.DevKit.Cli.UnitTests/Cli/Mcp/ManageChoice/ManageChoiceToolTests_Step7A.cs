@@ -187,6 +187,7 @@ public sealed class ManageChoiceToolTests_Step7A
 
                 case RetrieveOptionSetRequest r:
                 {
+                    Assert.IsTrue(r.RetrieveAsIfPublished);
                     var found = GlobalChoices.FirstOrDefault(g =>
                         string.Equals(g.Name, r.Name, StringComparison.OrdinalIgnoreCase));
                     return new RetrieveOptionSetResponse

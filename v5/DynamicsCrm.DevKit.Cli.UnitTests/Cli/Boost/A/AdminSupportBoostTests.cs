@@ -32,7 +32,7 @@ internal sealed class BoostStore : IDisposable
 {
     private static readonly HashSet<string> IgnoredAttributes = new(StringComparer.OrdinalIgnoreCase) { "isvisible", "ismanaged" };
 
-    public FakeSdkClient Fake { get; } = new();
+    public FakeSdkClient Fake { get; } = new() { MirrorDraftReads = true };
     public Dictionary<string, List<Entity>> Data { get; } = new(StringComparer.OrdinalIgnoreCase);
     public List<Entity> Created { get; } = new();
     public List<Entity> Updated { get; } = new();

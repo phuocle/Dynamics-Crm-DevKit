@@ -417,7 +417,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 UniqueName = uniqueName,
                 SiteMapId = siteMapId?.ToString(),
                 BackupPath = backupPath,
-                Published = true
+                Published = !PublishHelper.IsPublishSuppressed
             });
         }
 
@@ -560,7 +560,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (_options.DryRun)
                 return DryRun(
-                    $"Would create app '{displayName.Trim()}' ({appUniqueName}) in solution '{solResult.UniqueName}'. Published: yes.",
+                    $"Would create app '{displayName.Trim()}' ({appUniqueName}) in solution '{solResult.UniqueName}'. {PublishPreview}",
                     new ManageAppResult
                     {
                         Action = "create",
@@ -717,7 +717,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             if (_options.DryRun)
                 return DryRun(
-                    $"Would update app '{appModule.GetAttributeValue<string>("name")}' with: {string.Join(", ", changes)}. Published: yes.",
+                    $"Would update app '{appModule.GetAttributeValue<string>("name")}' with: {string.Join(", ", changes)}. {PublishPreview}",
                     new ManageAppResult
                     {
                         Action = "update",
@@ -1023,7 +1023,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
 
             // Snapshot only when actually mutating
-            var backupPath = SaveAppSnapshot(appModule, action: "update_navigation");
+            var backupPath = SaveAppSnapshot(appModule, action: "update_navigation", currentSiteMap: currentSiteMap);
 
             // Associate page components first so a retry never sees a new page pointing at a missing component.
             if (pageComponents.Count > 0)
@@ -1994,25 +1994,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private List<Entity> RetrieveAppModules(QueryExpression query)
         {
+            // Preserve both sets for app discovery, preferring drafts for matching IDs.
             var byId = new Dictionary<Guid, Entity>();
-            foreach (var entity in _orgService.RetrieveMultiple(query).Entities)
-                byId[entity.Id] = entity;
-
-            try
-            {
-                var unpublished = (RetrieveUnpublishedMultipleResponse)_orgService.Execute(new RetrieveUnpublishedMultipleRequest
-                {
-                    Query = query
-                });
-                foreach (var entity in unpublished.EntityCollection.Entities)
-                    byId[entity.Id] = entity;
-            }
-            catch (Exception ex)
-            {
-                // Some environments or filters may not support unpublished reads; published results are still useful.
-                System.Diagnostics.Debug.WriteLine($"manage_ui(resource='app'): unpublished read skipped: {ex.Message}");
-            }
-
+            foreach (var app in _orgService.RetrieveMultiple(query).Entities)
+                byId[app.Id] = app;
+            foreach (var draft in DraftReader.Read(_orgService, query).Entities)
+                byId[draft.Id] = draft;
             return byId.Values.ToList();
         }
 
@@ -2087,7 +2074,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
             query.Criteria.AddCondition("sitemapnameunique", ConditionOperator.Equal, siteMapNameUnique);
 
-            return _orgService.RetrieveMultiple(query).Entities.FirstOrDefault()?.Id;
+            return DraftReader.Read(_orgService, query).Entities.FirstOrDefault()?.Id;
         }
 
         private Entity RetrieveSiteMap(Guid siteMapId)
@@ -2098,7 +2085,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 TopCount = 1
             };
             query.Criteria.AddCondition("sitemapid", ConditionOperator.Equal, siteMapId);
-            return _orgService.RetrieveMultiple(query).Entities.FirstOrDefault();
+            return DraftReader.Read(_orgService, query).Entities.FirstOrDefault();
         }
 
         private string RetrieveSiteMapXml(Guid siteMapId) =>
@@ -2599,13 +2586,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private string SaveAppSnapshot(Entity appModule, List<Entity> existingComponents = null,
-            IReadOnlyList<AppComponent> componentScope = null, string action = "snapshot")
+            IReadOnlyList<AppComponent> componentScope = null, string action = "snapshot", Entity currentSiteMap = null)
         {
             var appModuleIdUnique = appModule.GetAttributeValue<Guid?>("appmoduleidunique");
-            var siteMapId = appModuleIdUnique.HasValue
-                ? ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename"))
-                : null;
-            var siteMap = siteMapId.HasValue ? RetrieveSiteMap(siteMapId.Value) : null;
+            var siteMapId = currentSiteMap?.Id ?? (appModuleIdUnique.HasValue
+                ? ResolveSiteMapId(appModuleIdUnique.Value, appModule.GetAttributeValue<string>("uniquename")) : null);
+            var siteMap = currentSiteMap ?? (siteMapId.HasValue ? RetrieveSiteMap(siteMapId.Value) : null);
             var siteMapXml = siteMap?.GetAttributeValue<string>("sitemapxml");
             var components = existingComponents ?? (appModuleIdUnique.HasValue ? GetAppComponents(appModuleIdUnique.Value) : []);
 
@@ -2673,6 +2659,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private bool PublishAppModule(Guid appModuleId) =>
             PublishHelper.PublishAppModule(_context, _orgService, appModuleId);
+
+        private static string PublishPreview => PublishHelper.IsPublishSuppressed ? PublishHelper.Skipped : "Published: yes.";
 
         private static string PublishSuffix(bool published) =>
             published ? " and published."

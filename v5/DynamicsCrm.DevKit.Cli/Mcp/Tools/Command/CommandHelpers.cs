@@ -554,25 +554,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }
         }
 
+        private string PublishCommandTable(string entity)
+        {
+            if (PublishHelper.IsPublishSuppressed)
+                return " " + PublishHelper.Skipped;
+            return PublishHelper.PublishEntity(_context, _orgService, entity)
+                ? $" Table '{entity}' published."
+                : $" Publishing table '{entity}' failed. Use manage_admin(resource='publish') with target='{entity}' to retry the publish.";
+        }
+
         private string PublishCommandTarget(string entityLogicalName, Guid? appModuleId = null)
         {
             if (PublishHelper.IsPublishSuppressed)
-                return "Publish skipped (publish=false).";
+                return PublishHelper.Skipped;
 
             if (!string.IsNullOrWhiteSpace(entityLogicalName))
-            {
-                PublishHelper.PublishEntity(_context, _orgService, entityLogicalName.Trim().ToLowerInvariant());
-                return "Entity published.";
-            }
+                return PublishHelper.PublishEntity(_context, _orgService, entityLogicalName.Trim().ToLowerInvariant())
+                    ? "Entity published." : $"Publishing table '{entityLogicalName}' failed.";
 
             if (appModuleId.HasValue && appModuleId.Value != Guid.Empty)
-            {
-                PublishHelper.PublishAppModule(_context, _orgService, appModuleId.Value);
-                return "App published.";
-            }
+                return PublishHelper.PublishAppModule(_context, _orgService, appModuleId.Value)
+                    ? "App published." : "Publishing app failed.";
 
-            PublishHelper.PublishRibbon(_context, _orgService);
-            return "Global command bar published.";
+            return PublishHelper.PublishRibbon(_context, _orgService)
+                ? "Global command bar published." : "Publishing global command bar failed.";
         }
 
         private static CommandEntry MapCommandEntry(Entity e)

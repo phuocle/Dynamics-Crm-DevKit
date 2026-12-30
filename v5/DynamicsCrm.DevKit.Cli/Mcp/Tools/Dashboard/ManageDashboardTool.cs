@@ -115,7 +115,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 query.Criteria.AddCondition("name", ConditionOperator.Like, $"%{name.Trim()}%");
             query.AddOrder("name", OrderType.Ascending);
 
-            var entities = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var entities = DraftReader.Read(orgService, query)?.Entities?.ToList() ?? [];
             var dashboards = entities.Select(e => DescribeDashboard(e, includeFormXml)).ToList();
             return McpToolResults.Success(
                 $"Found {dashboards.Count} dashboard(s) (kind='{kind}').",
@@ -144,7 +144,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 query.Criteria.AddCondition("name", ConditionOperator.Equal, name!.Trim());
             }
 
-            var entities = orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];
+            var entities = DraftReader.Read(orgService, query)?.Entities?.ToList() ?? [];
             if (entities.Count == 0)
                 return McpToolResults.Error($"Dashboard '{id ?? name}' not found.");
             if (entities.Count > 1)
@@ -297,8 +297,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
 
             var published = PublishDashboard(connection, dashboardId, entity);
             return McpToolResults.Success(
-                $"Updated dashboard '{existingName}' ({dashboardId:D}){(published ? " and published" : "")}.",
-                new { action = "update", status = published ? "updated" : "updated_publish_failed", dashboardId, name = existingName, published, isAddToSolution = addedToSolution, backupPath });
+                $"Updated dashboard '{existingName}' ({dashboardId:D}){PublishHelper.Suffix(published)}",
+                new { action = "update", status = PublishHelper.Status(published, "updated"), dashboardId, name = existingName, published, isAddToSolution = addedToSolution, backupPath });
         }
 
         private static CallToolResult HandleRename(ConnectionBundle connection, string? id, string? name, McpPayload payload)
@@ -324,8 +324,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("systemform", dashboardId) { ["name"] = name.Trim() });
             var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
             return McpToolResults.Success(
-                $"Renamed dashboard '{oldName}' → '{name.Trim()}' ({dashboardId:D}).",
-                new { action = "rename", status = published ? "renamed" : "renamed_publish_failed", dashboardId, oldName, newName = name.Trim(), published });
+                $"Renamed dashboard '{oldName}' → '{name.Trim()}' ({dashboardId:D}){PublishHelper.Suffix(published)}",
+                new { action = "rename", status = PublishHelper.Status(published, "renamed"), dashboardId, oldName, newName = name.Trim(), published });
         }
 
         private static CallToolResult HandleSetDefault(ConnectionBundle connection, string? id, McpPayload payload)
@@ -349,8 +349,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             DataverseMutationExecutor.Update(connection.Context, orgService, new Entity("systemform", dashboardId) { ["isdefault"] = true });
             var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
             return McpToolResults.Success(
-                $"Set dashboard '{existingName}' ({dashboardId:D}) as default.",
-                new { action = "set_default", status = published ? "updated" : "updated_publish_failed", dashboardId, name = existingName, published });
+                $"Set dashboard '{existingName}' ({dashboardId:D}) as default{PublishHelper.Suffix(published)}",
+                new { action = "set_default", status = PublishHelper.Status(published, "updated"), dashboardId, name = existingName, published });
         }
 
         private static async Task<CallToolResult> HandleDeleteAsync(
@@ -397,7 +397,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             var blocked = await InteractiveConfirmation.ConfirmAsync(
                 askUser, connection.Context.ElicitationPolicy,
                 $"Delete system dashboard \"{existingName}\" in {envName}?\n" +
-                "Backup saved automatically and change will be published.",
+                (PublishHelper.IsPublishSuppressed ? "Backup saved automatically. Publish skipped (publish=false)." : "Backup saved automatically and change will be published."),
                 "confirmDeleteDashboard",
                 "Yes, delete dashboard",
                 $"Deleting dashboard '{existingName}' ({dashboardId:D})",
@@ -416,12 +416,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             {
                 DataverseMutationExecutor.Delete(connection.Context, orgService, "systemform", dashboardId);
             }
-            await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Publishing dashboard deletion...", cancellationToken).ConfigureAwait(false);
+            if (!PublishHelper.IsPublishSuppressed)
+                await McpDeletePipeline.ReportStageAsync(reporter, 75, $"Publishing dashboard deletion...", cancellationToken).ConfigureAwait(false);
             var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted dashboard '{existingName}'.", cancellationToken).ConfigureAwait(false);
             return McpToolResults.Success(
-                $"Deleted dashboard '{existingName}' ({dashboardId:D}).",
-                new { action = "delete", status = "deleted", dashboardId, name = existingName, published, backupPath });
+                $"Deleted dashboard '{existingName}' ({dashboardId:D}){PublishHelper.Suffix(published)}",
+                new { action = "delete", status = PublishHelper.Status(published, "deleted"), dashboardId, name = existingName, published, backupPath });
         }
 
         private static async Task<CallToolResult> HandleUndoAsync(
@@ -504,8 +505,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 if (!string.IsNullOrWhiteSpace(solutionName))
                     addedToSolution = SolutionComponentCreateHelper.AddExistingComponent(connection.Context, orgService, dashboardId, SystemFormComponentType, solutionName.Trim()).IsAddToSolution;
                 var published = PublishDashboard(connection, dashboardId, existing.GetAttributeValue<string>("objecttypecode"));
-                return McpToolResults.Success($"Undid dashboard '{backupName}' ({dashboardId:D}) from '{loaded.ResolvedPath}'.",
-                    new { action = "undo", status = published ? "undone" : "undone_publish_failed", dashboardId, name = backupName, published, isAddToSolution = addedToSolution, backupPath = preUndoBackup, restoredFromBackup = loaded.ResolvedPath });
+                return McpToolResults.Success($"Undid dashboard '{backupName}' ({dashboardId:D}) from '{loaded.ResolvedPath}'{PublishHelper.Suffix(published)}",
+                    new { action = "undo", status = PublishHelper.Status(published, "undone"), dashboardId, name = backupName, published, isAddToSolution = addedToSolution, backupPath = preUndoBackup, restoredFromBackup = loaded.ResolvedPath });
             }
 
             // Deleted system dashboard -> re-create via TryCreateWithOriginalGuid
@@ -541,11 +542,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
                 ? $"original ID ({createdId:D}) preserved"
                 : $"assigned NEW ID ({createdId:D}; original {dashboardId:D} fallback)";
             return McpToolResults.Success(
-                $"Undid delete — re-created dashboard '{backupName}' ({guidSummary}) from '{loaded.ResolvedPath}'.",
+                $"Undid delete — re-created dashboard '{backupName}' ({guidSummary}) from '{loaded.ResolvedPath}'{PublishHelper.Suffix(publishedNew)}",
                 new
                 {
                     action = "undo",
-                    status = publishedNew ? "undone" : "undone_publish_failed",
+                    status = PublishHelper.Status(publishedNew, "undone"),
                     dashboardId = createdId,
                     originalDashboardId = dashboardId,
                     reusedOriginalGuid,
@@ -566,7 +567,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             };
             q.Criteria.AddCondition("formid", ConditionOperator.Equal, id);
             q.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType, PowerBiDashboardType);
-            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+            return DraftReader.Read(orgService, q)?.Entities?.FirstOrDefault();
         }
 
         private static Entity? RetrieveDashboardById(IOrganizationService orgService, Guid id)
@@ -578,7 +579,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Dashboard
             };
             q.Criteria.AddCondition("formid", ConditionOperator.Equal, id);
             q.Criteria.AddCondition("type", ConditionOperator.In, StandardDashboardType, InteractiveDashboardType);
-            return orgService.RetrieveMultiple(q)?.Entities?.FirstOrDefault();
+            return DraftReader.Read(orgService, q)?.Entities?.FirstOrDefault();
         }
 
         private static object DescribeDashboard(Entity e, bool includeFormXml)

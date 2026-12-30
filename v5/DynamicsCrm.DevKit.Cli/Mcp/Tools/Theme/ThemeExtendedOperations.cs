@@ -346,7 +346,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
             {
                 var overrideList = string.Join(", ", overrides.Select(o => $"{o.SettingName}='{o.AppValue}'"));
                 var previewMsg = hasPublicContract
-                    ? $"Would reset modern theme app override(s) [{overrideList}] on app '{appUniqueName}' via {DeleteSettingValueMessage} and publish app. Environment settings, setting definitions, and shared XML web resources would remain untouched."
+                    ? $"Would reset modern theme app override(s) [{overrideList}] on app '{appUniqueName}' via {DeleteSettingValueMessage} {(PublishHelper.IsPublishSuppressed ? "without publishing" : "and publish app")}. Environment settings, setting definitions, and shared XML web resources would remain untouched."
                     : $"Dry-run: app '{appUniqueName}' has modern theme override(s) [{overrideList}], but this environment does not expose a public '{DeleteSettingValueMessage}' contract (appsetting/settingdefinition are IsPrivate=true). Execution would be blocked with 0 writes.";
 
                 return McpToolResults.DryRun(
@@ -466,14 +466,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
 
             var published = PublishHelper.PublishAppModule(connection.Context, orgService, appModule.Id);
             var afterStates = ReadModernThemeStates(orgService, appModule.Id, targetSettings);
+            if (afterStates.Any(s => s.HasAppOverride && resetSettingNames.Contains(s.SettingName)))
+                return McpToolResults.Error("Reset was submitted, but the app override is still present. Inspect get_modern before retrying.");
             var effectiveAfter = BuildEffectiveThemeSummary(afterStates);
 
             return McpToolResults.Success(
-                $"Reset modern theme override(s) [{string.Join(", ", resetSettingNames)}] on app '{appUniqueName}'{(published ? " and published" : " (publish pending)")}. Shared web resources and other apps were untouched.",
+                $"Reset modern theme override(s) [{string.Join(", ", resetSettingNames)}] on app '{appUniqueName}'{PublishHelper.Suffix(published)} Shared web resources and other apps were untouched.",
                 new
                 {
                     action = "reset_modern",
-                    status = published ? "reset" : "reset_publish_failed",
+                    status = PublishHelper.Status(published, "reset"),
                     changed = true,
                     unchanged = false,
                     published,
@@ -762,7 +764,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                     };
                     appQuery.Criteria.AddCondition("settingdefinitionid", ConditionOperator.Equal, def.Id);
                     appQuery.Criteria.AddCondition("parentappmoduleid", ConditionOperator.Equal, appModuleId.Value);
-                    appRow = orgService.RetrieveMultiple(appQuery)?.Entities?.FirstOrDefault();
+                    appRow = DraftReader.Read(orgService, appQuery)?.Entities?.FirstOrDefault();
                 }
 
                 var appValue = NormalizeSettingString(appRow?.GetAttributeValue<string>("value"));
@@ -779,7 +781,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Theme
                         TopCount = 1
                     };
                     wrQuery.Criteria.AddCondition("name", ConditionOperator.Equal, effectiveVal);
-                    var wr = orgService.RetrieveMultiple(wrQuery)?.Entities?.FirstOrDefault();
+                    var wr = DraftReader.Read(orgService, wrQuery)?.Entities?.FirstOrDefault();
                     wrExists = wr != null;
                     wrId = wr?.Id;
                     wrType = wr?.GetAttributeValue<OptionSetValue>("webresourcetype")?.Value;

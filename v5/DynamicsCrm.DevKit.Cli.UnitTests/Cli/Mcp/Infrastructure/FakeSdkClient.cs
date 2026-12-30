@@ -47,6 +47,9 @@ public sealed class FakeSdkClient : IDisposable
     /// <summary>Second uninitialized client returned by <see cref="ServiceClient.Clone"/> detour.</summary>
     private ServiceClient CloneClient { get; }
 
+    // Opt in only for single-layer fixtures. Tests with separate drafts handle SDK messages in OnExecute.
+    public bool MirrorDraftReads { get; init; }
+
     public Func<OrganizationRequest, OrganizationResponse>? OnExecute { get; set; }
     public Func<QueryBase, EntityCollection>? OnRetrieveMultiple { get; set; }
     public Func<string, Guid, ColumnSet, Entity>? OnRetrieve { get; set; }
@@ -70,7 +73,13 @@ public sealed class FakeSdkClient : IDisposable
         [HarmonyPatch(typeof(ServiceClient), nameof(ServiceClient.Execute))]
         public static bool ExecutePrefix(ServiceClient __instance, OrganizationRequest request, ref OrganizationResponse __result)
         {
-            if (!Registry.TryGetValue(__instance, out var fake) || fake.OnExecute is null) return true;
+            if (!Registry.TryGetValue(__instance, out var fake)) return true;
+            if (fake.MirrorDraftReads && DraftFixture.TryRead(__instance, request) is { } draft)
+            {
+                __result = draft;
+                return false;
+            }
+            if (fake.OnExecute is null) return true;
             __result = fake.OnExecute(request);
             return false;
         }

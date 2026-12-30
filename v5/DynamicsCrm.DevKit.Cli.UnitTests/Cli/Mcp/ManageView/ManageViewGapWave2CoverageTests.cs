@@ -48,7 +48,7 @@ public sealed class ManageViewGapWave2CoverageTests : IDisposable
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         // accountid rides on both entities so the link-entity from/to
         // references resolve during FetchXML name normalization.
         var contactMeta = TestMetadata.Entity("contact", "Contact",

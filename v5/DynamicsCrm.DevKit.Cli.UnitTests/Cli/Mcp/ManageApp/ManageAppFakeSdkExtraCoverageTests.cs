@@ -39,7 +39,7 @@ public sealed class ManageAppFakeSdkExtraCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _appModule = new Entity("appmodule", Guid.NewGuid())
         {
             ["name"] = "Sales Hub",

@@ -168,7 +168,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult HandleList(string filter = "")
         {
-            var response = (RetrieveAllOptionSetsResponse)_orgService.Execute(new RetrieveAllOptionSetsRequest());
+            var response = (RetrieveAllOptionSetsResponse)_orgService.Execute(new RetrieveAllOptionSetsRequest { RetrieveAsIfPublished = true });
             var all = response.OptionSetMetadata.OrderBy(x => x.Name).ToList();
             var sorted = string.IsNullOrWhiteSpace(filter)
                 ? all
@@ -788,7 +788,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             await McpDeletePipeline.ReportStageAsync(progress, 100, $"Deleted global choice '{name}'.", cancellationToken).ConfigureAwait(false);
 
             var deleteMessage = suppressPublish
-                ? $"Deleted global option set '{name}' ({optionCount} option(s)). Publish skipped (publish=false); call manage_admin(resource='publish') when finished. Backup: {backupPath}"
+                ? $"Deleted global option set '{name}' ({optionCount} option(s)). Publish skipped (publish=false). Backup: {backupPath}"
                 : $"Deleted global option set '{name}' ({optionCount} option(s)). Backup: {backupPath}";
 
             return Success(deleteMessage, new ManageChoiceResult
@@ -887,8 +887,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
 
                 var published = PublishHelper.PublishOptionSet(_context, _orgService, osName);
-                return Success($"Undid remove_options on global choice '{osName}' — re-inserted {optList.Count} option(s) from '{loaded.ResolvedPath}'{(published ? " and published." : " (publish failed).")}",
-                    new ManageChoiceResult { Action = "undo", OptionSetName = osName, OptionCount = optList.Count, BackupPath = loaded.ResolvedPath, Status = published ? "undone" : "undone_publish_failed", Published = published });
+                return Success($"Undid remove_options on global choice '{osName}' — re-inserted {optList.Count} option(s) from '{loaded.ResolvedPath}'{PublishHelper.Suffix(published)}",
+                    new ManageChoiceResult { Action = "undo", OptionSetName = osName, OptionCount = optList.Count, BackupPath = loaded.ResolvedPath, Status = PublishHelper.Status(published, "undone"), Published = published });
             }
 
             // Undo delete -> CreateOptionSetRequest
@@ -936,7 +936,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var publishedCreate = PublishHelper.PublishOptionSet(_context, _orgService, choiceName);
 
             return Success(
-                $"Undid delete — re-created global option set '{choiceName}' ({optionsMeta.Count} option(s)) from '{loaded.ResolvedPath}'{(publishedCreate ? " and published." : " (publish failed).")}",
+                $"Undid delete — re-created global option set '{choiceName}' ({optionsMeta.Count} option(s)) from '{loaded.ResolvedPath}'{PublishHelper.Suffix(publishedCreate)}",
                 new ManageChoiceResult
                 {
                     Action = "undo",
@@ -946,7 +946,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     DisplayName = displayName,
                     OptionCount = optionsMeta.Count,
                     BackupPath = loaded.ResolvedPath,
-                    Status = publishedCreate ? "undone" : "undone_publish_failed",
+                    Status = PublishHelper.Status(publishedCreate, "undone"),
                     Published = publishedCreate
                 });
         }
@@ -1198,7 +1198,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private OptionSetMetadata RetrieveOptionSetMetadata(string name)
         {
-            var resp = (RetrieveOptionSetResponse)_orgService.Execute(new RetrieveOptionSetRequest { Name = name });
+            var resp = (RetrieveOptionSetResponse)_orgService.Execute(new RetrieveOptionSetRequest { Name = name, RetrieveAsIfPublished = true });
             return resp.OptionSetMetadata as OptionSetMetadata;
         }
 

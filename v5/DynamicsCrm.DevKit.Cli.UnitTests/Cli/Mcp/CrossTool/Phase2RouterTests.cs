@@ -1030,7 +1030,7 @@ public sealed class Phase2RouterTests
         public OrganizationResponse Execute(OrganizationRequest request) =>
             request is Microsoft.Crm.Sdk.Messages.WhoAmIRequest
                 ? new Microsoft.Crm.Sdk.Messages.WhoAmIResponse { ["UserId"] = CallerUserId, ["BusinessUnitId"] = Guid.NewGuid(), ["OrganizationId"] = Guid.NewGuid() }
-                : inner.Execute(request);
+                : Infrastructure.DraftFixture.TryRead(this, request) ?? inner.Execute(request);
     }
 
     private sealed class StubWebApiExecutor : IWebApiExecutor

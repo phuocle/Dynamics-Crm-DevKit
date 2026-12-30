@@ -138,7 +138,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [TestMethod]
         public async Task L281_1_Update_ByEntityAndQueryType2_WithThreeActiveAssociatedViews_RejectsAmbiguityWithZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var writes = 0;
             var assoc1 = MakeSystemView(Guid.NewGuid(), "Account Associated View", "account", queryType: 2);
             var assoc2 = MakeSystemView(Guid.NewGuid(), "Child Accounts Associated View", "account", queryType: 2);
@@ -184,7 +184,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [DataRow(64, "Lookup")]
         public async Task L281_1_Update_ByExactId_SupportsAllSystemQueryTypes(int queryType, string expectedTypeName)
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var viewId = Guid.NewGuid();
             var isQuickFind = queryType == 4;
             var initialFetch = isQuickFind
@@ -226,7 +226,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [TestMethod]
         public async Task L281_1_Update_ById_WithMismatchedEntityName_ReturnsErrorWithZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var writes = 0;
             var contactViewId = Guid.NewGuid();
             var contactView = MakeSystemView(contactViewId, "Contact Associated View", "contact", queryType: 2);
@@ -260,7 +260,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [TestMethod]
         public async Task L281_1_Update_ByUniqueEntityAndQueryType_Succeeds()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var lookupViewId = Guid.NewGuid();
             var lookupView = MakeSystemView(lookupViewId, "Account Lookup View", "account", queryType: 64);
             Entity? written = null;
@@ -424,7 +424,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [DataRow("unbind_control")]
         public async Task L282_1_CustomControlActions_BlockedOnPersonalView_ByFlagOrUserQueryId_WithZeroWrites(string action)
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var personalViewId = Guid.NewGuid();
             var writes = 0;
 
@@ -797,7 +797,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [TestMethod]
         public async Task L509_1_QuickFind_UpdateLayoutXmlAndFetchXml_PreservesFindColumnsAndUpdatesDisplay()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var qfViewId = Guid.NewGuid();
             const string currentQfFetch =
                 "<fetch><entity name='account'><attribute name='accountid'/><attribute name='name'/><filter type='and'><condition attribute='statecode' operator='eq' value='0'/></filter><filter type='or' isquickfindfields='1'><condition attribute='name' operator='like' value='{0}'/><condition attribute='accountnumber' operator='like' value='{0}'/></filter></entity></fetch>";
@@ -839,7 +839,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageView
         [TestMethod]
         public async Task L509_1_QuickFind_RemovingFindConditions_BlockedWithZeroWrites()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var qfViewId = Guid.NewGuid();
             var writes = 0;
             const string currentQfFetch =

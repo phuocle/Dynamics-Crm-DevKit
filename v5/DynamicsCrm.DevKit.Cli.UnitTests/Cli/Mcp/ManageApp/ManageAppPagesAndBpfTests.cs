@@ -101,7 +101,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
         [TestMethod]
         public async Task ManageApp_AddComponents_SupportsPageIdsAndBpfIds()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var appId = Guid.NewGuid();
             var appUniqueId = Guid.NewGuid();
             var pageId = Guid.NewGuid();

@@ -444,9 +444,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var message = $"Deleted empty Group '{groupDisplay}' ({groupGuid:D}). Backup saved to '{backupPath}'.";
             if (publishEntity != null)
             {
-                message += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
-                    ? $" Table '{publishEntity}' published."
-                    : $" Publishing table '{publishEntity}' failed.";
+                message += PublishCommandTable(publishEntity);
             }
 
             return Success(message, new ManageCommandResult

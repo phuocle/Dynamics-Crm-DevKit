@@ -21,7 +21,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
     public sealed class CommandRevertAndConcurrencyTests
     {
         [TestMethod]
-        public async Task Revert_ManagedCommand_RemovesFromSolutionAndExecutesRemoveActiveCustomizations()
+        [DataRow(null, false)]
+        [DataRow(true, false)]
+        [DataRow(false, false)]
+        [DataRow(true, true)]
+        public async Task Revert_ManagedCommand_RemovesFromSolutionAndExecutesRemoveActiveCustomizations(bool? publish, bool fail)
         {
             using var fake = new FakeSdkClient();
             var cmdId = Guid.NewGuid();
@@ -104,6 +108,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                 if (req is PublishXmlRequest pxr && pxr.ParameterXml.Contains("<entity>account</entity>"))
                 {
                     publishedEntity = true;
+                    if (fail) throw new InvalidOperationException("Publish fault");
                     return new PublishXmlResponse();
                 }
                 return new OrganizationResponse();
@@ -114,12 +119,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageCommand
                 resource: "command",
                 action: "revert",
                 id: cmdId.ToString("D"),
-                solution_name: "MySol");
+                solution_name: "MySol", payload: publish.HasValue ? new System.Text.Json.Nodes.JsonObject { ["publish"] = publish.Value } : null);
 
-            Assert.IsFalse(res.IsError == true, GetText(res));
+            Assert.AreEqual(fail, res.IsError == true, GetText(res));
             Assert.IsTrue(removedFromSolution);
             Assert.IsTrue(removeActiveCalled);
-            Assert.IsTrue(publishedEntity);
+            Assert.AreEqual(publish != false, publishedEntity);
+            Assert.AreEqual(fail ? "reverted_publish_failed" : "reverted", res.StructuredContent!.Value.GetProperty("status").GetString());
         }
 
         [TestMethod]

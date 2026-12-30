@@ -123,6 +123,43 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
     // ──────────────────────────────────────────────
 
     [TestMethod]
+    [DataRow("create", null, false)]
+    [DataRow("create", true, false)]
+    [DataRow("create", false, false)]
+    [DataRow("create", true, true)]
+    [DataRow("update", null, false)]
+    [DataRow("update", true, false)]
+    [DataRow("update", false, false)]
+    [DataRow("update", true, true)]
+    [DataRow("rename", null, false)]
+    [DataRow("rename", true, false)]
+    [DataRow("rename", false, false)]
+    [DataRow("rename", true, true)]
+    [DataRow("set_default", null, false)]
+    [DataRow("set_default", true, false)]
+    [DataRow("set_default", false, false)]
+    [DataRow("set_default", true, true)]
+    public async Task ChartRouter_DistinguishesFailureFromSkip(string action, bool? publish, bool fail)
+    {
+        var id = SeedChart("Original");
+        if (fail) _service.PublishError = new InvalidOperationException("Publish fault");
+        var tool = new ManageUiTool(Infrastructure.DraftFixture.Resolver(_service));
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        if (action == "create") payload["confirmed"] = true;
+        if (action == "update") payload["description"] = "Edited draft";
+        var result = await tool.InvokeAsync(resource: "chart", action: action, entity_name: "account",
+            id: action == "create" ? null : id.ToString(),
+            name: action is "rename" or "create" ? "New name" : null, payload: payload);
+        Assert.IsFalse(result.IsError == true, Text(result));
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean(), Text(result));
+        Assert.AreEqual(publish == false ? 0 : 1, _service.Publishes);
+        Assert.AreEqual(fail, data.GetProperty("status").GetString()!.EndsWith("_publish_failed"));
+        Assert.AreEqual(publish == false, Text(result).Contains("publish=false"));
+    }
+
+    [TestMethod]
     public async Task List_NoCharts_ReturnsZero()
     {
         var result = await NewTool().manage_chart(null!, "list", "account");
@@ -1259,6 +1296,7 @@ public sealed class ManageChartFakeXrmEasyFullCoverageTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (Infrastructure.DraftFixture.TryRead(this, request) is { } draft) return draft;
             if (request is PublishXmlRequest)
             {
                 Publishes++;

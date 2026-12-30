@@ -27,6 +27,81 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
 public sealed class DeferredPublishOptionTests
 {
     [TestMethod]
+    [DataRow("denied")]
+    [DataRow("service")]
+    [DataRow("invalid")]
+    [DataRow("canceled")]
+    public async Task FailedDraftRead_NeverFallsBackToPublishedOrWrites(string cause)
+    {
+        using var fake = new FakeSdkClient();
+        var id = Guid.NewGuid();
+        int fallback = 0, writes = 0, reads = 0;
+        fake.OnRetrieveMultiple = _ => { fallback++; return new EntityCollection([new Entity("webresource", id) { ["name"] = "old" }]); };
+        fake.OnUpdate = _ => writes++;
+        fake.OnExecute = request =>
+        {
+            if (request is not RetrieveUnpublishedMultipleRequest) { writes++; throw new InvalidOperationException(request.RequestName); }
+            reads++;
+            return cause switch
+            {
+                "denied" => throw new UnauthorizedAccessException("denied"),
+                "service" => throw new System.ServiceModel.FaultException("draft unavailable"),
+                "canceled" => throw new OperationCanceledException(),
+                _ => new OrganizationResponse()
+            };
+        };
+        try
+        {
+            var result = await new ManageAssetsTool(CreateResolver(fake)).InvokeAsync(resource: "webresource",
+                action: "update", id: id.ToString(), payload: new JsonObject { ["description"] = "new", ["publish"] = false });
+            Assert.IsTrue(result.IsError == true, GetText(result));
+        }
+        catch (OperationCanceledException) when (cause == "canceled") { }
+        Assert.AreEqual(1, reads);
+        Assert.AreEqual(0, fallback);
+        Assert.AreEqual(0, writes);
+        Assert.IsFalse(PublishHelper.IsPublishSuppressed);
+    }
+
+    [TestMethod]
+    public async Task WebResource_DraftIsVisibleToNextReadAndFinalPublish()
+    {
+        using var fake = new FakeSdkClient();
+        var id = Guid.NewGuid();
+        var draft = new Entity("webresource", id) { ["name"] = "ab_/test.js", ["displayname"] = "old", ["webresourcetype"] = new OptionSetValue(3) };
+        int reads = 0, publishes = 0;
+        fake.OnRetrieveMultiple = _ => new EntityCollection();
+        fake.OnUpdate = row =>
+        {
+            foreach (var field in row.Attributes) draft[field.Key] = field.Value;
+        };
+        fake.OnExecute = request =>
+        {
+            if (request is RetrieveUnpublishedMultipleRequest { Query: QueryExpression { EntityName: "webresource" } })
+            {
+                reads++;
+                return new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([draft]) } };
+            }
+            if (request is PublishXmlRequest) { publishes++; return new PublishXmlResponse(); }
+            throw new InvalidOperationException(request.RequestName);
+        };
+        var router = new ManageAssetsTool(CreateResolver(fake));
+        var changed = await router.InvokeAsync(resource: "webresource", action: "update", id: id.ToString(),
+            payload: new JsonObject { ["display_name"] = "first", ["publish"] = false });
+        Assert.IsFalse(changed.IsError == true, GetText(changed));
+        var read = await router.InvokeAsync(resource: "webresource", action: "detail", id: id.ToString());
+        Assert.AreEqual("first", GetStructuredJson(read)["webResources"]?[0]?["displayName"]?.GetValue<string>());
+        Assert.AreEqual(0, publishes);
+        var final = await router.InvokeAsync(resource: "webresource", action: "update", id: id.ToString(),
+            payload: new JsonObject { ["description"] = "second" });
+        Assert.IsFalse(final.IsError == true, GetText(final));
+        Assert.AreEqual("first", draft["displayname"]);
+        Assert.AreEqual("second", draft["description"]);
+        Assert.AreEqual(1, publishes);
+        Assert.AreEqual(3, reads);
+    }
+
+    [TestMethod]
     public void PublishHelper_SuppressPublish_SkipsAllPublishCallsAndRestoresOnDispose()
     {
         var orgService = A.Fake<IOrganizationService>();
@@ -153,7 +228,7 @@ public sealed class DeferredPublishOptionTests
     [TestMethod]
     public async Task ManageAssets_WebResourceUpdateWithPublishFalse_SkipsPublishAndReportsPublishedFalse()
     {
-        using var fake = new FakeSdkClient();
+        using var fake = new FakeSdkClient { MirrorDraftReads = true };
         var publishCalls = 0;
         var wrId = Guid.NewGuid();
 
@@ -221,6 +296,15 @@ public sealed class DeferredPublishOptionTests
             var publishProp = payloadProps["publish"]?.AsObject();
             Assert.IsNotNull(publishProp, $"{toolName} must expose payload.publish.");
             Assert.AreEqual("boolean", publishProp["type"]?.GetValue<string>(), $"{toolName} payload.publish must be boolean.");
+            var description = publishProp["description"]!.GetValue<string>();
+            StringAssert.Contains(description, toolName switch
+            {
+                "manage_ui" => "apply_modern/reset_modern",
+                "manage_commanding" => "rebuild_cache",
+                "manage_assets" => "webresources",
+                "manage_admin" => "PublishAll",
+                _ => "tables/choices"
+            });
             Assert.AreEqual(true, publishProp["default"]?.GetValue<bool>(), $"{toolName} payload.publish default must be true.");
         }
     }

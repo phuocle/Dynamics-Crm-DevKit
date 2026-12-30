@@ -162,10 +162,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var message = $"Deleted appaction '{command.Id}' with {commands.Count - 1} child appaction(s) and {ruleCount} appactionrule(s). Backup saved to '{backupPath}'.";
             if (publishEntity != null)
             {
-                await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
-                message += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
-                    ? $" Table '{publishEntity}' published."
-                    : $" Publishing table '{publishEntity}' failed. Use manage_admin(resource='publish') to retry the publish.";
+                if (!PublishHelper.IsPublishSuppressed)
+                    await McpDeletePipeline.ReportStageAsync(reporter, 80, $"Publishing table '{publishEntity}'...", cancellationToken).ConfigureAwait(false);
+                message += PublishCommandTable(publishEntity);
             }
             await McpDeletePipeline.ReportStageAsync(reporter, 100, $"Deleted command '{commandDisplay}'.", cancellationToken).ConfigureAwait(false);
 
@@ -292,9 +291,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var msg = $"Undid command deletion — re-created {orderedCommands.Count} appaction(s) (root '{rootLabel}', {effectiveRootId:D}) and {restoredRules} exclusive rule(s) from '{loaded.ResolvedPath}'.";
             if (!string.IsNullOrWhiteSpace(publishEntity))
             {
-                msg += PublishHelper.PublishEntity(_context, _orgService, publishEntity)
-                    ? $" Table '{publishEntity}' published."
-                    : $" Publishing table '{publishEntity}' failed.";
+                msg += PublishCommandTable(publishEntity);
             }
 
             return Success(msg, new ManageCommandResult

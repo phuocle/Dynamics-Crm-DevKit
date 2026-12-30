@@ -175,6 +175,22 @@ public sealed class ManageThemeToolBoostTests_Step11
     // ═════════════════════════════════════════════════════════════════════════
 
     [TestMethod]
+    public async Task ResetModern_Deferred_VerifiesOnlyRequestedAppWithoutPublishing()
+    {
+        using var store = Seed(withPublicDeleteSettingValueContract: true);
+        var tool = new DynamicsCrm.DevKit.Cli.Mcp.Tools.ManageUiTool(DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.DraftFixture.Resolver(store.Bundle()));
+        var result = await tool.InvokeAsync(resource: "theme", action: "reset_modern",
+            payload: new JsonObject { ["app_unique_name"] = "app_a1", ["publish"] = false });
+        Assert.IsFalse(result.IsError == true, Text(result));
+        Assert.AreEqual("reset", Status(result));
+        Assert.IsFalse(Struct(result).GetProperty("published").GetBoolean());
+        Assert.IsTrue(Struct(result).GetProperty("pendingPublish").GetBoolean());
+        Assert.AreEqual(1, store.Executed.Count(r => r.RequestName == "DeleteSettingValue"));
+        Assert.IsFalse(store.Executed.Any(r => r.RequestName.StartsWith("Publish")));
+        Assert.AreEqual(1, store.List("appsetting").Count);
+    }
+
+    [TestMethod]
     public async Task CreateClassic_FromScratch_ValidColorsAndSvgLogo_UnpublishedAndDefaultUnchanged()
     {
         using var s = Seed();

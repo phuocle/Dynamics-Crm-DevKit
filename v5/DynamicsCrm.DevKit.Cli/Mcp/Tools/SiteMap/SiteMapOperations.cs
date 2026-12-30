@@ -500,28 +500,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SiteMap
             return (matches[0], null);
         }
 
-        private static List<Entity> RetrieveSiteMaps(IOrganizationService orgService, QueryExpression query)
-        {
-            var byId = new Dictionary<Guid, Entity>();
-            foreach (var entity in orgService.RetrieveMultiple(query).Entities)
-                byId[entity.Id] = entity;
-
-            try
-            {
-                var unpublished = (RetrieveUnpublishedMultipleResponse)orgService.Execute(new RetrieveUnpublishedMultipleRequest
-                {
-                    Query = query
-                });
-                foreach (var entity in unpublished.EntityCollection.Entities)
-                    byId[entity.Id] = entity;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                System.Diagnostics.Debug.WriteLine($"SiteMapOperations: unpublished sitemap read skipped: {ex.Message}");
-            }
-
-            return byId.Values.ToList();
-        }
+        private static List<Entity> RetrieveSiteMaps(IOrganizationService orgService, QueryExpression query) =>
+            DraftReader.Read(orgService, query).Entities.ToList();
 
         private static bool IsSuspectedDefaultName(string? uniqueName) =>
             string.IsNullOrWhiteSpace(uniqueName) ||

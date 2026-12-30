@@ -56,6 +56,7 @@ public sealed class WebResourceManagedAndPluginModifiedOnTests
 
         using var fake = new FakeSdkClient
         {
+            MirrorDraftReads = true,
             OnRetrieveMultiple = q =>
             {
                 capturedFetch = (q as FetchExpression)?.Query;
@@ -97,6 +98,7 @@ public sealed class WebResourceManagedAndPluginModifiedOnTests
 
         using var fake = new FakeSdkClient
         {
+            MirrorDraftReads = true,
             OnRetrieveMultiple = q =>
             {
                 var fetch = (q as FetchExpression)?.Query ?? "";

@@ -23,7 +23,7 @@ public sealed class ManageAppExtraCoverageTests
     [TestInitialize]
     public void Setup()
     {
-        _fake = new FakeSdkClient();
+        _fake = new FakeSdkClient { MirrorDraftReads = true };
         _entities.Clear();
         _appModules.Clear();
         _siteMaps.Clear();

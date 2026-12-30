@@ -207,6 +207,43 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
     private static string Text(CallToolResult r) => r.GetText();
 
     [TestMethod]
+    [DataRow("rename", null, false)]
+    [DataRow("rename", true, false)]
+    [DataRow("rename", false, false)]
+    [DataRow("rename", true, true)]
+    [DataRow("set_default", null, false)]
+    [DataRow("set_default", true, false)]
+    [DataRow("set_default", false, false)]
+    [DataRow("set_default", true, true)]
+    [DataRow("set_state", null, false)]
+    [DataRow("set_state", true, false)]
+    [DataRow("set_state", false, false)]
+    [DataRow("set_state", true, true)]
+    [DataRow("copy", null, false)]
+    [DataRow("copy", true, false)]
+    [DataRow("copy", false, false)]
+    [DataRow("copy", true, true)]
+    public async Task ViewRouter_PublishOutcome(string action, bool? publish, bool fail)
+    {
+        var id = SeedView("Source view");
+        if (fail) _service.PublishError = "Publish fault";
+        var tool = new ManageUiTool(Infrastructure.DraftFixture.Resolver(_service));
+        var payload = new System.Text.Json.Nodes.JsonObject();
+        if (publish.HasValue) payload["publish"] = publish.Value;
+        if (action == "set_state") payload["state"] = "inactive";
+        if (action == "copy") payload["new_name"] = "New copy";
+        var result = await tool.InvokeAsync(resource: "view", action: action, entity_name: "account", id: id.ToString(),
+            name: action == "rename" ? "Renamed" : null, payload: payload);
+        var status = action switch { "rename" => "renamed", "set_state" => "state_changed", "copy" => "created", _ => "set_default" };
+        Assert.AreEqual(fail && action == "set_state", result.IsError == true, Text(result));
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual(status + (fail ? "_publish_failed" : ""), data.GetProperty("status").GetString(), Text(result));
+        Assert.AreEqual(publish != false && !fail, data.GetProperty("published").GetBoolean());
+        Assert.AreEqual(publish == false ? 0 : 1, _service.Publishes);
+        if (publish == false) StringAssert.Contains(Text(result), "Publish skipped");
+    }
+
+    [TestMethod]
     [DataRow("systemuser", "user")]
     [DataRow("team", "team")]
     public async Task Share_PersonalViewGrantsReadAndRetryIsANoOp(string principalType, string expectedType)
@@ -2186,6 +2223,7 @@ public sealed class ManageViewFakeXrmEasyFullCoverageTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            if (Infrastructure.DraftFixture.TryRead(this, request) is { } draft) return draft;
             if (request is RetrieveSharedPrincipalsAndAccessRequest retrieveShares)
             {
                 SharingReads.Add(retrieveShares);

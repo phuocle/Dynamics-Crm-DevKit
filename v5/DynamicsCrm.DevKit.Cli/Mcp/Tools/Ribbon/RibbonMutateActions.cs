@@ -423,6 +423,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private CallToolResult RebuildRibbonCache(string entityName)
         {
+            if (PublishHelper.IsPublishSuppressed)
+                return Error("rebuild_cache requires publishing the temporary marker and a final PublishAll. No changes were made.",
+                    "Omit payload.publish or set it to true to rebuild the ribbon cache.");
+
             var validation = new RibbonValidation(_orgService);
             var entityError = validation.ValidateEntityExists(entityName);
             if (entityError != null)
@@ -484,21 +488,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 using (reporter.StartHeartbeat($"Restoring original ribbon for '{entityName}'", 5, 6))
                 {
                     ImportAndCleanupTempRibbonSolution(restoreZip);
-                }
-
-                if (PublishHelper.IsPublishSuppressed)
-                {
-                    return Success(
-                        $"manage_commanding(resource='ribbon') rebuild_cache — {entityName}: cache-rebuild marker imported/published and original RibbonDiffXml restored; final publish skipped (publish=false).",
-                        new ManageRibbonResult
-                        {
-                            Action = "rebuild_cache",
-                            EntityName = entityName,
-                            Status = "rebuilt",
-                            BackupPath = backupPath,
-                            Published = false,
-                            NeedsWait = false
-                        });
                 }
 
                 reporter.Report(6, 6, $"Starting final asynchronous PublishAll for '{entityName}' ribbon...", force: true);

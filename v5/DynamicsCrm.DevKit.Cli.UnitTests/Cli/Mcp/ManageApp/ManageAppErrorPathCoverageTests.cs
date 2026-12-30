@@ -83,6 +83,8 @@ public sealed class ManageAppErrorPathCoverageTests
     {
         switch (request)
         {
+            case RetrieveUnpublishedMultipleRequest read when read.Query is not QueryExpression { EntityName: "appmodule" }:
+                return DraftFixture.TryRead(_fake.Client, read)!;
             case RetrieveUnpublishedMultipleRequest:
                 return new RetrieveUnpublishedMultipleResponse
                 {

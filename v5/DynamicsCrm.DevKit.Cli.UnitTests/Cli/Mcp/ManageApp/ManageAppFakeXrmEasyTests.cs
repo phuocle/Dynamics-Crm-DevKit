@@ -82,6 +82,7 @@ public sealed class ManageAppFakeXrmEasyTests
             .AddFakeMessageExecutor(_removeComponentExecutor)
             .AddFakeMessageExecutor(_componentTypeExecutor)
             .AddFakeMessageExecutor(_publishExecutor)
+            .AddFakeMessageExecutor(new DraftExecutor())
             .UseCrud()
             .UseMessages()
             .SetLicense(FakeXrmEasy.Abstractions.Enums.FakeXrmEasyLicense.RPL_1_5)
@@ -569,7 +570,11 @@ public sealed class ManageAppFakeXrmEasyTests
             inner.Associate(entityName, entityId, relationship, relatedEntities);
         public void Disassociate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) =>
             inner.Disassociate(entityName, entityId, relationship, relatedEntities);
-        public EntityCollection RetrieveMultiple(QueryBase query) => inner.RetrieveMultiple(query);
+        public Entity? PublishedSiteMap { get; init; }
+        public EntityCollection RetrieveMultiple(QueryBase query) =>
+            PublishedSiteMap != null && query is QueryExpression { EntityName: "sitemap" }
+                ? new EntityCollection([PublishedSiteMap])
+                : inner.RetrieveMultiple(query);
     }
 
     [TestMethod]
@@ -1797,6 +1802,53 @@ public sealed class ManageAppFakeXrmEasyTests
         }
 
         public Type GetResponsibleRequestType() => typeof(RemoveAppComponentsRequest);
+    }
+
+    [TestMethod]
+    public async Task Navigation_TwoDeferredEditsPreserveBothAndBackupTheFirstDraft()
+    {
+        var (_, _, siteMapId) = SeedApp("Sales Hub", "devkit_hub1", withSiteMap: true);
+        using var workspace = DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper.WorkspaceFolderHelper.OverrideCurrentDirectory(_workspace);
+        var inner = _context.GetOrganizationService();
+        var orgService = new RequireSiteMapXmlUpdateService(inner)
+        {
+            PublishedSiteMap = inner.Retrieve("sitemap", siteMapId, new ColumnSet(true))
+        };
+        var tool = new ManageUiTool(Infrastructure.DraftFixture.Resolver(orgService));
+        foreach (var operation in new[] { ("rename_area", "area_default", "First edit"), ("rename_group", "group_default", "Second edit") })
+        {
+            var result = await tool.InvokeAsync(resource: "app", action: "update_navigation", name: "Sales Hub",
+                payload: new System.Text.Json.Nodes.JsonObject
+                {
+                    ["publish"] = false,
+                    ["operations"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["action"] = operation.Item1, ["id"] = operation.Item2, ["title"] = operation.Item3
+                    })
+                });
+            Assert.IsFalse(result.IsError == true, result.GetText());
+            var data = result.StructuredContent!.Value;
+            Assert.AreEqual("updated", data.GetProperty("status").GetString());
+            Assert.IsFalse(data.GetProperty("published").GetBoolean());
+            if (operation.Item1 == "rename_group")
+                StringAssert.Contains(File.ReadAllText(data.GetProperty("backupPath").GetString()!), "First edit");
+        }
+        Assert.AreEqual(2, orgService.SiteMapUpdates.Count);
+        var xml = orgService.Retrieve("sitemap", siteMapId, new ColumnSet("sitemapxml")).GetAttributeValue<string>("sitemapxml");
+        StringAssert.Contains(xml, "First edit");
+        StringAssert.Contains(xml, "Second edit");
+        Assert.AreEqual(0, _publishExecutor.Requests.Count);
+    }
+
+    private sealed class DraftExecutor : FakeXrmEasy.Abstractions.FakeMessageExecutors.IFakeMessageExecutor
+    {
+        public bool CanExecute(OrganizationRequest request) => request is RetrieveUnpublishedMultipleRequest;
+        public Type GetResponsibleRequestType() => typeof(RetrieveUnpublishedMultipleRequest);
+        public OrganizationResponse Execute(OrganizationRequest request, IXrmFakedContext context) =>
+            new RetrieveUnpublishedMultipleResponse
+            {
+                Results = { ["EntityCollection"] = context.GetOrganizationService().RetrieveMultiple(((RetrieveUnpublishedMultipleRequest)request).Query) }
+            };
     }
 
     private sealed class FakePublishXmlExecutor : FakeXrmEasy.Abstractions.FakeMessageExecutors.IFakeMessageExecutor

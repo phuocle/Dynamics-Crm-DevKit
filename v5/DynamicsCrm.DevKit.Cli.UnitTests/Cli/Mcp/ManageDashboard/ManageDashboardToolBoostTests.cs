@@ -31,7 +31,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         {
             Assert.AreEqual("powerbi", ManageDashboardTool.DetectDashboardKind(103, "none", null));
 
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var pbiId = Guid.NewGuid();
             var stdId = Guid.NewGuid();
             var capturedTypeFilters = new List<object[]>();
@@ -116,7 +116,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_PowerBi_UpdateExistingType103_IsBlockedWithMakerPortalGuidance()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var pbiId = Guid.NewGuid();
             var updateCalled = false;
 
@@ -524,7 +524,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [DataRow("set_roles")]
         public async Task ManageDashboard_Roles_SystemWithoutPublicMetadataRelationship_ReturnsUnsupported(string action)
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var dashId = Guid.NewGuid();
             var executedRequests = new List<OrganizationRequest>();
             var updateCalled = false;
@@ -579,7 +579,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [DataRow("set_roles")]
         public async Task ManageDashboard_Roles_PowerBiDashboard_ReturnsUnsupported(string action)
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var pbiId = Guid.NewGuid();
             fake.OnRetrieveMultiple = q =>
                 q is QueryExpression qe && qe.EntityName == "systemform"
@@ -606,7 +606,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDashboard
         [TestMethod]
         public async Task ManageDashboard_Roles_SystemWithPublicMetadataRelationship_GetAndSetRolesPreservesLayoutAndUnchangedRoles()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var dashId = Guid.NewGuid();
             var roleA = Guid.NewGuid();
             var roleB = Guid.NewGuid();

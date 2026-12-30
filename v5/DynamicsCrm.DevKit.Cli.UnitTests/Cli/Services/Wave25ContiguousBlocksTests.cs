@@ -152,7 +152,7 @@ public sealed class Wave25ContiguousBlocksTests
     [TestMethod]
     public async Task SiteMap_ResolveByName_CoversBlankNotFoundAndAmbiguous()
     {
-        var fake = new FakeSdkClient();
+        var fake = new FakeSdkClient { MirrorDraftReads = true };
         fake.OnRetrieveMultiple = _ => new EntityCollection();
         var bundle = MakeBundle(fake);
 

@@ -28,7 +28,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         [TestMethod]
         public async Task Theme_ApplyModern_CreatesXmlWebResourceAndBindsSetting()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var wrId = Guid.NewGuid();
             var settingDefId = Guid.NewGuid();
             var orgSettingId = Guid.NewGuid();
@@ -119,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         [TestMethod]
         public async Task Theme_ApplyModern_WithAppAndSolution_PublishesAppBeforeReadback_AndNeverDuplicatesUnpublishedAppSetting()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var wrId = Guid.NewGuid();
             var settingDefId = Guid.NewGuid();
             var appModuleId = Guid.NewGuid();
@@ -276,7 +276,10 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         }
 
         [TestMethod]
-        public async Task Theme_ApplyModern_FallbackUsesRetrieveUnpublishedMultiple_ToUpdateInsteadOfDuplicateCreate()
+        [DataRow(false, false)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task Theme_ApplyModern_OnlyRetriesAfterPublishingAndNeverDuplicatesAnOverride(bool defer, bool denied)
         {
             using var fake = new FakeSdkClient();
             var wrId = Guid.NewGuid();
@@ -286,6 +289,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             Entity? publishedAppSetting = null;
             var updatedExisting = false;
             var createCalled = false;
+            int saves = 0, publishes = 0, draftReads = 0;
 
             fake.OnRetrieveMultiple = q =>
             {
@@ -343,8 +347,13 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
             {
                 if (req is WhoAmIRequest)
                     return new WhoAmIResponse { Results = new ParameterCollection { ["UserId"] = Guid.NewGuid() } };
-                if (req is RetrieveUnpublishedMultipleRequest)
+                if (req is RetrieveUnpublishedMultipleRequest { Query: QueryExpression { EntityName: "webresource" } })
+                    return new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection() } };
+                if (req is RetrieveUnpublishedMultipleRequest { Query: QueryExpression { EntityName: "appsetting" } query })
                 {
+                    draftReads++;
+                    Assert.AreEqual(appModuleId, query.Criteria.Conditions.Single(c => c.AttributeName == "parentappmoduleid").Values.Single());
+                    if (denied) throw new UnauthorizedAccessException("Cannot read override");
                     var resp = new RetrieveUnpublishedMultipleResponse();
                     resp.Results["EntityCollection"] = new EntityCollection([new Entity("appsetting", existingUnpublishedId)
                     {
@@ -355,7 +364,11 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                     return resp;
                 }
                 if (req is PublishXmlRequest)
+                {
+                    publishes++;
                     return new PublishXmlResponse();
+                }
+                if (req.RequestName == "SaveSettingValue") saves++;
                 return new OrganizationResponse();
             };
 
@@ -365,14 +378,25 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
                 action: "apply_modern",
                 payload: new JsonObject
                 {
+                    ["publish"] = !defer,
                     ["webresource_name"] = "abiz_/themes/union_hub_orange.xml",
                     ["app_unique_name"] = "abiz_union_hub",
                     ["font"] = "Segoe UI",
                     ["colors"] = new JsonObject { ["base_palette_color"] = "#D9531E" }
                 });
 
-            Assert.IsFalse(res.IsError == true);
+            Assert.AreEqual(denied ? 0 : 1, saves);
             Assert.IsFalse(createCalled);
+            if (defer)
+            {
+                Assert.IsTrue(res.IsError == true);
+                Assert.IsFalse(updatedExisting);
+                Assert.AreEqual(0, publishes);
+                Assert.AreEqual(denied ? 1 : 2, draftReads);
+                return;
+            }
+            Assert.IsFalse(res.IsError == true);
+            Assert.AreEqual(3, publishes);
             Assert.IsTrue(updatedExisting);
             Assert.AreEqual("appsetting_update_fallback", res.StructuredContent!.Value.GetProperty("persistenceMethod").GetString());
             Assert.AreEqual("abiz_/themes/union_hub_orange.xml", res.StructuredContent!.Value.GetProperty("persistedValue").GetString());
@@ -381,7 +405,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool
         [TestMethod]
         public async Task Theme_ApplyModern_WhenSettingReadbackFails_ReturnsErrorInsteadOfFalseSuccess()
         {
-            using var fake = new FakeSdkClient();
+            using var fake = new FakeSdkClient { MirrorDraftReads = true };
             var wrId = Guid.NewGuid();
             var settingDefId = Guid.NewGuid();
             var appModuleId = Guid.NewGuid();

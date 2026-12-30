@@ -26,7 +26,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var request = new RetrieveEntityRequest
             {
                 LogicalName = entityName,
-                EntityFilters = EntityFilters.Attributes
+                EntityFilters = EntityFilters.Attributes,
+                RetrieveAsIfPublished = true
             };
             var response = (RetrieveEntityResponse)_orgService.Execute(request);
             var attrMap = response.EntityMetadata.Attributes

@@ -76,6 +76,7 @@ public sealed class ManageViewActionValidationCoverageTests
         var updateCalled = false;
         using var fake = new DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure.FakeSdkClient
         {
+            MirrorDraftReads = true,
             OnRetrieveMultiple = _ => new Microsoft.Xrm.Sdk.EntityCollection(new System.Collections.Generic.List<Microsoft.Xrm.Sdk.Entity> { view }),
             OnUpdate = _ => updateCalled = true
         };
