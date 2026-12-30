@@ -1,13 +1,16 @@
-# Review MCP Tools: Cờ `publish = true/false` & Cơ chế đọc Draft (`RetrieveAsIfPublished` / `RetrieveUnpublished`)
+# MCP DevKit — Hoãn publish và đọc bản nháp trong Dataverse
 
-> **Trạng thái:** Review & Đề xuất (chưa chỉnh sửa source code)
-> **Phạm vi:** Toàn bộ 14 MCP tools trong `DynamicsCrm.DevKit.Cli/Mcp/`
+> **Kết luận tại `4ec960076` (nhánh `v5.5`)**
+>
+> `manage_ui(app, update_navigation)` đã hỗ trợ `payload.publish=false`. Với nhiều thay đổi trên cùng SiteMap, nên gom chúng vào **một** mảng `operations` và giữ mặc định publish nếu đó là toàn bộ công việc.
+>
+> **Không áp dụng quy tắc “tắt publish ở mọi lệnh trung gian” cho toàn bộ MCP.** `ribbon.rebuild_cache` vẫn gửi `PublishXml`, theme từ chối cờ và một số đường đọc có thể lấy dữ liệu cũ.
 
----
+Các đề xuất chưa được triển khai. Đường dẫn mã nguồn tính từ [DynamicsCrm.DevKit.Cli/Mcp/](../../DynamicsCrm.DevKit.Cli/Mcp/), tên file của handler tính từ [Tools/](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/).
 
-## 1. Phân tích ví dụ `manage_ui(resource='app', action='update_navigation')`
+## 1. Trường hợp `app.update_navigation`
 
-Ví dụ payload thực tế:
+Ví dụ dưới đây giữ các tùy chọn của yêu cầu gốc và thêm `publish` vào **`payload`** để minh họa cách hoãn. Chỉ dùng cách này khi đã xác định cách publish sau đó.
 
 ```json
 {
@@ -16,6 +19,7 @@ Ví dụ payload thực tế:
   "env": "sol-unmanaged",
   "id": "0ff8f53b-5304-f211-b015-6045bd65ddf3",
   "payload": {
+    "publish": false,
     "operations": [
       {
         "action": "set_navigation_options",
@@ -29,122 +33,138 @@ Ví dụ payload thực tế:
 }
 ```
 
-### Kết luận
-- **Đúng là lệnh này đang publish mỗi lần gọi**, nhưng **không phải do thiếu cờ `publish` trong code**:
-  - `ManageUiTool.cs` (`AppKeys` dòng 81, `InvokeWithPublishScopeAsync` dòng 229) **đã hỗ trợ** `payload.publish = false` thông qua `PublishHelper.SuppressPublish()`.
-  - `ManageAppTool.cs` (`HandleUpdateNavigation` dòng 1047, `CompleteMutation` dòng 2678–2701) skip `PublishHelper.PublishTargeted` sạch và trả về `status = "updated"`, `published = false`, `"Publish skipped (publish=false)."`.
-- **Nguyên nhân AI cứ publish hoài:**
-  1. Mặc định `publish = true` nên khi AI không truyền `"publish": false`, mỗi lần gọi sẽ publish 1 lần.
-  2. **Thiếu hướng dẫn trong doc:** `DynamicsCrm.DevKit.Cli/Mcp/Resources/Instructions/instructions_for_manage_app.md` (dòng 74–83) chỉ mô tả các action tự động publish mà **không hề nhắc tới `payload.publish = false`** cho batch.
-  3. **Cảnh báo quan trọng khi dùng `publish = false` cho `update_navigation` nhiều lần liên tiếp:** Xem mục **4.2** bên dưới — `ManageAppTool.RetrieveSiteMap` hiện **chưa dùng `RetrieveUnpublishedMultipleRequest`**, nên gọi `update_navigation` 2 lần liên tiếp với `publish = false` sẽ làm lần 2 đọc lại bản published cũ và **ghi đè mất thay đổi của lần 1**!
+[ManageUiTool.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageUiTool.cs#L208) kiểm tra các khóa trước khi đọc cờ, mặc định là `true`. [ManageAppTool.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAppTool.cs#L999) quyết định có cần ghi và publish hay không.
 
----
+| Trường hợp | Hành vi |
+| --- | --- |
+| Có thay đổi, bỏ qua cờ hoặc truyền `true` | Sau khi ghi, thử gửi **một** `PublishXmlRequest` gồm ID app và ID SiteMap. Nếu publish thất bại, trả `Partial` với `updated_publish_failed`. |
+| Có thay đổi, truyền `false` | Vẫn ghi và gọi `ValidateApp`. Khi kiểm tra hợp lệ, trả `updated`, `published=false` và thông báo bỏ qua publish. Nếu có lỗi kiểm tra, trạng thái có thể là `updated_validation_failed`. |
+| Không có thay đổi cần ghi | `no_changes`, `published=false`, không publish dù cờ là `true`. Lặp lại cùng payload không phải cách publish một bản nháp đã lưu. |
+| Server chạy dry-run | `not_executed`, không ghi, không publish. |
 
-## 2. Nhóm FAIL 1 — Gọi `PublishXml` / `PublishAll` nhưng KHÔNG tắt được bằng `publish = false`
+**Vì sao có thể mất thay đổi trước đó?** `RetrieveAppModules` hợp nhất kết quả thường và chưa publish theo ID, nhưng [RetrieveSiteMap](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/ManageAppTool.cs#L2093) chỉ gọi `RetrieveMultiple`. Handler dùng kết quả đó để tính thay đổi, lưu bản sao và ghi lại `sitemapxml` **kể cả khi chỉ chỉnh tùy chọn** (dòng 824, 1025–1042, 2601–2608). Nếu XML đầu vào đã cũ, cả bản sao và lần ghi kế tiếp đều có thể thiếu thay đổi trước.
 
-> Các tool/action đã hỗ trợ `publish = true/false` đầy đủ không liệt kê ở đây. Các action publish chuyên biệt (`manage_admin(resource='publish')`, `dialog/theme/offline_profile action='publish'`, `duplicate_rule action='publish'`) là lệnh publish tường minh nên không tính fail.
+**Thử nghiệm offline có đối chứng.** Dùng `ManageAppFakeXrmEasyTests`, bật `SuppressPublish()`, đổi tên Area thành A rồi đổi tên Group thành B trong hai lần gọi `HandleUpdateNavigation`. Giữ nguyên thao tác, chỉ thay cách giả lập trả dữ liệu cho lần đọc thứ hai.
 
-| # | Tool / Resource / Action | Nguyên nhân FAIL | Vị trí |
-| --- | --- | --- | --- |
-| 1 | `manage_ui(resource='theme', action='apply_modern')` | **2 lỗi chồng nhau:**<br>1. `ThemeKeys` không có `"publish"` → truyền `payload.publish = false` bị reject ngay ở `ValidateAllowedKeys`.<br>2. `PublishWebResource(...)` gọi trực tiếp `DataverseMutationExecutor.Execute(..., new PublishXmlRequest ...)` → **bypass hoàn toàn `PublishHelper.SuppressPublish()`**; ngoài ra còn gọi `PublishHelper.PublishAppModule(...)` (dòng 305 & 335). | `ManageUiTool.cs` (L88–96)<br>`Tools/Theme/ManageThemeTool.cs` (L304–336, L875–895) |
-| 2 | `manage_ui(resource='theme', action='reset_modern')` | `ThemeKeys` không có `"publish"` → không thể truyền `payload.publish = false`; luôn gọi `PublishHelper.PublishAppModule(...)`. | `ManageUiTool.cs` (L88–96)<br>`Tools/Theme/ThemeExtendedOperations.cs` (L467) |
-| 3 | `manage_commanding(resource='ribbon', action='rebuild_cache')` | **Partial FAIL:** Bước cuối (`PublishAllAsync`, L489–505) có skip khi `publish = false`, nhưng bước giữa `PublishRebuildStep` (L479, L551–559) gọi trực tiếp `new PublishXmlRequest` qua `DataverseMutationExecutor.Execute`, **bỏ qua `PublishHelper.IsPublishSuppressed`**. *(Bản chất `rebuild_cache` cần publish marker để recompile `ribbonclientmetadata`, nên không nên im lặng chạy publish khi caller truyền `publish = false`.)* | `Tools/Ribbon/RibbonMutateActions.cs` (L479, L489–505, L551–559) |
-
----
-
-## 3. Nhóm FAIL 2 — Đã skip Publish thật khi `publish = false`, nhưng báo SAI status / message
-
-Các action dưới đây **đã không gửi `PublishXml` lên Dataverse** khi truyền `publish = false`, nhưng code phía sau chỉ check `if (!published)` mà quên check `PublishHelper.IsPublishSuppressed`. Hậu quả: trả nhầm `*_publish_failed`, `Partial(...)`, `"Publishing failed"`, hoặc hardcode `Published = true` — khiến AI hiểu nhầm là lỗi và tự retry publish hoặc dừng luồng batch.
-
-| # | Tool / Resource / Action | Trạng thái trả sai khi `publish = false` | Vị trí |
-| --- | --- | --- | --- |
-| 1 | `manage_ui(app)` — `set_setting`, `set_settings`, `reset_setting`, `undo` (setting) | Trả `status = "updated_publish_failed"` / `"reset_publish_failed"` / `"undone_publish_failed"` và message `"Publishing failed"`. | `Tools/App/AppSettings.cs` (L115–121, L205–216, L299–307, L447–457, L543–551) |
-| 2 | `manage_ui(dashboard)` — `update`, `rename`, `set_default`, `undo` | Trả `status = "updated_publish_failed"` / `"renamed_publish_failed"` / `"undone_publish_failed"`. | `Tools/Dashboard/ManageDashboardTool.cs` (L298–301, L325–328, L350–353, L506–550) |
-| 3 | `manage_ui(view)` — `rename` | **Hardcode `Published = true`** và text `"..., published."` dù không publish. | `ManageViewTool.cs` (L924–932) |
-| 4 | `manage_ui(view)` — `set_default` | Hardcode text `"..., published."` dù `Published = false`. | `ManageViewTool.cs` (L1000–1007) |
-| 5 | `manage_ui(view)` — `set_state` | Trả `Partial(...)` + `status = "state_changed_publish_failed"` + `"Publishing failed."`. | `ManageViewTool.cs` (L1073–1078) |
-| 6 | `manage_ui(view)` — `copy` | Trả `status = "created_publish_failed"`. | `Tools/View/ViewPersonalAndCopyOperations.cs` (L304–309) |
-| 7 | `manage_ui(sitemap)` — `delete` | Trả `status = "deleted_publish_failed"` và text `". Publishing failed"`. | `Tools/SiteMap/SiteMapDelete.cs` (L230–239) |
-| 8 | `manage_commanding(command)` — `revert` | Trả `Partial(...)` + `status = "reverted_publish_failed"`. | `Tools/Command/CommandRevert.cs` (L96–110) |
-| 9 | `manage_commanding(command)` — `delete`, `undo`, `remove_flyout_item`, `delete_group` | Append `"Publishing table '...' failed."` vào message trả về. | `Tools/Command/CommandDelete.cs` (L166–168, L295–297)<br>`Tools/Command/CommandFlyout.cs` (L1020–1022)<br>`Tools/Command/CommandGroupOperations.cs` (L447–449) |
-| 10 | `manage_assets(webresource)` — `undo` | Trả `status = "undone_publish_failed"` và `"(publish failed)."` *(trong khi `create`/`update` xử lý đúng `"publish skipped (publish=false)"`)*. | `ManageWebResourceTool.cs` (L838–849) |
-| 11 | `manage_schema(choice)` — `undo` | Trả `status = "undone_publish_failed"` và `"(publish failed)."`. | `ManageChoiceTool.cs` (L889–891, L936–950) |
-| 12 | `manage_schema(column)` — `undo` | Trả `status = "undone_publish_failed"` và `"(publish failed)."`. | `ManageColumnTool.cs` (L5338–5346, L5457–5466) |
-
----
-
-## 4. Về cơ chế đọc dữ liệu khi CHƯA Publish (`RetrieveAsIfPublished` vs `RetrieveUnpublished`)
-
-Trong Dataverse SDK có **2 cơ chế khác nhau** tùy loại đối tượng:
-
-| Nhóm đối tượng trong Dataverse | Cơ chế đọc bản Draft (chưa publish) | Nếu dùng cách đọc thường (chỉ đọc bản Published) |
+| Lần đọc thứ hai | XML gửi ở lần ghi thứ hai | Kết quả cả hai lần |
 | --- | --- | --- |
-| **Metadata** (Table, Column, Relationship, Global OptionSet) | Set **`RetrieveAsIfPublished = true`** trên `RetrieveEntityRequest`, `RetrieveAttributeRequest`, `RetrieveRelationshipRequest`, `RetrieveOptionSetRequest`, `RetrieveAllEntitiesRequest` | `RetrieveAsIfPublished = false` chỉ trả về metadata đã publish; thay đổi draft vừa lưu với `publish = false` sẽ **không thấy**. |
-| **Solution-aware Records** (`systemform`, `savedquery`, `sitemap`, `appmodule`, `webresource`, `appsetting`, `savedqueryvisualization`, `appaction`, …) | Dùng **`RetrieveUnpublishedRequest`** / **`RetrieveUnpublishedMultipleRequest`** (đọc được `componentstate = 1` nếu có draft, fallback về `componentstate = 0`) | `orgService.Retrieve` / `RetrieveMultiple` chỉ đọc layer **published (`componentstate = 0`)**. Nếu AI gọi sửa 2 lần liên tiếp với `publish = false`, **lần 2 đọc lại bản published cũ và ghi đè mất hoàn toàn thay đổi của lần 1!** |
+| Thấy XML đã sửa lần một | Có A và B | `updated`, `published=false` |
+| Vẫn thấy XML ban đầu, lưu riêng lần ghi thứ nhất | Chỉ có B, tên Area trở về giá trị cũ | `updated`, `published=false` |
 
-### 4.1. Tình trạng `RetrieveAsIfPublished` trong MCP codebase
-- **Đa số Metadata tools đã dùng `RetrieveAsIfPublished = true`** (`ManageTableTool`, `ManageColumnTool`, `ManageRelationshipTool`, `ManageChoiceTool`, `GetTablesTool`, `AuditConfigurationOperations`, `AttributeMapOperations`, `DisplayNameFirstResolver`, `EntityParserHelper`, …).
-- Các chỗ đang đặt `RetrieveAsIfPublished = false` phần lớn là có chủ đích (thao tác data runtime hoặc cố tình kiểm tra trạng thái đã publish):
-  - Runtime data/guard: `ManageRecordTool.cs:714`, `BulkDeleteJob.cs:61`, `BulkRecordDelete.cs:108`, `BulkScheduleAndTransactionOperations.cs:762`, `RetentionPolicyOperations.cs:1430`, `DocumentTemplateStore.cs:223`, `DuplicateRuleOperations.cs:1215`, `ConnectionReferenceOperations.cs:714`, `ManageTableTool.cs:992` (check published state), `TablePublishGuard.cs:74,80` (so sánh draft vs published).
-  - **2 chỗ đáng lưu ý nếu chạy batch `publish = false` liên tiếp giữa schema và admin:**
-    - `Tools/Admin/FieldSecurityMutation.cs:151` (`RetrieveAsIfPublished = false`): nếu vừa tạo/bật `is_secured` trên column với `publish = false` rồi gọi `manage_admin(resource='field_security', action='set_permissions')` ngay trước khi publish thì sẽ chưa thấy column đó đã secured.
-    - `Tools/Admin/SearchIndexOperations.cs:248` (`RetrieveAsIfPublished = false`): cố tình kiểm tra `ChangeTrackingEnabled` đã publish trước khi bật `SyncToExternalSearchIndex` (đúng yêu cầu Dataverse).
+Thử nghiệm chứng minh tác động của **đầu vào cũ**. Chưa đo lần đọc nào Dataverse thực sự trả về trong môi trường cụ thể. Hai lần sửa các thuộc tính độc lập cũng không nhất thiết xóa lẫn nhau.
 
-### 4.2. Tình trạng `RetrieveUnpublished*` trên Solution-aware Records (RỦI RO CAO KHI BATCH `publish = false`)
+### Chọn phạm vi publish cuối cùng
 
-**Các resource ĐÃ dùng `RetrieveUnpublished*` (an toàn khi batch `publish = false`):**
-- `manage_ui(resource='form')` — `ManageFormTool.cs`, `MainFormRecords.cs`, `FormSecurityRoles.cs`
-- `manage_ui(resource='dialog')` — `DialogRecords.cs`
-- `manage_ui(resource='sitemap')` — `SiteMapOperations.cs`, `SiteMapDelete.cs`
-- `manage_ui(resource='table_grid')` — `TableGridControlOperations.cs`
-- `manage_ui(resource='app')` — `RetrieveAppModules` (`ManageAppTool.cs:2003`) *(chỉ cho `appmodule`, chưa có cho `sitemap`)*
+- Nếu chỉ chỉnh navigation, gom các thao tác vào một lần gọi và bỏ `publish`. Với nhiều app setting, ưu tiên `set_settings` (1–50 khóa) để lưu và publish app một lần khi có thay đổi.
+- Nếu đã hoãn navigation, `manage_admin` yêu cầu vai trò `System Administrator` để publish. Ví dụ dưới yêu cầu publish app và SiteMap trên **cùng môi trường**. Kiểm tra phạm vi trước khi dùng. `include_sitemap=true` sinh `<sitemap />` **không kèm ID**, khác với `update_navigation` chỉ định ID SiteMap. Chỉ truyền `appmodules` không thêm SiteMap vào XML.
+- Không gọi `manage_admin(resource='publish')` trống để kết thúc batch theo mục tiêu. Khi không có mục tiêu, [PublishCustomizationsTool.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/PublishCustomizationsTool.cs#L175) chọn `PublishAllXmlAsync` cho cả tổ chức. Với công việc bất đồng bộ, kiểm tra job trước khi kết luận đã hoàn tất.
 
-**Các resource CHƯA dùng `RetrieveUnpublished*` (NGUY CƠ GHI ĐÈ MẤT DRAFT / ĐỌC BẢN CŨ khi gọi nhiều lần với `publish = false`):**
+```json
+{
+  "resource": "publish",
+  "action": "publish",
+  "env": "sol-unmanaged",
+  "payload": {
+    "appmodules": "0ff8f53b-5304-f211-b015-6045bd65ddf3",
+    "include_sitemap": true
+  }
+}
+```
 
-| # | Resource | Vấn đề cụ thể khi gọi liên tiếp với `publish = false` | Vị trí |
-| --- | --- | --- | --- |
-| 1 | `manage_ui(app)` — `RetrieveSiteMap` | `update_navigation` đọc `sitemap` bằng `_orgService.RetrieveMultiple(...)`. Gọi `update_navigation` 2 lần với `publish = false` → lần 2 đọc lại `sitemapxml` published cũ và **xóa sạch thay đổi của lần 1**. | `ManageAppTool.cs` (L824, L2093–2102) |
-| 2 | `manage_ui(app)` — `AppSettings.ReadSettings` | Đọc `appsetting` bằng `RetrieveMultiple(...)`. Sau `set_setting(..., publish=false)`, bản ghi nằm ở `componentstate = 1` nên `get_settings` / `set_setting` kế tiếp không thấy override mới lưu. | `Tools/App/AppSettings.cs` (L814) |
-| 3 | `manage_ui(view)` | Toàn bộ đọc `savedquery` dùng `RetrieveMultiple(...)`. Gọi `update` / `cell_updates_json` / `rename` 2 lần với `publish = false` → lần 2 đọc `fetchxml`/`layoutxml` published cũ và **ghi đè mất lần 1** (hoặc không tìm thấy view mới tạo chưa publish). | `ManageViewTool.cs` (L979, L1803, L1908–1961) |
-| 4 | `manage_ui(dashboard)` | Đọc `systemform` (dashboard) bằng `RetrieveMultiple(...)` → không thấy/đọc sai draft dashboard mới tạo hoặc mới sửa với `publish = false`. | `Tools/Dashboard/ManageDashboardTool.cs` (L118, L147, L569–581) |
-| 5 | `manage_ui(chart)` | Đọc `savedqueryvisualization` bằng `Retrieve` / `RetrieveMultiple` → sửa chart nhiều lần với `publish = false` có thể đọc lại XML published cũ. | `ManageChartTool.cs` (L238, L1026, L1061, L1169, L1308, L2137, L2180, L2219) |
-| 6 | `manage_assets(webresource)` | Đọc `webresource` bằng `RetrieveMultiple` → `detail`/`update` ngay sau `create`/`update(publish=false)` có thể đọc nội dung published cũ hoặc không tìm thấy webresource mới tạo chưa publish. | `ManageWebResourceTool.cs` (L239, L281, L899) |
+Đối chiếu `ManageAdminTool.cs:40–44,648–658` và [PublishHelper.BuildTargetedXml](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/PublishHelper.cs#L425). Luôn kiểm tra lại kết quả và nội dung đã publish. Lệnh cuối có thể chỉ publish một phần các thành phần đã sửa trước đó.
 
----
+## 2. Cờ được xử lý ở đâu?
 
-## 5. Đề xuất kế hoạch triển khai (chờ duyệt trước khi sửa code)
+`publish=false` yêu cầu bỏ qua bước publish do tool thực hiện. Các thao tác ghi, xóa, import, xác nhận và sao lưu vẫn có thể diễn ra. Dataverse có thể tự publish khi tạo hoặc xóa thành phần. Xem [Publish customizations](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/publish-customizations).
 
-> **Nguyên tắc chung:** Giữ nguyên default `publish = true` để đảm bảo an toàn và backward-compatibility cho các lệnh đơn lẻ; tối ưu cơ chế `publish = false` cho các luồng batch nhiều lệnh liên tiếp.
+| Tool | Phạm vi thực tế |
+| --- | --- |
+| `manage_ui` | `ManageUiTool.cs:158–230` kiểm tra khóa theo resource/action rồi đặt phạm vi hoãn. `dialog` đi nhánh riêng trước đó, tự kiểm tra cờ. `theme` và `offline_profile` không cho truyền khóa này. |
+| `manage_schema` | `ManageSchemaTool.cs:128–198` kiểm tra danh sách khóa riêng rồi đặt phạm vi hoãn. Ví dụ `relationship` nhận cờ, `table.delete` không nhận. |
+| `manage_commanding` | `ManageCommandingTool.cs:17–29,73–98` nhận cờ cho `command` và `ribbon`. Cần xét riêng `rebuild_cache`. |
+| `manage_assets` | `ManageAssetsTool.cs:18–23,92–102` cho phép cờ ở `webresource`. Không suy rộng sang report hoặc document template. |
+| `manage_admin` | Các handler `audit`, `masking_rule`, `search_index` tự đọc cờ ở các action liên quan. Resource `publish` nhận danh sách mục tiêu, không có khóa `payload.publish`. |
 
-### P0 — Sửa chỗ không tắt được Publish (`theme` & `ribbon/rebuild_cache`)
-- [ ] `ManageUiTool.cs`: thêm `"publish"` vào `ThemeKeys` (tách allowed keys cho `action = 'publish'` nếu muốn chặn `publish = false` trên chính lệnh publish, tương tự `dialog`).
-- [ ] `ManageThemeTool.cs`: thay `PublishWebResource` gọi thẳng `new PublishXmlRequest` bằng `PublishHelper.PublishWebResource(...)`; khi `PublishHelper.IsPublishSuppressed == true` thì verify readback qua `ReadSettingOverrideUnpublished(...)` (đã có sẵn ở dòng 847).
-- [ ] `ThemeExtendedOperations.cs`: trong `reset_modern`, kiểm tra `PublishHelper.IsPublishSuppressed` để trả `status = "reset"`, `published = false`, `pendingPublish = true` thay vì `"reset_publish_failed"`.
-- [ ] `RibbonMutateActions.cs`: làm rõ hành vi `rebuild_cache` khi caller truyền `publish = false` (chặn hoặc cảnh báo rõ rằng bước 3 bắt buộc chạy `PublishXml` để recompile cache).
+[PublishHelper.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/PublishHelper.cs#L16) dùng `AsyncLocal<bool>` và khôi phục giá trị cũ khi thoát phạm vi. Khi hoãn, các hàm publish kiểu `bool` trả `false`, `PublishAllAsync` trả `Guid.Empty`. Nhiều hàm cũng trả `false` nếu gặp lỗi thật. Vì vậy phải xét cả yêu cầu của bên gọi, phạm vi hoãn và kết quả gọi SDK.
 
-### P1 — Fix rủi ro ghi đè mất Draft khi batch `publish = false` (dùng `RetrieveUnpublished*`)
-- [ ] Tạo helper dùng chung (ví dụ `UnpublishedReadHelper` trong `Tools/Helper/`): gọi `RetrieveUnpublishedRequest` / `RetrieveUnpublishedMultipleRequest` với fallback về `Retrieve` / `RetrieveMultiple` khi environment/mock không hỗ trợ (giống pattern đã làm tốt ở `ManageFormTool.cs:1262`, `SiteMapOperations.cs:511`, `TableGridControlOperations.cs:455`).
-- [ ] Áp dụng trước cho các điểm rủi ro ghi đè cao nhất:
-  1. `ManageAppTool.RetrieveSiteMap` (trực tiếp fix rủi ro khi batch `update_navigation` với `publish = false`).
-  2. `ManageViewTool` (`savedquery`).
-  3. `ManageDashboardTool` (`systemform` dashboard).
-  4. `ManageChartTool` (`savedqueryvisualization`).
-  5. `ManageWebResourceTool` (`webresource`).
-  6. `AppSettings.ReadSettings` (`appsetting`).
+### Các ngoại lệ cần ưu tiên
 
-### P2 — Chuẩn hoá status & message khi `PublishHelper.IsPublishSuppressed == true`
-- [ ] Chuẩn hoá 3 trạng thái kết quả thống nhất trên 12 nhóm action ở mục **3**:
-  - `published == true` → status thành công + `"and published."`
-  - `!published && PublishHelper.IsPublishSuppressed` → **vẫn trả `Success`**, giữ status thành công (`updated`/`deleted`/`undone`/`reverted`/`state_changed`/`created`/`renamed`), `published = false`, message `"Publish skipped (publish=false)."`
-  - `!published && !PublishHelper.IsPublishSuppressed` → mới trả `*_publish_failed` / `Partial(...)`.
-- [ ] Sửa bug hardcode `Published = true` ở `ManageViewTool.cs` (`rename`) và text `"published"` ở `set_default`.
+| Resource và action | Kết quả xác minh | Hệ quả |
+| --- | --- | --- |
+| `ribbon.rebuild_cache` | **Đã tái hiện offline** qua `ManageCommandingTool.InvokeAsync` với `RibbonRebuildCacheTests.RebuildTestEnv`, bảng `account`, ribbon rỗng và `publish=false`. Chuỗi ghi là `ImportSolution` → `PublishXml` → `ImportSolution`. Kết quả `rebuilt`, `published=false`, `needsWait=false`. | Đã publish marker tạm. Chỉ bước `PublishAllXmlAsync` sau khi khôi phục XML bị bỏ qua. Xem [RibbonMutateActions.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Ribbon/RibbonMutateActions.cs#L476), dòng 476–505 và 549–558. |
+| `theme.apply_modern` | **Đã tái hiện offline** lỗi `Unknown option/payload key(s)` tại `ManageUiTool.InvokeAsync` với `payload.publish=false` trước khi ghi. Khi bỏ cờ, handler gọi trực tiếp `PublishXmlRequest` cho web resource, có thể publish app rồi thử lại sau khi ghi bổ sung. | Thêm khóa vào `ThemeKeys` chưa đủ. Phải xử lý cả cách đọc lại và nhánh ghi bổ sung ở [ManageThemeTool.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Theme/ManageThemeTool.cs#L301), dòng 301–347, 842–895. |
+| `theme.reset_modern` | **Đã tái hiện offline** cùng lỗi khóa. Khi có override cần xóa và người dùng xác nhận, handler gọi `PublishAppModule` rồi đọc lại trạng thái. | Chưa có đường hoãn công khai. Nếu thêm cờ, cần tách hoãn khỏi `reset_publish_failed` và kiểm tra nội dung sau khi xóa. Xem `Theme/ThemeExtendedOperations.cs:455–480`. |
 
-### P3 — Prompt / Schema / Docs để AI chủ động dùng `publish = false` khi batch
-- [ ] `McpServerHost.cs` (`BuildServerInstructions`): bổ sung 1 câu hướng dẫn ngắn: khi thực hiện nhiều thay đổi liên tiếp trên cùng table/app/asset, truyền `payload.publish = false` ở các lệnh trung gian và chỉ publish 1 lần ở cuối.
-- [ ] `McpInputSchemaEnricher.cs`: đồng bộ mô tả của `payload.publish` cho `manage_schema`, `manage_ui`, `manage_commanding`, `manage_assets`, `manage_admin` (hiện `manage_admin` dòng 1435 chưa có description).
-- [ ] `instructions_for_manage_app.md`: bổ sung hướng dẫn `payload.publish = false` cho `app` & `theme`, đồng thời nhấn mạnh gom nhiều thao tác navigation vào 1 mảng `payload.operations` của `update_navigation`.
+Các lệnh publish tường minh của admin, dialog, classic theme, offline profile và duplicate rule có mục đích riêng. `dialog.publish` yêu cầu `expected_version` và `expected_digest`. Không thay thế bước này bằng publish toàn tổ chức. `ribbon.update` và `ribbon.undo` có kiểm tra hoãn trước khi tạo job. Việc dashboard hoặc dialog dùng trực tiếp `PublishXmlRequest` cũng chưa đủ để kết luận bỏ qua cờ vì có kiểm tra trước khi gửi.
 
-### Kiểm chứng đề xuất (Unit Tests)
-- [ ] Bổ sung unit test trong `DynamicsCrm.DevKit.Cli.UnitTests` kiểm tra:
-  1. Truyền `publish = false` trên các action thuộc P0 & P2 → **0 `PublishXmlRequest` / `PublishAllXml*Request` được gửi**, `isError = false`, `published = false`, `status` không chứa `publish_failed`.
-  2. Gọi `update_navigation` (và `view`/`dashboard`/`webresource`) **2 lần liên tiếp với `publish = false`** → lần 2 đọc qua `RetrieveUnpublished*` và bảo toàn thay đổi của lần 1.
+## 3. Trạng thái và thông báo dễ gây hiểu nhầm
+
+### 3.1. Khi bên gọi đã yêu cầu hoãn
+
+Bảng áp dụng cho nhánh thực sự có thay đổi và đã ghi thành công. `Partial` đặt `isError=true` trong [McpToolResults.cs](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Helper/McpToolResults.cs#L216). Một số nhánh khác trả `Success` với status chứa `publish_failed`. Không tự động lặp lại thao tác ghi, xóa hoặc khôi phục chỉ dựa vào chuỗi này.
+
+| Resource và action | Kết quả hiện tại khi hoãn | Nguồn trong `Tools/` |
+| --- | --- | --- |
+| `app.set_setting`, `set_settings`, `reset_setting`, `undo` của setting | `updated_publish_failed`, `reset_publish_failed` hoặc `undone_publish_failed`. **Đã tái hiện `set_setting`** qua `AppSettingsTests.Probe` với `SuppressPublish()`, một lần lưu, không publish, trả `Success` kèm `updated_publish_failed`. | `App/AppSettings.cs:115–121,205–218,299–307,447–457,543–551` |
+| `dashboard.update`, `rename`, `set_default`, `undo` | Gắn hậu tố `_publish_failed`. `create` và `set_roles` đã phân biệt hoãn. | `Dashboard/ManageDashboardTool.cs:211–215,298–353,506–554,664–678` và `Dashboard/DashboardSecurityRoles.cs:183–198` |
+| `view.rename`, `set_default` | `rename` ghi cứng `Published=true` và báo đã publish. `set_default` trả cờ đúng nhưng thông báo vẫn nói đã publish. | `ManageViewTool.cs:924–933,1000–1008` |
+| `view.set_state`, `copy` của system view | `set_state` trả `Partial` với `state_changed_publish_failed`. `copy` trả `created_publish_failed`. | `ManageViewTool.cs:1073–1078` và `View/ViewPersonalAndCopyOperations.cs:296–309` |
+| `view.bind_control`, `update_control`, `unbind_control` | Khi `publish=false`, nhánh `!publish` khiến `published=true` dù không gọi `PublishEntity`. `table_grid` đã tách kết quả thao tác khỏi cờ đã publish. | `View/ViewCustomControlOperations.cs:204–227` và `Ui/TableGridControlOperations.cs:225–238,348–357` |
+| `sitemap.delete` | `deleted_publish_failed`, thông báo thất bại và hướng dẫn publish lại. | `SiteMap/SiteMapDelete.cs:230–245` |
+| `command.revert` có bảng ngữ cảnh | `Partial` với `reverted_publish_failed`. Không có tên bảng thì nhánh này không gọi helper. | `Command/CommandRevert.cs:95–110` |
+| `command.delete`, `undo`, `remove_flyout_item`, `delete_group` có bảng cần publish | Nối thông báo publish bảng thất bại. Một số nhánh còn báo tiến độ đang publish dù helper sẽ bỏ qua. | `Command/CommandDelete.cs:163–168,293–297`, `Command/CommandFlyout.cs:1019–1022` và `Command/CommandGroupOperations.cs:443–449` |
+| `webresource.undo` | `undone_publish_failed` và thông báo thất bại. | `ManageWebResourceTool.cs:838–849` |
+| `choice.undo`, `column.undo` | `undone_publish_failed` khi khôi phục option, tạo lại choice hoặc hoàn tác công thức. | `ManageChoiceTool.cs:889–891,936–950` và `ManageColumnTool.cs:5338–5347,5457–5466` |
+| `relationship.remove_target` | `Partial` với `target_removed_publish_failed`. Kết quả kiểm tra tham chiếu còn lại cần được giữ riêng. | `ManageRelationshipTool.cs:1356–1410` |
+| `relationship.undo` | `!published` tự nó đủ gây cảnh báo và `Partial` với `status="partial"`, kể cả khi khôi phục đủ liên kết. | `Schema/RelationshipUndoOperation.cs:945,1044–1047,1071–1083` |
+
+### 3.2. Khi publish thật sự thất bại hoặc không có bước publish
+
+- **Báo nhầm là bên gọi đã tắt publish.** `webresource.create/update` dùng thông báo `publish skipped (publish=false)` cho mọi kết quả `false` (`ManageWebResourceTool.cs:486–493,612–615`). System chart cũng dùng `Not published (publish=false)` cho `create/update/rename/set_default` (`ManageChartTool.cs:647,903,981,1038`). Cần kiểm thử cả trường hợp `publish=true` và SDK ném lỗi.
+- **Báo đã publish dù helper trả lỗi.** `Command/CommandHelpers.cs:557–575` bỏ qua giá trị trả về của helper khi không hoãn. `admin.audit.set_column` trả `published = publish` thay vì dùng kết quả `PublishEntities` (`Admin/AuditConfigurationOperations.cs:736–745`). `view.rename` và `set_default` ở bảng trên cũng có thể báo sai khi publish thật thất bại.
+- **Cần thống nhất nghĩa của `published`.** `app.delete` gán `true` sau khi xóa (`ManageAppTool.cs:405–420`), `choice.delete` dùng `!suppressPublish` sau `DeleteOptionSetRequest` (`ManageChoiceTool.cs:780–804`), `view.copy` của personal view khởi tạo `true`. Các giá trị này không chứng minh tool đã gửi `PublishXml`. Tương tự, `publish_in_progress` của ribbon chỉ xác nhận đã khởi động job.
+- **Kiểm tra cả bản xem trước.** Ví dụ `app.update` ghi cố định `Published: yes` trong dry-run (`ManageAppTool.cs:720–728`), còn `dashboard.delete` thông báo sẽ publish và báo tiến độ publish trước khi kiểm tra hoãn (`Dashboard/ManageDashboardTool.cs:400,419–424`).
+
+## 4. Đọc bản nháp trước khi sửa tiếp
+
+### 4.1. Metadata
+
+Với bảng, cột, quan hệ và choice, `RetrieveAsIfPublished=true` yêu cầu đọc cả thay đổi chưa publish trên các request hỗ trợ. Cần kiểm tra cả những request **bỏ trống** thuộc tính vì mặc định lấy metadata đã publish. Giữ chế độ đọc đã publish cho các bước cần xác nhận trạng thái đang hoạt động. Xem [hướng dẫn đọc metadata của Microsoft](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/best-practices/work-with-metadata/retrieve-published-metadata).
+
+| Đường đọc | Điều cần kiểm chứng |
+| --- | --- |
+| `relationship.update` | `ManageRelationshipTool.cs:538` chỉ truyền `Name`, sau đó gửi lại đối tượng metadata qua `UpdateRelationshipRequest` ở dòng 691–697. Hai lần sửa các thuộc tính khác nhau có thể dùng dữ liệu nền cũ. `delete` và nhánh tìm quan hệ dự phòng của `remove_target` cũng bỏ trống cờ ở dòng 807, 1241. |
+| `choice.update` | `RetrieveOptionSetMetadata` chỉ truyền `Name`. Nó được gọi trước sửa và khi xác minh **trước** bước publish (`ManageChoiceTool.cs:252,593–606,1199–1203`). Nếu chỉ đọc được bản đã publish, kiểm tra có thể báo lỗi sau khi đã ghi. `list` và phần tìm choice theo tên cũng bỏ trống cờ (`ManageChoiceTool.cs:171`, `Helper/DisplayNameFirstResolver.cs:327`). |
+| Tạo hoặc sửa UI sau thay đổi schema | `Form/FormFieldMetadata.cs:26–31` và `ManageViewTool.cs:2585–2607` không yêu cầu bản nháp ở các truy vấn này. Kiểm tra việc tìm cột và dựng layout khi schema còn chờ publish. Không suy từ một request có `true` sang toàn bộ handler. |
+| `field_security.set_permissions` | `Admin/FieldSecurityMutation.cs:151` đọc `false`. Kiểm tra thứ tự khi vừa bật bảo mật cột và chưa publish. |
+| `search_index.set_table` và bảo vệ publish bảng | `Admin/SearchIndexOperations.cs:244–252` đòi Change Tracking **đã publish** trước khi bật tìm kiếm. `Schema/TablePublishGuard.cs:53–80` so sánh trạng thái và kiểm tra định danh. Không đổi hàng loạt sang `true` hoặc bỏ qua xác nhận. |
+
+Các truy vấn dữ liệu chạy thực tế như `ManageRecordTool.cs:714` hay `Data/BulkRecordDelete.cs:108` cũng dùng `false`. Chỉ xem xét đổi cách đọc khi có yêu cầu rõ ràng về bản nháp.
+
+### 4.2. Bản ghi tùy chỉnh
+
+`RetrieveUnpublishedRequest` và `RetrieveUnpublishedMultipleRequest` chỉ áp dụng cho bảng hỗ trợ message tương ứng. [Danh sách Web API](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/retrieveunpublishedmultiple?view=dataverse-latest) có `sitemap`, `systemform`, `savedquery`, `savedqueryvisualization`, `appmodule`, `webresource` và `customcontroldefaultconfig`. Không suy ra mọi bảng thuộc solution đều hỗ trợ hoặc mọi `RetrieveMultiple` luôn trả `componentstate=0`. Kiểm tra khả năng của từng message trong org theo [hướng dẫn SDK .NET](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/org-service/use-messages).
+
+| Đường đọc thường | Rủi ro khi dữ liệu trả về cũ |
+| --- | --- |
+| `app.update_navigation` | XML, tùy chọn và snapshot SiteMap có thể lỗi thời. Xem thử nghiệm ở mục 1. `app.detail` và một số nhánh `undo` cũng gọi `RetrieveSiteMap`. |
+| `view.update` và các action chỉnh control | `ManageViewTool.cs:663–664,782–784,1908–1961` và `View/ViewCustomControlOperations.cs:191,275–314` đọc `savedquery`, xử lý rồi ghi XML. Cần ưu tiên sửa khi ghép `cell_updates_json` hoặc chỉnh `layoutxml`. `rename` không tự ghi lại toàn bộ XML. |
+| `manage_admin(search_index, set_find_columns)` | `FindQuickFindView` đọc `savedquery` bằng `RetrieveMultiple`, sau đó tính lại và ghi `fetchxml`. Hai lần thêm hoặc bỏ cột có thể mất thay đổi trước. Xem `Admin/SearchIndexOperations.cs:313–318,355–385,412–424`. |
+| `dashboard` và system chart | `Dashboard/ManageDashboardTool.cs:225–292,560–581` đọc `systemform` để lấy XML và sao lưu. `ManageChartTool.cs:881–886,2137–2219` chỉ ghi phần dữ liệu hoặc trình bày cần thay đổi. Kiểm tra bản sao, dữ liệu nền và phần XML thực sự được ghi. |
+| `webresource` | `ManageWebResourceTool.cs:535–575,610,649,885–899` đọc thường để tìm và sao lưu. `update` chỉ gửi trường được chỉ định. Đổi mô tả không tự ghi đè nội dung file. |
+| `app.get_settings` và các thao tác ghi setting | `App/AppSettings.cs:749–754,791–814` đọc `appsetting` qua `RetrieveMultiple`. Cần kiểm tra override trước khi so sánh, sao lưu, reset hoặc undo. `Theme/ManageThemeTool.cs:842–857` có thử đọc bản chưa publish nhưng bắt lỗi. Chưa có căn cứ dùng chung cơ chế này cho `appsetting`, `organizationsetting` hoặc `appaction`. |
+
+**Đã có đường đọc bản nháp vẫn cần xem từng action.** `SiteMap/SiteMapOperations.cs:506–518` và `ManageAppTool.cs:1995–2016` hợp nhất kết quả, còn `ManageFormTool.cs:1256–1280` và `Ui/TableGridControlOperations.cs:455–466` có đường đọc dự phòng. `FormSecurityRoles`, `FormOrder` và `FormState` có thể trả `blocked_unpublished` để bảo vệ thay đổi đang chờ. Dialog có kiểm tra phiên bản và digest khi publish. Không coi tất cả các trường hợp này là cho phép sửa liên tiếp.
+
+## 5. Thứ tự đề xuất và tiêu chí kiểm thử
+
+- [ ] **P0 — Chặn publish ngoài ý muốn.** Với `rebuild_cache`, đề xuất từ chối `publish=false` trước khi import marker. Kiểm tra không có import, ghi hoặc publish. Giữ kiểm thử mặc định theo chuỗi import → publish marker → khôi phục → publish toàn bộ bất đồng bộ. Ghi rõ giới hạn của theme. Nếu hỗ trợ hoãn, chỉ cho phép ở `apply_modern/reset_modern`, xử lý cả web resource và app, xác minh override theo đúng phạm vi, tránh ghi trùng khi chưa đọc được bản nháp.
+- [ ] **P1 — Bảo toàn thay đổi liên tiếp.** Ưu tiên SiteMap của app, system view, Quick Find, relationship và choice. Dùng bản mới nhất nhất quán cho so sánh, sao lưu và ghi. Khi không xác minh được bản nháp cần thiết, dừng trước khi ghi đè. Không âm thầm chuyển sang bản đã publish khi bị từ chối quyền, lỗi dịch vụ hoặc hủy yêu cầu. Kiểm tra thêm dashboard, chart, web resource và setting theo mục 4.
+- [ ] **P2 — Tách hoãn, lỗi và thành công.** Với từng nhánh ở mục 3, chạy qua router với cờ bị bỏ trống, `true`, `false` và lỗi SDK khi `true`. Đếm request, kiểm tra `isError`, `status`, `published` nếu có, nội dung, tiến độ và `nextStep`. Khi chỉ hoãn, giữ trạng thái lưu thành công và không báo lỗi publish. Giữ lỗi độc lập như xác minh thất bại, thiếu liên kết hoặc thêm vào solution thất bại. Không tự đổi khóa JSON hay hợp đồng riêng như `created_unpublished` của dialog.
+- [ ] **P3 — Đồng bộ hướng dẫn.** `McpInputSchemaEnricher.cs:625,680,878,1068` đã nhắc batch, dòng 1435 chưa mô tả phạm vi admin. Bổ sung điều kiện theo action trong schema, `McpServerHost.cs` và `Resources/Instructions/instructions_for_manage_app.md:41,74–83`. Nêu ngoại lệ trong `instructions_for_manage_ribbon.md:38–40`. Chỉ khuyến nghị hoãn khi biết đường đọc tiếp theo và mục tiêu publish cuối.
+
+### Bằng chứng và giới hạn
+
+- Đã quét các file văn bản do Git quản lý trong `v5` ở `4ec960076`, gồm **2.101 file C#** với **485 file C#** trong `DynamicsCrm.DevKit.Cli/Mcp/`. Đối chiếu 14 điểm vào `[McpServerTool]` với `devkit mcp --tools`, lần theo các nhánh liên quan từ router đến SDK và kết quả trả về. Các lệnh publish riêng của CLI trong `TaskDataSource`, `TaskWebResource` và của Shared trong `DeploymentService` nằm ngoài phạm vi cờ MCP.
+- **858/858 kiểm thử CLI .NET 10 đạt**, không bỏ qua ca nào trong bộ lọc tập trung. Các ca đối chiếu chính nằm ở [DeferredPublishOptionTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CrossTool/DeferredPublishOptionTests.cs), [ManageAppFakeXrmEasyTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageApp/ManageAppFakeXrmEasyTests.cs#L522), [AppSettingsTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageApp/AppSettingsTests.cs), [RibbonRebuildCacheTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRibbon/RibbonRebuildCacheTests.cs#L96) và [ManageSchemaDeletePublishSuppressionTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageSchema/ManageSchemaDeletePublishSuppressionTests.cs). Ca navigation hiện có gọi một lần `update_navigation` rồi `add_components`, chưa kiểm tra hai lần sửa cùng XML.
+- Các thử nghiệm bổ sung ở mục 1–3 chạy riêng trên assembly Debug với fake hoặc router offline, không tính vào 858 ca trên. Chưa bổ sung test vào repo, chưa chạy live trên Dataverse. Khi kiểm chứng live, cần tách bản đã publish và bản nháp, so sánh XML, bản sao và dữ liệu sau publish theo đúng ID. Không dùng kết quả offline để kết luận mọi org trả cùng một lớp dữ liệu.
