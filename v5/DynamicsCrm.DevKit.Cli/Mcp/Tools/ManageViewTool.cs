@@ -692,11 +692,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 {
                     var serverError = ValidateFetchXmlExpression(newFetchXml);
                     if (serverError != null)
+                    {
+                        var validationHint = currentQueryType == 4
+                            ? $"{ServerValidationHint} For Quick Find views (querytype=4), FetchXML validation can reject 'like' conditions on Memo, long-text (2000+ chars), or PowerFx Formula columns — use manage_admin(resource='search_index', action='set_find_columns', entity_name='{entityName}', payload={{\"columns\":[...]}}) to apply Quick Find find columns instead."
+                            : ServerValidationHint;
                         return Error(
                             $"UPDATE view '{currentViewName}' ({updateId}) on '{entityName}' blocked — FetchXML failed server-side validation. {serverError}",
-                            ServerValidationHint,
+                            validationHint,
                             BuildBlockedValidationDto("update", entityName, updateId, currentViewName,
                                 [serverError], null));
+                    }
                 }
 
                 if (regenerateLayout)

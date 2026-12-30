@@ -45,6 +45,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string? DisplayName,
         string? DisplayCollectionName,
         bool? IsAuditEnabled,
+        bool ChangeTrackingEnabled,
+        bool SyncToExternalSearchIndex,
         string? PrimaryNameAttribute,
         string? PrimaryNameRequiredLevel,
         IReadOnlyList<AlternateKeySpec> AlternateKeys,
@@ -66,6 +68,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
     /// exact Publisher DisplayName casing, Custom Table Alternate Keys (<c>EntityMetadata.Keys</c>),
     /// <c>statuscode</c> labels (including 1/2 overrides), Primary Name <c>RequiredLevel</c>,
     /// System Entity renamed DisplayName/DisplayCollectionName, per-column <c>isAuditEnabled</c>,
+    /// table-level <c>ChangeTrackingEnabled</c> / <c>SyncToExternalSearchIndex</c>,
     /// and explicit System Entity OOB attribute overrides (<c>componenttype=2</c>).
     /// </summary>
     internal static class SchemaParityExtractor
@@ -153,6 +156,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         DisplayName: GetLabel(meta.DisplayName),
                         DisplayCollectionName: GetLabel(meta.DisplayCollectionName),
                         IsAuditEnabled: meta.IsAuditEnabled?.Value,
+                        ChangeTrackingEnabled: meta.ChangeTrackingEnabled == true,
+                        SyncToExternalSearchIndex: meta.SyncToExternalSearchIndex == true,
                         PrimaryNameAttribute: meta.PrimaryNameAttribute,
                         PrimaryNameRequiredLevel: primaryAttr?.RequiredLevel?.Value.ToString(),
                         AlternateKeys: keys,

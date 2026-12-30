@@ -973,7 +973,7 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             }
             if (req is RetrieveEntityRequest re && re.MetadataId == customEntityId)
             {
-                var meta = new EntityMetadata { LogicalName = "abiz_bank", SchemaName = "abiz_bank" };
+                var meta = new EntityMetadata { LogicalName = "abiz_bank", SchemaName = "abiz_bank", ChangeTrackingEnabled = true, SyncToExternalSearchIndex = true };
                 typeof(EntityMetadata).GetProperty("IsCustomEntity")!.SetValue(meta, true);
                 typeof(EntityMetadata).GetProperty("PrimaryNameAttribute")!.SetValue(meta, "abiz_name");
                 typeof(EntityMetadata).GetProperty("ObjectTypeCode")!.SetValue(meta, 10911);
@@ -1100,6 +1100,10 @@ public sealed class SolutionReaWorkspaceAndPlansTests
             StringAssert.Contains(checklistJson, "\"label\": \"Posted\"");
             StringAssert.Contains(checklistJson, "\"displayName\": \"Employee\"");
             StringAssert.Contains(checklistJson, "\"logicalName\": \"emailaddress1\"");
+            StringAssert.Contains(checklistJson, "\"changeTrackingEnabled\": true");
+            StringAssert.Contains(checklistJson, "\"syncToExternalSearchIndex\": true");
+            StringAssert.Contains(checklistJson, "\"changeTrackingEnabled\": false");
+            StringAssert.Contains(checklistJson, "\"syncToExternalSearchIndex\": false");
         }
         finally
         {
@@ -1122,6 +1126,18 @@ public sealed class SolutionReaWorkspaceAndPlansTests
         StringAssert.Contains(guide, "componenttype=183");
         StringAssert.Contains(guide, "Basic User");
         StringAssert.Contains(guide, "prvExportToExcel");
+        StringAssert.Contains(guide, "syncToExternalSearchIndex");
+        StringAssert.Contains(guide, "manage_admin(resource='search_index', action='set_table'");
+        StringAssert.Contains(guide, "manage_admin(resource='search_index', action='set_find_columns'");
+        StringAssert.Contains(guide, "manage_admin(resource='search_index', action='status')");
+        StringAssert.Contains(guide, "isquickfindfields=\"1\"");
+        StringAssert.Contains(guide, "Strict Evidence-Only Rule");
+        StringAssert.Contains(guide, "AttributeMaskingRule");
+        StringAssert.Contains(guide, "explicitly write `None`");
+        StringAssert.Contains(guide, "componenttype=10034");
+        StringAssert.Contains(guide, "devkit server --type managedidentity --action detail");
+        StringAssert.Contains(guide, "devkit new-item --type BatFile --name Plugin-Managed-Identity.ps1");
+        StringAssert.Contains(guide, "Plugin-Managed-Identity-Config.json");
 
         var prompt = DevKitPrompts.SolutionRea("abiz_union_hub", "PROD", "DEV2", "abiz_union_hub_unmanaged");
         StringAssert.Contains(prompt, "final_verification_gate");
@@ -1129,6 +1145,18 @@ public sealed class SolutionReaWorkspaceAndPlansTests
         StringAssert.Contains(prompt, "03-ui/grid-controls.json");
         StringAssert.Contains(prompt, "componenttype=183");
         StringAssert.Contains(prompt, "Basic User");
+        StringAssert.Contains(prompt, "syncToExternalSearchIndex");
+        StringAssert.Contains(prompt, "manage_admin(resource='search_index', action='set_table'");
+        StringAssert.Contains(prompt, "manage_admin(resource='search_index', action='set_find_columns'");
+        StringAssert.Contains(prompt, "manage_admin(resource='search_index', action='status')");
+        StringAssert.Contains(prompt, "isquickfindfields=\"1\"");
+        StringAssert.Contains(prompt, "Strict Evidence-Only Rule");
+        StringAssert.Contains(prompt, "AttributeMaskingRule");
+        StringAssert.Contains(prompt, "write `None`");
+        StringAssert.Contains(prompt, "componenttype=10034");
+        StringAssert.Contains(prompt, "devkit server --type managedidentity --action detail");
+        StringAssert.Contains(prompt, "devkit new-item --type BatFile --name Plugin-Managed-Identity.ps1");
+        StringAssert.Contains(prompt, "Plugin-Managed-Identity-Config.json");
     }
 
     [TestMethod]

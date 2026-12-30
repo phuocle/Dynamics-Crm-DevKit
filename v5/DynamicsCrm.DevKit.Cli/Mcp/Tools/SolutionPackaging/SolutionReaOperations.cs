@@ -835,6 +835,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     extracted.PrimaryDllFileName,
                     dllBytes = extracted.PrimaryDllBytes.Length,
                     extracted.NugetDependencies,
+                    managedIdentity = extracted.ManagedIdentity == null
+                        ? null
+                        : new
+                        {
+                            id = extracted.ManagedIdentity.Id,
+                            name = extracted.ManagedIdentity.Name,
+                            tenantId = extracted.ManagedIdentity.TenantId,
+                            applicationId = extracted.ManagedIdentity.ApplicationId,
+                            targetType = extracted.ManagedIdentity.TargetType
+                        },
                     extracted.Types,
                     plan,
                     planMarkdownPath,

@@ -15,6 +15,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 {
     internal sealed record NugetDependency(string Id, string Version);
 
+    internal sealed record ManagedIdentitySpec(
+        Guid Id,
+        string Name,
+        Guid? TenantId,
+        Guid? ApplicationId,
+        string TargetType);
+
     internal sealed record CustomApiBindingSpec(
         Guid CustomApiId,
         string UniqueName,
@@ -76,7 +83,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         string PrimaryDllFileName,
         byte[]? NupkgBytes,
         IReadOnlyList<NugetDependency> NugetDependencies,
-        IReadOnlyList<PluginTypeRegistration> Types);
+        IReadOnlyList<PluginTypeRegistration> Types,
+        ManagedIdentitySpec? ManagedIdentity = null);
 
     internal sealed record PluginScaffoldPlan(
         string ProjectCommand,
@@ -158,7 +166,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var assembly = orgService.Retrieve(
                 "pluginassembly",
                 pluginAssemblyId,
-                new ColumnSet("pluginassemblyid", "name", "version", "sourcetype", "isolationmode", "content", "packageid"))
+                new ColumnSet("pluginassemblyid", "name", "version", "sourcetype", "isolationmode", "content", "packageid", "managedidentityid"))
                 ?? throw new InvalidOperationException($"PluginAssembly '{pluginAssemblyId:D}' was not found.");
 
             var name = assembly.GetAttributeValue<string>("name")?.Trim() ?? pluginAssemblyId.ToString("D");
@@ -166,6 +174,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             var sourceType = assembly.GetAttributeValue<OptionSetValue>("sourcetype")?.Value ?? SourceTypeDatabase;
             var isolationMode = assembly.GetAttributeValue<OptionSetValue>("isolationmode")?.Value ?? 2;
             var packageRef = assembly.GetAttributeValue<EntityReference>("packageid");
+            var assemblyManagedIdentityRef = assembly.GetAttributeValue<EntityReference>("managedidentityid");
 
             // P1-03: Distinguish storage (SourceType: 0=Database, 2=Normal, 4=FileStore) from package association (packageid).
             var hasPackageRef = packageRef != null && packageRef.Id != Guid.Empty;
@@ -175,6 +184,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             string primaryDllFileName;
             byte[]? nupkgBytes = null;
             IReadOnlyList<NugetDependency> nugetDeps = [];
+            EntityReference? packageManagedIdentityRef = null;
 
             if (isPackage)
             {
@@ -182,7 +192,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                     throw new InvalidOperationException(
                         $"PluginAssembly '{name}' has sourcetype={sourceType} (FileStore/Package) but is missing packageid reference.");
 
-                nupkgBytes = ReadPluginPackageBytes(orgService, packageRef!.Id, name);
+                nupkgBytes = ReadPluginPackageBytes(orgService, packageRef!.Id, name, out packageManagedIdentityRef);
                 var unpacked = UnpackNupkg(nupkgBytes, name);
                 primaryDllBytes = unpacked.PrimaryDllBytes;
                 primaryDllFileName = unpacked.PrimaryDllFileName;
@@ -197,6 +207,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 primaryDllFileName = $"{SanitizeArtifactFileName(name)}.dll";
             }
 
+            ManagedIdentitySpec? managedIdentity = null;
+            if (packageManagedIdentityRef != null && packageManagedIdentityRef.Id != Guid.Empty)
+                managedIdentity = TryResolveManagedIdentity(orgService, packageManagedIdentityRef, "package");
+            else if (assemblyManagedIdentityRef != null && assemblyManagedIdentityRef.Id != Guid.Empty)
+                managedIdentity = TryResolveManagedIdentity(orgService, assemblyManagedIdentityRef, "assembly");
+
             var types = LoadPluginTypesWithSteps(orgService, pluginAssemblyId, allowedStepIds);
 
             return new PluginExtractResult(
@@ -210,7 +226,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 PrimaryDllFileName: primaryDllFileName,
                 NupkgBytes: nupkgBytes,
                 NugetDependencies: nugetDeps,
-                Types: types);
+                Types: types,
+                ManagedIdentity: managedIdentity);
         }
 
         /// <summary>
@@ -325,13 +342,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
         /// InitializeFileBlocksDownloadRequest / DownloadBlockRequest.
         /// Throws with exact diagnostic details only when both content and file-stream download fail or return empty.
         /// </summary>
-        internal static byte[] ReadPluginPackageBytes(IOrganizationService orgService, Guid packageId, string assemblyName)
+        internal static byte[] ReadPluginPackageBytes(IOrganizationService orgService, Guid packageId, string assemblyName) =>
+            ReadPluginPackageBytes(orgService, packageId, assemblyName, out _);
+
+        internal static byte[] ReadPluginPackageBytes(
+            IOrganizationService orgService,
+            Guid packageId,
+            string assemblyName,
+            out EntityReference? managedIdentityRef)
         {
             var pkg = orgService.Retrieve(
                 "pluginpackage",
                 packageId,
-                new ColumnSet("pluginpackageid", "name", "content", "version", "package", "fileid"))
+                new ColumnSet("pluginpackageid", "name", "content", "version", "package", "fileid", "managedidentityid"))
                 ?? throw new InvalidOperationException($"Referenced pluginpackage '{packageId:D}' for assembly '{assemblyName}' was not found.");
+
+            managedIdentityRef = pkg.GetAttributeValue<EntityReference>("managedidentityid");
 
             var diagnostics = new List<string>();
             var pkgBase64 = pkg.GetAttributeValue<string>("content") ?? "";
@@ -369,6 +395,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 
             throw new InvalidOperationException(
                 $"PluginPackage '{packageId:D}' for assembly '{assemblyName}' is unreadable: {string.Join("; ", diagnostics)}.");
+        }
+
+        private static ManagedIdentitySpec TryResolveManagedIdentity(
+            IOrganizationService orgService,
+            EntityReference miRef,
+            string targetType)
+        {
+            var fallbackName = miRef.Name?.Trim() ?? "";
+            try
+            {
+                var mi = orgService.Retrieve(
+                    "managedidentity",
+                    miRef.Id,
+                    new ColumnSet("managedidentityid", "name", "tenantid", "applicationid"));
+                if (mi != null)
+                {
+                    var name = mi.GetAttributeValue<string>("name")?.Trim();
+                    var tenantId = mi.GetAttributeValue<Guid?>("tenantid");
+                    var appId = mi.GetAttributeValue<Guid?>("applicationid");
+                    return new ManagedIdentitySpec(
+                        Id: miRef.Id,
+                        Name: !string.IsNullOrWhiteSpace(name) ? name : fallbackName,
+                        TenantId: tenantId == Guid.Empty ? null : tenantId,
+                        ApplicationId: appId == Guid.Empty ? null : appId,
+                        TargetType: targetType);
+                }
+            }
+            catch
+            {
+                // Degrade gracefully when caller mock or permissions do not expose managedidentity details.
+            }
+
+            return new ManagedIdentitySpec(miRef.Id, fallbackName, null, null, targetType);
         }
 
         private static bool TryDownloadPackageFileAttribute(
@@ -601,6 +660,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
 
             var plan = GenerateScaffoldPlan(extracted, solutionPath, canonicalRoot);
             var planJsonPath = ResolveCanonicalChildPath(canonicalRoot, "registration-plan.json");
+            var managedIdentityDto = extracted.ManagedIdentity == null
+                ? null
+                : new
+                {
+                    id = extracted.ManagedIdentity.Id,
+                    name = extracted.ManagedIdentity.Name,
+                    tenantId = extracted.ManagedIdentity.TenantId,
+                    applicationId = extracted.ManagedIdentity.ApplicationId,
+                    targetType = extracted.ManagedIdentity.TargetType
+                };
             File.WriteAllText(planJsonPath, JsonSerializer.Serialize(new
             {
                 extracted.AssemblyId,
@@ -610,6 +679,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
                 extracted.IsPackage,
                 PrimaryDllFileName = safeDllName,
                 extracted.NugetDependencies,
+                managedIdentity = managedIdentityDto,
                 extracted.Types,
                 plan
             }, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
@@ -627,6 +697,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             md.AppendLine($"- **Types:** {extracted.Types.Count}");
             if (extracted.NugetDependencies.Count > 0)
                 md.AppendLine($"- **NuGet Dependencies (.nuspec):** {string.Join(", ", extracted.NugetDependencies.Select(d => $"{d.Id} ({d.Version})"))}");
+            if (extracted.ManagedIdentity != null)
+            {
+                var mi = extracted.ManagedIdentity;
+                md.AppendLine($"- **Managed Identity (`componenttype=10034`):** `{mi.Name}` (`{mi.Id:D}`, targetType=`{mi.TargetType}`, source tenantId=`{mi.TenantId?.ToString("D") ?? "(unknown)"}`, source applicationId=`{mi.ApplicationId?.ToString("D") ?? "(unknown)"}`)");
+            }
             md.AppendLine();
             md.AppendLine("## 1. Decompile");
             md.AppendLine($"- `ilspycmd -p -o decompiled \"{safeDllName}\"`");
@@ -645,6 +720,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Plugin
             {
                 md.AppendLine("- **Plugin Package (`.nupkg`):** `devkit new-project --type Package` scaffolds a NuGet-packaged plugin project (no `.snk` strong-name key required) and deploys via `devkit server`.");
                 md.AppendLine($"- `{plan.ProjectCommand}`");
+            }
+
+            if (extracted.ManagedIdentity != null)
+            {
+                var mi = extracted.ManagedIdentity;
+                md.AppendLine();
+                md.AppendLine("## 2b. Scaffold Plugin Managed Identity Setup");
+                md.AppendLine($"- Source `{mi.TargetType}` is bound to Managed Identity `{mi.Name}` (`{mi.Id:D}`).");
+                md.AppendLine($"- Scaffold the Managed Identity setup bundle into `{extracted.Name}`:");
+                md.AppendLine($"  - `devkit new-item --type BatFile --name Plugin-Managed-Identity.ps1 --project \"{extracted.Name}\" --env \"{effectiveTargetEnv}\" --plain`");
+                md.AppendLine("- Optionally pre-fill non-secret fields in `Plugin-Managed-Identity-Config.json` (`EnvironmentIds` with the target Environment ID, suggested `AppName`), keeping `CertificatePassword` empty for the user to supply.");
+                md.AppendLine("- **Never** blindly copy source `ApplicationId`/`TenantId` across environments or run `az` scripts automatically without user confirmation.");
+                md.AppendLine($"- Record Managed Identity `{mi.Id:D}` and bound project `{extracted.Name}` in `99-diff-and-gap-report.md` Bucket (B) with instructions to run `Plugin-Managed-Identity.ps1` (or `devkit server --type managedidentity --action create|bind` if reusing an existing Entra App/FIC), then rebuild and run `devkit server`.");
             }
 
             if (plan.ItemCommands.Count > 0)

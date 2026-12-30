@@ -863,4 +863,84 @@ public sealed class PluginReversePipelineTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [TestMethod]
+    public void ExtractAssembly_WithManagedIdentityBinding_EmitsManagedIdentityInPlanJsonAndMarkdown()
+    {
+        var assemblyId = Guid.NewGuid();
+        var packageId = Guid.NewGuid();
+        var miId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var appId = Guid.NewGuid();
+        var fakeDll = new byte[] { 0x4D, 0x5A, 0x01, 0x02 };
+        var nupkg = BuildSampleNupkg("Abiz.UnionHub.Server2", fakeDll);
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (entityName, id, _) =>
+        {
+            if (entityName == "pluginassembly")
+            {
+                return new Entity("pluginassembly", assemblyId)
+                {
+                    ["name"] = "Abiz.UnionHub.Server2",
+                    ["version"] = "1.0.0.0",
+                    ["sourcetype"] = new OptionSetValue(PluginReversePipeline.SourceTypeFileStore),
+                    ["isolationmode"] = new OptionSetValue(2),
+                    ["packageid"] = new EntityReference("pluginpackage", packageId)
+                };
+            }
+            if (entityName == "pluginpackage")
+            {
+                return new Entity("pluginpackage", packageId)
+                {
+                    ["name"] = "abiz_Abiz.UnionHub.Server2",
+                    ["content"] = Convert.ToBase64String(nupkg),
+                    ["managedidentityid"] = new EntityReference("managedidentity", miId) { Name = "Abiz UnionHub MI" }
+                };
+            }
+            if (entityName == "managedidentity")
+            {
+                return new Entity("managedidentity", miId)
+                {
+                    ["name"] = "Abiz UnionHub MI",
+                    ["tenantid"] = tenantId,
+                    ["applicationid"] = appId
+                };
+            }
+            throw new InvalidOperationException($"Unexpected retrieve: {entityName}");
+        };
+        fake.OnRetrieveMultiple = _ => new EntityCollection();
+
+        var extracted = PluginReversePipeline.ExtractAssembly(fake.Client, assemblyId);
+        Assert.IsNotNull(extracted.ManagedIdentity);
+        Assert.AreEqual(miId, extracted.ManagedIdentity.Id);
+        Assert.AreEqual("Abiz UnionHub MI", extracted.ManagedIdentity.Name);
+        Assert.AreEqual(tenantId, extracted.ManagedIdentity.TenantId);
+        Assert.AreEqual(appId, extracted.ManagedIdentity.ApplicationId);
+        Assert.AreEqual("package", extracted.ManagedIdentity.TargetType);
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "devkit_plugin_mi_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var mdPath = PluginReversePipeline.SaveReverseWorkspace(extracted, tempDir, "Abiz.slnx", targetEnv: "DEV2", targetSolutionName: "abiz_union_hub_unmanaged");
+            var planJson = File.ReadAllText(Path.Combine(tempDir, "registration-plan.json"));
+            var md = File.ReadAllText(mdPath);
+
+            StringAssert.Contains(planJson, "\"managedIdentity\":");
+            StringAssert.Contains(planJson, $"\"id\": \"{miId:D}\"");
+            StringAssert.Contains(planJson, "\"name\": \"Abiz UnionHub MI\"");
+            StringAssert.Contains(planJson, $"\"tenantId\": \"{tenantId:D}\"");
+            StringAssert.Contains(planJson, $"\"applicationId\": \"{appId:D}\"");
+            StringAssert.Contains(planJson, "\"targetType\": \"package\"");
+
+            StringAssert.Contains(md, "## 2b. Scaffold Plugin Managed Identity Setup");
+            StringAssert.Contains(md, "devkit new-item --type BatFile --name Plugin-Managed-Identity.ps1 --project \"Abiz.UnionHub.Server2\" --env \"DEV2\" --plain");
+            StringAssert.Contains(md, "Plugin-Managed-Identity-Config.json");
+            StringAssert.Contains(md, "CertificatePassword");
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }
