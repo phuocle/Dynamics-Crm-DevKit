@@ -25,17 +25,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         string? DisplayName,
         IReadOnlyList<string> KeyAttributes);
 
+    internal sealed record OptionSpec(
+        int Value,
+        string Label,
+        string? Color);
+
     internal sealed record StatusCodeLabelSpec(
         int Value,
         int? State,
-        string Label);
+        string Label,
+        string? Color = null);
 
     internal sealed record AttributeOverrideSpec(
         string LogicalName,
         string SchemaName,
         string? DisplayName,
         string RequiredLevel,
-        bool? IsAuditEnabled);
+        bool? IsAuditEnabled,
+        IReadOnlyList<OptionSpec>? Options = null);
+
+    internal sealed record ManyToManyRelationshipSpec(
+        string SchemaName,
+        string IntersectEntityName,
+        string Entity1LogicalName,
+        string Entity2LogicalName);
 
     internal sealed record EntitySchemaParityEntry(
         string LogicalName,
@@ -52,7 +65,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         IReadOnlyList<AlternateKeySpec> AlternateKeys,
         IReadOnlyList<StatusCodeLabelSpec> StatusCodeLabels,
         IReadOnlyList<string> AuditedColumns,
-        IReadOnlyList<AttributeOverrideSpec> ExplicitOobAttributeOverrides);
+        IReadOnlyList<AttributeOverrideSpec> ExplicitOobAttributeOverrides,
+        IReadOnlyList<ManyToManyRelationshipSpec>? ManyToManyRelationships = null);
 
     internal sealed record SchemaParitySummary(
         SourcePublisherInfo? SourcePublisher,
@@ -60,7 +74,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         int CustomTableAlternateKeysCount,
         int SystemEntitiesCount,
         int ExplicitAttributeOverridesCount,
-        string? ChecklistPath);
+        string? ChecklistPath,
+        int CustomManyToManyRelationshipsCount = 0);
 
     /// <summary>
     /// Extracts high-value schema &amp; publisher parity details that Dataverse <c>solutioncomponent</c>
@@ -83,6 +98,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
         {
             var publisher = ResolvePublisher(orgService, sourceSolution);
             var entries = new List<EntitySchemaParityEntry>();
+            var customManyToManyBySchema = new Dictionary<string, ManyToManyRelationshipSpec>(StringComparer.OrdinalIgnoreCase);
 
             try
             {
@@ -95,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         var resp = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
                         {
                             MetadataId = entityId,
-                            EntityFilters = EntityFilters.Entity | EntityFilters.Attributes
+                            EntityFilters = EntityFilters.Entity | EntityFilters.Attributes | EntityFilters.Relationships
                         });
                         meta = resp?.EntityMetadata;
                     }
@@ -143,10 +159,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                                     SchemaName: a.SchemaName ?? a.LogicalName ?? "",
                                     DisplayName: GetLabel(a.DisplayName),
                                     RequiredLevel: a.RequiredLevel?.Value.ToString() ?? "None",
-                                    IsAuditEnabled: a.IsAuditEnabled?.Value));
+                                    IsAuditEnabled: a.IsAuditEnabled?.Value,
+                                    Options: ExtractAttributeOptions(a)));
                             }
                         }
                     }
+
+                    var entityManyToMany = (meta.ManyToManyRelationships ?? [])
+                        .Where(r => r != null && r.IsCustomRelationship == true && !string.IsNullOrWhiteSpace(r.SchemaName))
+                        .Select(r => new ManyToManyRelationshipSpec(
+                            SchemaName: r.SchemaName!,
+                            IntersectEntityName: r.IntersectEntityName ?? "",
+                            Entity1LogicalName: r.Entity1LogicalName ?? "",
+                            Entity2LogicalName: r.Entity2LogicalName ?? ""))
+                        .OrderBy(r => r.SchemaName, StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    foreach (var rel in entityManyToMany)
+                        customManyToManyBySchema.TryAdd(rel.SchemaName, rel);
 
                     entries.Add(new EntitySchemaParityEntry(
                         LogicalName: meta.LogicalName,
@@ -163,7 +192,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         AlternateKeys: keys,
                         StatusCodeLabels: statusLabels,
                         AuditedColumns: auditedCols,
-                        ExplicitOobAttributeOverrides: explicitOverrides));
+                        ExplicitOobAttributeOverrides: explicitOverrides,
+                        ManyToManyRelationships: entityManyToMany));
                 }
             }
             catch
@@ -176,6 +206,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 .ThenBy(e => e.LogicalName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            var customManyToMany = customManyToManyBySchema.Values
+                .OrderBy(r => r.SchemaName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
             string? checklistPath = null;
             if (!string.IsNullOrWhiteSpace(checkpointDir) && (publisher != null || entries.Count > 0))
             {
@@ -185,6 +219,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 {
                     sourceSolution = sourceSolution.GetAttributeValue<string>("uniquename"),
                     sourcePublisher = publisher,
+                    manyToManyRelationships = customManyToMany,
                     entities = entries
                 }, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
                 File.WriteAllText(checklistPath, json, new UTF8Encoding(false));
@@ -196,7 +231,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 CustomTableAlternateKeysCount: entries.Where(e => e.IsCustomEntity).Sum(e => e.AlternateKeys.Count),
                 SystemEntitiesCount: entries.Count(e => !e.IsCustomEntity),
                 ExplicitAttributeOverridesCount: entries.Sum(e => e.ExplicitOobAttributeOverrides.Count),
-                ChecklistPath: checklistPath);
+                ChecklistPath: checklistPath,
+                CustomManyToManyRelationshipsCount: customManyToMany.Count);
         }
 
         private static SourcePublisherInfo? ResolvePublisher(IOrganizationService orgService, Entity sourceSolution)
@@ -287,9 +323,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 if (!opt.Value.HasValue) continue;
                 var label = GetLabel(opt.Label) ?? "";
                 var state = (opt as StatusOptionMetadata)?.State;
-                labels.Add(new StatusCodeLabelSpec(opt.Value.Value, state, label));
+                var color = string.IsNullOrWhiteSpace(opt.Color) ? null : opt.Color.Trim();
+                labels.Add(new StatusCodeLabelSpec(opt.Value.Value, state, label, color));
             }
             return labels.OrderBy(l => l.Value).ToList();
+        }
+
+        private static IReadOnlyList<OptionSpec>? ExtractAttributeOptions(AttributeMetadata attribute)
+        {
+            if (attribute is not EnumAttributeMetadata enumAttr || enumAttr.OptionSet?.Options is not { Count: > 0 } options)
+                return null;
+
+            var list = new List<OptionSpec>();
+            foreach (var opt in options)
+            {
+                if (!opt.Value.HasValue) continue;
+                var label = GetLabel(opt.Label) ?? "";
+                var color = string.IsNullOrWhiteSpace(opt.Color) ? null : opt.Color.Trim();
+                list.Add(new OptionSpec(opt.Value.Value, label, color));
+            }
+            return list.Count > 0 ? list.OrderBy(o => o.Value).ToList() : null;
         }
 
         private static string? GetLabel(Label? label)

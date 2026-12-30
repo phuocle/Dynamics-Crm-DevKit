@@ -440,6 +440,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     {
                         customTablesCount = schemaParity.CustomTablesCount,
                         customTableAlternateKeysCount = schemaParity.CustomTableAlternateKeysCount,
+                        customManyToManyRelationshipsCount = schemaParity.CustomManyToManyRelationshipsCount,
                         systemEntitiesCount = schemaParity.SystemEntitiesCount,
                         explicitAttributeOverridesCount = schemaParity.ExplicitAttributeOverridesCount,
                         checklistPath = schemaParity.ChecklistPath
