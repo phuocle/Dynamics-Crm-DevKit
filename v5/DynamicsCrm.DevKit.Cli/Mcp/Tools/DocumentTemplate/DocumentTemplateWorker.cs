@@ -291,18 +291,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             var allWarnings = validation.Warnings.Concat(origin.Warnings).ToList();
             var allIssues = validation.Issues.Concat(origin.Errors).ToList();
+            var bindingStatus = validation.BindingStatus;
+            var isMetadataX2 = req.DocumentType == DocumentTemplateType.Excel
+                && (origin.Manifest?.SourceKind?.StartsWith("metadata_x2", StringComparison.OrdinalIgnoreCase) == true);
+            if (isMetadataX2)
+            {
+                if (string.Equals(bindingStatus, "matched", StringComparison.OrdinalIgnoreCase))
+                    bindingStatus = "unverified";
+                if (!allWarnings.Any(w => w.Code == "non_native_excel_table"))
+                    allWarnings.Add(new PackageIssue("non_native_excel_table",
+                        "Excel template was generated via experimental metadata-only profile (X2) and is not accepted by Dataverse documenttemplate create (-2147087952)."));
+            }
             var valid = allIssues.Count == 0;
-            var readyForUpload = valid && validation.ReadyForUpload && origin.Status != "mismatch";
+            var readyForUpload = valid && !isMetadataX2 && validation.ReadyForUpload && origin.Status != "mismatch";
 
             return Success(
-                $"Validated {DocumentTemplateRequest.GetTypeName(req.DocumentType.Value)} template: valid={valid}, bindingStatus={validation.BindingStatus}, origin={origin.Status}, readyForUpload={readyForUpload}.",
+                $"Validated {DocumentTemplateRequest.GetTypeName(req.DocumentType.Value)} template: valid={valid}, bindingStatus={bindingStatus}, origin={origin.Status}, readyForUpload={readyForUpload}.",
                 new
                 {
                     action = "validate",
                     scope = req.Scope.ScopeName,
                     documentType = DocumentTemplateRequest.GetTypeName(req.DocumentType.Value),
                     valid,
-                    bindingStatus = validation.BindingStatus,
+                    bindingStatus,
                     readyForUpload,
                     origin = origin.Status,
                     contentChanged = origin.ContentChanged,
@@ -420,9 +431,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                         new { code = "view_entity_mismatch", viewEntity = view.EntityName, requestedEntity = req.EntityName });
                 }
 
+                string? exportWarning = null;
+                string? seedSourceKind = null;
+                if (seedBytes == null)
+                {
+                    var (exportedBytes, warn) = await _store
+                        .TryExportExcelSeedAsync(entityMetadata, view, req.Columns, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (exportedBytes != null)
+                    {
+                        seedBytes = exportedBytes;
+                        seedHash = OfficePackageValidator.ComputeSha256Hex(exportedBytes);
+                        seedSourceKind = req.Mode == "blank" ? "dataverse_export_blank" : "dataverse_export_compose";
+                    }
+                    else
+                    {
+                        exportWarning = warn;
+                    }
+                }
+
                 buildResult = req.Mode == "blank"
-                    ? ExcelTemplateBuilder.BuildBlank(entityMetadata, view, req.Columns!, seedBytes)
-                    : ExcelTemplateBuilder.BuildCompose(entityMetadata, view, req.Columns!, seedBytes, layoutBytes, req.Mappings);
+                    ? ExcelTemplateBuilder.BuildBlank(entityMetadata, view, req.Columns!, seedBytes, seedSourceKind)
+                    : ExcelTemplateBuilder.BuildCompose(entityMetadata, view, req.Columns!, seedBytes, layoutBytes, req.Mappings, seedSourceKind);
+
+                if (!string.IsNullOrWhiteSpace(exportWarning))
+                    buildResult.MappingReport.Warnings.Add(exportWarning);
             }
 
             var jobGuid = Guid.NewGuid();

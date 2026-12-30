@@ -238,6 +238,101 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             return new ViewDefinitionInfo(viewId, viewName, returnedType, isPersonalView, fetchXml, layoutXml);
         }
 
+        internal async Task<(byte[]? Bytes, string? Warning)> TryExportExcelSeedAsync(
+            EntityMetadata entityMetadata,
+            ViewDefinitionInfo view,
+            string[]? columns,
+            CancellationToken cancellationToken)
+        {
+            var logicalName = entityMetadata.LogicalName?.Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(logicalName))
+                return (null, "Entity logical name is missing; cannot call ExportToExcel.");
+
+            var primaryId = !string.IsNullOrWhiteSpace(entityMetadata.PrimaryIdAttribute)
+                ? entityMetadata.PrimaryIdAttribute!
+                : $"{logicalName}id";
+            var primaryName = !string.IsNullOrWhiteSpace(entityMetadata.PrimaryNameAttribute)
+                ? entityMetadata.PrimaryNameAttribute!
+                : "name";
+            var otc = entityMetadata.ObjectTypeCode ?? 0;
+
+            var effectiveCols = (columns ?? Array.Empty<string>())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => c.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            string fetchXml;
+            string layoutXml;
+            if (effectiveCols.Length > 0)
+            {
+                var attrs = new StringBuilder();
+                foreach (var col in effectiveCols)
+                    attrs.Append($"<attribute name='{System.Security.SecurityElement.Escape(col)}' />");
+                fetchXml =
+                    $"<fetch version='1.0' output-format='xml-platform' mapping='logical' top='1' no-lock='true'>" +
+                    $"<entity name='{System.Security.SecurityElement.Escape(logicalName)}'>" +
+                    attrs +
+                    $"<filter type='and'><condition attribute='{System.Security.SecurityElement.Escape(primaryId)}' operator='eq' value='00000000-0000-0000-0000-000000000000' /></filter>" +
+                    "</entity></fetch>";
+
+                var cells = new StringBuilder();
+                foreach (var col in effectiveCols)
+                    cells.Append($"<cell name='{System.Security.SecurityElement.Escape(col)}' width='150' />");
+                layoutXml =
+                    $"<grid name='resultset' object='{otc}' jump='{System.Security.SecurityElement.Escape(primaryName)}' select='1' icon='1' preview='1'>" +
+                    $"<row name='result' id='{System.Security.SecurityElement.Escape(primaryId)}'>" +
+                    cells +
+                    "</row></grid>";
+            }
+            else
+            {
+                fetchXml = !string.IsNullOrWhiteSpace(view.FetchXml)
+                    ? view.FetchXml!
+                    : $"<fetch version='1.0' mapping='logical' top='1'><entity name='{System.Security.SecurityElement.Escape(logicalName)}'><attribute name='{System.Security.SecurityElement.Escape(primaryName)}' /></entity></fetch>";
+                layoutXml = !string.IsNullOrWhiteSpace(view.LayoutXml)
+                    ? view.LayoutXml!
+                    : $"<grid name='resultset' object='{otc}' jump='{System.Security.SecurityElement.Escape(primaryName)}' select='1' icon='1' preview='1'><row name='result' id='{System.Security.SecurityElement.Escape(primaryId)}'><cell name='{System.Security.SecurityElement.Escape(primaryName)}' width='150' /></row></grid>";
+            }
+
+            try
+            {
+                var req = new OrganizationRequest("ExportToExcel")
+                {
+                    ["View"] = new EntityReference(view.IsPersonalView ? "userquery" : "savedquery", view.ViewId),
+                    ["FetchXml"] = fetchXml,
+                    ["LayoutXml"] = layoutXml
+                };
+
+                var resp = await _orgServiceAsync.ExecuteAsync(req, cancellationToken).ConfigureAwait(false);
+                if (resp?.Results == null || !resp.Results.Contains("ExcelFile"))
+                    return (null, "Dataverse ExportToExcel did not return an ExcelFile payload.");
+
+                byte[]? bytes = resp.Results["ExcelFile"] switch
+                {
+                    byte[] raw when raw.Length > 0 => raw,
+                    string b64 when !string.IsNullOrWhiteSpace(b64) => Convert.FromBase64String(b64.Trim()),
+                    _ => null
+                };
+                if (bytes is not { Length: > 0 })
+                    return (null, "Dataverse ExportToExcel returned an empty ExcelFile payload.");
+
+                var check = OfficePackageValidator.ValidatePackage(bytes, DocumentTemplateType.Excel, requireCrmBinding: false);
+                if (!check.Safe)
+                    return (null, "Dataverse ExportToExcel returned an invalid Excel package.");
+
+                return (bytes, null);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return (null, $"Native ExportToExcel seed unavailable ({ex.Message}).");
+            }
+        }
+
         internal async Task<Entity?> FindPrincipalAsync(EntityReference principal, CancellationToken cancellationToken)
         {
             var isUser = string.Equals(principal.LogicalName, "systemuser", StringComparison.OrdinalIgnoreCase);

@@ -32,16 +32,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             EntityMetadata entityMetadata,
             ViewDefinitionInfo view,
             string[] columns,
-            byte[]? seedBytes)
+            byte[]? seedBytes,
+            string? seedSourceKind = null)
         {
             var report = new MappingReport();
             if (seedBytes != null)
-                return SanitizeSeed(seedBytes, columns, report);
+                return SanitizeSeed(seedBytes, columns, report, seedSourceKind ?? "seed_sanitized");
 
-            // X2: experimental metadata-driven Excel template (Table + veryHidden mapping sheet).
-            var (bytes, boundCount) = CreateMetadataWorkbook(entityMetadata, view, columns, includeAnalysisSheet: false, report);
-            report.Warnings.Add("Generated via experimental metadata-only Excel profile (X2); verify export in Dataverse UI before production use.");
-            return new TemplateBuildResult(bytes, "unverified", ReadyForUpload: boundCount > 0 && report.Missing.Count == 0, SourceKind: "metadata_x2_blank", MappingReport: report);
+            // X2: experimental metadata-only Excel template (Table + veryHidden mapping sheet).
+            // Dataverse rejects synthetic X2 packages on documenttemplate create (-2147087952), so ReadyForUpload is always false.
+            var (bytes, _) = CreateMetadataWorkbook(entityMetadata, view, columns, includeAnalysisSheet: false, report);
+            report.Warnings.Add("Generated via experimental metadata-only Excel profile (X2); Dataverse rejects synthetic X2 workbooks on upload (-2147087952). Pass a native seed_path exported from Dataverse or ensure ExportToExcel is available.");
+            return new TemplateBuildResult(bytes, "unverified", ReadyForUpload: false, SourceKind: "metadata_x2_blank", MappingReport: report);
         }
 
         internal static TemplateBuildResult BuildCompose(
@@ -50,7 +52,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             string[] columns,
             byte[]? seedBytes,
             byte[]? layoutBytes,
-            DocumentTemplateMapping[]? mappings)
+            DocumentTemplateMapping[]? mappings,
+            string? seedSourceKind = null)
         {
             var report = new MappingReport();
 
@@ -78,18 +81,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
 
             if (seedBytes != null)
             {
-                var sanitized = SanitizeSeed(seedBytes, columns, report);
+                var sanitized = SanitizeSeed(seedBytes, columns, report, seedSourceKind ?? "seed_compose");
                 var composedBytes = AppendAnalysisSheet(sanitized.PackageBytes, entityMetadata, columns, report);
-                var ready = report.Missing.Count == 0;
-                return new TemplateBuildResult(composedBytes, sanitized.BindingStatus, ready, "seed_compose", report);
+                var ready = report.Missing.Count == 0 && sanitized.ReadyForUpload;
+                return new TemplateBuildResult(composedBytes, sanitized.BindingStatus, ready, seedSourceKind ?? "seed_compose", report);
             }
 
-            var (x2Bytes, boundCount) = CreateMetadataWorkbook(entityMetadata, view, columns, includeAnalysisSheet: true, report);
-            report.Warnings.Add("Generated via experimental metadata-only Excel profile (X2); verify export in Dataverse UI before production use.");
-            return new TemplateBuildResult(x2Bytes, "unverified", ReadyForUpload: boundCount > 0 && report.Missing.Count == 0, SourceKind: "metadata_x2_compose", MappingReport: report);
+            var (x2Bytes, _) = CreateMetadataWorkbook(entityMetadata, view, columns, includeAnalysisSheet: true, report);
+            report.Warnings.Add("Generated via experimental metadata-only Excel profile (X2); Dataverse rejects synthetic X2 workbooks on upload (-2147087952). Pass a native seed_path exported from Dataverse or ensure ExportToExcel is available.");
+            return new TemplateBuildResult(x2Bytes, "unverified", ReadyForUpload: false, SourceKind: "metadata_x2_compose", MappingReport: report);
         }
 
-        private static TemplateBuildResult SanitizeSeed(byte[] seedBytes, string[] columns, MappingReport report)
+        private static TemplateBuildResult SanitizeSeed(byte[] seedBytes, string[] columns, MappingReport report, string sourceKind)
         {
             var validation = OfficePackageValidator.ValidatePackage(seedBytes, DocumentTemplateType.Excel, requireCrmBinding: false);
             using var inMs = new MemoryStream(seedBytes, writable: false);
@@ -125,7 +128,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                 report.Bound.Add(new { field = c });
 
             var bindingStatus = validation.HasExcelHiddenMapping ? "matched" : "unverified";
-            return new TemplateBuildResult(outMs.ToArray(), bindingStatus, ReadyForUpload: validation.Safe, SourceKind: "seed_sanitized", MappingReport: report);
+            return new TemplateBuildResult(outMs.ToArray(), bindingStatus, ReadyForUpload: validation.Safe, SourceKind: sourceKind, MappingReport: report);
         }
 
         private static (byte[] Bytes, int BoundCount) CreateMetadataWorkbook(
@@ -181,13 +184,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                         new XElement(MainNs + "row", new XAttribute("r", 1), headerCells),
                         new XElement(MainNs + "row", new XAttribute("r", 2), emptyCells)),
                     new XElement(MainNs + "tableParts", new XAttribute("count", 1),
-                        new XElement(MainNs + "tablePart", new XAttribute(R + "id", "dataSheet")))));
+                        new XElement(MainNs + "tablePart", new XAttribute(R + "id", "rId1")))));
 
             var sheet1Rels = new XDocument(
                 new XDeclaration("1.0", "UTF-8", "yes"),
                 new XElement(RelNs + "Relationships",
                     new XElement(RelNs + "Relationship",
-                        new XAttribute("Id", "dataSheet"),
+                        new XAttribute("Id", "rId1"),
                         new XAttribute("Type", TableRelType),
                         new XAttribute("Target", "../tables/table1.xml"))));
 

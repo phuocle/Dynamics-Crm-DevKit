@@ -397,10 +397,11 @@ public sealed class ManageDocumentTemplateTests
         Assert.IsFalse(genRes.IsError == true, Text(genRes));
         var genJson = Structured(genRes);
         Assert.AreEqual("unverified", genJson["bindingStatus"]!.GetValue<string>());
+        Assert.IsFalse(genJson["readyForUpload"]!.GetValue<bool>(), "X2 fallback must not report readyForUpload=true.");
         var xlsxPath = genJson["filePath"]!.GetValue<string>();
         Assert.IsTrue(File.Exists(xlsxPath));
 
-        // Inspect generated X2 workbook -> detects Table + hidden mapping
+        // Inspect generated X2 workbook -> detects hidden mapping, but refuses bindingStatus=matched / readyForUpload=true
         var (valReq, _) = DocumentTemplateRequest.Parse("validate", null, null, null, new JsonObject
         {
             ["scope"] = "personal",
@@ -412,7 +413,10 @@ public sealed class ManageDocumentTemplateTests
         Assert.IsFalse(valRes.IsError == true, Text(valRes));
         var valJson = Structured(valRes);
         Assert.IsTrue(valJson["valid"]!.GetValue<bool>());
+        Assert.AreEqual("unverified", valJson["bindingStatus"]!.GetValue<string>());
+        Assert.IsFalse(valJson["readyForUpload"]!.GetValue<bool>(), "Validate must not mark X2 workbook readyForUpload=true.");
         Assert.IsTrue(valJson["checks"]!["hiddenMappingDetected"]!.GetValue<bool>());
+        Assert.IsFalse(valJson["checks"]!["hasNativeDoNotModifyColumns"]!.GetValue<bool>());
 
         // ClearHiddenSheetDataForExport clears hiddenSheet rows while keeping the workbook valid
         var rawBytes = await File.ReadAllBytesAsync(xlsxPath);
@@ -422,6 +426,104 @@ public sealed class ManageDocumentTemplateTests
         var cleanedVal = OfficePackageValidator.ValidatePackage(cleanedBytes!, DocumentTemplateType.Excel, "cleaned.xlsx");
         Assert.IsTrue(cleanedVal.Safe);
         Assert.IsFalse(cleanedVal.HasExcelHiddenMapping);
+    }
+
+    [TestMethod]
+    public async Task Excel_Generate_WithoutSeedPath_UsesDataverseExportToExcel_AndValidatesReadyForUpload()
+    {
+        var viewId = Guid.NewGuid();
+        OrganizationRequest? capturedExportReq = null;
+        var nativeXlsx = CreateNativeDataverseExcelSeed();
+
+        var service = new FakeAsyncOrgService
+        {
+            EntityMeta = BuildAccountMetadata(),
+            OnExecute = req =>
+            {
+                if (req.RequestName == "ExportToExcel")
+                {
+                    capturedExportReq = req;
+                    var resp = new OrganizationResponse { ResponseName = "ExportToExcel" };
+                    resp.Results["ExcelFile"] = nativeXlsx;
+                    return resp;
+                }
+                return null;
+            }
+        };
+        service.SeedRecord(new Entity("savedquery", viewId)
+        {
+            ["name"] = "Active Accounts",
+            ["returnedtypecode"] = "account",
+            ["fetchxml"] = "<fetch><entity name='account'><attribute name='accountnumber'/><attribute name='name'/></entity></fetch>",
+            ["layoutxml"] = "<grid name='resultset'><row name='result'><cell name='accountnumber'/><cell name='name'/></row></grid>"
+        });
+
+        var worker = NewWorker(service);
+        var (genReq, genErr) = DocumentTemplateRequest.Parse("generate", null, null, null, new JsonObject
+        {
+            ["scope"] = "organization",
+            ["document_type"] = "excel",
+            ["entity_name"] = "account",
+            ["language_code"] = 1033,
+            ["view_id"] = viewId.ToString("D"),
+            ["is_personal_view"] = false,
+            ["columns"] = new JsonArray("accountnumber", "name"),
+            ["mode"] = "blank"
+        });
+        Assert.IsNull(genErr);
+
+        var genRes = await worker.ExecuteAsync(genReq!, CancellationToken.None);
+        Assert.IsFalse(genRes.IsError == true, Text(genRes));
+        Assert.IsNotNull(capturedExportReq, "Expected ExportToExcel to be invoked when seed_path is omitted.");
+        StringAssert.Contains((string)capturedExportReq!["FetchXml"], "00000000-0000-0000-0000-000000000000");
+        StringAssert.Contains((string)capturedExportReq["LayoutXml"], "accountnumber");
+
+        var genJson = Structured(genRes);
+        Assert.AreEqual("matched", genJson["bindingStatus"]!.GetValue<string>());
+        Assert.IsTrue(genJson["readyForUpload"]!.GetValue<bool>());
+        var sourceManifestJson = await File.ReadAllTextAsync(genJson["sourcePath"]!.GetValue<string>());
+        StringAssert.Contains(sourceManifestJson, "\"sourceKind\": \"dataverse_export_blank\"");
+
+        var xlsxPath = genJson["filePath"]!.GetValue<string>();
+        var (valReq, _) = DocumentTemplateRequest.Parse("validate", null, null, null, new JsonObject
+        {
+            ["scope"] = "organization",
+            ["document_type"] = "excel",
+            ["entity_name"] = "account",
+            ["file_path"] = xlsxPath
+        });
+        var valRes = await worker.ExecuteAsync(valReq!, CancellationToken.None);
+        Assert.IsFalse(valRes.IsError == true, Text(valRes));
+        var valJson = Structured(valRes);
+        Assert.IsTrue(valJson["valid"]!.GetValue<bool>());
+        Assert.AreEqual("matched", valJson["bindingStatus"]!.GetValue<string>());
+        Assert.IsTrue(valJson["readyForUpload"]!.GetValue<bool>());
+        Assert.IsTrue(valJson["checks"]!["hasNativeDoNotModifyColumns"]!.GetValue<bool>());
+    }
+
+    private static byte[] CreateNativeDataverseExcelSeed()
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteTextEntry(zip, "[Content_Types].xml",
+                """<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>""");
+            WriteTextEntry(zip, "_rels/.rels",
+                """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
+            WriteTextEntry(zip, "xl/workbook.xml",
+                """<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Active Accounts" sheetId="1" r:id="rId1"/><sheet name="hiddenSheet" sheetId="2" state="veryHidden" r:id="rId2"/></sheets></workbook>""");
+            WriteTextEntry(zip, "xl/_rels/workbook.xml.rels",
+                """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>""");
+            WriteTextEntry(zip, "xl/worksheets/sheet1.xml",
+                """<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData/><tableParts count="1"><tablePart r:id="rId1"/></tableParts></worksheet>""");
+            WriteTextEntry(zip, "xl/worksheets/_rels/sheet1.xml.rels",
+                """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/></Relationships>""");
+            WriteTextEntry(zip, "xl/tables/table1.xml",
+                """<?xml version="1.0" encoding="UTF-8"?><table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="Active_Accounts" displayName="Active_Accounts" ref="A1:E2"><tableColumns count="5"><tableColumn id="1" name="(Do Not Modify) Account"/><tableColumn id="2" name="(Do Not Modify) Row Checksum"/><tableColumn id="3" name="(Do Not Modify) Modified On"/><tableColumn id="4" name="Account Number"/><tableColumn id="5" name="Account Name"/></tableColumns></table>""");
+            WriteTextEntry(zip, "xl/worksheets/sheet2.xml",
+                """<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr codeName="hiddenDataSheet"/><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>&amp;accountnumber=Account%20Number&amp;name=Account%20Name</t></is></c></row></sheetData></worksheet>""");
+        }
+        return ms.ToArray();
     }
 
     // ── W01 / W02 / U01: Create, Update, Delete, Undo, DryRun & Cross-Env ───
@@ -550,6 +652,7 @@ public sealed class ManageDocumentTemplateTests
         private readonly Dictionary<(string LogicalName, Guid Id), Entity> _records = new();
         public EntityMetadata? EntityMeta { get; set; }
         public QueryExpression? LastQuery { get; private set; }
+        public Func<OrganizationRequest, OrganizationResponse?>? OnExecute { get; set; }
         public int WriteCount { get; private set; }
 
         public void SeedRecord(Entity entity)
@@ -613,6 +716,8 @@ public sealed class ManageDocumentTemplateTests
 
         public OrganizationResponse Execute(OrganizationRequest request)
         {
+            var custom = OnExecute?.Invoke(request);
+            if (custom != null) return custom;
             if (request is UpdateRequest ur) { Update(ur.Target); return new UpdateResponse(); }
             if (request is DeleteRequest dr) { Delete(dr.Target.LogicalName, dr.Target.Id); return new DeleteResponse(); }
             if (request is WhoAmIRequest)

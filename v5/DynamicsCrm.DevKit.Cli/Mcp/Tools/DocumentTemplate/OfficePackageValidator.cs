@@ -65,6 +65,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
         public int ExcelTableCount { get; set; }
         public int ExcelHiddenSheetCount { get; set; }
         public bool HasExcelHiddenMapping { get; set; }
+        public bool HasExcelNativeTrackingColumns { get; set; }
         public bool HasExternalLinks { get; set; }
         public bool HasPivotCache { get; set; }
         public bool HasOleObjects { get; set; }
@@ -457,10 +458,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                     ValidateExcelSpecific(entryMap, mainDoc!, mainTarget, result);
 
                 result.Valid = result.Issues.Count == 0;
-                result.ReadyForUpload = result.Valid && (
-                    expectedType == DocumentTemplateType.Word
-                        ? result.BindingStatus == "matched"
-                        : result.BindingStatus is "matched" or "unverified");
+                result.ReadyForUpload = result.Valid && result.BindingStatus == "matched";
                 return result;
             }
         }
@@ -615,9 +613,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
                 var lower = kvp.Key.ToLowerInvariant();
                 if (lower.StartsWith("xl/tables/", StringComparison.Ordinal) && lower.EndsWith(".xml", StringComparison.Ordinal))
                 {
-                    var (_, terr) = ReadXmlEntry(kvp.Value, kvp.Key);
+                    var (tdoc, terr) = ReadXmlEntry(kvp.Value, kvp.Key);
                     if (terr != null) { result.Issues.Add(terr); return; }
                     result.ExcelTableCount++;
+                    if (tdoc != null && tdoc.Descendants()
+                        .Where(e => e.Name.LocalName == "tableColumn")
+                        .Any(tc => (tc.Attribute("name")?.Value ?? "").StartsWith("(Do Not Modify)", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        result.HasExcelNativeTrackingColumns = true;
+                    }
                 }
             }
 
@@ -628,9 +632,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.DocumentTemplate
             result.Checks["tableCount"] = result.ExcelTableCount;
             result.Checks["hiddenSheetCount"] = result.ExcelHiddenSheetCount;
             result.Checks["hiddenMappingDetected"] = result.HasExcelHiddenMapping;
+            result.Checks["hasNativeDoNotModifyColumns"] = result.HasExcelNativeTrackingColumns;
 
-            if (result.ExcelTableCount > 0 && result.HasExcelHiddenMapping)
+            if (result.ExcelTableCount > 0 && result.HasExcelHiddenMapping && result.HasExcelNativeTrackingColumns)
                 result.BindingStatus = "matched";
+            else if (result.ExcelTableCount > 0 && result.HasExcelHiddenMapping)
+            {
+                result.BindingStatus = "unverified";
+                result.Warnings.Add(new PackageIssue("non_native_excel_table",
+                    "Excel table lacks Dataverse native '(Do Not Modify)' tracking columns (likely an X2 metadata-only workbook); Dataverse documenttemplate create will reject it with error -2147087952 ('The original data table has been deleted or renamed')."));
+            }
             else if (result.ExcelTableCount > 0)
             {
                 result.BindingStatus = "unverified";
