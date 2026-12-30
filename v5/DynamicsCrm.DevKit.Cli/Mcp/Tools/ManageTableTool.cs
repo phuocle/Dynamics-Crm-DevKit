@@ -748,8 +748,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 var createdMetadata = ((RetrieveEntityResponse)_orgService.Execute(retrieveRequest)).EntityMetadata;
                 if (TablePublishGuard.IdentityError(createdMetadata, entityName, entityId) is { } identityError)
                     return PostCreateFailure(identityError);
+                var createdEnabled = isActivity ? TableCapabilitiesOperation.Enabled(createdMetadata) : Array.Empty<string>();
                 if (isActivity && (createdMetadata.IsActivity != true ||
-                    TableCapabilitiesOperation.ActivityKeys.Except(TableCapabilitiesOperation.Enabled(createdMetadata)).Any()))
+                    TableCapabilitiesOperation.RequiredActivityKeys.Except(createdEnabled).Any() ||
+                    createdEnabled.Except(TableCapabilitiesOperation.ActivityKeys).Any()))
                     return PostCreateFailure("activity_defaults_mismatch");
 
                 MetadataOperationWaitHelper.WaitAfterTableCreation();
@@ -808,8 +810,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 CancellationToken.ThrowIfCancellationRequested();
                 if (publishRequested)
                 {
-                    var expected = isActivity ? TableCapabilitiesOperation.ActivityKeys : Array.Empty<string>();
-                    var publishApproval = TablePublishGuard.ForChange(_orgService, entityName, entityId, expected, expected, CancellationToken);
+                    var approved = isActivity ? TableCapabilitiesOperation.ActivityKeys : Array.Empty<string>();
+                    var expected = isActivity ? createdEnabled : Array.Empty<string>();
+                    var publishApproval = TablePublishGuard.ForChange(_orgService, entityName, entityId, approved, expected, CancellationToken);
                     published = PublishHelper.PublishApprovedTable(_context, _orgService, entityName, publishApproval);
                 }
                 EntityParserHelper.InvalidateAttributeMetadata(_orgService, entityName);

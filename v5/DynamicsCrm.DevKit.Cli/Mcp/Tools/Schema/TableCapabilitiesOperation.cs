@@ -34,6 +34,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
         internal static IEnumerable<string> Keys => Capabilities.Select(c => c.Key);
         internal static readonly string[] AllowedKeys = [.. Keys, "publish"];
         internal static readonly string[] ActivityKeys = ["has_notes", "has_feedback", "is_connections_enabled", "is_queues_enabled"];
+        internal static readonly string[] RequiredActivityKeys = ["has_notes", "is_connections_enabled", "is_queues_enabled"];
 
         internal static string[] ImportKeys(HashSet<string> properties) =>
             Capabilities.Where(c => properties.Contains(c.Property) ||

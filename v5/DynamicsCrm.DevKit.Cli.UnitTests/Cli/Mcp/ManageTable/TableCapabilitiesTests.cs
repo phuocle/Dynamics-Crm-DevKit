@@ -81,8 +81,8 @@ public sealed class TableCapabilitiesTests
                         var created = new EntityMetadata
                         {
                             LogicalName = _create.Entity.LogicalName, IsActivity = true, HasNotes = _create.HasNotes,
-                            HasFeedback = true, IsConnectionsEnabled = new BooleanManagedProperty(true),
-                            IsValidForQueue = new BooleanManagedProperty(true)
+                            HasActivities = false, HasFeedback = false, IsConnectionsEnabled = new BooleanManagedProperty(true),
+                            IsValidForQueue = new BooleanManagedProperty(true), IsAvailableOffline = true
                         };
                         created.MetadataId = _differentCreatedTable ? Guid.NewGuid() : _createdId;
                         _afterCreate?.Invoke(created);
@@ -755,7 +755,6 @@ public sealed class TableCapabilitiesTests
 
     [TestMethod]
     [DataRow("notes")]
-    [DataRow("feedback")]
     [DataRow("queue")]
     [DataRow("connections")]
     [DataRow("id")]
@@ -766,7 +765,6 @@ public sealed class TableCapabilitiesTests
             switch (missing)
             {
                 case "notes": metadata.HasNotes = false; break;
-                case "feedback": metadata.HasFeedback = null; break;
                 case "queue": metadata.IsValidForQueue = null; break;
                 case "connections": metadata.IsConnectionsEnabled = null; break;
                 case "id": metadata.MetadataId = null; break;
@@ -777,6 +775,25 @@ public sealed class TableCapabilitiesTests
         Assert.AreEqual(missing == "id" ? "metadata_id_missing" : "activity_defaults_mismatch", Details(result).GetProperty("failureReason").GetString());
         Assert.IsFalse(_calls.Contains("publish"));
         Assert.AreEqual(_createdId, Details(result).GetProperty("metadataId").GetGuid());
+    }
+
+    [TestMethod]
+    public async Task ActivityCreate_WithHasFeedbackFalse_SucceedsAndPublishes()
+    {
+        _afterCreate = metadata =>
+        {
+            metadata.HasNotes = true;
+            metadata.HasActivities = false;
+            metadata.HasFeedback = false;
+            metadata.IsConnectionsEnabled = new BooleanManagedProperty(true);
+            metadata.IsValidForQueue = new BooleanManagedProperty(true);
+            metadata.IsAvailableOffline = true;
+        };
+        var result = await CreateActivityAsync(publish: true);
+        Assert.IsFalse(result.IsError == true, result.Content.OfType<TextContentBlock>().First().Text);
+        Assert.AreEqual("created", Status(result));
+        Assert.IsTrue(Details(result).GetProperty("published").GetBoolean());
+        Assert.IsTrue(_calls.Contains("publish"));
     }
 
     [TestMethod]
