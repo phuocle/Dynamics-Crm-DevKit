@@ -37,7 +37,8 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 
 | Component | Path | Framework |
 |---|---|---|
-| VSIX (VS 2026) | `DynamicsCrm.DevKit.Vsix/` | .NET Framework 4.8 |
+| VSIX (VS 2022 / VS 2026) | `DynamicsCrm.DevKit.Vsix/` | .NET Framework 4.8 |
+| VSIX (VS 2019 Lite) | `DynamicsCrm.DevKit.Vsix.2019/` | .NET Framework 4.7.2 |
 | CLI (`devkit`) | `DynamicsCrm.DevKit.Cli/` | .NET 10.0 |
 | Analyzers | `DynamicsCrm.DevKit.Analyzers/` | .NET Standard 2.0 |
 | Shared (code generation + Dataverse) | `DynamicsCrm.DevKit.Shared/` | Shared Project (.shproj) |
@@ -50,7 +51,7 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 
 ## CLI
 
-`Commands/DevKitCommand<T>` handles connection, validation, header, output, and exit codes. Arguments derive from `Models/DevKitCommandArgs`; implementations in `Tasks/` implement `ITask`. MCP uses `Mcp/McpServerHost.cs` with `Tools/`, `Resources/`, and `Services/`.
+`Commands/DevKitCommand<T>` handles connection, validation, header, output, and exit codes. Arguments derive from `Models/DevKitCommandArgs`; implementations in `Tasks/` implement `ITask`. MCP uses `Mcp/McpServerHost.cs` with `Tools/`, `Resources/`, and `Prompts/`.
 
 | Command | Implementation |
 |---|---|
@@ -67,11 +68,11 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 | `tool` | `ToolDocCommand`, `ToolDocCodeCommand`, `ToolNUglifyCommand`, `ToolCoverageToXmlCommand`, `ToolSolutionLayerCommand` |
 | `mcp` | `McpServerHost` |
 
-Deprecated: `plugin`, `workflow`, `dataprovider` → `server`; `proxytype` → `modelbuilder`; `legacy-solution` → `solution`.
+Deprecated: `plugin`, `workflow`, `dataprovider` → `server`; `datasource` → `server --type datasources`; `proxytype` → `modelbuilder`; `legacy-solution` → `solution`; `downloadwebresource` → `webresource --type download`; `downloadreport` → `report --type download`; `uploadreport` → `report --type upload`.
 
-Normal CLI connection defaults: arguments take priority, with missing values filled from project `.env` (`DEVKIT_*`); `--conn` takes precedence when connecting. Normal commands may search from the resolved `--json` directory. OS environment variables are not read for connection values. Auth types: `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `OAuth` (legacy), `AD` (on-prem).
+Normal CLI connection defaults: arguments take priority, with missing values filled from project `.env` (`DEVKIT_*` or `--env <id|alias|default>` selecting `DEVKIT_<id>_*` / `DEVKIT_<id>_ALIAS`); `--conn` takes precedence when connecting. Normal commands search upward from the resolved `--json` directory (falling back to the current directory if the `--json` tree has no `.env`). OS environment variables are not read for connection values. Auth types: `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `OAuth` (legacy), `AD` (on-prem).
 
-MCP uses mutually exclusive configuration sources. The instance name with optional `--env <id|alias|default>` selects `.env` mode, searching from the process working directory upward to the drive root; multiple organizations are available only in this mode. Any other explicit configuration option (even empty/default-valued, including `--plain`, `--dry-run`, `--bypass-elicitation`, and `--as-user`) selects args-only mode: one organization, complete connection arguments, no `.env` lookup/merge/discovery/policy/color. Combining `--env` with configuration options, or `--conn` with `--auth`, is an error. Informational modes do not start a server or require `.env` credentials.
+MCP uses mutually exclusive configuration sources. The instance name with optional `--env <id|alias|default>` selects `.env` mode, searching from the process working directory upward to the drive root; multiple organizations are available only in this mode. Any other explicit configuration option (even empty/default-valued, including `--plain`, `--dry-run`, `--bypass-elicitation`, `--bypass-unsupported-elicitation`, and `--as-user`) selects args-only mode: one organization, complete connection arguments, no `.env` lookup/merge/discovery/policy/color. Combining `--env` with configuration options, or `--conn` with `--auth`, is an error. Informational modes do not start a server or require `.env` credentials.
 
 ## MCP
 

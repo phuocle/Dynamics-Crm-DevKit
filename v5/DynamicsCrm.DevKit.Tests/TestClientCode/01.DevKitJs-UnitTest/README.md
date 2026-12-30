@@ -1,6 +1,6 @@
 # DevKitJs UnitTest - JavaScript DevKit Testing Project
 
-> **Source of Truth**: [ClientCode.md](../.github/copilot-instructions.md)
+> **Source of Truth**: [client-code-rules.md](../../../.agents/skills/devkit-skill-client-code/references/client-code-rules.md)
 
 ## Overview
 

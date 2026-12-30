@@ -50,10 +50,11 @@ Before creating this project, ensure you have:
 * **lib/devkit.d.ts** - TypeScript definitions for IntelliSense and type checking
 * **build.js** - esbuild configuration for bundling
 * **tsconfig.json** - TypeScript compiler configuration
+* **.eslintrc.json** - ESLint configuration for TypeScript linting
 * **generator.form.bat (Windows) / generator.form.sh (Linux/macOS)** - Generate typed form code
 * **generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS)** - Generate Web API client code
-* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy debug web resources to Dataverse
-* **deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS)** - Build and deploy release web resources to Dataverse
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy compiled `build/entities/*.js` and web resources using CLI profile `DEBUGTS` (run `npm run debug` first)
+* **deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS)** - Deploy compiled `build/entities/*.js` and web resources using CLI profile `DEBUGTS` (run `npm run release` first to produce minified release bundles; or use single-file `devkit webresource --file entities/<Entity>.ts --build release --webresource <name>` to build and deploy in one step)
 
 ## Build Process
 

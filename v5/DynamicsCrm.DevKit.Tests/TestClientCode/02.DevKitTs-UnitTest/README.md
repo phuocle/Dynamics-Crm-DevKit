@@ -1,6 +1,6 @@
 # DevKitTs UnitTest - TypeScript DevKit Testing Project
 
-> **Source of Truth**: [ClientCode.md](../.github/copilot-instructions.md)
+> **Source of Truth**: [client-code-rules.md](../../../.agents/skills/devkit-skill-client-code/references/client-code-rules.md)
 
 ## Overview
 
@@ -73,7 +73,7 @@ This project provides unit testing and code coverage for the DevKit TypeScript l
 
 Files synced from `DynamicsCrm.DevKit.Shared\Resources\`:
 - `ts\devkit.ts` → `lib\devkit.ts`
-- `ts\devkit.ts` → `lib\devkit.d.ts`
+- `ts\devkit.d.ts` → `lib\devkit.d.ts`
 - `ts\build.js` → `build.js`
 
 ## Architecture

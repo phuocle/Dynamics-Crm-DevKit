@@ -25,7 +25,7 @@ Enables Dataverse plugin development with dependent assemblies using NuGet packa
 
 Before creating this project, ensure you have:
 
-1. **DynamicsCrm.DevKit Shared Project** - Required for shared code
+1. **DynamicsCrm.DevKit Shared Project** - Optional (imported automatically if present for shared code)
 2. **DynamicsCrm.DevKit CLI** - Required for deployment
 
 ## Package Dependencies
@@ -45,12 +45,24 @@ Before creating this project, ensure you have:
 
 Add your NuGet package dependencies in the `.csproj` file. Building the project produces a Dataverse plugin package (`.nupkg`) containing your plugin assembly and its dependent assemblies.
 
+Windows:
+
+```bat
+rem Deploy plugin package and register/update steps
+deploy.debug.bat
+
+rem Update plugin package only
+deploy.debug.only.bat
+```
+
+Linux/macOS:
+
 ```bash
 # Deploy plugin package and register/update steps
-deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)
+./deploy.debug.sh
 
 # Update plugin package only
-deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)
+./deploy.debug.only.sh
 ```
 
 ## References

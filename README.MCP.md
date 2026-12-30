@@ -57,7 +57,7 @@ devkit mcp --prompts --plain
 ### Step 4 — Merge one stdio MCP server entry into the user's client config
 
 - Use **only** the instance name (and optional `--env <id|alias|default>`) in `args` so `.env` mode is selected.
-- **Critical mutual-exclusivity rule:** Adding *any* other configuration flag (`--auth`, `--conn`, `--dry-run`, `--bypass-elicitation`, `--as-user`, `--plain`) switches `devkit mcp` into **args-only mode** (single organization, skips `.env`, rejects `--env`).
+- **Critical mutual-exclusivity rule:** Adding *any* other configuration flag (`--auth`, `--conn`, `--dry-run`, `--bypass-elicitation`, `--bypass-unsupported-elicitation`, `--as-user`, `--plain`) switches `devkit mcp` into **args-only mode** (single organization, skips `.env`, rejects `--env`).
 - Set the client tool timeout to **10 minutes** (`600` seconds / `600000` ms) to accommodate metadata publish, solution import, and bulk operations.
 - See exact per-client JSON/TOML snippets in [MCP Client Configurations](#-mcp-client-configurations).
 
@@ -176,7 +176,8 @@ Set `AUTH_TYPE` and matching keys with prefix `DEVKIT_` (default group) or `DEVK
 |---|---|
 | `ALIAS` | Friendly name for `--env` and tool `env` parameter (unique case-insensitively; ASCII letters, digits, `_`, `-`; starts with a letter; `default` is reserved). |
 | `DRY_RUN` | `true` / `false`. Blocks Dataverse mutations for that group. Falls back to `DEVKIT_DRY_RUN`, then `false`. |
-| `BYPASS_ELICITATION` | `true` / `false` (default `false`). Operator fallback **only** when the MCP client does not support `Elicitation.Form`; completely ignored when the client supports Elicitation. |
+| `BYPASS_ELICITATION` | `true` / `false` (default `false`). Operator policy that bypasses interactive MCP Elicitation prompts for **all** clients (supported or unsupported). Use with caution. |
+| `BYPASS_UNSUPPORTED_ELICITATION` | `true` / `false` (default `false`). Operator fallback that bypasses MCP Elicitation **only** when the client does not advertise `Elicitation.Form`; clients with Elicitation support are still prompted. |
 | `AS_USER` | Impersonate a Dataverse user by `systemuserid` GUID or email for that group (requires System Administrator; validated on connect). |
 | `DEVKIT_NO_COLOR` | Global (unprefixed). Any non-empty value disables ANSI color formatting in `.env` mode. |
 
@@ -188,7 +189,7 @@ Key group rules:
 
 ### Args-Only Mode (Single Organization, No `.env`)
 
-Passing **any** configuration option besides `[name]` and `--env` (including `--auth`, `--conn`, `--dry-run`, `--bypass-elicitation`, `--as-user`, or `--plain`) selects **args-only mode**: serves one organization, requires complete connection arguments, skips `.env`, and cannot be combined with `--env` or both `--conn` + `--auth`.
+Passing **any** configuration option besides `[name]` and `--env` (including `--auth`, `--conn`, `--dry-run`, `--bypass-elicitation`, `--bypass-unsupported-elicitation`, `--as-user`, or `--plain`) selects **args-only mode**: serves one organization, requires complete connection arguments, skips `.env`, and cannot be combined with `--env` or both `--conn` + `--auth`.
 
 ```powershell
 devkit mcp devkit-codex --auth FromPac --pacprofile DEV --dry-run
@@ -319,7 +320,7 @@ Verify the active catalog offline anytime with `devkit mcp --tools`. Token count
 | `query_data` | ~854 | `fetchxml`, `sql`, `search`, `suggest`, `autocomplete`, `search_status` + CSV/JSON/`import_json` export | [mcp_query_data](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_query_data) |
 | `inspect_automation` | ~1003 | `plugins` *(+ DLL/`.nupkg` download)*, `workflows`, `flows` *(+ runs/`action_io`)*, `bpfs`, `business_rules`, `slas`, `duplicate_rules`, `messages` | [mcp_inspect_automation](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_inspect_automation) |
 | `inspect_diagnostics` | ~1426 | `audit`, `plugin_traces`, `system_jobs`, `solution_history`, `record_access`, `poa_report`, `workflow_log`, `import_log`, `health_check` | [mcp_inspect_diagnostics](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_inspect_diagnostics) |
-| `inspect_metadata` | ~1592 | `tables` *(+ column visualizations, auto-number seed, labels)*, `solution_components` *(+ layer delta)*, `component_layers`, `custom_controls` *(+ `bundle_info`)*, `dependencies`, `pages` *(+ `detail`)*, `virtual_providers`, `impact` *(Where-Used)*, `env_diff` | [mcp_inspect_metadata](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_inspect_metadata) |
+| `inspect_metadata` | ~1592 | `tables` *(+ column visualizations, auto-number seed, labels)*, `solution_components` *(+ layer delta, `output_path` & 128 KB auto-save)*, `component_layers`, `custom_controls` *(+ `bundle_info`)*, `dependencies`, `pages` *(+ `detail`)*, `virtual_providers`, `impact` *(Where-Used)*, `env_diff` | [mcp_inspect_metadata](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_inspect_metadata) |
 
 ### Mutating Tools (8)
 
@@ -327,11 +328,11 @@ Verify the active catalog offline anytime with `devkit mcp --tools`. Token count
 |---|---:|---|---|
 | `execute_webapi` | ~587 | Relative Web API `GET`/`POST`/`PUT`/`PATCH`/`DELETE` for verified row CRUD, `$metadata`, and virtual table `OnExternal*` events (> 16 KB auto-offload) | [mcp_execute_webapi](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_execute_webapi) |
 | `manage_commanding` | ~1619 | Classic RibbonDiffXml (`ribbon`, entity + global `applicationribbon`, dynamic flyouts, `rebuild_cache`, auto-cleanup temp `DEVKIT_RIBBON` solution) & Modern Command Bar (`command`) | [mcp_manage_commanding](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_commanding) |
-| `manage_assets` | ~1628 | `webresource`, `report` *(+ local `.rdl` FetchXML datasets & metadata)*, `document_template` *(Word `.docx` & Excel `.xlsx` generate/compose/lifecycle)* | [mcp_manage_assets](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_assets) |
+| `manage_assets` | ~1628 | `webresource` *(+ `dependencies`)*, `report` *(+ local `.rdl` FetchXML datasets & metadata)*, `document_template` *(Word `.docx` & Excel `.xlsx` generate/compose/lifecycle)* | [mcp_manage_assets](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_assets) |
 | `manage_logic` | ~2605 | `custom_api` *(+ `invoke`)*, `classic_action`, `function` *(Power Fx)*, `business_rule`, `workflow`, `flow`, `bpf` *(SDK-native authoring & role binding)*, `duplicate_rule` | [mcp_manage_logic](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_logic) |
 | `manage_data` | ~3769 | `record` *(CRUD, alternate key, merge, qualify/win/close, queues, sharing)*, `connection`, `import`, `bulk` *(up to **5,000 rows** upsert, batch ops, atomic transaction, async/scheduled delete)*, `file`, `deleted` *(Recycle Bin)*, `duplicates`, `demo` | [mcp_manage_data](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_data) |
 | `manage_schema` | ~4162 | `table` *(+ 9 irreversible capabilities & virtual events)*, `column` *(+ formulas, autonumber, Power Apps `visualization`: `LineChart`/`HeatMap`/`RadialDial`/`StarRating`)*, `relationship`, `attribute_map`, `key`, `choice`, `team_template` | [mcp_manage_schema](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_schema) |
-| `manage_admin` | ~4649 | **24** resources: `role`, `user`, `business_unit`, `retention_policy`, `field_security`, `masking_rule`, `env_var`, `env_setting`, `currency`, `service_endpoint`, `sharepoint_site`, `document_location`, `user_setting`, `publisher`, `solution` *(+ 8 **Solution REA** `rea_*` actions)*, `connection_ref`, `connection_role`, `audit`, `diagnostics`, `team`, `queue`, `hierarchy`, `search_index`, `publish` | [mcp_manage_admin](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_admin) |
+| `manage_admin` | ~4649 | **24** resources: `role`, `user`, `business_unit`, `retention_policy`, `field_security`, `masking_rule`, `env_var`, `env_setting`, `currency`, `service_endpoint`, `sharepoint_site`, `document_location`, `user_setting`, `publisher`, `solution` *(+ 11 **Solution REA** `rea_*` actions)*, `connection_ref`, `connection_role`, `audit`, `diagnostics`, `team`, `queue`, `hierarchy`, `search_index`, `publish` | [mcp_manage_admin](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_admin) |
 | `manage_ui` | ~5268 | **10** resources: `form`, `dialog` *(native `formtype=8`)*, `dashboard` *(+ personal & Power BI read-only)*, `theme` *(classic & modern)*, `view`, `table_grid` *(Power Apps Grid & PCF)*, `chart`, `app`, `sitemap`, `offline_profile` | [mcp_manage_ui](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/mcp_manage_ui) |
 
 Full tool catalog & legacy 42-tool migration map: [MCP Tools Wiki](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/MCP-Tools)
@@ -352,7 +353,7 @@ Verify offline with `devkit mcp --prompts`. Invoke these directly as MCP prompts
 | `scaffold_dialog` | Designs, preflight-validates (`canApply`), and creates a native Dataverse dialog (`systemform` `type = 8`). |
 | `scaffold_mda_module` | Plans and scaffolds a complete Model-Driven App module: tables, columns, views, forms, app SiteMap, security role, and targeted publish. |
 | `security_troubleshoot` | Combines `effective_privileges` (merged direct + team roles) with `record_access`, Business Unit ownership, and Field Security Profiles. |
-| `solution_rea` | **Managed-to-Unmanaged Solution REA:** Runs 0-write preflight, inspects layer deltas, checkpoints `.solution-rea/<solution>/`, replays components in topological order onto `target_env`, and writes a diff & manual post-deploy gap report. |
+| `solution_rea` | **Managed-to-Unmanaged Solution REA:** Runs 0-write preflight (with optional args discovered interactively if omitted), inspects layer deltas, checkpoints `.solution-rea/<solution>/`, scaffolds real DevKit source projects (`<solution>/`), replays components in topological order onto `target_env`, and runs the mandatory `SolutionPackager` Extract & Diff verification gate. |
 
 ---
 
@@ -389,7 +390,7 @@ The 15 `docs://` guides are **intentionally excluded** from `resources/list` so 
 
 - **Startup-only Dry-Run:** Configured only at server startup (`DRY_RUN=true` per `.env` group or `--dry-run` in args-only mode). AI tools cannot disable dry-run at runtime; read actions remain active and supported mutations return `[DryRun]` previews.
 - **Interactive MCP Elicitation & 2FA:** Destructive, high-impact, and one-way actions request explicit human approval via MCP `Elicitation.Form` (with typed two-factor confirmation for irreversible deletions/purges such as table deletion, BPF deletion, audit purges, and Recycle Bin empty).
-- **Non-Elicitation Client Fallback (`BYPASS_ELICITATION`):** Off by default; completely ignored whenever the client supports Elicitation; never exposed to AI tools. Irreversible table settings (including pending changes at publish), Activity table creation, table deletion, solution imports, and full-table `rea_replay_config` **always** require interactive form approval even if `BYPASS_ELICITATION=true` is set.
+- **Elicitation Bypass Policies (`BYPASS_UNSUPPORTED_ELICITATION` & `BYPASS_ELICITATION`):** Both default to off and are startup-only (never exposed to AI tools). Set `DEVKIT_BYPASS_UNSUPPORTED_ELICITATION=true` / `DEVKIT_<id>_BYPASS_UNSUPPORTED_ELICITATION=true` (`--bypass-unsupported-elicitation` in args-only mode) to bypass Elicitation **only** when the client does not advertise `Elicitation.Form` (supported clients still prompt). Set `DEVKIT_BYPASS_ELICITATION=true` / `DEVKIT_<id>_BYPASS_ELICITATION=true` (`--bypass-elicitation` in args-only mode) to bypass interactive Elicitation prompts for **all** clients (supported or unsupported).
 - **Automatic Envelope v2 Backups & Undo:** Supported destructive/mutating operations write JSON backups under `.devkit/{envId}/...` before changing Dataverse, enabling one-step rollback via `action: "undo"` and `payload.backup_path`.
 - **Server-Side Impersonation (`AS_USER` / `--as-user`):** Validates System Administrator privileges and resolves target `systemuserid` server-side before setting `CallerId`.
 - **Protocol Hygiene:** All operational logs go to `stderr`; `stdout` is strictly reserved for MCP JSON-RPC frames. Secrets are redacted in error logs.
@@ -418,7 +419,8 @@ The 15 `docs://` guides are **intentionally excluded** from `resources/list` so 
 | `[name]` | Optional MCP server display name reported to clients (default `DynamicsCrm.DevKit`). |
 | `--env <id\|alias\|default>` | Select startup group from project `.env` (`.env` mode only). |
 | `--dry-run` | Block mutations in args-only mode. |
-| `--bypass-elicitation` | Args-only fallback for clients without `Elicitation.Form` (default off). |
+| `--bypass-elicitation` | Args-only operator policy bypassing MCP Elicitation prompts for **all** clients (supported or unsupported; default off). |
+| `--bypass-unsupported-elicitation` | Args-only operator fallback bypassing MCP Elicitation **only** when the client does not advertise `Elicitation.Form` (still prompts supported clients; default off). |
 | `--as-user <guid\|email>` | Args-only server-side impersonation (requires System Administrator). |
 | `--plain` | Plain output; when starting MCP, selects args-only mode (use `DEVKIT_NO_COLOR` in `.env` mode). |
 | `--tools` | List all 14 enabled MCP tools offline. |
@@ -434,7 +436,7 @@ The 15 `docs://` guides are **intentionally excluded** from `resources/list` so 
 |---|---|
 | `devkit` not found by MCP client | Install/update with `dotnet tool install -g DynamicsCrm.DevKit.Cli` and ensure `~/.dotnet/tools` (Windows: `%USERPROFILE%\.dotnet\tools`) is on `PATH`. |
 | `No project .env file was found` | Launch the MCP client from your project directory (or set `"cwd"` in the MCP client config), or pass complete args-only connection flags. |
-| `--env cannot be combined with configuration arguments` | In `.env` mode, pass only `[name]` and optional `--env`; move `DRY_RUN`, `BYPASS_ELICITATION`, `AS_USER`, and `DEVKIT_NO_COLOR` into `.env`. |
+| `--env cannot be combined with configuration arguments` | In `.env` mode, pass only `[name]` and optional `--env`; move `DRY_RUN`, `BYPASS_ELICITATION`, `BYPASS_UNSUPPORTED_ELICITATION`, `AS_USER`, and `DEVKIT_NO_COLOR` into `.env`. |
 | `PAC CLI profile ... not found` or missing URL | Run `pac auth list`, confirm the exact profile name and active Dataverse URL, and set `DEVKIT_PAC_PROFILE`. |
 | Protocol / JSON parse errors in client | Ensure the client launches `devkit mcp` directly over stdio (not via a login shell wrapper that prints banners to `stdout`). |
 | Long publish or solution import times out | Increase your MCP client tool timeout to `600` seconds (`600000` ms). |

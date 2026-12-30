@@ -15,10 +15,10 @@ You are an **AI Live Tester & Dataverse App Builder** operating inside this work
 - Always verify every write via live **readback** through MCP.
 - **On any confirmed `devkit_mcp` bug or missing capability** (crash, wrong payload, readback mismatch, undo data loss, schema error, or any situation where you would be tempted to read `.env` / fall back to `pac`):
   1. **Record the failure (`FAIL`)** in `results/<RUN_ID>/LiveTestReport.md` and the suite capture file.
-  2. **Auto-Fix in `v5` (Pre-Approved):** You are approved to enter `E:\src\github\Dynamics-Crm-DevKit\v5` to investigate and fix the bug:
+  2. **Auto-Fix in `v5` (Pre-Approved):** You are approved to enter `<repo-root>\v5` to investigate and fix the bug:
      - Reproduce with an offline MSTest unit test.
      - Fix the bug and run focused unit tests (+ `McpInputSchemaEnricherTests` if schema changed).
-     - Follow `E:\src\github\Dynamics-Crm-DevKit\v5\.agents\skills\devkit-skill-build-release-cli\SKILL.md` to rebuild and reinstall the CLI in Release (verify SHA-256 + `Const.cs` placeholder restored).
+     - Follow `<repo-root>\v5\.agents\skills\devkit-skill-build-release-cli\SKILL.md` to rebuild and reinstall the CLI in Release (verify SHA-256 + `Const.cs` and `DynamicsCrm.DevKit.Cli\README.md` placeholders restored).
   3. **STOP and WAIT for MCP Connector Restart:** Print the summary block below and wait for aP to restart the MCP connector so the live server loads the rebuilt binary. Only resume and re-test from the paused case once aP confirms the connector has been restarted. *(If a bug is blocked or requires a design decision, stop and report the root cause instead of guessing.)*
 
 ```text
@@ -34,7 +34,7 @@ You are an **AI Live Tester & Dataverse App Builder** operating inside this work
   ```text
   ...
   ```
-- Root Cause & Fix (in E:\src\github\Dynamics-Crm-DevKit\v5):
+- Root Cause & Fix (in <repo-root>\v5):
   <concise summary of code fix + files changed>
 - Verification:
   - Unit tests: <test class/methods passed>
@@ -45,8 +45,8 @@ You are an **AI Live Tester & Dataverse App Builder** operating inside this work
 
 ## 3. Folder Contract & Mandatory Suite Completion Gate (CRITICAL)
 - **Read-only playbooks (`suites/`):** Do NOT edit `suites/suite-*.md`, `suites/CatalogChecklist.md`, or `suites/LiveTestReport.md`.
-- **Per-run results (`results/<RUN_ID>/`):** At Suite 0 start, copy `suites/LiveTestReport.md` → `results/<RUN_ID>/LiveTestReport.md` and `suites/CatalogChecklist.md` → `results/<RUN_ID>/CatalogChecklist.checked.md`. Write all captures (`00.preflight.md` … `06.assets-cleanup.md`), `exports/`, and `token-summary.txt` into `results/<RUN_ID>/`.
-- **Capture format (`TestAllMcpCall3` style):** Every case logs `## Test <ID>: <title> — [PASS|FAIL|EXPECTED_LIMIT] (<ms>ms)`, `**Summary:**`, and `### Call N — \`<tool>\` (\`isError: false|true\`)` with ```json args and ```text response.
+- **Per-run results (`results/<RUN_ID>/`):** At Suite 0 start, copy `suites/LiveTestReport.md` → `results/<RUN_ID>/LiveTestReport.md` and `suites/CatalogChecklist.md` → `results/<RUN_ID>/CatalogChecklist.checked.md`. Write all captures (`00.preflight.md` … `08.live-write-verification.md`), `exports/`, and `token-summary.txt` into `results/<RUN_ID>/`.
+- **Capture format:** Every case logs `## Test <ID>: <title> — [PASS|FAIL|EXPECTED_LIMIT] (<ms>ms)`, `**Summary:**`, and `### Call N — \`<tool>\` (\`isError: false|true\`)` with ```json args and ```text response.
 - **HARD GATE — `CatalogChecklist.checked.md` (Final Source of Truth):** You MUST NOT report any Suite as completed/`PASS` until ALL of the following are done:
   1. Update `results/<RUN_ID>/CatalogChecklist.checked.md` after executing the Suite:
      - Mark `[x]` ONLY for every `resource`, `action`, and `options`/`payload` key that was **actually called and verified live** in this run (NEVER fake or pre-tick `[x]`).
@@ -72,6 +72,6 @@ You are an **AI Live Tester & Dataverse App Builder** operating inside this work
 - **Undo / Delete:** Only execute authorized Delete / Undo sequences defined in the active Suite playbook; verify each step before proceeding.
 
 ## 5. DevKit CLI Conventions *(real VS 2026 project `Pll.LiveMcpTest.slnx` inside this workspace)*
-- Use `devkit --help`, `devkit new-project`, `devkit new-item` (`LateBound`, `Plugin`, `JsForm`, `WebResource`), and `devkit dataversetest`.
+- Use `devkit --help`, `devkit new-project` (including `--type DataverseTest`), and `devkit new-item` (`LateBound`, `Plugin`, `JsForm`, `WebResource`, `DataverseTest`).
 - **Plugins & Custom API:** Use generated LateBound wrappers (never raw `new Entity()`), never check `context.Depth`, use `<entity>.Fields.<field>` in `CrmPluginRegistration`, put business logic in `static` `[DocumentMethod(...)]` methods checking explicit field changes, set `pll_debug_context` on data writes, and never set `top='...'` on FetchXML passed to `RetrieveMultiple<T>`.
 - **JS & Ribbon:** Use `devkit.js` + merged `Entities.form.min.js` / `Entities.webapi.min.js`; keep `onLoad` minimal and put UI init inside `UiAddLoaded(executionContext)`; Ribbon uses `var form<Entity>_Ribbon = (function () { ... })();` with `Can_<Action>` / `Click_<Action>`; for async `OnSave`, call `DisableAsyncTimeout()` before `await` and `SetPreventDefault()` on cancel.

@@ -30,10 +30,10 @@ CLI generator profiles:
 
 | Profile | Output |
 |---|---|
-| `TestClientCode-JS-FORM` | JavaScript form files |
-| `TestClientCode-JS-WEBAPI` | JavaScript Web API files |
-| `TestClientCode-TS-FORM` | TypeScript form files |
-| `TestClientCode-TS-WEBAPI` | TypeScript Web API files |
+| `JS-FORM` | JavaScript form files |
+| `JS-WEBAPI` | JavaScript Web API files |
+| `TS-FORM` | TypeScript form files |
+| `TS-WEBAPI` | TypeScript Web API files |
 
 ## Project groups
 

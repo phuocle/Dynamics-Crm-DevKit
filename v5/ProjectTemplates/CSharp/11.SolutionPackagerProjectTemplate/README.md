@@ -31,9 +31,8 @@ Before creating this project, ensure you have:
 
 ## Folder Structure
 
-After extraction and packing, the configured profile folder contains:
-* **Managed/** - Extracted managed solution files
-* **Unmanaged/** - Extracted unmanaged solution files
+After extraction and packing with the default `Extract-Both` / `Pack-Both` profiles (`solutiontype: "Both"`), the configured profile folder contains:
+* **Both/** - Extracted solution files (both managed and unmanaged layers when using `solutiontype: "Both"`; custom profiles with `"Managed"` or `"Unmanaged"` use **Managed/** or **Unmanaged/** instead)
 * **Solutions-Extract/** - Solution `.zip` files exported from Dataverse
 * **Solutions-Pack/** - Repacked solution `.zip` files ready for deployment
 

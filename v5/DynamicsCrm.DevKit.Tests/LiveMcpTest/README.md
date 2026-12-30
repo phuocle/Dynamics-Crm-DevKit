@@ -23,7 +23,7 @@ LiveMcpTest/
 │   ├── CatalogChecklist.md       # Ma trận 100% 14 tool / resource / action / keys
 │   ├── LiveTestReport.md         # Template report
 │   ├── Measure-LiveTestTokens.ps1# Script đo token & xuất token-summary.txt
-│   └── suite-00..06-*.md         # 7 Suite End-to-End (80 cases)
+│   └── suite-00..08-*.md         # 9 Suite End-to-End (suite-00..06 core + suite-07 remaining coverage + suite-08 live write verification)
 └── results/<RUN_ID>/             # Kết quả từng lần chạy (đã gitignore)
 ```
 
@@ -32,7 +32,7 @@ LiveMcpTest/
 ## 2. Thiết lập nhanh (~3 phút)
 
 1. Mở `.env` trong thư mục này và điền thông tin org Sandbox mới cho `live-test` (nhóm default) và `dry-test` (nhóm 1, `DRY_RUN=true`).
-2. Mở thư mục `D:\github\Dynamics-Crm-DevKit\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest` bằng **1 cửa sổ Antigravity riêng**.
+2. Mở thư mục `<repo-root>\v5\DynamicsCrm.DevKit.Tests\LiveMcpTest` bằng **1 cửa sổ Antigravity riêng**.
 3. Xác nhận plugin `live-mcp-test` (`.agents/plugins/live-mcp-test/mcp_config.json`) đã kết nối.
 
 ---
@@ -55,7 +55,7 @@ Tiếp tục với RUN_ID="<RUN_ID>": chạy suites/suite-01-alm-schema.md trên
 ---
 
 ## 4. Khi gặp Bug thật
-1. AI Tester ghi `FAIL` vào report/capture, sau đó **tự động vào `E:\src\github\Dynamics-Crm-DevKit\v5`** để reproduce bằng unit test, sửa code, chạy focused tests và chạy skill `devkit-skill-build-release-cli` (Release) để build & cài đặt lại CLI.
+1. AI Tester ghi `FAIL` vào report/capture, sau đó **tự động vào `<repo-root>\v5`** để reproduce bằng unit test, sửa code, chạy focused tests và chạy skill `devkit-skill-build-release-cli` (Release) để build & cài đặt lại CLI.
 2. Sau khi build xong, AI sẽ dừng và in khối **`[MCP BUG FIXED — READY FOR CONNECTOR RESTART]`**.
 3. Anh Phước restart MCP connector ở cửa sổ `LiveMcpTest` này rồi xác nhận:
    > *"Đã restart MCP rồi, chạy tiếp từ `<mã case>` với `RUN_ID="<RUN_ID>"`."*

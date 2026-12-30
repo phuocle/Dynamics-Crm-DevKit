@@ -35,7 +35,7 @@ Before creating this project, ensure you have:
 ## Key Components
 
 * **GeneratedCode.cs** - Container for generated entity classes
-* **ProxyTypesAssembly.cs** - Assembly attribute for FakeXrmEasy test initialization
+* **ProxyTypesAssembly.cs** - Marker class used by `DataverseTest` and `FakeXrmEasy` test initialization to locate the early-bound assembly
 * **run.bat (Windows) / run.sh (Linux/macOS)** - Script to regenerate proxy types from Dataverse metadata
 
 ## Usage

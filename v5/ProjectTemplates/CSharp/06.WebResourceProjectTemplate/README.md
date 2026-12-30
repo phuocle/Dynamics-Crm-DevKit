@@ -14,8 +14,8 @@ Streamlines Dataverse web resource development with devkit.js library, providing
 
 ## Features
 
-* devkit.js library for type-safe form development
-* devkit.d.ts TypeScript definitions
+* `lib/devkit.js` library for type-safe form development
+* `entities/devkit.d.ts` TypeScript definitions
 * Form code generator (generator.form.bat (Windows) / generator.form.sh (Linux/macOS))
 * Web API code generator (generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS))
 * Automated deployment script (deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS))
@@ -42,8 +42,8 @@ Before creating this project, ensure you have:
 
 ## Key Components
 
-* **devkit.js** - Core library for Dataverse form scripting
-* **devkit.d.ts** - TypeScript definitions for IntelliSense
+* **lib/devkit.js** - Core library for Dataverse form scripting
+* **entities/devkit.d.ts** - TypeScript definitions for IntelliSense
 * **generator.form.bat (Windows) / generator.form.sh (Linux/macOS)** - Generate typed form code
 * **generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS)** - Generate Web API client code
 * **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy web resources to Dataverse

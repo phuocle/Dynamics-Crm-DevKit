@@ -23,7 +23,9 @@ DynamicsCrm.DevKit Visual Studio Extension is the VSIX package for Dataverse, Dy
 
 ## 📦 Install
 
-Install the extension from Visual Studio Marketplace:
+Supports **Visual Studio 2022** and **Visual Studio 2026** (`amd64` and `arm64`). For legacy Visual Studio 2019 SSRS report upload support, install the separate lightweight `DynamicsCrm.DevKit.2019` VSIX from [GitHub Releases](https://github.com/phuocle/Dynamics-Crm-DevKit/releases) (see [DynamicsCrm.DevKit.2019 README](../DynamicsCrm.DevKit.Vsix.2019/README.md)).
+
+Install the main extension from Visual Studio Marketplace:
 
 [Download DynamicsCrm.DevKit](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
 

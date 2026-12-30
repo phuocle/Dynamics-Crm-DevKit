@@ -13,8 +13,8 @@ install `DynamicsCrm.DevKit.Cli` with the current date and time:
 ```
 
 Wait for the script to exit. It stops running devkit/MCP processes to release
-assembly locks, stamps `Const.cs`, reinstalls the `devkit` global tool, and
-writes the build manifest. It restores `Const.cs` in `finally`. After a
+assembly locks, stamps `Const.cs` and `DynamicsCrm.DevKit.Cli/README.md`, reinstalls the `devkit` global tool, and
+writes the build manifest. It restores both files in `finally`. After a
 successful exit, verify the CLI output:
 
 - `devkit --version` succeeds with the version from
@@ -25,7 +25,7 @@ successful exit, verify the CLI output:
 - `Published/<version>/DynamicsCrm.DevKit.Cli.<version>.build-manifest.json`
   records `"configuration": "Release"` and the installed assembly at
   `installedAssemblyPath` matches `installedAssemblySha256`.
-- `DynamicsCrm.DevKit.Shared/Const.cs` contains `xxxx.yy.zz HH.mm.ss` again.
+- `DynamicsCrm.DevKit.Shared/Const.cs` and `DynamicsCrm.DevKit.Cli/README.md` contain `xxxx.yy.zz HH.mm.ss` again.
   Check `git status` for leftover build-date replacements.
 
 Following [AGENTS.md](../../../AGENTS.md), finish after CLI artifact

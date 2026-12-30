@@ -99,7 +99,7 @@ The 2019 suite must keep **100% line coverage** of the product assembly
 `PackageGuids`, and the compiled-in `DynamicsCrm.DevKit.Shared.Models.*`).
 `DynamicsCrmDevKit2019Package`, `UploadReportCommand`, and `FormLogin` carry
 `[ExcludeFromCodeCoverage]`; the test-harness assembly
-`DynamicsCrm.DevKit.2019.UnitTests` itself (test classes, `FakeDte`,
+`DynamicsCrm.DevKit.Vsix.2019.UnitTests` itself (test classes, `FakeDte`,
 `FakeCrmServiceClient`) is not part of that bar.
 
 ### Reports
@@ -117,7 +117,6 @@ reportgenerator -reports:"DynamicsCrm.DevKit.Cli.UnitTests\TestResults\**\covera
 
 Local report targets: Cli → `DynamicsCrm.DevKit.Cli\CoverageReport`, Vsix →
 `DynamicsCrm.DevKit.Vsix.UnitTests\CoverageReport`, Analyzers →
-`DynamicsCrm.DevKit.Vsix.UnitTests\CoverageReport`, Analyzers →
 `DynamicsCrm.DevKit.Analyzers\CoverageReport`, 2019 →
 `DynamicsCrm.DevKit.Vsix.2019.UnitTests\CoverageReport` (its summary
 contains both the product assembly `DynamicsCrm.DevKit.2019` and the test
@@ -126,8 +125,7 @@ harness).
 After collecting all results, the script generates a single
 `Published/<version>/CoverageReport.md` summarizing pass/fail and
 line/branch/method coverage per assembly (version read from
-`DevKit.ReleaseConfig.json`). This markdown file is tracked by git (negated
-in `.gitignore`) and viewable directly on GitHub. Local `CoverageReport\`
+`DevKit.ReleaseConfig.json`). `Published/` is gitignored — keep `CoverageReport.md` local as a build/verification artifact and never stage or force-add it to Git (see devkit-skill-commit). Local `CoverageReport\`
 folders are deleted after the markdown is generated.
 
 ## Step 3 — Final combined report

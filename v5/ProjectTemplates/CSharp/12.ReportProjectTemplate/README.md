@@ -15,7 +15,7 @@ This is an empty Reporting Services project (`.rptproj`) for Dynamics 365 and Da
 ## Requirements
 
 1. Install [DynamicsCrm.DevKit](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit) in a supported Visual Studio version.
-2. Install [Microsoft Reporting Services Projects](https://marketplace.visualstudio.com/items?itemName=ProBITools.MicrosoftReportProjectsforVisualStudio2022) so Visual Studio can load `.rptproj` projects and open Report Designer.
+2. Install [Microsoft Reporting Services Projects](https://marketplace.visualstudio.com/items?itemName=ProBITools.MicrosoftReportProjectsforVisualStudio2022) (or the corresponding Visual Studio 2026 Reporting Services extension) so Visual Studio can load `.rptproj` projects and open Report Designer.
 3. Have access to the target Dynamics 365 or Dataverse environment.
 
 The main DynamicsCrm.DevKit VSIX includes the report project template, the **DevKit Report** item template, and the **Manage Datasets...** command. The separate `DynamicsCrm.DevKit.2019` VSIX is a lightweight upload-only extension for legacy Visual Studio 2019 report-authoring workflows; it does not provide these newer report creation and dataset-management features.
@@ -51,11 +51,20 @@ For an `.rdl` selected in Solution Explorer, use the DynamicsCrm.DevKit context 
 * **Deploy New Report** creates the Dataverse report and adds it to a solution.
 * **Deploy Report** updates an existing mapped report.
 
-The generated batch files remain available for profile-based CLI workflows:
+The generated scripts remain available for profile-based CLI workflows:
+
+Windows:
 
 ```bat
-download.reports.bat (Windows) / download.reports.sh (Linux/macOS)
-upload.reports.bat (Windows) / upload.reports.sh (Linux/macOS)
+download.reports.bat
+upload.reports.bat
+```
+
+Linux/macOS:
+
+```bash
+./download.reports.sh
+./upload.reports.sh
 ```
 
 ## References

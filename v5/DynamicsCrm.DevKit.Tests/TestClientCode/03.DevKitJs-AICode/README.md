@@ -13,9 +13,9 @@ JavaScript testing project for Dynamics CRM DevKit controls.
 │   │   ├── Account.webapi.js       # WebAPI implementation (generated)
 │   │   ├── Account.d.ts            # TypeScript definitions (generated)
 │   │   └── devkit.d.ts             # DevKit type definitions
-│   └── lib/
-│       └── devkit.js               # Core DevKit JavaScript library
-└── package.json
+│   ├── lib/
+│   │   └── devkit.js               # Core DevKit JavaScript library
+│   └── package.json
 ```
 
 ## Quick Start

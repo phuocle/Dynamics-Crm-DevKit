@@ -10,10 +10,10 @@ Apply these rules to any analyzer development work in
 | `DynamicsCrm.DevKit.Analyzers/` | Analyzer project targeting `netstandard2.0` |
 | `DynamicsCrm.DevKit.Analyzers/CrmAnalyzers/` | Analyzer implementations |
 | `DynamicsCrm.DevKit.Analyzers/Core/` | IDs, descriptors, base classes, and helpers |
-| `DynamicsCrm.DevKit.Analyzers.UnitTests/Tests/` | xUnit/Roslyn analyzer tests |
+| `DynamicsCrm.DevKit.Analyzers.UnitTests/Tests/` | MSTest + Roslyn analyzer tests |
 | `DynamicsCrm.DevKit.Analyzers.UnitTests/Verifier/` | `CSharpAnalyzerVerifier<T>` |
 | `DynamicsCrm.DevKit.Tests/TestAnalyzers/` | Visual Studio integration samples |
-| `DynamicsCrm.DevKit.Docs/DynamicsCrm.DevKit.Analyzers/` | Analyzer documentation |
+| `DynamicsCrm.DevKit.Wiki/analyzer/` | Analyzer documentation (`DEVKITxxxx.md`) |
 
 The current analyzer range is `DEVKIT1001` through `DEVKIT1021` (21 analyzers).
 
@@ -33,7 +33,7 @@ Read:
 - All analyzers inherit `BaseDiagnosticAnalyzer`.
 - Keep identifiers, descriptors, implementation, tests, integration sample,
   and documentation aligned.
-- Unit tests use xUnit with the Roslyn test framework. Use `[|code|]` markup
+- Unit tests use MSTest with the Roslyn analyzer test framework. Use `[|code|]` markup
   for expected diagnostics when appropriate.
 - Each supported diagnostic ID must have a matching `DEVKITxxxx.cs`
   integration sample under `TestAnalyzers/`.
@@ -51,5 +51,5 @@ When adding a new analyzer, also update:
 - `DiagnosticIdentifiers.cs` and `DiagnosticDescriptors.cs`.
 - The analyzer implementation and unit test.
 - The `TestAnalyzers/DEVKITxxxx.cs` integration sample.
-- `DynamicsCrm.DevKit.Docs/DynamicsCrm.DevKit.Analyzers/DEVKITxxxx.md`.
-- `ANALYZERS_ROADMAP.md` when status or scope changes.
+- `DynamicsCrm.DevKit.Wiki/analyzer/DEVKITxxxx.md` and `DynamicsCrm.DevKit.Wiki/Analyzers.md`.
+- `DynamicsCrm.DevKit.Analyzers/README.md` and `AnalyzerReleases.Unshipped.md`.

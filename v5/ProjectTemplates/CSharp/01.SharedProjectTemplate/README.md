@@ -34,14 +34,15 @@ This is a foundational shared project that other templates depend on.
 * **Date.cs** - Date utility functions
 * **PluginExecutionContext7Wrapper.cs** - Wrapper helper for `IPluginExecutionContext7`
 * **DocumentMethodAttribute.cs** - Attribute for server-side code documentation (`devkit tool doc-code`)
-* **generator.bat (Windows) / generator.sh (Linux/macOS)** - Code generation script for entities
+* **Entities/generator.bat (Windows) / Entities/generator.sh (Linux/macOS)** - Code generation script for entities
 
 ## Usage
 
 Add this shared project to your solution and reference it from:
-* Server Projects (Plugins, Workflows, Custom Actions, Custom Apis)
+* Server Projects (Plugins, Workflows, Custom Actions, Custom APIs, Data Providers)
+* Package Projects (Dependent Assembly Plugins)
 * Console Projects
-* Test Projects
+* Test Projects (FakeXrmEasy and DataverseTest)
 
 ## References
 

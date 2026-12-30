@@ -15,7 +15,7 @@ Other devkit skills invoke these scripts by path — never copy them.
 - `scripts/DevKit.ReleaseConfig.json` — single source of truth for the stable
   version (`4.44.44.44`), the date placeholder (`xxxx.yy.zz HH.mm.ss`), every
   `files.dateReplacement` entry, and the annual release build date
-  (31.12.2026 23:59:59). Read it to learn the version or the placeholder list;
+  (31.12.2026 23.59.59). Read it to learn the version or the placeholder list;
   only `Change-Version.ps1` may change the version.
 
 ## Release scripts

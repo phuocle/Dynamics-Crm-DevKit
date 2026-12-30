@@ -82,7 +82,7 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
   Client: antigravity-client (v1.0.0)
   clientDeclaredCapability: true | supported: true
   action: accept (isAccepted: true)
-  content: { "userName": "PhuocLe ??", "confirmFlag": true, "sampleCount": 10, "environment": "UAT" }
+  content: { "userName": "PhuocLe", "confirmFlag": true, "sampleCount": 10, "environment": "UAT" }
   ```
 - [x] **MCP App (Dialog UI)** (`test mcp app`)
   ```text
@@ -92,8 +92,8 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 - [x] **MCP App Callback** (`gọi test_mcp_app_last_result`)
   ```text
   Kết quả bấm OK trên dialog + gọi test_mcp_app_last_result:
-  - updateModelContext & sendMessage: OK ([test_mcp_app] User clicked OK | textbox="Hello MCP App ?????" | checkbox=true | multi=[Option A - Progress, Option D - Sampling])
-  - callServerTool (test_mcp_app_submit): hasSubmission=true, Action="ok", TextValue="Hello MCP App ?????", SingleCheckbox=true, MultiCheckboxes=["Option A - Progress", "Option D - Sampling"]
+  - updateModelContext & sendMessage: OK ([test_mcp_app] User clicked OK | textbox="Hello MCP App" | checkbox=true | multi=[Option A - Progress, Option D - Sampling])
+  - callServerTool (test_mcp_app_submit): hasSubmission=true, Action="ok", TextValue="Hello MCP App", SingleCheckbox=true, MultiCheckboxes=["Option A - Progress", "Option D - Sampling"]
   ```
 - [x] **Logging** (`test mcp logging`)
   ```text
@@ -219,7 +219,7 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
 - [x] **Server Instructions** (`test mcp instructions`)
   ```text
   Kết quả kiểm tra ServerInstructions trên devkit_test-mcp:
-  Antigravity lưu đầy đủ InitializeResult.instructions (bao gồm [TESTMCP_INSTRUCTIONS_TOKEN=DEVKIT-MCP-4444]) vào file cache `C:\Users\dev\.gemini\antigravity\mcp\devkit_test-mcp\instructions.md` và hướng dẫn agent trong system prompt đọc file này khi dùng MCP server. Đã đọc trực tiếp file và xác nhận đúng token DEVKIT-MCP-4444.
+  Antigravity lưu đầy đủ InitializeResult.instructions (bao gồm [TESTMCP_INSTRUCTIONS_TOKEN=DEVKIT-MCP-4444]) vào file cache `%USERPROFILE%\.gemini\antigravity\mcp\devkit_test-mcp\instructions.md` và hướng dẫn agent trong system prompt đọc file này khi dùng MCP server. Đã đọc trực tiếp file và xác nhận đúng token DEVKIT-MCP-4444.
   ```
 - [-] **Tool & Resource Icons** (`test mcp icons`)
   ```text
@@ -350,7 +350,7 @@ Tài liệu lưu kết quả test thực tế của từng AI client đối vớ
   ```
 - [x] **Roots** (`test mcp roots`)
   ```text
-  Client: claude-code (v2.1.337). clientDeclaredCapability=true, supported=true; returned root URI file:///D:/github/Dynamics-Crm-DevKit/v5.
+  Client: claude-code (v2.1.337). clientDeclaredCapability=true, supported=true; returned root URI file:///<repo-root>/v5.
   ```
 - [x] **Cancellation** (`test mcp cancellation`)
   ```text

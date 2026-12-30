@@ -30,7 +30,7 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 
 | Component                             | Install                                                                                                               |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Visual Studio extension               | [Download from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit) |
+| Visual Studio extension (2022 & 2026) | [Download from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit) |
 | Visual Studio 2019 report upload VSIX | [Download from GitHub Releases](https://github.com/phuocle/Dynamics-Crm-DevKit/releases) and install manually            |
 | CLI global tool                       | `dotnet tool install -g DynamicsCrm.DevKit.Cli`                                                                     |
 | Roslyn analyzers                      | `<PackageReference Include="DynamicsCrm.DevKit.Analyzers" Version="*" PrivateAssets="all" />`                       |

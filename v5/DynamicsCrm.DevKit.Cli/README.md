@@ -19,7 +19,7 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
 - Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
 - MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, 15 embedded `docs://` instruction guides, and 9 built-in prompt playbooks for Dataverse data, metadata, customization, Solution REA, and administration.
-- Single-file web resource deployment using `--file` and `--webresource`, including TypeScript release output deployment when project build scripts are present.
+- Single-file web resource deployment using `--file` with `--webresource` or `--webresourceid` (`-wid`), including TypeScript `--build debug | release` output deployment when project build scripts are present.
 
 ## 📦 Install
 
@@ -38,12 +38,12 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | Command | Status | Purpose |
 |---|---|---|
 | `generator` | Active | Generate JavaScript, TypeScript, and C# code from Dataverse metadata. |
-| `server` | Active | Deploy server assemblies, plugin packages, workflows, custom APIs, custom actions, and data providers; create data source entities (`--type datasources`); unregister components (`--type unregister`); manage plugin managed identities (`--type managedidentity`). |
+| `server` | Active | Deploy server assemblies, plugin packages, workflows, custom APIs, custom actions, and data providers (supports `Unregister = true` in `[CrmPluginRegistration(...)]` to unregister/rename on deploy); create data source entities (`--type datasources`); unregister components (`--type unregister`); manage plugin managed identities (`--type managedidentity`). |
 | `webresource` | Active | Deploy web resources (default `--type upload`) or download them from a solution (`--type download`). |
 | `modelbuilder` | Active | Generate early-bound classes using PAC ModelBuilder. |
 | `solution` | Active | Extract and pack Dataverse solutions using Power Platform CLI. |
 | `pcf` | Active | Build, package, deploy, or safely remove PCF custom controls (`build` \| `package` \| `deploy` \| `remove`; supports `--dry-run`). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-pcf) |
-| `report` | Active | Report operations selected by `--type`: `dataset` (manage FetchXML datasets in a .rdl), `upload`, `download`. |
+| `report` | Active | Report operations selected by `--type`: `dataset` (manage FetchXML datasets in a .rdl), `upload` (use `--create` to create a new unmanaged SSRS report), `download`. |
 | `new-project` | Active | Create a DevKit project in an existing solution. [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-new-project) |
 | `new-item` | Active | Create a DevKit item in an existing project. [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-new-item) |
 | `downloadreport` | Compatibility | Redirects to `report --type download`. |
@@ -65,6 +65,7 @@ Normal commands use explicit CLI connection options and fill missing values from
 
 | Option | Project `.env` key | Purpose |
 |---|---|---|
+| `--env` | `DEVKIT_<id>_*` / `DEVKIT_<id>_ALIAS` | Select a numbered group ID, alias, or `default` from project `.env` (works on both normal CLI commands and `devkit mcp`). |
 | `--conn` | `DEVKIT_CONNECTION` | Raw Dataverse SDK connection string (passed through to `ServiceClient`, with DevKit secret decryption and log masking). |
 | `--auth` | `DEVKIT_AUTH_TYPE` | `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `Certificate` (alias `ClientCertificate`), `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `OAuth`, or `AD`. |
 | `--url` | `DEVKIT_URL` | Dataverse environment URL (Sovereign Clouds `.crm.microsoftdynamics.us`, `.crm.appsplatform.us`, `.crm.dynamics.cn` are auto-detected). |
@@ -81,7 +82,7 @@ Normal commands use explicit CLI connection options and fill missing values from
 | `--password` | `DEVKIT_PASSWORD` | Password for legacy `OAuth` / `AD` auth flows. |
 | `--domain` | `DEVKIT_DOMAIN` | On-premises AD domain. |
 
-For normal CLI commands, DevKit searches upward from the resolved `--json` directory or, when no JSON file is resolved, from the working directory. VSIX-created projects also create `.env.example` beside `.env`. Commit `.env.example` and keep `.env` local because it can contain secrets. When DevKit creates `.env`, it adds the absolute `.env` path to the nearest `.gitignore` if one exists.
+For normal CLI commands, DevKit searches upward from the resolved `--json` directory (falling back to the current working directory if the `--json` directory tree has no `.env`) or, when no JSON file is resolved, from the working directory. Pass `--env <id|alias|default>` to select a specific `.env` group. VSIX-created projects also create `.env.example` beside `.env`. Commit `.env.example` and keep `.env` local because it can contain secrets. When DevKit creates `.env`, it adds the absolute `.env` path to the nearest `.gitignore` if one exists.
 
 `Interactive` and `DeviceCode` persist MSAL tokens using cross-platform `MsalCacheHelper` (Windows DPAPI, macOS Keychain, Linux LibSecret/keyring with safe fallback for headless containers). To generate a self-signed certificate for `--auth Certificate`, run:
 
@@ -136,7 +137,7 @@ devkit mcp --auth FromPac --pacprofile DEV
 devkit mcp "DynamicsCrm.DevKit" --auth FromPac --pacprofile DEV
 ```
 
-Dry-run is set at server startup. Use `--dry-run` in args-only mode or set `DRY_RUN=true` for the selected project `.env` group. Read actions remain available. Some write actions return a preview. Each group uses its own value, falling back to `DEVKIT_DRY_RUN` and then to `false`.
+Dry-run is set at server startup. Use `--dry-run` in args-only mode or set `DEVKIT_DRY_RUN=true` / `DEVKIT_<id>_DRY_RUN=true` for the selected project `.env` group. Read actions remain available. Some write actions return a preview. Each group uses its own value, falling back to `DEVKIT_DRY_RUN` and then to `false`.
 
 Destructive and one-way actions can request approval through MCP Elicitation forms. See the [MCP confirmation policy](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-mcp#dry-run-and-confirmation) for client requirements.
 
@@ -208,10 +209,10 @@ An instance name with optional `--env <id|alias|default>` selects the startup gr
 |---|---|---|
 | `FromPac` | `DEVKIT_AUTH_TYPE=FromPac`, optional `DEVKIT_PAC_PROFILE=DEV` | Local AI-assisted development using an existing PAC CLI user or ClientSecret profile with an active Dataverse environment. |
 | `Certificate` | `DEVKIT_AUTH_TYPE=Certificate`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, and `DEVKIT_CERT_THUMBPRINT` or `DEVKIT_CERT_PATH` (optional `DEVKIT_TENANT_ID`, `DEVKIT_CERT_PASSWORD`, `DEVKIT_CERT_STORE`) | Enterprise unattended automation and MCP servers where client secrets are prohibited (alias: `ClientCertificate`). |
-| `DefaultAzure` | `DEVKIT_AUTH_TYPE=DefaultAzure`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID` | Seamless credential discovery across local `az login` / Visual Studio and Azure-hosted environments. |
+| `DefaultAzure` | `DEVKIT_AUTH_TYPE=DefaultAzure`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID`, `DEVKIT_CLIENT_ID` | Seamless credential discovery across local `az login` / Visual Studio and Azure-hosted environments. |
 | `ManagedIdentity` | `DEVKIT_AUTH_TYPE=ManagedIdentity`, `DEVKIT_URL`, optional `DEVKIT_CLIENT_ID` | Azure VM, Dev Box, container, and self-hosted build agents with System- or User-Assigned Managed Identity (CLI/MCP only). |
 | `WorkloadIdentity` | `DEVKIT_AUTH_TYPE=WorkloadIdentity`, `DEVKIT_URL`, optional `DEVKIT_TENANT_ID`, `DEVKIT_CLIENT_ID` | Secretless CI/CD via GitHub Actions or Azure DevOps OIDC federated credentials (CLI/MCP only). |
-| `AccessToken` | `DEVKIT_AUTH_TYPE=AccessToken`, `DEVKIT_URL`, `DEVKIT_ACCESS_TOKEN` | External or custom OAuth2 token acquisition pipelines where a bearer token is already obtained. |
+| `AccessToken` | `DEVKIT_AUTH_TYPE=AccessToken`, `DEVKIT_URL`, `DEVKIT_ACCESS_TOKEN` | External or custom OAuth2 token acquisition pipelines where a bearer token is already obtained (CLI/MCP only). |
 | `Interactive` | `DEVKIT_AUTH_TYPE=Interactive`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | One-off local sessions where a browser login is acceptable. |
 | `DeviceCode` | `DEVKIT_AUTH_TYPE=DeviceCode`, `DEVKIT_URL=https://org.crm.dynamics.com`, optional `DEVKIT_TENANT_ID` | Headless local sessions (SSH, WSL, Docker) where the user can complete device-code login. |
 | `ClientSecret` | `DEVKIT_AUTH_TYPE=ClientSecret`, `DEVKIT_URL`, `DEVKIT_CLIENT_ID`, `DEVKIT_CLIENT_SECRET`, optional `DEVKIT_TENANT_ID` | CI, shared AI agents, service accounts, and unattended hosts. |
@@ -266,7 +267,8 @@ There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid,
 | `--dry-run` | Enable mutation protection in args-only mode. |
 | `--bypass-elicitation` | Args-only operator policy bypassing MCP Elicitation prompts for ALL clients (supported or unsupported). In `.env` mode use `DEVKIT_BYPASS_ELICITATION` / `DEVKIT_<id>_BYPASS_ELICITATION`. Defaults to off. |
 | `--bypass-unsupported-elicitation` | Args-only operator policy bypassing MCP Elicitation ONLY when the client does not support `Elicitation.Form` (still prompts when supported). In `.env` mode use `DEVKIT_BYPASS_UNSUPPORTED_ELICITATION` / `DEVKIT_<id>_BYPASS_UNSUPPORTED_ELICITATION`. Defaults to off. |
-| `--as-user` | Args-only impersonation by systemuserid or email. Requires System Administrator. |
+| `--as-user` | Args-only impersonation by systemuserid or email. In `.env` mode use `DEVKIT_AS_USER` / `DEVKIT_<id>_AS_USER`. Requires System Administrator. |
+| `--plain` | Plain output without ANSI formatting; when starting MCP, selects args-only mode (use `DEVKIT_NO_COLOR` in `.env` mode). |
 | `--tools` | Lists available MCP tools without connecting to Dataverse. |
 | `--prompts` | Lists built-in MCP prompt playbooks without connecting. |
 | `--help` | Shows MCP command options and examples without connecting to Dataverse. |
