@@ -92,7 +92,7 @@ For `resource='user_setting'`, use `action='set'` with `payload.settings` or `pa
 | `show_week_number` | Boolean for calendar week numbers. |
 | `default_calendar_view` | `0` (Day), `1` (Week) or `2` (Month). |
 
-- `{"resource":"user_setting","action":"set","target":"abc@gmail.com","payload":{"settings":{"date_format_string":"dd/MM/yyyy"}}}`
+- `{"resource":"user_setting","action":"set","target":"user@example.com","payload":{"settings":{"date_format_string":"dd/MM/yyyy"}}}`
 - `{"resource":"user_setting","action":"set","payload":{"setting":"time_zone","value":"Hanoi"}}`
 - `{"resource":"user_setting","action":"set","payload":{"settings":{"transaction_currency_id":"VND","number_separator":".","decimal_symbol":",","paging_limit":100}}}`
 - `{"resource":"user_setting","action":"set","payload":{"settings":{"workday_start_time":"08:00","workday_stop_time":"17:00","show_week_number":true}}}`
@@ -148,7 +148,7 @@ Use one selector per request. A role GUID (`role_id`) defaults to `role_scope=ex
 Use `all_users=true` deliberately. Organization-wide selection excludes direct and team administrators by default. Advanced group selectors exclude disabled, application, integration, non-interactive and unclassified accounts. Refine selection with `exclude_self`, `exclude_admins` and `exclude_user_ids`. Review `list_targets` with optional `include_excluded`, `include_reason` and `include_identity`. Use 1-based `page` and `max_records` (default 50, maximum 100) on paged results.
 
 - `bulk_compare` compares one of `settings`, `source_user` or `preset` against selected users. Unknown values are excluded from the compliance percentage. Use `only_differences=false` to include compliant users.
-- `validate` reads self by default, one top-level target or a bulk selector. Optional `checks` groups are timezone, language, currency, regional, number, display, calendar, identity, email and effective. Review findings US001–US016. No automatic fixes. Both reports support `output_path` for a new workspace JSON file. Saving a validation report about another user requires direct System Administrator.
+- `validate` reads self by default, one top-level target or a bulk selector. Optional `checks` groups are timezone, language, currency, regional, number, display, calendar, identity, email and effective. Review findings US001–US018. No automatic fixes. Both reports support `output_path` for a new workspace JSON file. Saving a validation report about another user requires direct System Administrator.
 - `history` searches local environment files over `days` (default 30). A single explicit target limits results to that user. Unfiltered or other-user history requires direct System Administrator. Treat `backup_only` as evidence of a backup, not proof of success. Prepared plans are caller-specific.
 
 ### Prepared batches
@@ -482,7 +482,7 @@ Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'cr
 
 ## `solution_lifecycle` — Solution Lifecycle
 
-Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'remove_component'`, `'export'`, `'import'`, `'clone_patch'`, `'clone_solution'`, `'preflight_upgrade'`, `'apply_upgrade'`, `'stage_and_upgrade'`, `'uninstall'`, `'delete'`, `'undo'`, or `'remove_active_layer'`.
+Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'add_component'`, `'remove_component'`, `'export'`, `'import'`, `'validate_settings'`, `'history'`, `'import_log'`, `'export_translation'`, `'validate_translation'`, `'import_translation'`, `'update_labels'`, `'clone_patch'`, `'clone_solution'`, `'preflight_upgrade'`, `'apply_upgrade'`, `'stage_and_upgrade'`, `'uninstall'`, `'delete'`, `'undo'`, `'remove_active_layer'`, or the 11 Managed-to-Unmanaged Solution REA actions (`'rea_preflight'`, `'rea_layer_delta'`, `'rea_canvas_app'`, `'rea_pcf'`, `'rea_plugin'`, `'rea_webresource'`, `'rea_report'`, `'rea_ui'`, `'rea_scan_guids'`, `'rea_connector'`, `'rea_replay_config'` — see `docs://solution_rea_guide`).
 
 ```json
 {"resource":"solution","action":"create",
@@ -505,7 +505,7 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
  "payload":{"component_id":"10d157b0-44ef-f111-84e9-6045bd566457","component_type":50}}
 ```
 
-- Solution import (sync or async) always requires an MCP Elicitation form, even with bypass. Review the environment, package hash and all changes. The detected table flags may be incomplete. Import can permanently enable settings.
+- Solution import (sync or async) requires System Administrator and follows the MCP Elicitation confirmation policy. Review the environment, package hash and all changes. The detected table flags may be incomplete. Import can permanently enable settings.
 - Managed solution upgrades & uninstall (no undo):
   - `preflight_upgrade`: read-only check of managed status, installed vs `_Upgrade` holding version, and `RetrieveDependenciesForUninstallRequest`.
   - `apply_upgrade`: executes `DeleteAndPromoteRequest` on an already-staged `_Upgrade` holding solution after version/dependency checks and 2FA confirmation.
@@ -529,7 +529,7 @@ Live removal requires System Administrator and follows the MCP Elicitation confi
 
 ## `publish` — Publish
 
-Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-separated table logical names in top-level `target` (or `entity_name`). Payload target lists (`optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll. Pending irreversible table settings require explicit form approval (`confirmPublishTableCapabilities`), even with bypass. Automatic publish is withheld if the scope is unverified or includes unapproved flags. Review the draft before retrying.
+Use `resource='publish'` with `action='publish'` or omit the action. Pass comma-separated table logical names in top-level `target` (or `entity_name`). Payload target lists (`optionset_names`, `dashboards`, `webresources`, `appmodules`) are comma-separated strings. `include_ribbons`, `include_global_optionset`, and `include_sitemap` are booleans. With no targets, the tool runs PublishAll. Pending irreversible table settings require confirmation (`confirmPublishTableCapabilities`, governed by startup elicitation bypass policy). Automatic publish is withheld if the scope is unverified or includes unapproved flags. Review the draft before retrying.
 
 ```json
 {"resource":"publish","target":"account,contact","payload":{"webresources":"prefix_/review.js"}}
@@ -561,6 +561,7 @@ Actions: `list`, `detail`, `list_members`, `create`, `update`, `delete`, `add_me
 - `update` / `delete`: protects default Business Unit teams (`isdefault=true`) and system-managed record Access Teams; blocks mutating create-only `team_type`, `aad_object_id`, and `membership_type`.
 - `add_members`: adds users via `AddMembersTeamRequest` (deduplicates input, skips existing members, blocks default/Access/Entra-managed group teams).
 - `remove_members`: removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`). Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.
+- Related collaboration resources: `resource='queue'` (`list`, `detail`, `create`, `update`, `delete`, `list_members`, `add_member`, `remove_member`) manages public/private queues and queue memberships; `resource='connection_role'` (`list`, `detail`, `create`, `update`, `delete`, `associate_roles`, `disassociate_roles`) manages connection roles and reciprocal role associations.
 
 ## `search_index` — Dataverse Search & Quick Find Columns (`resource='search_index'`)
 

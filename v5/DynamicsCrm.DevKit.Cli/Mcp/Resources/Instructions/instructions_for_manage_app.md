@@ -75,7 +75,7 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 - `list`, `detail`, and `validate` omit `published` because they do not check the app's publication state.
 - `unique_name` on create always gets the solution publisher prefix prepended (e.g. 'MyApp' in a solution with prefix 'all' becomes 'all_MyApp').
 - To delete an unmanaged model-driven app, use `manage_ui(resource='app', action='delete', id=... or name=...)`. Live deletion fast-fails on managed apps and `RetrieveDependenciesForDelete` blockers (component type `80`), requires two-factor MCP Elicitation confirmation (`confirmDeleteApp` + typing `uniqueName` into `confirmAppName`), saves a fail-closed `.app.json` backup (including components and SiteMap XML), and does NOT delete the associated SiteMap record.
-- Do not delete sitemap records.
+- App deletion and `update_navigation` never delete SiteMap records (use `manage_ui(resource='sitemap', action='delete')` only for unmanaged, unreferenced, non-default standalone SiteMaps).
 - `remove_area`, `remove_group`, and `remove_item` only remove navigation nodes from sitemap XML.
 - `add_item` accepts one target per SubArea. Use `entity`, `url`, `dashboard_id` (alias `default_dashboard`), or `webresource`.
 - `update_item` finds the SubArea by `area`, `group`, and `item`. Pass a new `label`, a new target, or both. Use the SubArea ID for reliable matching. `move_item` and `remove_item` accept SubArea IDs for every type.
@@ -103,7 +103,7 @@ The mutation reports `addedAppComponents`, `removedAppComponents`, and `publishe
 
 ## `read_before_write` — Read Before Write Workflow
 
-For `list`, use optional `name` or `payload.app_name` as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
+For `list`, use optional `name` (top-level) as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
 
 1. Inspect the app:
 
@@ -267,4 +267,4 @@ To enable or disable In-App Notifications for a Model-Driven App, call `manage_u
 - `add_association` / `remove_association` manage `mobileofflineprofileitemassociation` records (`relationship_name`, optional `target_entity` / `association_name` / `association_id`), verifying both endpoints exist in the same profile without deleting items or implicitly publishing.
 - Select an existing profile by top-level `id` or `name` (optional `payload.max_records`, default 50, on `list`).
 - `add_entity` and `remove_entity` require top-level `entity_name`. `add_entity` accepts `payload.criteria`: `'related_only'`, `'all_records'` (default), `'other'`, or `'custom_filter'` (requires `payload.filter_xml` FetchXML). `undo` takes `payload.backup_path`.
-- Attach or detach a Mobile Offline Profile on a Model-Driven App via `manage_ui(resource='app', action='add_components'|'remove_components', payload={"offline_profile_ids": ["<profileId or name>"]})` (component type `161`), and toggle offline mode via `set_setting(setting_name="EnableRoleBasedOfflineProfileAccess", value=true|false)`.
+- Attach or detach a Mobile Offline Profile on a Model-Driven App via `manage_ui(resource='app', action='add_components'|'remove_components', payload={"offline_profile_ids": ["<profileId or name>"]})` (component type `161`), and toggle offline mode via `manage_ui(resource='app', action='set_setting', id='<app_id>', payload={"setting_name": "EnableRoleBasedOfflineProfileAccess", "value": true|false})`.

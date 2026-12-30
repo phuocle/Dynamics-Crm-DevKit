@@ -694,7 +694,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                             (!string.IsNullOrWhiteSpace(b.GridCustomizerControlFullName) ? $"[GridCustomizerControlFullName={b.GridCustomizerControlFullName}]" : "")))
                         : string.Join(", ", g.PcfControls);
                     sb.AppendLine($"- [ ] **`{g.Entity}`** — {bindingSummary}");
-                    sb.AppendLine($"  - `manage_ui(resource='table_grid', action='bind', env='{effectiveTargetEnv}', entity_name='{g.Entity}', solution_name='{effectiveTargetSol}', ...)` (full XML & parameters in `{checkpointNormalized}/03-ui/grid-controls.json`)");
+                    sb.AppendLine($"  - `manage_ui(resource='table_grid', action='bind_control', env='{effectiveTargetEnv}', entity_name='{g.Entity}', solution_name='{effectiveTargetSol}', ...)` (full XML & parameters in `{checkpointNormalized}/03-ui/grid-controls.json`)");
                 }
             }
             sb.AppendLine();

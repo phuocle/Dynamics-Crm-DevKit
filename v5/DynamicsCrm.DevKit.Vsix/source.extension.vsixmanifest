@@ -54,6 +54,7 @@
     <Asset Type="Microsoft.VisualStudio.ProjectTemplate" Path="ProjectTemplates" d:Source="Project" d:ProjectName="11.SolutionPackagerProjectTemplate" d:VsixSubPath="ProjectTemplates" d:TargetPath="|11.SolutionPackagerProjectTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ProjectTemplate" Path="ProjectTemplates" d:Source="Project" d:ProjectName="12.ReportProjectTemplate" d:VsixSubPath="ProjectTemplates" d:TargetPath="|12.ReportProjectTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ProjectTemplate" Path="ProjectTemplates" d:Source="Project" d:ProjectName="13.WebResourceTsProjectTemplate" d:VsixSubPath="ProjectTemplates" d:TargetPath="|13.WebResourceTsProjectTemplate;TemplateProjectOutputGroup|" />
+    <Asset Type="Microsoft.VisualStudio.ProjectTemplate" Path="ProjectTemplates" d:Source="Project" d:ProjectName="14.DataverseTestProjectTemplate" d:VsixSubPath="ProjectTemplates" d:TargetPath="|14.DataverseTestProjectTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="01.LateBoundItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|01.LateBoundItemTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="02.JsFormItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|02.JsFormItemTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="03.JsWebApiItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|03.JsWebApiItemTemplate;TemplateProjectOutputGroup|" />
@@ -70,5 +71,6 @@
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="15.TsWebApiItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|15.TsWebApiItemTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="16.TsDialogItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|16.TsDialogItemTemplate;TemplateProjectOutputGroup|" />
     <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="17.JsDialogItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|17.JsDialogItemTemplate;TemplateProjectOutputGroup|" />
+    <Asset Type="Microsoft.VisualStudio.ItemTemplate" Path="ItemTemplates" d:Source="Project" d:ProjectName="19.DataverseTestItemTemplate" d:VsixSubPath="ItemTemplates" d:TargetPath="|19.DataverseTestItemTemplate;TemplateProjectOutputGroup|" />
   </Assets>
 </PackageManifest>

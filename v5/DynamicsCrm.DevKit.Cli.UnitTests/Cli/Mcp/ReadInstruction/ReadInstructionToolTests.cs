@@ -506,7 +506,7 @@ public sealed class ReadInstructionToolTests
         Assert.IsFalse(result.IsError ?? false, Text(result));
         var content = Structured(result)["content"]?.GetValue<string>() ?? "";
         foreach (var marker in new[] { "Attribute Type Matrix", "Format Values by Type", "precision_source",
-            "RetrieveDependenciesForDelete", "confirmColumnName", ".schema-snapshot.json", "delete_options" })
+            "RetrieveDependenciesForDelete", "confirmColumnName", "delete.column.json", "delete_options" })
             StringAssert.Contains(content, marker);
     }
 

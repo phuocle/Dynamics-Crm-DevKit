@@ -108,7 +108,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
             return obj;
         }
 
-        private static JsonObject DialogControls() => ArrayOf(null, ObjectWith("Dialog control ({kind,id,label,...}); see docs://instructions_for_dialog controls", new()
+        private static JsonObject DialogControls() => ArrayOf(null, ObjectWith("Dialog control ({kind,id,label,...}); see docs://instructions_for_dialogxml controls", new()
         {
             ["kind"] = Str(), ["id"] = Str(), ["label"] = Str(), ["required"] = Bool(), ["disabled"] = Bool(), ["visible"] = Bool()
         }));
@@ -973,7 +973,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["xaml"] = Str("workflow validate/create/update: exported Workflow Foundation XAML (never freeform/DSL)"),
                     ["template_id"] = Str("workflow create: workflow template GUID (type=3, category=0)"),
                     ["mode"] = StrEnum("workflow create", ["background", "realtime"]),
-                    ["scope"] = StrEnum("workflow create", ["user", "business_unit", "parent_child_bu", "organization"]),
+                    ["scope"] = StrEnum("workflow create", ["user", "business_unit", "parent_child_business_units", "organization"]),
                     ["ondemand"] = Bool("workflow create/update: allow on-demand execution"),
                     ["triggeroncreate"] = Bool("workflow create/update: trigger on create"),
                     ["triggerondelete"] = Bool("workflow create/update: trigger on delete"),

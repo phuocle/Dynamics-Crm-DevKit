@@ -477,8 +477,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Console.WriteLine("""
                 Only the instance name and optional --env select .env mode. Other configuration
                 options, including --dry-run, --bypass-elicitation, --bypass-unsupported-elicitation,
-                --as-user and --plain, require a complete args-only connection. Use --auth with its
-                required options or use --conn. Args-only mode skips .env and cannot be combined with --env.
+                --as-user and --plain, require a complete args-only connection.
+                Use --auth with its required options or use --conn.
+                Args-only mode skips .env and cannot be combined with --env.
 
                   devkit mcp devkit-codex --auth FromPac --pacprofile PAC_PROFILE_NAME --dry-run
 

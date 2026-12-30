@@ -218,7 +218,7 @@ public sealed class ManageTableFakeSdkCoverageTests
         var info = A.Fake<IMcpConnectionInfo>();
         A.CallTo(() => info.ConnectedOrgUri).Returns(new Uri("https://dev.example.invalid"));
         var connection = new ConnectionBundle("dev", _fake.Client, false, null, _fake.Client, _fake.Client,
-            info, null, null, bypassElicitation: true);
+            info, null, null, bypassElicitation: false, bypassUnsupportedElicitation: true);
         var prompts = new List<ElicitRequestParams>();
         var tool = new CliManageTableTool(_fake.Client, connection.Options, connection.Context)
         {

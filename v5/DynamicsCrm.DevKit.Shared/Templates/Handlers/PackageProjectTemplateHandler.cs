@@ -10,7 +10,7 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 {
     /// <summary>
     /// Project handler for the Package project template (VSIX 05.
-    /// PackageProjectTemplate, net462 Package Deployer): renders the payload
+    /// PackageProjectTemplate, net462 Plugin Package .nupkg): renders the payload
     /// files of CSharpPackageProjectTemplate.vstemplate (csproj + README +
     /// the two deploy scripts). Unlike the Server template there is no
     /// strong-name key (the wizard calls no SigningHelper) and no Shared

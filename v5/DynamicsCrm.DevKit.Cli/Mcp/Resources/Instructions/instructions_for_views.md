@@ -254,7 +254,7 @@ Bind, patch, or remove `Microsoft.PowerApps.PowerAppsOneGrid` (or any dataset PC
 ```
 
 ### Shared Power Apps Grid Control Options
-- `custom_control_name` (default `Microsoft.PowerApps.PowerAppsOneGrid`), `form_factors` (default `[0,1,2]` for Phone/Tablet/Web), `publish` (default `true`).
+- `custom_control_name` (default `Microsoft.PowerApps.PowerAppsOneGrid`), `form_factors` (default `[0,1,2]` for Phone/Tablet/Web), `publish` (default `true`; for `table_grid`, passing `publish=false` skips publishing, reports `published: false`, and `detail` reads unpublished `customcontroldefaultconfig` drafts automatically).
 - **Colors & Status**: `enable_dropdown_color`, `enable_status_icons`, `enable_type_icons`, `enable_status_column`.
 - **Editing**: `enable_editing`, `disable_child_items_editing`.
 - **Data Interaction**: `enable_filtering`, `enable_sorting`, `enable_grouping`, `enable_aggregation`, `enable_column_moving`, `enable_multiple_selection`, `enable_range_selection`, `enable_jump_bar` (boolean or `"yes"|"auto"|"no"`), `enable_pagination`.

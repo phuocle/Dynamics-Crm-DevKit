@@ -54,7 +54,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string? action = null,
             [Description("Display/logical name. Global ribbon: applicationribbon (alias global)")] string? entity_name = null,
             [Description("command: appaction GUID")] string? id = null,
-            [Description("command: unmanaged display/unique name")] string? solution_name = null,
+            [Description("command: unmanaged display/unique name; ribbon list: solution filter")] string? solution_name = null,
             JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)

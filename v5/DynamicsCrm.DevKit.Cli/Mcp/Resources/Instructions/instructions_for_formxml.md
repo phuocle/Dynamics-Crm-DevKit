@@ -42,7 +42,7 @@ A live change requires System Administrator. The tool blocks protected forms and
 {"resource":"form","action":"delete","id":"11111111-1111-1111-1111-111111111111"}
 ```
 
-Use the Form GUID (`type` 2, 6, 7, or 11; read-only types 4, 5, 12 are blocked) as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={component_type=60, object_id:<form GUID>, mode:'for_delete'})`.
+Use the Form GUID (`type` 2, 6, 7, or 11; read-only types 4, 5, 12 are blocked) as the sole selector. Server-level dry-run shows the dependency check without writing a backup or publishing. The tool rejects managed, protected, system default, and last forms early. It also preserves the last active Main Form and fallback coverage, and blocks pre-existing unpublished Form changes. Review blockers with `inspect_metadata(resource='dependencies', options={"component_type":60, "object_id":"<form GUID>", "mode":"for_delete"})`.
 
 Live execution requires System Administrator access with server dry-run disabled and follows the MCP Elicitation confirmation policy. The tool saves the exact FormXML and form metadata to `backupPath` (Envelope v2), deletes with a row-version check, emits MCP progress notifications, publishes the table, and verifies that the form is gone. Table publishing can include other pending customizations on that table. Pass `backupPath` to `action='undo'` (`payload.backup_path`) to recreate the deleted form (original GUID preserved when supported) and republish.
 
@@ -57,7 +57,7 @@ Live execution requires System Administrator access with server dry-run disabled
 ## `rollback` — Rollback Procedure (If Form Breaks)
 1. Call `manage_ui(resource='form', action='undo', payload={backup_path:'<backupPath>'})` (optionally passing `entity_name` and `id` to assert target match) using the Envelope v2 backup path returned by update, rename, or delete.
 2. Cross-environment backups are hard-blocked (`blocked_cross_environment`). Undo updates existing forms (saving a `pre_undo` backup first) or recreates deleted forms with original GUID preservation and publishes.
-2. Check the result's publish status and verify the form loads correctly.
+3. Check the result's publish status and verify the form loads correctly.
 - Undo restores FormXML. Use `rename` with the form `id`, `entity_name`, and the desired top-level `name` to restore a previous name.
 
 ## `verify_fields` — CRITICAL: Verify Field Names Before Modifying Forms
@@ -98,7 +98,7 @@ Call `manage_ui(resource='form')` with tool-level `action='update'` and pass the
 
 | Field | Meaning | Example |
 |-------|---------|---------|
-| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_form_properties"`, `"manage_navigation"`, `"manage_custom_control"`, `"manage_quick_view"`, `"manage_form_component"`, `"manage_timeline"`, `"manage_iframe"` |
+| `action` | Operation family | `"manage_subgrid"`, `"manage_webresource"`, `"manage_fields"`, `"manage_tab"`, `"manage_section"`, `"manage_form_properties"`, `"manage_navigation"`, `"manage_custom_control"`, `"manage_quick_view"`, `"manage_form_component"`, `"manage_timeline"`, `"manage_iframe"`, `"manage_event"`, `"manage_library"`, `"manage_lookup"`, `"manage_spacer"`, `"manage_timer"`, `"manage_kb_search"` |
 | `manage_action` | Verb within that family | `"add"`, `"update"`, `"rename"`, `"move"`, `"remove"`, `"delete"` |
 
 Do not put verbs like `"add"` or `"remove"` in operation `action`.

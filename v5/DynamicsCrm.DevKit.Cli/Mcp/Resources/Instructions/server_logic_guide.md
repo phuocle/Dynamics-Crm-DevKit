@@ -4,16 +4,24 @@ Reference for automation inspection and activation, Custom APIs, and Power Fx fu
 
 ## `tool_overview` — Tool Overview
 
-| Tool | What It Inspects | Dataverse Entity | Category Filter |
-|------|-----------------|------------------|-----------------|
-| inspect_automation(resource='plugins') | Plugin assemblies, types, steps, images | pluginassembly, plugintype, sdkmessageprocessingstep | N/A |
+| Tool | What It Inspects / Manages | Dataverse Entity | Category Filter |
+|------|---------------------------|------------------|-----------------|
+| inspect_automation(resource='plugins') | Plugin assemblies, types, steps, images (+ DLL/`.nupkg` download) | pluginassembly, plugintype, sdkmessageprocessingstep | N/A |
 | inspect_automation(resource='workflows') | Classic workflows (background + realtime) | workflow | category=0 |
-| manage_logic(resource='custom_api') | Custom API definitions, request parameters, response properties (list/detail/create/update/delete) | customapi | N/A |
-| manage_logic(resource='function') | Power Fx functions (list/detail/validate/invoke) | customapi + fxexpression | N/A |
-| inspect_automation(resource='flows') | Power Automate cloud flows + run history | workflow + flowrun | category=5 |
+| inspect_automation(resource='flows') | Power Automate cloud flows + run history / action I/O | workflow + flowrun | category=5 |
 | inspect_automation(resource='bpfs') | BPF definitions + stages | workflow | category=4 |
 | inspect_automation(resource='business_rules') | Business rules | workflow | category=2 |
+| inspect_automation(resource='slas') | Service Level Agreements & SLA KPIs | sla, slaitem, slakpiinstance | N/A |
+| inspect_automation(resource='duplicate_rules') | Duplicate detection rules & conditions | duplicaterule, duplicaterulecondition | N/A |
 | inspect_automation(resource='messages') | SDK messages and legacy Custom Actions | sdkmessage + workflow | category=3 for Custom Actions |
+| manage_logic(resource='custom_api') | Custom API definitions, request params, response props (list/detail/create/update/delete/invoke) | customapi | N/A |
+| manage_logic(resource='classic_action') | Classic Custom Actions (list/detail/validate/create/update/activate/deactivate/delete/undo/invoke) | workflow | category=3 |
+| manage_logic(resource='function') | Power Fx functions (list/detail/validate/invoke) | customapi + fxexpression | N/A |
+| manage_logic(resource='business_rule') | Business rule authoring & lifecycle (validate/create/update/activate/deactivate/delete/undo) | workflow | category=2 |
+| manage_logic(resource='workflow') | Classic workflow authoring & lifecycle (validate/create/update/activate/deactivate/delete/undo) | workflow | category=0 |
+| manage_logic(resource='flow') | Cloud flow lifecycle & run control (activate/deactivate/delete/resubmit/cancel_run) | workflow + flowrun | category=5 |
+| manage_logic(resource='bpf') | BPF lifecycle, authoring & role binding (validate/create_definition/update_definition/assign_roles/revoke_roles/activate/deactivate/delete) | workflow | category=4 |
+| manage_logic(resource='duplicate_rule') | Duplicate detection rule management (validate/create/update/publish/unpublish/delete/undo) | duplicaterule | N/A |
 
 ## `list_vs_detail` — Common Pattern: List vs Detail
 
@@ -253,7 +261,8 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 ### Detail Includes
 - Ordered stage IDs, names, categories, primary entities, `nextStageId`, `steps` (`attributeName`, `displayName`, `isRequired`), and `branches` (`condition`, `targetStageId`, `targetStageName`)
 - `securityRoles` associated with the BPF (separate from stage list)
-- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes. Direct stage/clientdata mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
+- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes.
+- `create_definition` / `update_definition` author SDK-native BPF definitions (`name`, `entity_name`, `solution_name`, `payload.uniquename`, `payload.xaml`), returning `addedToSolution` and `solutionWarning`; `assign_roles` / `revoke_roles` bind or unbind security roles (`id`, `payload.role_ids`). Direct `clientdata` stage JSON mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
 
 ## `business_rules` — inspect_automation(resource='business_rules')
 

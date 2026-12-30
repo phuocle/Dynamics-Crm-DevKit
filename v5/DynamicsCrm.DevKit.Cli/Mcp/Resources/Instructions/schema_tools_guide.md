@@ -1,10 +1,10 @@
 # Schema Tools Guide
 
-Reference for `manage_schema(resource='table')`, `manage_schema(resource='column')`, `manage_schema(resource='relationship')`, `manage_schema(resource='key')`, and `manage_schema(resource='choice')`. Delete supports unmanaged custom tables, columns, relationships, and keys.
+Reference for `manage_schema(resource='table')`, `column`, `relationship`, `attribute_map`, `key`, `choice`, and `team_template`. Delete supports unmanaged custom tables, columns, relationships, attribute maps, keys, choices, and team templates.
 
 ## `dependencies` — inspect_metadata(resource='dependencies')
 
-Use `options.component_type` (positive integer) and `options.object_id` (the component object's GUID from `solution_components`, not the solution component row ID). Set `options.mode` to `for_delete` (default) for dependencies that can block deletion, `dependent` for direct consumers, or `required` for direct prerequisites.
+Use `options.component_type` (positive integer) and `options.object_id` (the component object's GUID from `solution_components`, not the solution component row ID). Note: `inspect_metadata(resource='solution_components')` supports `options.include_layer_delta` and `options.output_path`, and automatically spills responses over 128 KB to `options.output_path` or `.devkit/{envId}/metadata/` (`truncated`, `savedToFile`). Set `options.mode` to `for_delete` (default) for dependencies that can block deletion, `dependent` for direct consumers, or `required` for direct prerequisites.
 
 ```json
 {"resource":"dependencies","options":{"component_type":61,"object_id":"11111111-1111-1111-1111-111111111111","mode":"for_delete"}}
@@ -48,7 +48,7 @@ Pass only `name` and `options.attribute_name` (do not combine with list/detail p
 
 - With all create inputs, only an exact logical name matches (case-insensitive). An explicit match rejects `create` and selects update for `update` or `upsert`.
 - Without `name` or `entity_name`, a derived name collision fails even for `upsert` or omitted `action`. Pass the existing table's logical name to update it.
-- Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`. Creating an Activity table (including via `upsert`) also enables fixed Notes, Feedback, Connections and Queues. Live creation requires explicit MCP Elicitation form approval (`confirmCreateActivityTable=true`), even with bypass configured.
+- Auto-creates the primary name column. Standard and elastic tables default to `Name`. Activity tables use `Subject`. Creating an Activity table (including via `upsert`) also enables fixed Notes, Feedback, Connections and Queues. Live creation follows the MCP Elicitation policy (`confirmCreateActivityTable=true`).
 - `is_duplicate_detection_enabled` maps to the table's `IsDuplicateDetectionEnabled` property and defaults to `false`.
 - `activity_type_mask` (`0` hidden, `1` shown in activity menu — default `1`) is create-only for custom Activity tables and rejected on non-Activity tables or `update`.
 - `entity_color` (`#RRGGBB` hex, case-insensitive, preserving leading zeros such as `#005A9C`) is supported on `create` and `update`; omit to preserve existing color.
@@ -140,13 +140,13 @@ Use only `action='enable_capabilities'` for `has_notes`, `has_activities`, `has_
 ```
 
 - Each flag requires Boolean `true`. No duplicate keys or aliases. `name` and `entity_name` must agree.
-- Requires System Administrator and one MCP Elicitation form. Only `accept` with `confirmEnableTableCapabilities=true` allows writing. No bypass. Missing host/form, decline, cancel, unchecked, invalid or late responses block execution. Never retry via another tool.
+- Requires System Administrator and MCP Elicitation confirmation (`confirmEnableTableCapabilities=true`, governed by startup elicitation bypass policy). Missing host/form (unless bypassed), decline, cancel, unchecked, invalid or late responses block execution. Never retry via another tool.
 - SLA (`IsSLAEnabled`) adds `SLAId` and `SLAInvokedId` on [eligible tables](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/apply-slas-entities). Sending email may add an email column.
 - Unsupported flags, locked Queues/Connections (`CanBeChanged=false`) or missing required Virtual bindings block the batch before prompting. Virtual updates preserve both external names and provider/source IDs.
 - `inspect_metadata(resource='tables', name='...')` returns `table.capabilities` (published), `draftCapabilities` and `pendingPublish` (draft-only keys). Null means unknown.
 - No-op and dry-run skip form and write. Table publish includes `pendingPublishBefore` and `otherPendingPublish`. Changed identity or flags invalidate approval (`confirmation_stale`).
 - Readback checks published metadata (`enabled`) or draft after deferral (`publish=false`, `enabled_unpublished`) or failure (`enabled_publish_failed`). For `verification_failed` (see `unverified`) or `post_create_failed`, the write succeeded. Inspect the table by ID before further action. Do not repeat the write.
-- Retry publish via `manage_admin(resource='publish', target='<table>', env='<env_id>')`. Pending flags need fresh form approval even with bypass.
+- Retry publish via `manage_admin(resource='publish', target='<table>', env='<env_id>')`. Pending flags require fresh confirmation (`confirmPublishTableCapabilities`, governed by startup elicitation bypass policy).
 - `execute_webapi` allows writes to verified row CRUD endpoints and virtual table external event actions (`POST` `<entitySet>/Microsoft.Dynamics.CRM.OnExternalCreated|OnExternalUpdated|OnExternalDeleted`) only. Direct metadata writes, solution import and upgrade actions, other write actions, and `$batch` are blocked, including URL-encoded paths.
 
 ## `table_virtual_events` — Virtual table events (`resource='table'`, `action='virtual_events'`)
@@ -181,7 +181,7 @@ Register plug-ins on these messages only as **Asynchronous Post-Operation**, or 
 - **Fast-fail protection:** Managed tables (`IsManaged=true`), system/OOB tables (`IsCustomEntity=false`), intersect N:N tables (`IsIntersect=true` — delete via `manage_schema(resource='relationship', action='delete')`), and tables with unverified managed/custom status fail immediately before dependency queries or confirmation.
 - **Mandatory dependency gate:** Before dry-run preview or confirmation, the tool calls `RetrieveDependenciesForDelete` (component type `1`). If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (relationships, apps/sitemaps, forms/subgrids, views, charts, workflows/flows, plugin steps, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` (with best-effort estimated record count) without writing.
-- Live deletion always requires an MCP Elicitation form, even with bypass. Check `confirmDeleteTable` and type the exact logical name in `confirmTableName`. Mismatch returns `confirmation_text_mismatch`. Deletion requires a `delete.table.json` snapshot (`backupPath`, `undoSupported=false`) and permanently removes schema and records. No Recycle Bin recovery.
+- Live deletion follows the MCP Elicitation policy (`confirmDeleteTable` + typing the exact logical name in `confirmTableName`; mismatch returns `confirmation_text_mismatch`). Deletion requires a `delete.table.json` snapshot (`backupPath`, `undoSupported=false`) and permanently removes schema and records. No Recycle Bin recovery.
 
 ## `key` — manage_schema(resource='key') — Composite Alternate Keys
 
@@ -250,7 +250,7 @@ For Power Fx, Calculated or Rollup columns and formula backups, read `column_for
 - For custom polymorphic lookups with multiple targets (`blocked_multiple_targets`), use `resource='relationship', action='remove_target'` until one target remains, then retry deletion. This restriction excludes Customer lookups.
 - **Mandatory dependency gate:** Before dry-run confirmation or execution, the tool calls `RetrieveDependenciesForDelete` for the column (component type `2`) and any associated 1:N relationships (component type `10`), and checks table alternate keys. If **any** dependency exists (or `hasMore=true`), deletion fails immediately with `status="blocked_dependencies"` and the blocker list — remove all dependencies (forms, views, charts, workflows, business rules, formulas, keys, subgrids, etc.), publish affected components with `manage_admin(resource='publish')`, then retry.
 - Server-level dry-run runs all protection and dependency checks and returns `not_executed` without writing.
-- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteColumn` checkbox + typing the exact column logical name into `confirmColumnName`; a mismatch returns `status="confirmation_text_mismatch"`), saves a fail-closed `.schema-snapshot.json` backup (`backupPath`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, emits MCP progress notifications, and publishes affected table(s).
+- Live deletion requires two-factor **MCP Elicitation** confirmation (`confirmDeleteColumn` checkbox + typing the exact column logical name into `confirmColumnName`; a mismatch returns `status="confirmation_text_mismatch"`), saves a fail-closed `delete.column.json` backup (`backupPath`, `undoSupported=false`), permanently deletes the column (and associated 1:N relationships for lookups) along with all data stored in it, invalidates cached table metadata, emits MCP progress notifications, and publishes affected table(s) unless `payload.publish=false` (which returns `status="deleted"`, `published=false` for batched edits).
 - On `update`, `delete_options` fast-fails on non-existent or managed (`IsManaged=true`) option values, requires MCP Elicitation confirmation, and saves a fail-closed JSON backup before deleting option values.
 
 ### Column names
@@ -285,8 +285,8 @@ Optional column payload fields include string `description`, `external_name` (Vi
 
 | Type | Valid Formats |
 |------|-------------|
-| string | Text (default), Email, Url, Phone, TextArea, TickerSymbol, RichText |
-| memo | Text (default), TextArea, RichText |
+| string | Text (default), Email, Url, Phone, TextArea, TickerSymbol, RichText, Json, VersionNumber |
+| memo | Text (default), TextArea, RichText, Email, Json |
 | integer | None (default), Duration, TimeZone, Language, Locale |
 | datetime format | DateOnly, DateAndTime (default) |
 | datetime behavior | UserLocal (default), DateOnly, TimeZoneIndependent |
@@ -431,7 +431,7 @@ Multi-table batch example:
 ```
 
 `state` is required to control which statecode the new status appears under. Set `"color"` (`#RRGGBB`) directly on `options`, `add_options`, or `update_options` items (do not pass `option_colors`, which is for `resource='choice'` only).
-`statecode` option values cannot be added, updated, or deleted via `manage_schema(resource='column')`, though column-level labels (`display_name`, `description`) on `statecode` can be updated.
+`statecode` option values cannot be added or deleted via `manage_schema(resource='column')`; use `action='update_state_labels'` (`name='statecode'`, `payload.state_labels`) to update existing state labels/descriptions/default status codes, or `action='update'` to update column-level `display_name`/`description`.
 
 ## `column_autonumber` — Autonumber (string)
 
@@ -545,7 +545,7 @@ Workflow:
 
 ## `relationship` — manage_schema(resource='relationship')
 
-Live `delete` and `remove_target` fast-fail on system/managed relationships and `RetrieveDependenciesForDelete` blockers (component type `10`, plus the backing lookup attribute type `2` for 1:N), save a fail-closed JSON backup (`backupPath`), emit MCP progress notifications, and auto-publish affected tables. `delete` requires two-factor **MCP Elicitation** confirmation (`confirmDeleteRelationship` + typing the exact relationship schema name into `confirmRelationshipName`). `remove_target` requires two-factor **MCP Elicitation** confirmation (`confirmRemoveLookupTarget` + typing the exact `referenced_entity` logical name into `confirmTargetEntityName`), re-checks the target count before mutation, blocks removing the last remaining target on a polymorphic lookup, and reads back remaining targets and any retained orphaned lookup references after publish. To delete an entire multi-target custom polymorphic lookup column, first reduce it to 1 target with `remove_target`, then call `column`/`delete` (which confirms with the column's exact logical name).
+Live `delete` and `remove_target` fast-fail on system/managed relationships and `RetrieveDependenciesForDelete` blockers (component type `10`, plus the backing lookup attribute type `2` for 1:N), save a fail-closed JSON backup (`backupPath`), emit MCP progress notifications, and auto-publish affected tables unless `payload.publish=false` on `delete` (`status="deleted"`, `published=false`). `delete` requires two-factor **MCP Elicitation** confirmation (`confirmDeleteRelationship` + typing the exact relationship schema name into `confirmRelationshipName`). `remove_target` requires two-factor **MCP Elicitation** confirmation (`confirmRemoveLookupTarget` + typing the exact `referenced_entity` logical name into `confirmTargetEntityName`), re-checks the target count before mutation, blocks removing the last remaining target on a polymorphic lookup, and reads back remaining targets and any retained orphaned lookup references after publish. To delete an entire multi-target custom polymorphic lookup column, first reduce it to 1 target with `remove_target`, then call `column`/`delete` (which confirms with the column's exact logical name).
 
 ### Actions
 
@@ -651,7 +651,7 @@ Use `Label;Label` or `value:label` entries for `options` and `add_options`. Labe
 {"resource":"choice","action":"delete","name":"prefix_reviewstate"}
 ```
 
-Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`, `IsCustomOptionSet=true`, `IsManaged=false`), fast-fails on `RetrieveDependenciesForDelete` blockers (component type `9`), requires two-factor MCP Elicitation confirmation (`confirmDeleteChoice` + typing the choice name into `confirmChoiceName`), saves a fail-closed `.choice.json` backup (`backupPath`), and emits MCP progress notifications.
+Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`, `IsCustomOptionSet=true`, `IsManaged=false`), fast-fails on `RetrieveDependenciesForDelete` blockers (component type `9`), requires two-factor MCP Elicitation confirmation (`confirmDeleteChoice` + typing the choice name into `confirmChoiceName`), saves a fail-closed `.choice.json` backup (`backupPath`), emits MCP progress notifications, and publishes unless `payload.publish=false` (`status="deleted"`, `published=false`).
 
 `payload.description` is an optional string on create or update.
 
@@ -665,3 +665,4 @@ Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`,
 
 Manages `entitymap` / `attributemap` column mappings (`list`, `detail`, `create`, `delete`):
 - Resolves exact `source_entity` → `target_entity` direction (rejects reversed direction), validates compatible data types and lengths (`target.MaxLength >= source.MaxLength`), blocks system/managed columns, is idempotent for identical duplicate pairs, and `delete` removes only the `attributemap` (never deletes the shared parent `entitymap`).
+- **Access Team Templates (`resource='team_template'`)**: supports `list` (default), `detail`, `create`, `update`, and `delete` for `teamtemplate` records (`entity_name`, `name`, `payload.access_rights`, `payload.description`).

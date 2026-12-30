@@ -168,9 +168,8 @@ namespace DynamicsCrm.DevKit.Shared.Templates.Handlers
 
             // The TypeScript toolchain lives in node_modules: remind the
             // user (and AI agents) that the first build needs npm install
-            // (the deploy scripts install it automatically when it is
-            // missing).
-            result.AddWarning("Run 'npm install' in the project directory before building (the deploy scripts install it automatically when node_modules is missing).");
+            // and a debug/release bundle before profile deployment.
+            result.AddWarning("Run 'npm install' in the project directory before building (then run 'npm run debug' or 'npm run release' before profile deployment).");
 
             // The csproj imports no Shared .projitems — when a solution was
             // named (--solution) the .sln gains the plain csproj entry only

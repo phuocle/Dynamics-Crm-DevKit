@@ -20,6 +20,7 @@ $wikiMapPath = Join-Path $wikiRoot 'Wiki-Map.md'
 $excludedPageSlugs = @(
     '_Sidebar',
     'Wiki-Map',
+    'mcp_template_doc',
     'update.prompt'
 )
 

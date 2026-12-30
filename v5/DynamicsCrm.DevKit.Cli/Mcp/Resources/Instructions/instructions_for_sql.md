@@ -9,7 +9,7 @@
 ## `column_types` — Column Type Specifics
 1. **Choice / OptionSet / StateCode / StatusCode**:
    - Compare with integer values, NOT strings (e.g. `WHERE a.statecode = 0`, NOT `WHERE a.statecode = 'Active'`).
-   - Results provide integer values and formatted display labels via `@OData.Community.Display.V1.FormattedValue` annotations.
+   - Results provide integer values; pass `detail_level='full'` to also include formatted display labels via `@OData.Community.Display.V1.FormattedValue` annotations.
 2. **Lookup Columns & JOINs**:
    - N (child) table uses lookup attribute (`parentcustomerid`).
    - 1 (parent) table uses primary key (`accountid`).
@@ -21,8 +21,8 @@
 
 ## `paging_limits` — Paging, Output Shape, and Limits
 - `query_data(mode='sql')` queries the Dataverse Web API SQL subset. Each call accepts one read-only `SELECT` statement with explicit columns.
-- **Output shape (`rows` vs `records`)**: `mode='sql'` returns results under `rows` (with `row_count`, `result_truncated`, `executed_sql`, `request_url`), whereas `mode='fetchxml'` returns results under `records`.
-- **Joined column keys & `detail_level`**: OData XML-encoded dot separators in joined keys (`_x002e_`) are decoded to `.` by default (e.g. `u_x002e_internalemailaddress` -> `u.internalemailaddress`) when no collision exists. `detail_level` defaults to `'full'`, preserving all OData annotations (`@OData.Community.Display.V1.FormattedValue`, `@Microsoft.Dynamics.CRM.*`, `@odata.etag`). Pass `detail_level='compact'` to strip `@`-containing OData annotation/etag keys from returned `rows` (and `json`/`csv` exports); `export_format='import_json'` still reads raw OData annotations so lookup targets are preserved.
+- **Output shape (`rows` vs `records`)**: `mode='sql'` returns results under `rows` (with `row_count`, `result_truncated`, `executed_sql`, plus `request_url` when `detail_level='full'`), whereas `mode='fetchxml'` returns results under `records`.
+- **Joined column keys & `detail_level`**: OData XML-encoded dot separators in joined keys (`_x002e_`) are decoded to `.` by default (e.g. `u_x002e_internalemailaddress` -> `u.internalemailaddress`) when no collision exists. Default `detail_level='compact'` strips `@`-containing OData annotation/etag keys from returned `rows` (and `json`/`csv` exports) and omits `request_url`. Pass `detail_level='full'` to preserve all OData annotations (`@OData.Community.Display.V1.FormattedValue`, `@Microsoft.Dynamics.CRM.*`, `@odata.etag`) and `request_url`; `export_format='import_json'` still reads raw OData annotations so lookup targets are preserved.
 - When `execute_webapi` receives a `?sql=` query option, it returns guidance to call `query_data(mode='sql')`; it does not execute SQL on behalf of the caller.
 - `max_records` is the output cap (1–50000, default 5000). `get_all=false` returns only the first page; `get_all=true` follows continuation until the cap or the end. Page size is fixed at `min(effective cap, 5000)` throughout a call.
 - The tool accepts `TOP n`, `TOP (n)`, and `DISTINCT TOP n` as a compatibility convenience and removes TOP before sending SQL. A positive Int32 integer sets the effective cap to `min(max_records, n)`; output `max_records` reports that cap. Zero, negative values, overflow, expressions, malformed parentheses, `PERCENT`, and `WITH TIES` are rejected. This does not establish native TOP support; follow [Page results](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/query/sql#page-results) and use tool parameters instead of native TOP/OFFSET.

@@ -92,7 +92,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             (TemplateKind.Project, TemplateCatalog.ConsoleId) => ".NET Framework 4.6.2 Dataverse console",
             (TemplateKind.Project, TemplateCatalog.ConsoleCoreId) => ".NET 10 Dataverse console",
             (TemplateKind.Project, TemplateCatalog.ServerId) => "Plugins, workflows, APIs and data providers",
-            (TemplateKind.Project, TemplateCatalog.PackageId) => "Dataverse Package Deployer project",
+            (TemplateKind.Project, TemplateCatalog.PackageId) => "Dataverse plugin package project (.nupkg)",
             (TemplateKind.Project, TemplateCatalog.WebResourceId) => "JavaScript web resources and deployment",
             (TemplateKind.Project, TemplateCatalog.SharedTestId) => "Shared FakeXrmEasy test helpers",
             (TemplateKind.Project, TemplateCatalog.ProxyTypesId) => "Early-bound entity classes with modelbuilder",

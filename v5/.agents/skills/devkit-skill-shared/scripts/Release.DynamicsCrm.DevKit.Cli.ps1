@@ -21,7 +21,8 @@ if ([string]::IsNullOrWhiteSpace($BuildDate)) {
 }
 
 $DateFiles = @(
-    "DynamicsCrm.DevKit.Shared\Const.cs"
+    "DynamicsCrm.DevKit.Shared\Const.cs",
+    "DynamicsCrm.DevKit.Cli\README.md"
 )
 $DatePlaceholder = $Config.placeholders.date
 $PublishDir = Join-Path $ProjectRoot "Published\$Version"

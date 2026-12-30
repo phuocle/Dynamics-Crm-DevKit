@@ -4,8 +4,9 @@
 !.env.example
 .devkit/
 
-# Live test temporary captures & exported solution ZIPs
+# Live test temporary captures, per-run results & exported solution ZIPs
 captures/
+results/
 *.zip
 
 # Optional CLI / C# / JS test project build outputs created during live testing
