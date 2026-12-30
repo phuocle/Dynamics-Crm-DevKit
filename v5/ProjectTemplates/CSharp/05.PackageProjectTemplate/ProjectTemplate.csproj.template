@@ -40,5 +40,18 @@
 	</ItemGroup>
 	<Import Project="..\$SharedProject$\$SharedProject$.projitems" Label="Shared" Condition="Exists('..\$SharedProject$\$SharedProject$.projitems')" />
 	<Import Project="$(PowerAppsTargetsPath)\Microsoft.PowerApps.VisualStudio.Plugin.targets" Condition="Exists('$(PowerAppsTargetsPath)\Microsoft.PowerApps.VisualStudio.Plugin.targets')" />
+	<Target Name="_DevKit_MarkPublished" AfterTargets="Publish">
+		<PropertyGroup>
+			<_DevKit_Published>true</_DevKit_Published>
+		</PropertyGroup>
+	</Target>
+	<Target Name="_DevKit_PublishBeforePack" BeforeTargets="_WalkEachTargetPerFramework" Condition="'$(PublishOnBuild)' == 'true' And '$(NoBuild)' != 'true' And '$(_DevKit_Published)' != 'true'">
+		<MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="PublishOnBuild=false;GeneratePackageOnBuild=false" />
+	</Target>
+	<Target Name="_DevKit_RestoreIncludeBuildOutputForPack" AfterTargets="_WalkEachTargetPerFramework" BeforeTargets="GenerateNuspec" Condition="'@(_BuildOutputInPackage)' != ''">
+		<PropertyGroup>
+			<IncludeBuildOutput>true</IncludeBuildOutput>
+		</PropertyGroup>
+	</Target>
 </Project>
 <!-- $DevKitVersion$ -->

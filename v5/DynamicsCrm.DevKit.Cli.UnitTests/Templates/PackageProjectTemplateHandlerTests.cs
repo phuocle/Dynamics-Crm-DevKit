@@ -7,6 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -451,6 +452,83 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
             var (exitCode, output) = DotnetBuild(Path.Combine(_projectDirectory, "Contoso.Package.csproj"));
             Assert.AreEqual(0, exitCode, output);
+        }
+
+        [TestMethod]
+        public async Task ScaffoldAsync_GeneratedProject_CleanFirstBuild_PacksAssemblyAndExternalDependenciesWithoutNU5118()
+        {
+            Assert.IsTrue((await ScaffoldingEngine.ScaffoldProjectAsync(Input(Marker("ClientSecret")))).Success);
+
+            var csprojPath = Path.Combine(_projectDirectory, "Contoso.Package.csproj");
+            var csproj = File.ReadAllText(csprojPath);
+            StringAssert.Contains(csproj, "_DevKit_PublishBeforePack");
+            csproj = csproj.Replace(
+                "<PackageReference Include=\"Microsoft.NETFramework.ReferenceAssemblies\" Version=\"1.0.*\" PrivateAssets=\"All\" />",
+                "<PackageReference Include=\"Microsoft.NETFramework.ReferenceAssemblies\" Version=\"1.0.*\" PrivateAssets=\"All\" />\r\n\t\t<PackageReference Include=\"SixLabors.ImageSharp\" Version=\"2.1.10\" />");
+            File.WriteAllText(csprojPath, csproj);
+            File.WriteAllText(Path.Combine(_projectDirectory, "SamplePlugin.cs"),
+                "namespace Contoso.Package { public sealed class SamplePlugin { public object Pixel() => new SixLabors.ImageSharp.PixelFormats.Rgba32(1, 2, 3); } }\r\n");
+
+            // Ensure completely clean bin/ and obj/ before the 1st build
+            var binDir = Path.Combine(_projectDirectory, "bin");
+            var objDir = Path.Combine(_projectDirectory, "obj");
+            if (Directory.Exists(binDir)) Directory.Delete(binDir, true);
+            if (Directory.Exists(objDir)) Directory.Delete(objDir, true);
+
+            // 1st clean dotnet build
+            var (build1Code, build1Out) = DotnetBuild(csprojPath);
+            Assert.AreEqual(0, build1Code, build1Out);
+            Assert.IsFalse(build1Out.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on 1st build:\n{build1Out}");
+
+            var nupkgPath = Path.Combine(_projectDirectory, "bin", "Debug", "Contoso.Package.1.0.0.nupkg");
+            Assert.IsTrue(File.Exists(nupkgPath), $"Expected .nupkg at {nupkgPath}\n{build1Out}");
+            AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
+
+            // 2nd consecutive dotnet build (no NU5118 duplicates)
+            var (build2Code, build2Out) = DotnetBuild(csprojPath);
+            Assert.AreEqual(0, build2Code, build2Out);
+            Assert.IsFalse(build2Out.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on 2nd build:\n{build2Out}");
+            AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
+
+            // dotnet pack (Debug)
+            var (packCode, packOut) = RunDotnet($"pack \"{csprojPath}\" -c Debug --no-restore --nologo -m:1");
+            Assert.AreEqual(0, packCode, packOut);
+            Assert.IsFalse(packOut.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on dotnet pack:\n{packOut}");
+            AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
+
+            // dotnet pack --no-build (Debug)
+            var (packNoBuildCode, packNoBuildOut) = RunDotnet($"pack \"{csprojPath}\" -c Debug --no-build --no-restore --nologo -m:1");
+            Assert.AreEqual(0, packNoBuildCode, packNoBuildOut);
+            Assert.IsFalse(packNoBuildOut.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on dotnet pack --no-build:\n{packNoBuildOut}");
+            AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
+        }
+
+        private static void AssertNupkgContainsLibEntries(string nupkgPath, params string[] expectedEntries)
+        {
+            using var archive = ZipFile.OpenRead(nupkgPath);
+            var entries = archive.Entries.Select(e => e.FullName.Replace('\\', '/')).ToArray();
+            foreach (var expected in expectedEntries)
+            {
+                Assert.IsTrue(
+                    entries.Any(e => string.Equals(e, expected, StringComparison.OrdinalIgnoreCase)),
+                    $"Expected '{expected}' in {nupkgPath}. Actual entries: {string.Join(", ", entries)}");
+            }
+        }
+
+        private static (int ExitCode, string Output) RunDotnet(string arguments)
+        {
+            var psi = new ProcessStartInfo("dotnet", arguments)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            using var proc = Process.Start(psi)!;
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            proc.WaitForExit();
+            return (proc.ExitCode, stdoutTask.Result + "\n" + stderrTask.Result);
         }
 
         /// <summary>
