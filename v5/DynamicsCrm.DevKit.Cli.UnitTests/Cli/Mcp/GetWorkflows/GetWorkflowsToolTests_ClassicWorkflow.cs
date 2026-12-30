@@ -566,6 +566,162 @@ public sealed class GetWorkflowsToolTests_ClassicWorkflow
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Workflow Runtime Engine XAML compatibility validation
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private static string BuildConditionWorkflowXaml(
+        string conditionOperatorTypeArg,
+        bool includeContainsElseBranch,
+        bool includeUnsupportedBranchDescription)
+    {
+        var elseBranchProp = includeContainsElseBranch
+            ? "<x:Boolean x:Key=\"ContainsElseBranch\">False</x:Boolean>"
+            : "";
+        var branchDescProp = includeUnsupportedBranchDescription
+            ? "<x:String x:Key=\"Description\">Check status</x:String>"
+            : "";
+        return $"""
+            <Activity x:Class="XrmWorkflow00000000000000000000000000000000"
+                      xmlns="http://schemas.microsoft.com/netfx/2009/xaml/activities"
+                      xmlns:mva="clr-namespace:Microsoft.VisualBasic.Activities;assembly=System.Activities"
+                      xmlns:mxs="clr-namespace:Microsoft.Xrm.Sdk;assembly=Microsoft.Xrm.Sdk"
+                      xmlns:mxsq="clr-namespace:Microsoft.Xrm.Sdk.Query;assembly=Microsoft.Xrm.Sdk"
+                      xmlns:mxswa="clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities;assembly=Microsoft.Xrm.Sdk.Workflow"
+                      xmlns:s="clr-namespace:System;assembly=mscorlib"
+                      xmlns:sco="clr-namespace:System.Collections.ObjectModel;assembly=mscorlib"
+                      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <mxswa:Workflow>
+                <mxswa:ActivityReference AssemblyQualifiedName="Microsoft.Crm.Workflow.Activities.ConditionSequence, Microsoft.Crm.Workflow" DisplayName="ConditionStep1">
+                  <mxswa:ActivityReference.Arguments>
+                    <InArgument x:TypeArguments="x:Boolean" x:Key="Wait">False</InArgument>
+                  </mxswa:ActivityReference.Arguments>
+                  <mxswa:ActivityReference.Properties>
+                    <sco:Collection x:TypeArguments="Variable" x:Key="Variables">
+                      <Variable x:TypeArguments="x:Boolean" Default="False" Name="ConditionBranchStep2_condition" />
+                      <Variable x:TypeArguments="x:Object" Name="ConditionBranchStep2_1" />
+                    </sco:Collection>
+                    <sco:Collection x:TypeArguments="Activity" x:Key="Activities">
+                      <mxswa:GetEntityProperty Attribute="name" Entity="[InputEntities(&quot;primaryEntity&quot;)]" EntityName="account" Value="[ConditionBranchStep2_1]" />
+                      <mxswa:ActivityReference AssemblyQualifiedName="Microsoft.Crm.Workflow.Activities.EvaluateCondition, Microsoft.Crm.Workflow" DisplayName="EvaluateCondition">
+                        <mxswa:ActivityReference.Arguments>
+                          <InArgument x:TypeArguments="{conditionOperatorTypeArg}" x:Key="ConditionOperator">NotNull</InArgument>
+                          <x:Null x:Key="Parameters" />
+                          <InArgument x:TypeArguments="x:Object" x:Key="Operand">[ConditionBranchStep2_1]</InArgument>
+                          <OutArgument x:TypeArguments="x:Boolean" x:Key="Result">[ConditionBranchStep2_condition]</OutArgument>
+                        </mxswa:ActivityReference.Arguments>
+                      </mxswa:ActivityReference>
+                      <mxswa:ActivityReference AssemblyQualifiedName="Microsoft.Crm.Workflow.Activities.ConditionBranch, Microsoft.Crm.Workflow" DisplayName="ConditionBranchStep2">
+                        <mxswa:ActivityReference.Arguments>
+                          <InArgument x:TypeArguments="x:Boolean" x:Key="Condition">[ConditionBranchStep2_condition]</InArgument>
+                        </mxswa:ActivityReference.Arguments>
+                        <mxswa:ActivityReference.Properties>
+                          <mxswa:ActivityReference x:Key="Then" AssemblyQualifiedName="Microsoft.Crm.Workflow.Activities.Composite, Microsoft.Crm.Workflow" DisplayName="ConditionBranchStep2">
+                            <mxswa:ActivityReference.Properties>
+                              <sco:Collection x:TypeArguments="Activity" x:Key="Activities" />
+                            </mxswa:ActivityReference.Properties>
+                          </mxswa:ActivityReference>
+                          {branchDescProp}
+                        </mxswa:ActivityReference.Properties>
+                      </mxswa:ActivityReference>
+                    </sco:Collection>
+                    {elseBranchProp}
+                  </mxswa:ActivityReference.Properties>
+                </mxswa:ActivityReference>
+              </mxswa:Workflow>
+            </Activity>
+            """;
+    }
+
+    [TestMethod]
+    public async Task Validate_RejectsEvaluateConditionWithWrongConditionOperatorNamespace()
+    {
+        using var harness = new WorkflowHarness();
+        var badXaml = BuildConditionWorkflowXaml(
+            conditionOperatorTypeArg: "mxswa:ConditionOperator",
+            includeContainsElseBranch: true,
+            includeUnsupportedBranchDescription: false);
+
+        var result = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = badXaml });
+
+        var details = ExpectError(result, "invalid_xaml");
+        Assert.IsFalse(details.GetProperty("valid").GetBoolean());
+        var issues = details.GetProperty("parseIssues");
+        Assert.AreEqual(1, issues.GetArrayLength());
+        Assert.AreEqual("INVALID_CONDITION_OPERATOR_NAMESPACE", issues[0].GetProperty("code").GetString());
+        StringAssert.Contains(issues[0].GetProperty("message").GetString(), "mxsq:ConditionOperator");
+    }
+
+    [TestMethod]
+    public async Task Validate_RejectsMissingContainsElseBranch_AndUnsupportedConditionBranchDescription()
+    {
+        using var harness = new WorkflowHarness();
+        var badXaml = BuildConditionWorkflowXaml(
+            conditionOperatorTypeArg: "mxsq:ConditionOperator",
+            includeContainsElseBranch: false,
+            includeUnsupportedBranchDescription: true);
+
+        var result = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = badXaml });
+
+        var details = ExpectError(result, "invalid_xaml");
+        Assert.IsFalse(details.GetProperty("valid").GetBoolean());
+        var issues = details.GetProperty("parseIssues");
+        var codes = issues.EnumerateArray().Select(i => i.GetProperty("code").GetString()).ToArray();
+        CollectionAssert.Contains(codes, "MISSING_CONTAINS_ELSE_BRANCH");
+        CollectionAssert.Contains(codes, "UNSUPPORTED_CONDITION_BRANCH_PROPERTY");
+    }
+
+    [TestMethod]
+    public async Task Create_RejectsInvalidRuntimeXamlBeforeCallingDataverse()
+    {
+        using var harness = new WorkflowHarness();
+        var badXaml = BuildConditionWorkflowXaml(
+            conditionOperatorTypeArg: "mxswa:ConditionOperator",
+            includeContainsElseBranch: false,
+            includeUnsupportedBranchDescription: true);
+
+        var result = await harness.RunAsync(
+            "create",
+            name: "Broken Condition Workflow",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = badXaml });
+
+        var details = ExpectError(result, "invalid_xaml");
+        Assert.HasCount(0, harness.CreatedEntities, "Must block create before writing to Dataverse.");
+        Assert.AreEqual(3, details.GetProperty("parseIssues").GetArrayLength());
+    }
+
+    [TestMethod]
+    public async Task Validate_AndCreate_AcceptsValidConditionSequenceAndMxsqConditionOperator()
+    {
+        using var harness = new WorkflowHarness();
+        var goodXaml = BuildConditionWorkflowXaml(
+            conditionOperatorTypeArg: "mxsq:ConditionOperator",
+            includeContainsElseBranch: true,
+            includeUnsupportedBranchDescription: false);
+
+        var valRes = await harness.RunAsync(
+            "validate",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = goodXaml });
+        var valData = ExpectSuccess(valRes);
+        Assert.IsTrue(valData.GetProperty("valid").GetBoolean());
+
+        var createRes = await harness.RunAsync(
+            "create",
+            name: "Valid Condition Workflow",
+            entityName: "account",
+            payload: new JsonObject { ["xaml"] = goodXaml });
+        ExpectSuccess(createRes);
+        Assert.HasCount(1, harness.CreatedEntities);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Phase 1 (Solution REA) — Trigger & execution key parity + GetWorkflows detail
     // ─────────────────────────────────────────────────────────────────────────
 

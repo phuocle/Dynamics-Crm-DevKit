@@ -42,6 +42,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
         private const string WfActivitiesNamespace = "http://schemas.microsoft.com/netfx/2009/xaml/activities";
         private const string DataverseWorkflowActivitiesPrefix = "clr-namespace:Microsoft.Xrm.Sdk.Workflow.Activities";
+        private const string DataverseQueryNamespacePrefix = "clr-namespace:Microsoft.Xrm.Sdk.Query";
+        private static readonly HashSet<string> AllowedConditionBranchPropertyKeys = new(StringComparer.Ordinal)
+        {
+            "Then",
+            "Condition"
+        };
 
         public static readonly string[] AuthoringKeys =
         [
@@ -1438,12 +1444,146 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     preview.ParseIssues);
             }
 
+            var runtimeIssues = ValidateWorkflowRuntimeCompatibility(root);
+            if (runtimeIssues.Count > 0)
+            {
+                var allIssues = new List<WorkflowParseIssue>(runtimeIssues);
+                if (preview.ParseIssues is { Count: > 0 })
+                    allIssues.AddRange(preview.ParseIssues);
+                var summary = string.Join(" ", runtimeIssues.Select(i => i.Message));
+                return new XamlValidationResult(
+                    false,
+                    $"Classic workflow XAML is not compatible with the Dataverse Workflow Runtime Engine ({runtimeIssues.Count} issue(s)): {summary}",
+                    "invalid xaml",
+                    preview.Steps?.Count ?? 0,
+                    allIssues);
+            }
+
             return new XamlValidationResult(
                 true,
                 null,
                 preview.XamlParseStatus,
                 preview.Steps?.Count ?? 0,
                 preview.ParseIssues);
+        }
+
+        private static List<WorkflowParseIssue> ValidateWorkflowRuntimeCompatibility(XElement root)
+        {
+            var issues = new List<WorkflowParseIssue>();
+
+            foreach (var element in root.Descendants())
+            {
+                var local = element.Name.LocalName;
+                var aqn = element.Attribute("AssemblyQualifiedName")?.Value ?? "";
+                var displayName = element.Attribute("DisplayName")?.Value;
+
+                // 1. EvaluateCondition: ConditionOperator must use clr-namespace:Microsoft.Xrm.Sdk.Query
+                var isEvaluateCondition =
+                    string.Equals(local, "EvaluateCondition", StringComparison.Ordinal) ||
+                    (string.Equals(local, "ActivityReference", StringComparison.Ordinal) &&
+                     aqn.Contains("EvaluateCondition", StringComparison.Ordinal));
+                if (isEvaluateCondition)
+                {
+                    var opArgs = element.Descendants()
+                        .Where(d => string.Equals(d.Name.LocalName, "InArgument", StringComparison.Ordinal))
+                        .Where(d =>
+                        {
+                            var key = d.Attributes().FirstOrDefault(a => a.Name.LocalName == "Key")?.Value;
+                            var typeArgs = d.Attributes().FirstOrDefault(a => a.Name.LocalName == "TypeArguments")?.Value;
+                            var parentLocal = d.Parent?.Name.LocalName ?? "";
+                            return string.Equals(key, "ConditionOperator", StringComparison.Ordinal)
+                                || string.Equals(parentLocal, "EvaluateCondition.ConditionOperator", StringComparison.Ordinal)
+                                || (!string.IsNullOrWhiteSpace(typeArgs) &&
+                                    (string.Equals(typeArgs.Trim(), "ConditionOperator", StringComparison.Ordinal) ||
+                                     typeArgs.Trim().EndsWith(":ConditionOperator", StringComparison.Ordinal)));
+                        });
+
+                    foreach (var opArg in opArgs)
+                    {
+                        var typeArgs = opArg.Attributes().FirstOrDefault(a => a.Name.LocalName == "TypeArguments")?.Value?.Trim();
+                        if (string.IsNullOrWhiteSpace(typeArgs))
+                        {
+                            issues.Add(new WorkflowParseIssue
+                            {
+                                Code = "INVALID_CONDITION_OPERATOR_NAMESPACE",
+                                SourceDisplayName = displayName,
+                                SourceActivityType = "EvaluateCondition",
+                                Message = "EvaluateCondition ConditionOperator <InArgument> is missing x:TypeArguments=\"mxsq:ConditionOperator\" (mapped to 'clr-namespace:Microsoft.Xrm.Sdk.Query;assembly=Microsoft.Xrm.Sdk')."
+                            });
+                            continue;
+                        }
+
+                        var colonIdx = typeArgs.IndexOf(':');
+                        var prefix = colonIdx > 0 ? typeArgs[..colonIdx] : "";
+                        var typeName = colonIdx >= 0 ? typeArgs[(colonIdx + 1)..] : typeArgs;
+                        var resolvedNs = !string.IsNullOrEmpty(prefix)
+                            ? opArg.GetNamespaceOfPrefix(prefix)?.NamespaceName
+                            : null;
+
+                        if (!string.Equals(typeName, "ConditionOperator", StringComparison.Ordinal) ||
+                            string.IsNullOrWhiteSpace(resolvedNs) ||
+                            !resolvedNs.StartsWith(DataverseQueryNamespacePrefix, StringComparison.Ordinal))
+                        {
+                            issues.Add(new WorkflowParseIssue
+                            {
+                                Code = "INVALID_CONDITION_OPERATOR_NAMESPACE",
+                                SourceDisplayName = displayName,
+                                SourceActivityType = "EvaluateCondition",
+                                Message = $"EvaluateCondition uses x:TypeArguments=\"{typeArgs}\" (resolved namespace '{resolvedNs ?? "(undeclared)"}'). ConditionOperator lives in 'clr-namespace:Microsoft.Xrm.Sdk.Query;assembly=Microsoft.Xrm.Sdk', not Microsoft.Xrm.Sdk.Workflow.Activities. Declare xmlns:mxsq=\"clr-namespace:Microsoft.Xrm.Sdk.Query;assembly=Microsoft.Xrm.Sdk\" on <Activity> and set x:TypeArguments=\"mxsq:ConditionOperator\"."
+                            });
+                        }
+                    }
+                }
+
+                // 2. ConditionSequence: must define <x:Boolean x:Key="ContainsElseBranch"> inside ActivityReference.Properties
+                var isConditionSequence =
+                    string.Equals(local, "ActivityReference", StringComparison.Ordinal) &&
+                    aqn.Contains(".ConditionSequence", StringComparison.Ordinal);
+                if (isConditionSequence)
+                {
+                    var propsEl = element.Elements().FirstOrDefault(e => e.Name.LocalName == "ActivityReference.Properties");
+                    var hasContainsElseBranch = propsEl?.Elements().Any(p =>
+                        string.Equals(p.Attributes().FirstOrDefault(a => a.Name.LocalName == "Key")?.Value, "ContainsElseBranch", StringComparison.Ordinal)) == true;
+                    if (!hasContainsElseBranch)
+                    {
+                        issues.Add(new WorkflowParseIssue
+                        {
+                            Code = "MISSING_CONTAINS_ELSE_BRANCH",
+                            SourceDisplayName = displayName,
+                            SourceActivityType = "ConditionSequence",
+                            Message = "ConditionSequence is missing required property <x:Boolean x:Key=\"ContainsElseBranch\">False</x:Boolean> (or True when an Else branch is present) inside <mxswa:ActivityReference.Properties>."
+                        });
+                    }
+                }
+
+                // 3. ConditionBranch: reject unsupported property keys (e.g. x:Key="Description") inside ActivityReference.Properties
+                var isConditionBranch =
+                    string.Equals(local, "ActivityReference", StringComparison.Ordinal) &&
+                    aqn.Contains(".ConditionBranch", StringComparison.Ordinal);
+                if (isConditionBranch)
+                {
+                    var propsEl = element.Elements().FirstOrDefault(e => e.Name.LocalName == "ActivityReference.Properties");
+                    if (propsEl != null)
+                    {
+                        foreach (var propChild in propsEl.Elements())
+                        {
+                            var key = propChild.Attributes().FirstOrDefault(a => a.Name.LocalName == "Key")?.Value;
+                            if (!string.IsNullOrWhiteSpace(key) && !AllowedConditionBranchPropertyKeys.Contains(key))
+                            {
+                                issues.Add(new WorkflowParseIssue
+                                {
+                                    Code = "UNSUPPORTED_CONDITION_BRANCH_PROPERTY",
+                                    SourceDisplayName = displayName,
+                                    SourceActivityType = "ConditionBranch",
+                                    Message = $"ConditionBranch has unsupported property x:Key=\"{key}\" (<{propChild.Name.LocalName} x:Key=\"{key}\">). Remove it from <mxswa:ActivityReference.Properties> (supported keys: {string.Join(", ", AllowedConditionBranchPropertyKeys)})."
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            return issues;
         }
 
         private static CallToolResult BuildXamlError(string action, string entityName, Guid? id, XamlValidationResult validation) =>
