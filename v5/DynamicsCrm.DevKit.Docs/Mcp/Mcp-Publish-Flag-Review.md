@@ -1,12 +1,19 @@
 # MCP DevKit — Hoãn publish và đọc bản nháp trong Dataverse
 
-> **Kết luận tại `4ec960076` (nhánh `v5.5`)**
->
-> `manage_ui(app, update_navigation)` đã hỗ trợ `payload.publish=false`. Với nhiều thay đổi trên cùng SiteMap, nên gom chúng vào **một** mảng `operations` và giữ mặc định publish nếu đó là toàn bộ công việc.
->
-> **Không áp dụng quy tắc “tắt publish ở mọi lệnh trung gian” cho toàn bộ MCP.** `ribbon.rebuild_cache` vẫn gửi `PublishXml`, theme từ chối cờ và một số đường đọc có thể lấy dữ liệu cũ.
+## Kết quả triển khai P0–P3
 
-Các đề xuất chưa được triển khai. Đường dẫn mã nguồn tính từ [DynamicsCrm.DevKit.Cli/Mcp/](../../DynamicsCrm.DevKit.Cli/Mcp/), tên file của handler tính từ [Tools/](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/).
+| Mức | Hành vi sau khi sửa | Kiểm thử hồi quy |
+| --- | --- | --- |
+| P0 | `ribbon.rebuild_cache` từ chối `publish=false` trước khi import marker. Chỉ `theme.apply_modern` và `theme.reset_modern` nhận cờ trong nhóm theme. Khi hoãn, tool kiểm tra đúng phạm vi và không ghi bù nếu chưa xác minh được override. | Kiểm tra số lần import, ghi và publish, cả khi bị từ chối quyền đọc override hoặc giá trị đọc lại khác yêu cầu. |
+| P1 | Dùng bản nháp để đọc, sao lưu và sửa SiteMap, system view, Quick Find, dashboard, system chart, web resource và app setting. Đọc metadata có thay đổi chưa publish khi chỉnh relationship và choice. Giữ điều kiện yêu cầu dữ liệu đã publish cho các bước kiểm tra trạng thái hoạt động. | Sửa navigation hai lần với XML đã publish giữ nguyên. Kiểm tra bản sao lần hai và XML cuối. Kiểm tra tương tự cho Quick Find, control, web resource và các lỗi đọc bản nháp. |
+| P2 | Khi chỉ hoãn, giữ trạng thái ghi thành công và trả `published=false` nếu có trường này. Phân biệt lỗi SDK, lỗi kiểm tra sau ghi và khôi phục thiếu liên kết. | Kiểm tra các router khi bỏ cờ, truyền `true`, truyền `false` và khi SDK báo lỗi publish. Kiểm tra cả bản xem trước và undo. |
+| P3 | Schema, hướng dẫn server, app và ribbon chỉ rõ phạm vi hoãn và cách kết thúc batch. | Kiểm tra schema của năm tool nhận cờ và giá trị mặc định `true`. |
+
+**Cách dùng.** Gom các thao tác navigation vào một mảng `operations`. Chỉ hoãn nếu lần đọc tiếp theo lấy được bản nháp và đã xác định mục tiêu publish cuối cùng. Khi tổ chức không hỗ trợ đọc bản nháp cần thiết, chẳng hạn `appsetting`, kiểm tra trạng thái trong Power Apps trước khi thử lại. Thay đổi setting cấp môi trường có thể có hiệu lực ngay. Với `app.delete` và `choice.delete`, `published` phản ánh chế độ publish của thao tác xóa do nền tảng xử lý. Không có request `PublishXml` riêng cho hai thao tác này.
+
+**Phạm vi xác minh.** Đã chạy toàn bộ `DynamicsCrm.DevKit.Cli.UnitTests` trên .NET 10. Có 11.067 ca đạt, 0 ca lỗi và 2 ca bỏ qua do thiếu quyền tạo symlink trên Windows. Các ca kiểm tra publish dùng SDK giả lập, chưa chạy live trên Dataverse.
+
+**Bản rà soát gốc.** Các mục 1–5 bên dưới ghi lại kết quả rà soát trước khi sửa ở `4ec960076` trên nhánh `v5.5`. Các số dòng, hành vi cũ và số liệu 858 ca kiểm thử thuộc lần rà soát đó. Đường dẫn mã nguồn tính từ [DynamicsCrm.DevKit.Cli/Mcp/](../../DynamicsCrm.DevKit.Cli/Mcp/), tên file của handler tính từ [Tools/](../../DynamicsCrm.DevKit.Cli/Mcp/Tools/).
 
 ## 1. Trường hợp `app.update_navigation`
 
@@ -158,13 +165,13 @@ Các truy vấn dữ liệu chạy thực tế như `ManageRecordTool.cs:714` ha
 
 ## 5. Thứ tự đề xuất và tiêu chí kiểm thử
 
-- [ ] **P0 — Chặn publish ngoài ý muốn.** Với `rebuild_cache`, đề xuất từ chối `publish=false` trước khi import marker. Kiểm tra không có import, ghi hoặc publish. Giữ kiểm thử mặc định theo chuỗi import → publish marker → khôi phục → publish toàn bộ bất đồng bộ. Ghi rõ giới hạn của theme. Nếu hỗ trợ hoãn, chỉ cho phép ở `apply_modern/reset_modern`, xử lý cả web resource và app, xác minh override theo đúng phạm vi, tránh ghi trùng khi chưa đọc được bản nháp.
-- [ ] **P1 — Bảo toàn thay đổi liên tiếp.** Ưu tiên SiteMap của app, system view, Quick Find, relationship và choice. Dùng bản mới nhất nhất quán cho so sánh, sao lưu và ghi. Khi không xác minh được bản nháp cần thiết, dừng trước khi ghi đè. Không âm thầm chuyển sang bản đã publish khi bị từ chối quyền, lỗi dịch vụ hoặc hủy yêu cầu. Kiểm tra thêm dashboard, chart, web resource và setting theo mục 4.
-- [ ] **P2 — Tách hoãn, lỗi và thành công.** Với từng nhánh ở mục 3, chạy qua router với cờ bị bỏ trống, `true`, `false` và lỗi SDK khi `true`. Đếm request, kiểm tra `isError`, `status`, `published` nếu có, nội dung, tiến độ và `nextStep`. Khi chỉ hoãn, giữ trạng thái lưu thành công và không báo lỗi publish. Giữ lỗi độc lập như xác minh thất bại, thiếu liên kết hoặc thêm vào solution thất bại. Không tự đổi khóa JSON hay hợp đồng riêng như `created_unpublished` của dialog.
-- [ ] **P3 — Đồng bộ hướng dẫn.** `McpInputSchemaEnricher.cs:625,680,878,1068` đã nhắc batch, dòng 1435 chưa mô tả phạm vi admin. Bổ sung điều kiện theo action trong schema, `McpServerHost.cs` và `Resources/Instructions/instructions_for_manage_app.md:41,74–83`. Nêu ngoại lệ trong `instructions_for_manage_ribbon.md:38–40`. Chỉ khuyến nghị hoãn khi biết đường đọc tiếp theo và mục tiêu publish cuối.
+- [x] **P0 — Chặn publish ngoài ý muốn.** Với `rebuild_cache`, đề xuất từ chối `publish=false` trước khi import marker. Kiểm tra không có import, ghi hoặc publish. Giữ kiểm thử mặc định theo chuỗi import → publish marker → khôi phục → publish toàn bộ bất đồng bộ. Ghi rõ giới hạn của theme. Nếu hỗ trợ hoãn, chỉ cho phép ở `apply_modern/reset_modern`, xử lý cả web resource và app, xác minh override theo đúng phạm vi, tránh ghi trùng khi chưa đọc được bản nháp.
+- [x] **P1 — Bảo toàn thay đổi liên tiếp.** Ưu tiên SiteMap của app, system view, Quick Find, relationship và choice. Dùng bản mới nhất nhất quán cho so sánh, sao lưu và ghi. Khi không xác minh được bản nháp cần thiết, dừng trước khi ghi đè. Không âm thầm chuyển sang bản đã publish khi bị từ chối quyền, lỗi dịch vụ hoặc hủy yêu cầu. Kiểm tra thêm dashboard, chart, web resource và setting theo mục 4.
+- [x] **P2 — Tách hoãn, lỗi và thành công.** Với từng nhánh ở mục 3, chạy qua router với cờ bị bỏ trống, `true`, `false` và lỗi SDK khi `true`. Đếm request, kiểm tra `isError`, `status`, `published` nếu có, nội dung, tiến độ và `nextStep`. Khi chỉ hoãn, giữ trạng thái lưu thành công và không báo lỗi publish. Giữ lỗi độc lập như xác minh thất bại, thiếu liên kết hoặc thêm vào solution thất bại. Không tự đổi khóa JSON hay hợp đồng riêng như `created_unpublished` của dialog.
+- [x] **P3 — Đồng bộ hướng dẫn.** `McpInputSchemaEnricher.cs:625,680,878,1068` đã nhắc batch, dòng 1435 chưa mô tả phạm vi admin. Bổ sung điều kiện theo action trong schema, `McpServerHost.cs` và `Resources/Instructions/instructions_for_manage_app.md:41,74–83`. Nêu ngoại lệ trong `instructions_for_manage_ribbon.md:38–40`. Chỉ khuyến nghị hoãn khi biết đường đọc tiếp theo và mục tiêu publish cuối.
 
 ### Bằng chứng và giới hạn
 
 - Đã quét các file văn bản do Git quản lý trong `v5` ở `4ec960076`, gồm **2.101 file C#** với **485 file C#** trong `DynamicsCrm.DevKit.Cli/Mcp/`. Đối chiếu 14 điểm vào `[McpServerTool]` với `devkit mcp --tools`, lần theo các nhánh liên quan từ router đến SDK và kết quả trả về. Các lệnh publish riêng của CLI trong `TaskDataSource`, `TaskWebResource` và của Shared trong `DeploymentService` nằm ngoài phạm vi cờ MCP.
 - **858/858 kiểm thử CLI .NET 10 đạt**, không bỏ qua ca nào trong bộ lọc tập trung. Các ca đối chiếu chính nằm ở [DeferredPublishOptionTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/CrossTool/DeferredPublishOptionTests.cs), [ManageAppFakeXrmEasyTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageApp/ManageAppFakeXrmEasyTests.cs#L522), [AppSettingsTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageApp/AppSettingsTests.cs), [RibbonRebuildCacheTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageRibbon/RibbonRebuildCacheTests.cs#L96) và [ManageSchemaDeletePublishSuppressionTests](../../DynamicsCrm.DevKit.Cli.UnitTests/Cli/Mcp/ManageSchema/ManageSchemaDeletePublishSuppressionTests.cs). Ca navigation hiện có gọi một lần `update_navigation` rồi `add_components`, chưa kiểm tra hai lần sửa cùng XML.
-- Các thử nghiệm bổ sung ở mục 1–3 chạy riêng trên assembly Debug với fake hoặc router offline, không tính vào 858 ca trên. Chưa bổ sung test vào repo, chưa chạy live trên Dataverse. Khi kiểm chứng live, cần tách bản đã publish và bản nháp, so sánh XML, bản sao và dữ liệu sau publish theo đúng ID. Không dùng kết quả offline để kết luận mọi org trả cùng một lớp dữ liệu.
+- Các thử nghiệm bổ sung ở mục 1–3 chạy riêng trên assembly Debug với fake hoặc router offline, không tính vào 858 ca trên. Ở thời điểm rà soát, các ca này chưa được đưa vào repo và chưa chạy live trên Dataverse. Khi kiểm chứng live, cần tách bản đã publish và bản nháp, so sánh XML, bản sao và dữ liệu sau publish theo đúng ID. Không dùng kết quả offline để kết luận mọi org trả cùng một lớp dữ liệu.
