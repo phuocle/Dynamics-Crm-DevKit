@@ -56,6 +56,16 @@ After deletion (`delete` and `remove_flyout_item`), the tool publishes the table
 - `list` accepts `entity_name` and payload filters `scope`, `location`, `app_name`, `origin`, `action_type`, and `name_filter`. Set `include_rules` or `include_children` to `true` to inspect related records. `max_records` is an integer.
 - `detail` accepts an appaction GUID in `id`, or `payload.label` with context (`entity_name`, `payload.location`, and optional `payload.scope`).
 - `hide` and `show` accept `id` or `payload.label` with `payload.location`. For app or table context, supply `entity_name`. For an app override, identify the app in `payload.app_id` or `payload.app_name`.
+- **Batch `hide`/`show` (`payload.items[]`):** Pass `payload.items` (array of command target objects accepting `id`, `entity_name`, `label`/`name`, `uniquename`, `location`, `scope`, `app_id`, `app_name`, `solution_name`) to process multiple commands in one call. Items inherit top-level `entity_name`/`solution_name` and payload-level `app_id`/`app_name`/`location`/`scope` unless overridden. Batch defaults: `payload.continue_on_error=true`, `payload.publish=false` (pass `publish: true` to publish affected targets **once** at the end). Returns a compact summary (`status`, `total`, `succeeded`, `failed`, `published`, `results[]`).
+
+```json
+{"resource":"command","action":"hide","entity_name":"account","solution_name":"MySolution",
+ "payload":{"app_name":"Sales Hub","location":"sub_grid","publish":true,"items":[
+   {"name":"Delete"},
+   {"name":"Add Existing","location":"associated_grid"},
+   {"id":"11111111-1111-1111-1111-111111111111"}
+ ]}}
+```
 - `set_visibility` updates command visibility independently of `onclick` (`visibility_type`: `none`, `formula`, or `classic`; for `formula` supply same-app `visibility_component_library_id`, `visibility_component_name`, `visibility_function_name`; preserves existing JS onclick).
 - `create_rule`, `update_rule`, `delete_rule` manage classic `appactionrule` records (`rule_type`: `enable`|`display`, XML/JSON `rule_definition`, associated via `appaction_appactionrule_classicrules`). Raw Power Fx in `rule_definition` is rejected; shared rules are disassociated rather than deleted; other rules and JS onclick are preserved.
 - `create_group`, `update_group`, `reorder_group`, `delete_group` manage standalone Groups (`appaction` `type=3`) via `parent_appaction_id`, `sequence`, and `button_sequence_priority`. `location` is create-only (blocked on update), parent cycles and invalid containers are blocked, child commands are preserved on reorder, and `delete_group` refuses deletion while child commands remain (no implicit cascade).

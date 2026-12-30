@@ -1,4 +1,5 @@
 #nullable enable
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Command;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using ModelContextProtocol.Protocol;
@@ -25,7 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "javascript_function", "javascript_parameters", "font_icon", "icon_webresource", "tooltip_title",
             "tooltip_description", "sequence", "hidden", "app_name", "origin",
             "action_type", "name_filter", "include_rules", "include_children",
-            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version", "publish",
+            "max_records", "items", "flyout_command_id", "scope", "uniquename", "backup_path", "expected_version", "publish", "continue_on_error",
             "formula_component_library_id", "formula_component_name", "formula_function_name", "powerfx_formula",
             "visibility_type", "visibility_component_library_id", "visibility_component_name", "visibility_function_name", "visibility_formula",
             "rule_id", "rule_name", "rule_type", "rule_definition",
@@ -74,6 +75,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ["resource", "action", "entity_name", "id", "solution_name", "env"]);
             if (keyError != null)
                 return Task.FromResult(keyError);
+
+            var normalizedAction = action?.Trim().ToLowerInvariant() ?? "";
+            if (normalizedResource == "command" && normalizedAction is "hide" or "show" && p.HasKey("items"))
+            {
+                var batchErr = CommandBatchHideShow.ValidateBatchEnvelope(
+                    normalizedAction,
+                    id,
+                    p,
+                    out var batchItems,
+                    out var batchPublish,
+                    out var continueOnError);
+                if (batchErr != null)
+                    return Task.FromResult(batchErr);
+
+                return McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    CommandBatchHideShow.RunAsync(
+                        conn,
+                        normalizedAction,
+                        entity_name,
+                        solution_name,
+                        p,
+                        batchItems!,
+                        batchPublish,
+                        continueOnError,
+                        () => Helper.WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        Helper.InteractiveConfirmation.FormHandler(server),
+                        cancellationToken), cancellationToken);
+            }
 
             return McpToolInvocation.InvokeAsync(connections, env, async conn =>
             {

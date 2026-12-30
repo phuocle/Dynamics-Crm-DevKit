@@ -50,7 +50,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "cascade_delete", "cascade_merge", "cascade_reparent",
             "cascade_share", "cascade_unshare", "enforce_state_transitions", "external_name",
             "visualization", "ime_mode", "true_color", "false_color", "true_description", "false_description",
-            "source_type", "prompt_definition", "publish"
+            "source_type", "prompt_definition", "publish", "items", "continue_on_error"
         ];
 
         private static readonly string[] RelationshipKeys =
@@ -155,6 +155,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var keyError = p.ValidateAllowedKeys(allowedKeys, $"manage_schema({normalizedResource})", "docs://schema_tools_guide", TopLevelKeys);
             if (keyError != null)
                 return keyError;
+
+            if (normalizedResource == "column" && p.HasKey("items"))
+            {
+                var batchErr = ColumnBatchOperations.ValidateBatchEnvelope(
+                    normalizedAction,
+                    name,
+                    p,
+                    out var batchItems,
+                    out var batchPublish,
+                    out var continueOnError);
+                if (batchErr != null)
+                    return batchErr;
+
+                return await McpToolInvocation.InvokeAsync(connections, env, conn =>
+                    ColumnBatchOperations.RunAsync(
+                        conn,
+                        connections,
+                        normalizedAction,
+                        entity_name,
+                        solution_name,
+                        batchItems!,
+                        batchPublish,
+                        continueOnError,
+                        () => WorkspaceFolderHelper.GetAsync(server, cancellationToken),
+                        InteractiveConfirmation.FormHandler(server),
+                        cancellationToken), cancellationToken).ConfigureAwait(false);
+            }
 
             string? visualization = null;
             if (normalizedResource == "column" && p.HasKey("visualization"))

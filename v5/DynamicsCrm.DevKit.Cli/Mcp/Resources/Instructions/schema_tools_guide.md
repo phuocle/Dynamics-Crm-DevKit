@@ -239,6 +239,18 @@ For Power Fx, Calculated or Rollup columns and formula backups, read `column_for
  "update_options":[{"value":100000000,"label":"Very Low"}],"delete_options":[100000001]}}
 ```
 
+### Batch Create / Update (`payload.items[]`)
+
+Pass `payload.items` (array of column objects) with `action='create'` or `action='update'` to run sequential metadata writes in a single call. Each item accepts standard column payload keys plus optional `entity_name`, `name`, and `solution_name` overrides (inheriting top-level `entity_name`/`solution_name` when omitted). Batch defaults: `payload.continue_on_error=true`, `payload.publish=false` (pass `publish: true` to publish all affected tables **once** at the end). Returns a compact summary (`status`, `total`, `succeeded`, `failed`, `published`, `results[]`).
+
+```json
+{"resource":"column","action":"create","entity_name":"prefix_ticket","solution_name":"MySolution",
+ "payload":{"publish":true,"continue_on_error":true,"items":[
+   {"schema_name":"prefix_Code","display_name":"Code","attribute_type":"string","max_length":50,"required_level":"ApplicationRequired"},
+   {"schema_name":"prefix_Score","display_name":"Score","attribute_type":"integer","is_audit_enabled":true}
+ ]}}
+```
+
 ### Delete
 
 ```json

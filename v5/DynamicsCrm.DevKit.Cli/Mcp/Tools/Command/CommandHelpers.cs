@@ -563,10 +563,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 : $" Publishing table '{entity}' failed. Use manage_admin(resource='publish') with target='{entity}' to retry the publish.";
         }
 
+        internal HashSet<string> SuppressedPublishEntities { get; set; }
+        internal HashSet<Guid> SuppressedPublishApps { get; set; }
+        internal bool SuppressedPublishRibbon { get; set; }
+
+        internal Guid? FindAppActionIdByUniqueName(string uniqueName)
+        {
+            if (string.IsNullOrWhiteSpace(uniqueName))
+                return null;
+            var query = new QueryExpression("appaction")
+            {
+                ColumnSet = new ColumnSet("appactionid"),
+                TopCount = 1
+            };
+            query.Criteria.AddCondition("uniquename", ConditionOperator.Equal, uniqueName.Trim());
+            var result = _orgService.RetrieveMultiple(query);
+            return result?.Entities?.FirstOrDefault()?.Id;
+        }
+
         private string PublishCommandTarget(string entityLogicalName, Guid? appModuleId = null)
         {
             if (PublishHelper.IsPublishSuppressed)
+            {
+                if (!string.IsNullOrWhiteSpace(entityLogicalName))
+                    SuppressedPublishEntities?.Add(entityLogicalName.Trim().ToLowerInvariant());
+                else if (appModuleId.HasValue && appModuleId.Value != Guid.Empty)
+                    SuppressedPublishApps?.Add(appModuleId.Value);
+                else
+                    SuppressedPublishRibbon = true;
                 return PublishHelper.Skipped;
+            }
 
             if (!string.IsNullOrWhiteSpace(entityLogicalName))
                 return PublishHelper.PublishEntity(_context, _orgService, entityLogicalName.Trim().ToLowerInvariant())
