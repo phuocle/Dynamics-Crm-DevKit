@@ -325,7 +325,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             {
                 return await McpToolInvocation.InvokeAsync(connections, env, conn =>
                     TeamTemplateOperations.RunAsync(conn, normalizedAction, entity_name, name, p,
-                        InteractiveConfirmation.FormHandler(server), cancellationToken), cancellationToken).ConfigureAwait(false);
+                        InteractiveConfirmation.FormHandler(server), cancellationToken, solution_name), cancellationToken).ConfigureAwait(false);
             }
 
             if (normalizedResource == "key")

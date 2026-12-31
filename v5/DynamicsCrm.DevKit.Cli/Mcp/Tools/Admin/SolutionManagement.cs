@@ -431,7 +431,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
 
             if (!addResult.IsAddToSolution)
                 return McpToolResults.Error(
-                    $"Failed to add component {componentId:D} (type {componentType}) to solution '{uniqueName}': {addResult.AddToSolutionWarning}");
+                    $"Failed to add component {componentId:D} (type {componentType}) to solution '{uniqueName}': {addResult.AddToSolutionWarning}",
+                    BuildAddComponentFailureHint(componentType, addResult.AddToSolutionWarning));
 
             return McpToolResults.Success(
                 $"Added component {componentId:D} (type {componentType}) to solution '{uniqueName}'.",
@@ -448,6 +449,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Admin
                     includedComponentSettingsValues,
                     addedToSolution = true
                 });
+        }
+
+        internal static string? BuildAddComponentFailureHint(int componentType, string? warning)
+        {
+            var isInvalidComponentType = !string.IsNullOrWhiteSpace(warning) &&
+                warning.Contains("Invalid component type provided", StringComparison.OrdinalIgnoreCase);
+
+            if (componentType == 44)
+            {
+                return "Component type 44 (Duplicate Rule / duplicaterule) is not a solution-aware component in Dataverse and cannot be added via AddSolutionComponent. Migrate Duplicate Detection Rules across environments via Data Migration / Configuration Migration Tool (CMT) instead.";
+            }
+
+            if (isInvalidComponentType)
+            {
+                return $"Component type {componentType} is not a solution-aware component in Dataverse and cannot be added via AddSolutionComponent. Environment-level records (such as Duplicate Detection Rules or Access Team Templates) must be migrated via Data Migration / Configuration Migration Tool (CMT) instead.";
+            }
+
+            return null;
         }
 
         private static CallToolResult HandleRemoveComponent(ConnectionBundle connection, string? target, McpPayload payload)

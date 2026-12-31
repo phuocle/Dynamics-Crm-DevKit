@@ -123,7 +123,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             entity_name,
                             p,
                             Helper.InteractiveConfirmation.FormHandler(server),
-                            cancellationToken).ConfigureAwait(false);
+                            cancellationToken,
+                            solution_name).ConfigureAwait(false);
                     }
                     catch (ArgumentException ex)
                     {

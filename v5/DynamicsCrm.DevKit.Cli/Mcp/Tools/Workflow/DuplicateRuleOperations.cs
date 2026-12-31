@@ -99,14 +99,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             string? entityName,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? solutionName = null)
         {
             var normalized = (action ?? "").Trim().ToLowerInvariant();
             return normalized switch
             {
                 "list" => List(conn, entityName, name, payload),
                 "detail" => Detail(conn, id),
-                "create" => Create(conn, name, entityName, payload, cancellationToken),
+                "create" => Create(conn, name, entityName, payload, cancellationToken, solutionName),
                 "update" => Update(conn, id, name, payload, cancellationToken),
                 "publish" => Publish(conn, id, payload, cancellationToken),
                 "unpublish" => Unpublish(conn, id, cancellationToken),
@@ -216,7 +217,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             string? name,
             string? entityName,
             McpPayload payload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? solutionName = null)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return McpToolResults.Error("name is required for duplicate_rule 'create'.");
@@ -254,12 +256,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 var description = payload.GetNullableString("description");
                 var excludeInactive = payload.GetBool("exclude_inactive_records", false);
                 var isCaseSensitive = payload.GetBool("is_case_sensitive", false);
+                var trimmedSolutionName = solutionName?.Trim();
+                var hasSolutionName = !string.IsNullOrWhiteSpace(trimmedSolutionName);
+                var nonSolutionWarning = hasSolutionName
+                    ? $"Duplicate Detection Rules (duplicaterule) are environment-level records (not solution-aware components in Dataverse) and are not added to solution '{trimmedSolutionName}'. Migrate them across environments via Data Migration / Configuration Migration Tool (CMT) instead."
+                    : null;
 
                 if (conn.Options.DryRun || conn.Context.MutationsBlocked)
                 {
-                    return McpToolResults.DryRun(
-                        $"Would CREATE duplicate detection rule '{ruleName}' on '{baseEntity}' -> '{matchingEntity}' with {parsedConditions!.Count} condition(s).",
-                        new
+                    object dryRunPayload = hasSolutionName
+                        ? new
                         {
                             resource = "duplicate_rule",
                             action = "create",
@@ -270,9 +276,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                             matchingEntity,
                             excludeInactiveRecords = excludeInactive,
                             isCaseSensitive,
-                            conditions = parsedConditions.Select(FormatParsedCondition).ToArray(),
+                            conditions = parsedConditions!.Select(FormatParsedCondition).ToArray(),
+                            env = conn.EnvFolderName,
+                            solutionName = trimmedSolutionName,
+                            isAddToSolution = false,
+                            addToSolutionWarning = nonSolutionWarning
+                        }
+                        : new
+                        {
+                            resource = "duplicate_rule",
+                            action = "create",
+                            status = "not_executed",
+                            name = ruleName,
+                            description,
+                            baseEntity,
+                            matchingEntity,
+                            excludeInactiveRecords = excludeInactive,
+                            isCaseSensitive,
+                            conditions = parsedConditions!.Select(FormatParsedCondition).ToArray(),
                             env = conn.EnvFolderName
-                        });
+                        };
+                    var dryRunSummary = hasSolutionName
+                        ? $"Would CREATE duplicate detection rule '{ruleName}' on '{baseEntity}' -> '{matchingEntity}' with {parsedConditions!.Count} condition(s). Note: {nonSolutionWarning}"
+                        : $"Would CREATE duplicate detection rule '{ruleName}' on '{baseEntity}' -> '{matchingEntity}' with {parsedConditions!.Count} condition(s).";
+                    return McpToolResults.DryRun(dryRunSummary, dryRunPayload);
                 }
 
                 var ruleEntity = new Entity("duplicaterule")
@@ -312,9 +339,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     throw;
                 }
 
-                return McpToolResults.Success(
-                    $"Created duplicate detection rule '{ruleName}' ({ruleId:D}) with {createdConditionIds.Count} condition(s) in Unpublished state.",
-                    new
+                var createdConditions = parsedConditions.Select((c, idx) => new
+                {
+                    conditionId = createdConditionIds[idx],
+                    baseAttribute = c.BaseAttribute,
+                    matchingAttribute = c.MatchingAttribute,
+                    operatorCode = c.OperatorCode,
+                    operatorName = c.OperatorName,
+                    operatorParam = c.OperatorParam,
+                    ignoreBlankValues = c.IgnoreBlankValues
+                }).ToArray();
+
+                object createdPayload = hasSolutionName
+                    ? new
                     {
                         resource = "duplicate_rule",
                         action = "create",
@@ -327,18 +364,36 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         isCaseSensitive,
                         state = "Unpublished",
                         conditionIds = createdConditionIds.ToArray(),
-                        conditions = parsedConditions.Select((c, idx) => new
-                        {
-                            conditionId = createdConditionIds[idx],
-                            baseAttribute = c.BaseAttribute,
-                            matchingAttribute = c.MatchingAttribute,
-                            operatorCode = c.OperatorCode,
-                            operatorName = c.OperatorName,
-                            operatorParam = c.OperatorParam,
-                            ignoreBlankValues = c.IgnoreBlankValues
-                        }).ToArray()
-                    },
-                    hint: $"Run manage_logic(resource='duplicate_rule', action='publish', id='{ruleId:D}') to publish and activate this rule.");
+                        conditions = createdConditions,
+                        solutionName = trimmedSolutionName,
+                        isAddToSolution = false,
+                        addToSolutionWarning = nonSolutionWarning
+                    }
+                    : new
+                    {
+                        resource = "duplicate_rule",
+                        action = "create",
+                        ruleId,
+                        name = ruleName,
+                        description,
+                        baseEntity,
+                        matchingEntity,
+                        excludeInactiveRecords = excludeInactive,
+                        isCaseSensitive,
+                        state = "Unpublished",
+                        conditionIds = createdConditionIds.ToArray(),
+                        conditions = createdConditions
+                    };
+
+                var publishHint = $"Run manage_logic(resource='duplicate_rule', action='publish', id='{ruleId:D}') to publish and activate this rule.";
+                var combinedHint = hasSolutionName
+                    ? $"{nonSolutionWarning} {publishHint}"
+                    : publishHint;
+
+                return McpToolResults.Success(
+                    $"Created duplicate detection rule '{ruleName}' ({ruleId:D}) with {createdConditionIds.Count} condition(s) in Unpublished state.",
+                    createdPayload,
+                    hint: combinedHint);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

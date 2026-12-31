@@ -1771,8 +1771,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var relNames = new string[targets.Length];
             for (int i = 0; i < targets.Length; i++)
             {
-                var relName = $"{prefix}_{targets[i]}_{entityName}_{logicalName}";
-                if (relName.Length > 100) relName = relName[..100];
+                var relName = ManageRelationshipTool.BuildPolymorphicRelationshipName(prefix, targets[i], entityName, logicalName);
                 relNames[i] = relName;
 
                 relationships[i] = new OneToManyRelationshipMetadata

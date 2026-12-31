@@ -63,7 +63,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? name,
             McpPayload payload,
             Func<ElicitRequestParams, CancellationToken, Task<ElicitResult>>? askUser,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? solutionName = null)
         {
             try
             {
@@ -73,7 +74,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 {
                     "list" => HandleList(conn.OrgService, entityName, payload, cancellationToken),
                     "detail" => HandleDetail(conn.OrgService, name, payload),
-                    "create" => HandleCreate(conn, entityName, name, payload, cancellationToken),
+                    "create" => HandleCreate(conn, entityName, name, payload, cancellationToken, solutionName),
                     "update" => HandleUpdate(conn, name, payload, cancellationToken),
                     "delete" => await HandleDeleteAsync(conn, name, payload, askUser, cancellationToken).ConfigureAwait(false),
                     _ => McpToolResults.Error(
@@ -182,7 +183,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
             string? entityName,
             string? name,
             McpPayload payload,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? solutionName = null)
         {
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name is required for team_template create.");
@@ -233,11 +235,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 return McpToolResults.Error($"A team template named '{templateName}' already exists for table '{meta.LogicalName}'.");
 
             var rightsNames = DecodeAccessRights(mask!.Value);
+            var trimmedSolutionName = solutionName?.Trim();
+            var hasSolutionName = !string.IsNullOrWhiteSpace(trimmedSolutionName);
+            var nonSolutionWarning = hasSolutionName
+                ? $"Access Team Templates (teamtemplate) are environment-level records (not solution-aware components in Dataverse) and are not added to solution '{trimmedSolutionName}'. Migrate them across environments via Data Migration / Configuration Migration Tool (CMT) instead."
+                : null;
+
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
             {
-                return McpToolResults.DryRun(
-                    $"Would CREATE team template '{templateName}' for table '{meta.LogicalName}' (ObjectTypeCode={meta.ObjectTypeCode.Value}, rights=[{string.Join(", ", rightsNames)}]) in '{conn.EnvFolderName}'.",
-                    new
+                object dryRunPayload = hasSolutionName
+                    ? new
+                    {
+                        action = "create",
+                        status = "not_executed",
+                        dryRun = true,
+                        name = templateName,
+                        description,
+                        entity = meta.LogicalName,
+                        objectTypeCode = meta.ObjectTypeCode.Value,
+                        defaultAccessRightsMask = mask.Value,
+                        accessRights = rightsNames,
+                        solutionName = trimmedSolutionName,
+                        isAddToSolution = false,
+                        addToSolutionWarning = nonSolutionWarning
+                    }
+                    : new
                     {
                         action = "create",
                         status = "not_executed",
@@ -248,7 +270,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                         objectTypeCode = meta.ObjectTypeCode.Value,
                         defaultAccessRightsMask = mask.Value,
                         accessRights = rightsNames
-                    });
+                    };
+                var dryRunSummary = hasSolutionName
+                    ? $"Would CREATE team template '{templateName}' for table '{meta.LogicalName}' (ObjectTypeCode={meta.ObjectTypeCode.Value}, rights=[{string.Join(", ", rightsNames)}]) in '{conn.EnvFolderName}'. Note: {nonSolutionWarning}"
+                    : $"Would CREATE team template '{templateName}' for table '{meta.LogicalName}' (ObjectTypeCode={meta.ObjectTypeCode.Value}, rights=[{string.Join(", ", rightsNames)}]) in '{conn.EnvFolderName}'.";
+                return McpToolResults.DryRun(dryRunSummary, dryRunPayload);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -262,9 +288,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                 entity["description"] = description;
 
             var createdId = DataverseMutationExecutor.Create(conn.Context, conn.OrgService, entity);
-            return McpToolResults.Success(
-                $"Created team template '{templateName}' ({createdId:D}) for table '{meta.LogicalName}' (rights=[{string.Join(", ", rightsNames)}]).",
-                new
+            object createdPayload = hasSolutionName
+                ? new
+                {
+                    action = "create",
+                    status = "created",
+                    teamTemplateId = createdId.ToString("D"),
+                    name = templateName,
+                    description,
+                    entity = meta.LogicalName,
+                    objectTypeCode = meta.ObjectTypeCode.Value,
+                    defaultAccessRightsMask = mask.Value,
+                    accessRights = rightsNames,
+                    solutionName = trimmedSolutionName,
+                    isAddToSolution = false,
+                    addToSolutionWarning = nonSolutionWarning
+                }
+                : new
                 {
                     action = "create",
                     status = "created",
@@ -275,7 +315,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Schema
                     objectTypeCode = meta.ObjectTypeCode.Value,
                     defaultAccessRightsMask = mask.Value,
                     accessRights = rightsNames
-                });
+                };
+            return McpToolResults.Success(
+                $"Created team template '{templateName}' ({createdId:D}) for table '{meta.LogicalName}' (rights=[{string.Join(", ", rightsNames)}]).",
+                createdPayload,
+                hint: nonSolutionWarning);
         }
 
         private static CallToolResult HandleUpdate(

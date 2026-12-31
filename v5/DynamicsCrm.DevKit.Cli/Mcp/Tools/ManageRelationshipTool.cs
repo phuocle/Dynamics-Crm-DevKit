@@ -1093,7 +1093,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!solResult.IsSuccess) return Error(solResult.Error);
 
             var relName = string.IsNullOrWhiteSpace(relationshipName)
-                ? $"{solResult.Prefix}_{referencedEntity}_{entityName}_{attributeName}"
+                ? BuildPolymorphicRelationshipName(solResult.Prefix, referencedEntity, entityName, attributeName)
                 : relationshipName.Trim();
             if (relName.Length > 100) relName = relName[..100];
 
@@ -1733,6 +1733,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var referencedBaseName = StripPublisherPrefix(referencedEntity, prefix);
             var referencingBaseName = StripPublisherPrefix(referencingEntity, prefix);
             return $"{prefix}_{referencedBaseName}_{referencingBaseName}";
+        }
+
+        internal static string BuildPolymorphicRelationshipName(string prefix, string referencedEntity, string referencingEntity, string attributeName)
+        {
+            var trimmedPrefix = prefix?.Trim() ?? string.Empty;
+            var trimmedTarget = referencedEntity?.Trim() ?? string.Empty;
+            var baseName = $"{trimmedTarget}_{referencingEntity}_{attributeName}";
+            var relName = !string.IsNullOrWhiteSpace(trimmedPrefix) &&
+                          !trimmedTarget.StartsWith($"{trimmedPrefix}_", StringComparison.OrdinalIgnoreCase)
+                ? $"{trimmedPrefix}_{baseName}"
+                : baseName;
+            if (relName.Length > 100) relName = relName[..100];
+            return relName;
         }
 
         internal static string StripPublisherPrefix(string logicalName, string prefix)
