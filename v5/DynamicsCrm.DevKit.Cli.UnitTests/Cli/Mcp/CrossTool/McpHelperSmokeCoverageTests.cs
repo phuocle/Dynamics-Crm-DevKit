@@ -7,6 +7,7 @@ using Microsoft.Xrm.Sdk.Metadata;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -30,58 +31,73 @@ public sealed class McpHelperSmokeCoverageTests
     [TestMethod]
     public void McpPrivateHelpers_ExecuteWithSafeBoundaryInputs()
     {
-        var attempted = 0;
-        var assembly = typeof(ManageViewTool).Assembly;
-        var toolTypes = assembly.GetTypes()
-            .Where(t => t.IsClass && !t.IsAbstract &&
-                        t.Namespace?.StartsWith("DynamicsCrm.DevKit.Cli.Mcp.Tools", StringComparison.Ordinal) == true &&
-                        (t.Name.EndsWith("Tool", StringComparison.Ordinal) || t.Name.Contains("Helper", StringComparison.Ordinal)))
-            .ToList();
+        var smokeTempDir = Path.Combine(Path.GetTempPath(), "devkit-mcp-smoke-" + Guid.NewGuid().ToString("N"));
+        var smokeMissingFile = Path.Combine(smokeTempDir, "missing.file");
+        var cwdMissingFile = Path.Combine(Environment.CurrentDirectory, "missing.file");
+        var existedBefore = File.Exists(cwdMissingFile);
+        Directory.CreateDirectory(smokeTempDir);
 
-        foreach (var type in toolTypes)
+        try
         {
-            var instance = CreateInstance(type);
-            foreach (var method in type.GetMethods(NonPublicStatic))
+            var attempted = 0;
+            var assembly = typeof(ManageViewTool).Assembly;
+            var toolTypes = assembly.GetTypes()
+                .Where(t => t.IsClass && !t.IsAbstract &&
+                            t.Namespace?.StartsWith("DynamicsCrm.DevKit.Cli.Mcp.Tools", StringComparison.Ordinal) == true &&
+                            (t.Name.EndsWith("Tool", StringComparison.Ordinal) || t.Name.Contains("Helper", StringComparison.Ordinal)))
+                .ToList();
+
+            foreach (var type in toolTypes)
             {
-                if (!ShouldSmoke(method)) continue;
-                var args = BuildArguments(method.GetParameters());
-                try
+                var instance = CreateInstance(type, smokeTempDir, smokeMissingFile);
+                foreach (var method in type.GetMethods(NonPublicStatic))
                 {
-                    method.Invoke(null, args);
-                    attempted++;
+                    if (!ShouldSmoke(method)) continue;
+                    var args = BuildArguments(method.GetParameters(), smokeTempDir, smokeMissingFile);
+                    try
+                    {
+                        method.Invoke(null, args);
+                        attempted++;
+                    }
+                    catch (TargetInvocationException)
+                    {
+                        attempted++;
+                    }
+                    catch (ArgumentException)
+                    {
+                        // A helper with an internal model type may not be constructible
+                        // from a neutral value; other helpers still remain in scope.
+                    }
                 }
-                catch (TargetInvocationException)
+
+                if (instance == null) continue;
+                foreach (var method in type.GetMethods(NonPublicInstance))
                 {
-                    attempted++;
-                }
-                catch (ArgumentException)
-                {
-                    // A helper with an internal model type may not be constructible
-                    // from a neutral value; other helpers still remain in scope.
+                    if (!ShouldSmoke(method)) continue;
+                    var args = BuildArguments(method.GetParameters(), smokeTempDir, smokeMissingFile);
+                    try
+                    {
+                        method.Invoke(instance, args);
+                        attempted++;
+                    }
+                    catch (TargetInvocationException)
+                    {
+                        attempted++;
+                    }
+                    catch (ArgumentException)
+                    {
+                    }
                 }
             }
 
-            if (instance == null) continue;
-            foreach (var method in type.GetMethods(NonPublicInstance))
-            {
-                if (!ShouldSmoke(method)) continue;
-                var args = BuildArguments(method.GetParameters());
-                try
-                {
-                    method.Invoke(instance, args);
-                    attempted++;
-                }
-                catch (TargetInvocationException)
-                {
-                    attempted++;
-                }
-                catch (ArgumentException)
-                {
-                }
-            }
+            Assert.IsTrue(attempted > 100, $"Expected to execute the MCP helper surface, attempted={attempted}.");
+            if (!existedBefore)
+                Assert.IsFalse(File.Exists(cwdMissingFile), $"Smoke test must not create files in current working directory ('{cwdMissingFile}').");
         }
-
-        Assert.IsTrue(attempted > 100, $"Expected to execute the MCP helper surface, attempted={attempted}.");
+        finally
+        {
+            try { if (Directory.Exists(smokeTempDir)) Directory.Delete(smokeTempDir, recursive: true); } catch { }
+        }
     }
 
     private static bool ShouldSmoke(MethodInfo method)
@@ -102,7 +118,7 @@ public sealed class McpHelperSmokeCoverageTests
             && !name.StartsWith("GetTeamRoles", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static object CreateInstance(Type type)
+    private static object CreateInstance(Type type, string smokeTempDir, string smokeMissingFile)
     {
         var constructors = type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
             .OrderBy(c => c.GetParameters().Length);
@@ -110,7 +126,7 @@ public sealed class McpHelperSmokeCoverageTests
         {
             try
             {
-                var args = BuildArguments(constructor.GetParameters());
+                var args = BuildArguments(constructor.GetParameters(), smokeTempDir, smokeMissingFile);
                 return constructor.Invoke(args);
             }
             catch
@@ -128,10 +144,10 @@ public sealed class McpHelperSmokeCoverageTests
         }
     }
 
-    private static object[] BuildArguments(ParameterInfo[] parameters) =>
-        parameters.Select(p => BuildValue(p.ParameterType, p.Name ?? "")).ToArray();
+    private static object[] BuildArguments(ParameterInfo[] parameters, string smokeTempDir, string smokeMissingFile) =>
+        parameters.Select(p => BuildValue(p.ParameterType, p.Name ?? "", smokeTempDir, smokeMissingFile)).ToArray();
 
-    private static object BuildValue(Type parameterType, string parameterName)
+    private static object BuildValue(Type parameterType, string parameterName, string smokeTempDir, string smokeMissingFile)
     {
         var byRef = parameterType.IsByRef;
         var type = byRef ? parameterType.GetElementType()! : parameterType;
@@ -139,7 +155,7 @@ public sealed class McpHelperSmokeCoverageTests
         if (nullable != null)
             return null;
 
-        if (type == typeof(string)) return StringValue(parameterName);
+        if (type == typeof(string)) return StringValue(parameterName, smokeTempDir, smokeMissingFile);
         if (type == typeof(bool)) return false;
         if (type == typeof(int)) return 1;
         if (type == typeof(long)) return 1L;
@@ -189,7 +205,7 @@ public sealed class McpHelperSmokeCoverageTests
         }
     }
 
-    private static string StringValue(string name)
+    private static string StringValue(string name, string smokeTempDir, string smokeMissingFile)
     {
         var n = name.ToLowerInvariant();
         if (n.Contains("action")) return "list";
@@ -199,7 +215,8 @@ public sealed class McpHelperSmokeCoverageTests
         if (n.Contains("formxml")) return "<form />";
         if (n.Contains("xml")) return "<root />";
         if (n.Contains("json") || n.Contains("items") || n.Contains("operations")) return "[]";
-        if (n.Contains("path") || n.Contains("file")) return "missing.file";
+        if (n.Contains("dir") || n.Contains("folder") || n.Contains("workspace")) return smokeTempDir;
+        if (n.Contains("path") || n.Contains("file")) return smokeMissingFile;
         if (n.Contains("guid") || n.EndsWith("id") || n.Contains("roleid") || n.Contains("viewid") || n.Contains("formid")) return Guid.NewGuid().ToString();
         if (n.Contains("depth")) return "User";
         if (n.Contains("right")) return "Read";
