@@ -569,66 +569,144 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             }
         }
 
-        internal static Dictionary<string, string> ReadManagedLocLabels(IOrganizationService? orgService, string entityName)
+        internal static string? SelectPreferredTitle(XElement locLabelEl, int preferredLcid = 1033)
+        {
+            var titles = locLabelEl.Descendants("Title")
+                .Select(t => (
+                    Desc: ((string?)t.Attribute("description"))?.Trim(),
+                    Lcid: int.TryParse((string?)t.Attribute("languagecode"), out var lcid) ? lcid : (int?)null))
+                .Where(t => !string.IsNullOrWhiteSpace(t.Desc))
+                .ToList();
+
+            if (titles.Count == 0)
+                return null;
+
+            if (preferredLcid > 0)
+            {
+                var exact = titles.FirstOrDefault(t => t.Lcid == preferredLcid);
+                if (!string.IsNullOrWhiteSpace(exact.Desc))
+                    return exact.Desc;
+            }
+
+            if (preferredLcid != 1033)
+            {
+                var enUs = titles.FirstOrDefault(t => t.Lcid == 1033);
+                if (!string.IsNullOrWhiteSpace(enUs.Desc))
+                    return enUs.Desc;
+            }
+
+            return titles[0].Desc;
+        }
+
+        internal static Dictionary<string, string> ExtractLocLabelsFromDocument(
+            XDocument? doc,
+            string? entityName = null,
+            int preferredLcid = 1033)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (doc == null)
+                return result;
+
+            var isAppRibbon = string.IsNullOrWhiteSpace(entityName) || RibbonXmlHelpers.IsApplicationRibbon(entityName);
+            foreach (var loc in doc.Descendants("LocLabel"))
+            {
+                var id = ((string?)loc.Attribute("Id"))?.Trim();
+                if (string.IsNullOrWhiteSpace(id))
+                    continue;
+
+                var desc = SelectPreferredTitle(loc, preferredLcid);
+                if (string.IsNullOrWhiteSpace(desc))
+                    continue;
+
+                result[id!] = desc!;
+                if (!isAppRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
+                    result.TryAdd(id.Replace(EntityToken, entityName!, StringComparison.Ordinal), desc!);
+            }
+
+            return result;
+        }
+
+        internal static Dictionary<string, string> ReadUnmanagedLocLabels(
+            IOrganizationService? orgService,
+            string entityName,
+            int preferredLcid = 1033) =>
+            ReadLocLabelsByManagedFlag(orgService, entityName, isManaged: false, preferredLcid);
+
+        internal static Dictionary<string, string> ReadManagedLocLabels(
+            IOrganizationService? orgService,
+            string entityName,
+            int preferredLcid = 1033) =>
+            ReadLocLabelsByManagedFlag(orgService, entityName, isManaged: true, preferredLcid);
+
+        private static Dictionary<string, string> ReadLocLabelsByManagedFlag(
+            IOrganizationService? orgService,
+            string entityName,
+            bool isManaged,
+            int preferredLcid)
         {
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (orgService == null || string.IsNullOrWhiteSpace(entityName) || string.Equals(entityName, EntityToken, StringComparison.Ordinal))
                 return result;
 
-            try
+            var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+            foreach (var tableName in new[] { "ribbondiff", "ribbondiffs" })
             {
-                var query = new QueryExpression("ribbondiffs")
+                try
                 {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("rdx"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
-                if (isApplicationRibbon)
-                {
-                    query.Criteria.AddCondition("entity", ConditionOperator.Null);
-                }
-                else
-                {
-                    var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
-                    entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
-                    entityFilter.AddCondition("entity", ConditionOperator.Null);
-                }
-                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, true);
-                query.Criteria.AddCondition("difftype", ConditionOperator.Equal, 3);
-                query.AddOrder("solutionid", OrderType.Ascending);
-
-                foreach (var row in RetrieveAll(orgService, query))
-                {
-                    var rdx = row.GetAttributeValue<string>("rdx");
-                    if (string.IsNullOrWhiteSpace(rdx)) continue;
-
-                    var el = TryParseElement(rdx);
-                    if (el == null) continue;
-
-                    var labels = string.Equals(el.Name.LocalName, "LocLabel", StringComparison.OrdinalIgnoreCase)
-                        ? new[] { el }
-                        : el.Descendants("LocLabel");
-
-                    foreach (var loc in labels)
+                    var query = new QueryExpression(tableName)
                     {
-                        var id = (string?)loc.Attribute("Id");
-                        if (string.IsNullOrWhiteSpace(id)) continue;
-
-                        var desc = loc.Descendants("Title")
-                            .Select(t => (string?)t.Attribute("description"))
-                            .FirstOrDefault(d => !string.IsNullOrWhiteSpace(d));
-                        if (string.IsNullOrWhiteSpace(desc)) continue;
-
-                        result.TryAdd(id!, desc!);
-                        if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
-                            result.TryAdd(id.Replace(EntityToken, entityName, StringComparison.Ordinal), desc!);
+                        NoLock = true,
+                        ColumnSet = new ColumnSet("rdx"),
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                    };
+                    if (isApplicationRibbon)
+                    {
+                        query.Criteria.AddCondition("entity", ConditionOperator.Null);
                     }
+                    else
+                    {
+                        var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                        entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
+                        entityFilter.AddCondition("entity", ConditionOperator.Null);
+                    }
+                    query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, isManaged);
+                    query.Criteria.AddCondition("difftype", ConditionOperator.Equal, 3);
+                    query.AddOrder("solutionid", OrderType.Ascending);
+
+                    var rows = RetrieveAll(orgService, query);
+                    foreach (var row in rows)
+                    {
+                        var rdx = row.GetAttributeValue<string>("rdx");
+                        if (string.IsNullOrWhiteSpace(rdx)) continue;
+
+                        var el = TryParseElement(rdx);
+                        if (el == null) continue;
+
+                        var labels = string.Equals(el.Name.LocalName, "LocLabel", StringComparison.OrdinalIgnoreCase)
+                            ? new[] { el }
+                            : el.Descendants("LocLabel");
+
+                        foreach (var loc in labels)
+                        {
+                            var id = ((string?)loc.Attribute("Id"))?.Trim();
+                            if (string.IsNullOrWhiteSpace(id)) continue;
+
+                            var desc = SelectPreferredTitle(loc, preferredLcid);
+                            if (string.IsNullOrWhiteSpace(desc)) continue;
+
+                            result.TryAdd(id!, desc!);
+                            if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
+                                result.TryAdd(id.Replace(EntityToken, entityName, StringComparison.Ordinal), desc!);
+                        }
+                    }
+
+                    if (rows.Count > 0)
+                        break;
                 }
-            }
-            catch
-            {
-                // Best-effort enrichment only.
+                catch
+                {
+                    // Try alternate logical name / best-effort enrichment only.
+                }
             }
 
             return result;

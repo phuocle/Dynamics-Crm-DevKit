@@ -229,9 +229,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var totalSteps = isApplicationRibbon ? 2 : surfacesToInspect.Count + 1;
             reporter.Report(1, totalSteps, $"Loading DevKit ribbon metadata for '{entityName}'...", force: true);
 
+            var preferredLcid = TryGetBaseLanguageCode(_orgService);
+
             // Load hidden buttons, custom buttons (including custom groups), and LocLabels from read-only ribbon layer
-            LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var customBySurface, out var locLabels);
-            var managedLabels = RibbonLayerReader.ReadManagedLocLabels(_orgService, entityName);
+            LoadDevKitRibbonData(entityName, out var hiddenBySurface, out var customBySurface, out var locLabels, preferredLcid);
+            var unmanagedLabels = RibbonLayerReader.ReadUnmanagedLocLabels(_orgService, entityName, preferredLcid);
+            foreach (var (k, v) in unmanagedLabels)
+                locLabels.TryAdd(k, v);
+            var managedLabels = RibbonLayerReader.ReadManagedLocLabels(_orgService, entityName, preferredLcid);
             foreach (var (k, v) in managedLabels)
                 locLabels.TryAdd(k, v);
             var provenance = RibbonLayerReader.ReadManagedProvenance(_orgService, entityName);
@@ -279,7 +284,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     surfaceResult.Items = xml == null
                         ? []
-                        : ParseButtonsFromRibbonWithProvenance(xml, entityToken, groupSuffix, locLabels, provenance, GetSurfacePrefix(filter));
+                        : ParseButtonsFromRibbonWithProvenance(xml, entityToken, groupSuffix, locLabels, provenance, GetSurfacePrefix(filter), preferredLcid);
 
                     // Append custom controls placed in non-default groups (e.g. ExportData, Management) that weren't in the default group
                     foreach (var customBtn in customForSurface)
@@ -345,10 +350,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 });
         }
 
+        private static int TryGetBaseLanguageCode(IOrganizationService orgService)
+        {
+            if (orgService == null)
+                return 1033;
+            try
+            {
+                var lcid = McpHelper.GetBaseLanguageCode(orgService);
+                return lcid > 0 ? lcid : 1033;
+            }
+            catch
+            {
+                return 1033;
+            }
+        }
+
         private void LoadDevKitRibbonData(string entityName,
             out Dictionary<string, List<RibbonButtonInfo>> hiddenBySurface,
             out Dictionary<string, List<RibbonButtonInfo>> customBySurface,
-            out Dictionary<string, string> locLabels)
+            out Dictionary<string, string> locLabels,
+            int preferredLcid = 1033)
         {
             hiddenBySurface = new Dictionary<string, List<RibbonButtonInfo>>(StringComparer.OrdinalIgnoreCase);
             customBySurface = new Dictionary<string, List<RibbonButtonInfo>>(StringComparer.OrdinalIgnoreCase);
@@ -368,14 +389,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var doc = XDocument.Parse(ribbonDiffXml);
 
-            // LocLabels: Id → first Title/@description
-            foreach (var locLabelEl in doc.Descendants("LocLabel"))
-            {
-                var id = (string)locLabelEl.Attribute("Id") ?? "";
-                var desc = (string)locLabelEl.Descendants("Title").FirstOrDefault()?.Attribute("description") ?? "";
-                if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(desc))
-                    locLabels[id] = desc;
-            }
+            // LocLabels: Id → preferred LCID (org base language / 1033) Title/@description
+            foreach (var (id, desc) in RibbonLayerReader.ExtractLocLabelsFromDocument(doc, entityName, preferredLcid))
+                locLabels[id] = desc;
 
             // CustomAction: capture top-level custom Button/FlyoutAnchor/SplitButton controls (covers custom groups like ExportData/Management)
             foreach (var caEl in doc.Descendants("CustomAction"))
@@ -494,9 +510,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             string groupSuffix,
             Dictionary<string, string> locLabels,
             Dictionary<string, string> provenance,
-            string surfacePrefix = null)
+            string surfacePrefix = null,
+            int preferredLcid = 1033)
         {
             var doc = XDocument.Parse(ribbonXml);
+
+            var effectiveLocLabels = locLabels != null
+                ? new Dictionary<string, string>(locLabels, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in RibbonLayerReader.ExtractLocLabelsFromDocument(doc, entityName, preferredLcid))
+                effectiveLocLabels.TryAdd(k, v);
             var targetGroupIdSuffix = $".{entityName}.{groupSuffix}";
             var entityMainTabSegment = $".{entityName}.MainTab.";
             var surfaceTabPrefix = string.IsNullOrWhiteSpace(surfacePrefix)
@@ -546,7 +569,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (!int.TryParse(seqStr, out var seq)) seq = 0;
 
                     var labelText = (string)el.Attribute("LabelText") ?? "";
-                    var label = ResolveLabel(labelText, id, locLabels);
+                    var label = ResolveLabel(labelText, id, effectiveLocLabels);
 
                     var solutionName = (string)el.Attribute("SolutionUniqueName") ?? "";
                     var isOob = solutionName.Equals("System", StringComparison.OrdinalIgnoreCase);

@@ -282,7 +282,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     "Valid values: 'list', 'detail', 'create', 'update', 'delete', 'revert', 'undo', 'hide', 'show', " +
                     "'add_flyout', 'update_flyout', 'add_flyout_item', 'remove_flyout_item', " +
                     "'add_split_button', 'update_split_button', 'set_visibility', " +
-                    "'create_rule', 'update_rule', 'delete_rule', 'create_group', 'update_group', 'reorder_group', 'delete_group'.");
+                    "'list_rules', 'associate_rule', 'create_rule', 'update_rule', 'delete_rule', 'create_group', 'update_group', 'reorder_group', 'delete_group'.");
 
             try
             {
@@ -338,6 +338,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     case "set_visibility":
                         return HandleSetVisibility(command_id, visibility_type, visibility_component_library_id, visibility_component_name, visibility_function_name, visibility_formula, solution_name, expected_version);
+
+                    case "list_rules":
+                        return HandleListRules(name_filter, rule_type, max_records);
+
+                    case "associate_rule":
+                        return HandleAssociateRule(command_id, rule_id);
 
                     case "create_rule":
                         return HandleCreateRule(command_id, rule_name, rule_type, rule_definition, uniquename, visibility_component_library_id, solution_name);

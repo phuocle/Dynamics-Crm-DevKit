@@ -867,7 +867,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         "list", "buttons", "detail", "update", "undo", "rebuild_cache", "create", "delete", "revert", "hide", "show",
                         "add_flyout", "update_flyout", "add_flyout_item", "remove_flyout_item",
                         "add_split_button", "update_split_button",
-                        "set_visibility", "create_rule", "update_rule", "delete_rule",
+                        "set_visibility", "list_rules", "associate_rule", "create_rule", "update_rule", "delete_rule",
                         "create_group", "update_group", "reorder_group", "delete_group"
                     ]
                 },
@@ -948,10 +948,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["visibility_component_name"] = Str("command visibility_type='formula': Component Library component identifier"),
                     ["visibility_function_name"] = Str("command visibility_type='formula': Component Library function identifier"),
                     ["visibility_formula"] = Str("command: rejected if raw Power Fx text is passed"),
-                    ["rule_id"] = Str("command update_rule/delete_rule: appactionrule GUID"),
+                    ["rule_id"] = Str("command associate_rule/update_rule/delete_rule: appactionrule GUID"),
                     ["rule_name"] = Str("command create_rule/update_rule: classic rule name"),
-                    ["rule_type"] = StrEnum("command create_rule/update_rule", ["enable", "display"]),
-                    ["rule_definition"] = Str("command create_rule/update_rule: classic XML/JSON rule definition (not raw Power Fx)"),
+                    ["rule_type"] = StrEnum("command list_rules/create_rule/update_rule", ["enable", "display"]),
+                    ["rule_definition"] = Str("command create_rule/update_rule: Dataverse JSON-only ({...}) rule definition (XML and raw Power Fx are rejected; custom orgs should reuse OOB rules via list_rules + associate_rule)"),
                     ["parent_appaction_id"] = Str("command group/child: parent container appaction GUID"),
                     ["button_sequence_priority"] = Int("command group/child: ButtonSequencePriority ordering"),
                 }),

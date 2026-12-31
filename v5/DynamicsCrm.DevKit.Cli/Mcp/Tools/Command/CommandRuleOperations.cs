@@ -83,6 +83,184 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return ReadCommandDependencies(owners, "appactionid").Select(e => e.Id).Distinct().ToList();
         }
 
+        // ── List Rules ───────────────────────────────────────────
+
+        private CallToolResult HandleListRules(string nameFilter, string ruleType, int maxRecords)
+        {
+            int? ruleTypeFilter = null;
+            if (!string.IsNullOrWhiteSpace(ruleType))
+            {
+                if (!RuleTypeFilterMap.TryGetValue(ruleType.Trim(), out var parsedType))
+                    return Error($"Invalid rule_type '{ruleType.Trim()}'.",
+                        "Valid values: 'enable' (0) or 'display' (1).");
+                ruleTypeFilter = parsedType;
+            }
+
+            var limit = Math.Clamp(maxRecords <= 0 ? 50 : maxRecords, 1, 500);
+            var trimmedFilter = (nameFilter ?? "").Trim();
+
+            var query = new QueryExpression("appactionrule")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("appactionruleid", "name", "uniquename", "type", "definition", "contextvalue"),
+                TopCount = limit
+            };
+            if (ruleTypeFilter.HasValue)
+                query.Criteria.AddCondition("type", ConditionOperator.Equal, ruleTypeFilter.Value);
+            if (!string.IsNullOrWhiteSpace(trimmedFilter))
+            {
+                var orFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                orFilter.AddCondition("name", ConditionOperator.Like, $"%{trimmedFilter}%");
+                orFilter.AddCondition("uniquename", ConditionOperator.Like, $"%{trimmedFilter}%");
+            }
+            query.AddOrder("name", OrderType.Ascending);
+
+            // Apply in-memory filtering as well so partial matches and test fakes behave identically.
+            IEnumerable<Entity> filtered = _orgService?.RetrieveMultiple(query)?.Entities ?? Enumerable.Empty<Entity>();
+            if (ruleTypeFilter.HasValue)
+            {
+                filtered = filtered.Where(e =>
+                    (e.GetAttributeValue<OptionSetValue>("type")?.Value ?? e.GetAttributeValue<int?>("type")) == ruleTypeFilter.Value);
+            }
+            if (!string.IsNullOrWhiteSpace(trimmedFilter))
+            {
+                filtered = filtered.Where(e =>
+                    (e.GetAttributeValue<string>("name")?.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase) == true) ||
+                    (e.GetAttributeValue<string>("uniquename")?.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase) == true));
+            }
+
+            var items = filtered
+                .Take(limit)
+                .Select(e =>
+                {
+                    var typeVal = e.GetAttributeValue<OptionSetValue>("type")?.Value ?? e.GetAttributeValue<int?>("type");
+                    var typeLabel = typeVal switch
+                    {
+                        0 => "EnableRule",
+                        1 => "DisplayRule",
+                        _ => typeVal?.ToString() ?? "Unknown"
+                    };
+                    return new
+                    {
+                        ruleId = e.Id.ToString("D"),
+                        name = e.GetAttributeValue<string>("name") ?? "",
+                        uniqueName = e.GetAttributeValue<string>("uniquename"),
+                        type = typeLabel,
+                        definition = e.GetAttributeValue<string>("definition"),
+                        contextValue = e.GetAttributeValue<string>("contextvalue")
+                    };
+                })
+                .ToList();
+
+            var filterNote = string.IsNullOrWhiteSpace(trimmedFilter) ? "" : $" matching '{trimmedFilter}'";
+            var msg = $"Found {items.Count} appactionrule record(s){filterNote}.";
+            return Success(msg, new
+            {
+                action = "list_rules",
+                status = "success",
+                totalCount = items.Count,
+                rules = items
+            });
+        }
+
+        // ── Associate Rule ───────────────────────────────────────
+
+        private CallToolResult HandleAssociateRule(string commandId, string ruleId)
+        {
+            if (string.IsNullOrWhiteSpace(commandId))
+                return Error("command_id (id) is required for action='associate_rule'.",
+                    "Pass the target appaction GUID in id.");
+            if (!Guid.TryParse(commandId.Trim(), out var cmdGuid) || cmdGuid == Guid.Empty)
+                return Error($"'{commandId.Trim()}' is not a valid command_id GUID.",
+                    "Pass a valid appaction GUID.");
+
+            if (string.IsNullOrWhiteSpace(ruleId))
+                return Error("rule_id is required for action='associate_rule'.",
+                    "Pass an existing appactionrule GUID in payload.rule_id. Use action='list_rules' to find OOB rules.");
+            if (!Guid.TryParse(ruleId.Trim(), out var ruleGuid) || ruleGuid == Guid.Empty)
+                return Error($"'{ruleId.Trim()}' is not a valid rule_id GUID.",
+                    "Pass a valid appactionrule GUID.");
+
+            var command = _orgService == null
+                ? null
+                : RetrieveAppActionOrNull(cmdGuid, "name", "buttonlabeltext", "contextvalue", "appmoduleid", "visibilitytype", "onclickeventtype");
+            if (_orgService != null && command == null)
+                return Error($"Command '{cmdGuid:D}' not found.",
+                    "Use manage_commanding(resource='command', action='list') to find valid command IDs.");
+
+            var rule = _orgService == null ? null : RetrieveAppActionRuleOrNull(ruleGuid);
+            if (_orgService != null && rule == null)
+                return Error($"Rule '{ruleGuid:D}' not found.",
+                    "Use manage_commanding(resource='command', action='list_rules') to find existing appactionrule IDs.");
+
+            var cmdName = command?.GetAttributeValue<string>("name") ?? cmdGuid.ToString("N");
+            var ruleName = rule?.GetAttributeValue<string>("name") ?? ruleGuid.ToString("D");
+
+            if (_options.DryRun)
+            {
+                var dryMsg = $"Would associate existing appactionrule '{ruleName}' ({ruleGuid:D}) with appaction '{cmdName}' ({cmdGuid:D}) via '{ClassicRulesRelationship}' (setting visibilitytype=Classic if None, preserving onclick and existing rules).";
+                return DryRun(dryMsg, new ManageCommandResult
+                {
+                    Action = "associate_rule",
+                    Status = "not_executed",
+                    CommandId = cmdGuid.ToString("D"),
+                    RuleId = ruleGuid.ToString("D"),
+                    Message = "The appactionrule was not associated."
+                });
+            }
+
+            var owners = GetRuleOwnerCommandIds(ruleGuid);
+            var alreadyAssociated = owners.Contains(cmdGuid);
+            if (!alreadyAssociated)
+            {
+                DataverseMutationExecutor.Associate(
+                    _context,
+                    _orgService,
+                    "appaction",
+                    cmdGuid,
+                    new Relationship(ClassicRulesRelationship),
+                    new EntityReferenceCollection { new EntityReference("appactionrule", ruleGuid) });
+            }
+
+            // Only switch visibilitytype from None (0) -> ClassicRules (2); never overwrite Formula (1) or onclick
+            var currentVisType = command.GetAttributeValue<OptionSetValue>("visibilitytype")?.Value ?? 0;
+            var updatedVisibility = false;
+            if (currentVisType == 0)
+            {
+                var visPatch = new Entity("appaction", cmdGuid)
+                {
+                    ["visibilitytype"] = new OptionSetValue(2) // ClassicRules
+                };
+                DataverseMutationExecutor.Update(_context, _orgService, visPatch);
+                updatedVisibility = true;
+            }
+
+            var contextValue = command.GetAttributeValue<string>("contextvalue");
+            var appId = command.GetAttributeValue<EntityReference>("appmoduleid")?.Id;
+            var publishSuffix = (!alreadyAssociated || updatedVisibility)
+                ? PublishCommandTarget(contextValue, appId)
+                : "";
+            var readBack = ReadBackCommandEntry(cmdGuid, includeRules: true, includeChildren: false);
+            var rules = readBack?.Rules ?? GetRulesForCommand(cmdGuid.ToString("D"));
+
+            var msg = alreadyAssociated && !updatedVisibility
+                ? $"Rule '{ruleName}' ({ruleGuid:D}) is already associated with command '{cmdName}'."
+                : $"Associated appactionrule '{ruleName}' ({ruleGuid:D}) with command '{cmdName}'." +
+                  (string.IsNullOrEmpty(publishSuffix) ? "" : $" {publishSuffix}");
+
+            return Success(msg, new ManageCommandResult
+            {
+                Action = "associate_rule",
+                Status = alreadyAssociated && !updatedVisibility ? "no_changes" : "success",
+                CommandId = cmdGuid.ToString("D"),
+                RuleId = ruleGuid.ToString("D"),
+                Message = msg,
+                TotalCount = rules.Count,
+                Commands = readBack != null ? [readBack] : null,
+                Rules = rules
+            });
+        }
+
         // ── Create Rule ──────────────────────────────────────────
 
         private CallToolResult HandleCreateRule(
@@ -171,7 +349,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (!string.IsNullOrWhiteSpace(contextValue))
                 ruleEntity["contextvalue"] = contextValue;
 
-            var newRuleId = DataverseMutationExecutor.Create(_context, _orgService, ruleEntity);
+            Guid newRuleId;
+            try
+            {
+                newRuleId = DataverseMutationExecutor.Create(_context, _orgService, ruleEntity);
+            }
+            catch (Exception ex) when (ex.Message.Contains("Microsoft First party Solutions", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Failed to create appactionrule '{effectiveName}': {ex.Message}",
+                    "Dataverse restricts creating new appactionrule records to Microsoft first-party solutions only. " +
+                    "To apply a classic visibility rule on a custom modern command, reuse an existing OOB appactionrule via " +
+                    "manage_commanding(resource='command', action='list_rules') + action='associate_rule' " +
+                    "(e.g., Mscrm.FormStateExistingOrReadOnly), author Power Fx visibility in Command Designer, " +
+                    "or use classic manage_commanding(resource='ribbon') for custom classic/JS rules.");
+            }
+            catch (Exception ex) when (ex.Message.Contains("must start with { and end with }", StringComparison.OrdinalIgnoreCase))
+            {
+                return Error(
+                    $"Failed to create appactionrule '{effectiveName}': {ex.Message}",
+                    "Dataverse appactionrule.definition requires a JSON object ({...}), not XML. " +
+                    "Note that Dataverse also restricts creating new appactionrule records to Microsoft first-party solutions — " +
+                    "use action='list_rules' + action='associate_rule' to reuse an existing OOB appactionrule.");
+            }
 
             DataverseMutationExecutor.Associate(
                 _context,
