@@ -1420,8 +1420,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     allErrors.AddRange(fetchErrors);
                     allWarnings.AddRange(fetchWarnings);
 
-                    var syncErrors = ViewXmlHelper.ValidateSync(restoredFetchXml, restoredLayoutXml);
+                    var (syncErrors, syncWarnings) = ViewXmlHelper.ValidateSyncWithWarnings(
+                        restoredFetchXml, restoredLayoutXml, currentView.GetAttributeValue<int?>("querytype"));
                     allErrors.AddRange(syncErrors);
+                    allWarnings.AddRange(syncWarnings);
                 }
 
                 validationWarnings = allWarnings.Count > 0 ? allWarnings : null;
@@ -2019,8 +2021,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 allWarnings.AddRange(fetchWarnings);
             }
 
-            var syncErrors = ViewXmlHelper.ValidateSync(effectiveFetchXml, newLayoutXml);
+            var (syncErrors, syncWarnings) = ViewXmlHelper.ValidateSyncWithWarnings(effectiveFetchXml, newLayoutXml, queryType);
             allErrors.AddRange(syncErrors);
+            allWarnings.AddRange(syncWarnings);
 
             if (queryType == 4 && newFetchXml != null && currentFetchXml != null)
             {

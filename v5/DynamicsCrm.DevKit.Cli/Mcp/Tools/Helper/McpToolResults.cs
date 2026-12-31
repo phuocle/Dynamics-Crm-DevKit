@@ -505,12 +505,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             // Fold the raw Dataverse fault (errorCode + message) into a hint suffix so
             // friendly rewrites need no [Detail] line — [Error] + [Hint] is enough.
             var detailSuffix = "";
+            string? rawMessage = null;
+            string? rawErrorCode = null;
             if (raw.StructuredContent is { ValueKind: JsonValueKind.Object } structuredContent &&
                 structuredContent.TryGetProperty("details", out var detailsElement) &&
                 detailsElement.ValueKind == JsonValueKind.Object)
             {
-                var rawMessage = detailsElement.TryGetProperty("message", out var m) ? m.GetString() : null;
-                var rawErrorCode = detailsElement.TryGetProperty("errorCode", out var c) ? c.GetString() : null;
+                rawMessage = detailsElement.TryGetProperty("message", out var m) ? m.GetString() : null;
+                rawErrorCode = detailsElement.TryGetProperty("errorCode", out var c) ? c.GetString() : null;
                 if (!string.IsNullOrWhiteSpace(rawMessage))
                     detailSuffix = $" Dataverse {rawErrorCode}: {rawMessage}";
             }
@@ -534,9 +536,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 return FriendlyError("Unknown FetchXML condition operator.",
                     "See https://learn.microsoft.com/en-us/power-apps/developer/data-platform/fetchxml/reference/operators." + detailSuffix);
             }
-            else if (lower.Contains("entityname") && !lower.Contains("doesn't contain attribute"))
+            else if (IsMissingFetchXmlEntityNameFault(cleaned, rawMessage, lower))
             {
-                // Catches the bare "entityName" fault from empty <fetch></fetch>
+                // Catches the bare "entityName" fault from empty <fetch></fetch> without
+                // misclassifying unrelated Dataverse faults (e.g. 0x80040217 Does Not Exist).
                 return FriendlyError("FetchXML is missing the required <entity name=\"...\"> element.",
                     "Call read_instruction(name='docs://data_operations_guide', section='fetchxml_query') first (or read schema://fetchxml via resources/read for full XSD)." + detailSuffix);
             }
@@ -775,6 +778,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 // Body is not JSON — fall back to the raw content in [Detail]
             }
             return null;
+        }
+
+        private static bool IsMissingFetchXmlEntityNameFault(string cleaned, string? rawMessage, string lower)
+        {
+            if (lower.Contains("doesn't contain attribute") ||
+                lower.Contains("does not exist") ||
+                lower.Contains("with id =") ||
+                lower.Contains("0x80040217"))
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(rawMessage))
+            {
+                var trimmedRaw = rawMessage.Trim();
+                if (string.Equals(trimmedRaw, "entityName", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                var rawLower = trimmedRaw.ToLowerInvariant();
+                return rawLower.Contains("parameter name: entityname") ||
+                       (rawLower.Contains("entityname") &&
+                        (rawLower.Contains("value cannot be null") || rawLower.Contains("fetch")));
+            }
+
+            if (!lower.Contains("entityname"))
+                return false;
+
+            var trimmed = lower.Trim();
+            return trimmed == "entityname" ||
+                   trimmed.EndsWith("] entityname", StringComparison.Ordinal) ||
+                   trimmed.Contains("dataversefault: entityname", StringComparison.Ordinal) ||
+                   trimmed.Contains("parameter name: entityname", StringComparison.Ordinal) ||
+                   trimmed.Contains("value cannot be null", StringComparison.Ordinal) ||
+                   trimmed.Contains("fetch", StringComparison.Ordinal);
         }
 
         private static string ExtractFirstFrame(Exception ex)

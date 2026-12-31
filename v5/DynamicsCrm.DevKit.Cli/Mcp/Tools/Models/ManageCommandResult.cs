@@ -57,5 +57,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("backupPath")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string BackupPath { get; set; }
+
+        [JsonPropertyName("errorCode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ErrorCode { get; set; }
+
+        [JsonPropertyName("appId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string AppId { get; set; }
+
+        [JsonPropertyName("dataverseErrorCode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DataverseErrorCode { get; set; }
+
+        [JsonPropertyName("dataverseError")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string DataverseError { get; set; }
     }
 }

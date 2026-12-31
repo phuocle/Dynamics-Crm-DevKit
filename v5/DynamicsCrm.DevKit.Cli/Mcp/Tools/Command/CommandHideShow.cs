@@ -431,7 +431,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var overrideName = resolvedOobName;
             var effectiveButtonLabel = !string.IsNullOrWhiteSpace(resolvedButtonLabel) ? resolvedButtonLabel : trimmedLabel;
-            var appUniqueName = resolvedAppId.HasValue ? ResolveAppUniqueName(resolvedAppId.Value) : "global";
+            Entity resolvedAppEntity = null;
+            var isDraftOnlyApp = false;
+            var appUniqueName = "global";
+            if (resolvedAppId.HasValue)
+            {
+                var appMeta = ResolveAppModuleMetadata(resolvedAppId.Value);
+                resolvedAppEntity = appMeta.Entity;
+                isDraftOnlyApp = appMeta.IsDraftOnly;
+                appUniqueName = resolvedAppEntity?.GetAttributeValue<string>("uniquename") ?? resolvedAppId.Value.ToString("N");
+            }
             var publisherPrefix = ResolvePublisherPrefix(entityLogical);
             _ = ResolveEntitySchemaName(entityLogical);
             var uniqueName = $"{publisherPrefix}__{overrideName}!{appUniqueName}!{entityLogical}!{locationValue}";
@@ -491,7 +500,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 newEntity["sequence"] = (decimal)100;
             }
 
-            var newId = DataverseMutationExecutor.Create(_context, _orgService, newEntity);
+            Guid newId;
+            try
+            {
+                newId = DataverseMutationExecutor.Create(_context, _orgService, newEntity);
+            }
+            catch (Exception ex) when (resolvedAppId.HasValue && IsAppModuleMissingFault(ex, resolvedAppId.Value))
+            {
+                var draftApp = resolvedAppEntity ?? TryReadDraftAppModule(resolvedAppId.Value);
+                if (isDraftOnlyApp || draftApp != null)
+                    return BuildAppRequiresPublishError(verb, resolvedAppId.Value, draftApp, ex);
+                throw;
+            }
 
             var addResult = AddCommandToSolution(newId, resolvedSolutionUniqueName);
 
@@ -1188,8 +1208,116 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private string ResolveAppUniqueName(Guid appModuleId)
         {
-            var result = _orgService.Retrieve("appmodule", appModuleId, new ColumnSet("uniquename"));
-            return result?.GetAttributeValue<string>("uniquename") ?? appModuleId.ToString("N");
+            var meta = ResolveAppModuleMetadata(appModuleId);
+            return meta.Entity?.GetAttributeValue<string>("uniquename") ?? appModuleId.ToString("N");
+        }
+
+        private (Entity Entity, bool IsDraftOnly) ResolveAppModuleMetadata(Guid appModuleId)
+        {
+            var columns = new ColumnSet("appmoduleid", "uniquename", "name");
+            try
+            {
+                var published = _orgService.Retrieve("appmodule", appModuleId, columns);
+                if (published != null)
+                    return (published, false);
+            }
+            catch (Exception ex) when (IsAppModuleMissingFault(ex, appModuleId))
+            {
+                var draft = TryReadDraftAppModule(appModuleId, columns);
+                if (draft != null)
+                    return (draft, true);
+                throw;
+            }
+
+            var fallbackDraft = TryReadDraftAppModule(appModuleId, columns);
+            return fallbackDraft != null ? (fallbackDraft, true) : (null, false);
+        }
+
+        private Entity TryReadDraftAppModule(Guid appModuleId, ColumnSet columns = null)
+        {
+            columns ??= new ColumnSet("appmoduleid", "uniquename", "name");
+            try
+            {
+                var response = _orgService.Execute(new RetrieveUnpublishedRequest
+                {
+                    Target = new EntityReference("appmodule", appModuleId),
+                    ColumnSet = columns
+                });
+                if (response?.Results.TryGetValue("Entity", out var row) == true && row is Entity entity)
+                    return entity;
+            }
+            catch
+            {
+                // Fall back to RetrieveUnpublishedMultipleRequest via DraftReader when RetrieveUnpublishedRequest is unavailable.
+            }
+
+            try
+            {
+                var query = new QueryExpression("appmodule")
+                {
+                    ColumnSet = columns,
+                    TopCount = 1
+                };
+                query.Criteria.AddCondition("appmoduleid", ConditionOperator.Equal, appModuleId);
+                return DraftReader.Read(_orgService, query).Entities.FirstOrDefault();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsAppModuleMissingFault(Exception ex, Guid appModuleId)
+        {
+            const int ObjectDoesNotExist = unchecked((int)0x80040217);
+            var fault = FindFaultException(ex);
+            var code = fault?.Detail?.ErrorCode ?? 0;
+            var msg = fault?.Detail?.Message ?? ex?.Message ?? "";
+            var hasNotFoundCode = code == ObjectDoesNotExist
+                || msg.Contains("0x80040217", StringComparison.OrdinalIgnoreCase);
+            var hasNotFoundText = msg.Contains("does not exist", StringComparison.OrdinalIgnoreCase);
+
+            if (!hasNotFoundCode && !hasNotFoundText)
+                return false;
+
+            return msg.Contains("appmodule", StringComparison.OrdinalIgnoreCase)
+                || msg.Contains(appModuleId.ToString("D"), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static System.ServiceModel.FaultException<OrganizationServiceFault> FindFaultException(Exception ex)
+        {
+            var cur = ex;
+            while (cur != null)
+            {
+                if (cur is System.ServiceModel.FaultException<OrganizationServiceFault> fault)
+                    return fault;
+                cur = cur.InnerException;
+            }
+            return null;
+        }
+
+        private CallToolResult BuildAppRequiresPublishError(string verb, Guid appModuleId, Entity draftApp, Exception ex)
+        {
+            var fault = FindFaultException(ex);
+            var dvCode = fault?.Detail != null ? $"0x{fault.Detail.ErrorCode:X8}" : null;
+            var dvMessage = fault?.Detail?.Message ?? ex.Message;
+            var dvDetail = !string.IsNullOrWhiteSpace(dvCode) ? $"Dataverse {dvCode}: {dvMessage}" : dvMessage;
+            var appLabel = draftApp?.GetAttributeValue<string>("name")
+                ?? draftApp?.GetAttributeValue<string>("uniquename")
+                ?? appModuleId.ToString("D");
+
+            var errMsg = $"app_requires_publish: Model-driven app '{appLabel}' ({appModuleId:D}) is still in draft (unpublished) and must be published before app-scoped commands can be written. {dvDetail}";
+            var hint = $"Publish app '{appModuleId:D}' first (for example via manage_ui(resource='app', action='publish', id='{appModuleId:D}')), then retry. The app's draft/publish state was preserved unchanged.";
+            return Error(errMsg, hint, new ManageCommandResult
+            {
+                Action = verb,
+                Status = "error",
+                ErrorCode = "app_requires_publish",
+                AppId = appModuleId.ToString("D"),
+                DataverseErrorCode = dvCode,
+                DataverseError = dvMessage,
+                Message = errMsg
+            });
         }
 
         private string ResolvePublisherPrefix(string entityLogicalName)

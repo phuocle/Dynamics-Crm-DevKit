@@ -172,9 +172,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         // ── Sync Validation ───────────────────────────────────────────────
 
-        public static List<string> ValidateSync(string fetchXml, string layoutXml)
+        public static List<string> ValidateSync(string fetchXml, string layoutXml) =>
+            ValidateSyncWithWarnings(fetchXml, layoutXml, queryType: null).Errors;
+
+        public static (List<string> Errors, List<string> Warnings) ValidateSyncWithWarnings(
+            string fetchXml, string layoutXml, int? queryType = null)
         {
             var errors = new List<string>();
+            var warnings = new List<string>();
 
             try
             {
@@ -205,22 +210,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     .Select(r => r.Attribute("id")?.Value)
                     .FirstOrDefault();
 
+                var allowQueryOnlyColumns = SupportsQueryOnlyFetchColumns(queryType, rowId, fetchAttributes);
+
                 foreach (var attr in fetchAttributes)
                 {
                     if (string.Equals(attr, rowId, StringComparison.OrdinalIgnoreCase))
                         continue;
                     if (!layoutCells.Contains(attr))
-                        errors.Add($"Sync: '{attr}' in FetchXML has no matching <cell> in LayoutXML — column will be fetched but not displayed");
+                    {
+                        if (allowQueryOnlyColumns)
+                            warnings.Add($"Sync: '{attr}' in FetchXML is a query-only column (no matching <cell> in LayoutXML) — allowed for this view type.");
+                        else
+                            errors.Add($"Sync: '{attr}' in FetchXML has no matching <cell> in LayoutXML — column will be fetched but not displayed");
+                    }
                 }
 
-                var linkAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var linkAliases = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
                 if (mainEntity != null)
                 {
                     foreach (var link in mainEntity.Descendants("link-entity"))
                     {
                         var alias = link.Attribute("alias")?.Value;
                         if (alias != null)
-                            linkAliases.Add(alias);
+                        {
+                            if (!linkAliases.TryGetValue(alias, out var attrs))
+                            {
+                                attrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                linkAliases[alias] = attrs;
+                            }
+                            foreach (var attr in link.Elements("attribute"))
+                            {
+                                var attrName = attr.Attribute("name")?.Value;
+                                if (!string.IsNullOrWhiteSpace(attrName))
+                                    attrs.Add(attrName);
+                            }
+                        }
                     }
                 }
 
@@ -230,9 +254,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         continue;
                     if (cell.Contains("."))
                     {
-                        var alias = cell.Substring(0, cell.IndexOf('.'));
-                        if (!linkAliases.Contains(alias))
+                        var dotIndex = cell.IndexOf('.');
+                        var alias = cell.Substring(0, dotIndex);
+                        var linkedField = cell.Substring(dotIndex + 1);
+                        if (!linkAliases.TryGetValue(alias, out var linkedAttrs))
                             errors.Add($"Sync: '{cell}' in LayoutXML references alias '{alias}' but no <link-entity alias=\"{alias}\"> exists in FetchXML");
+                        else if (linkedAttrs.Count > 0 && !string.IsNullOrWhiteSpace(linkedField) && !linkedAttrs.Contains(linkedField))
+                            errors.Add($"Sync: '{cell}' in LayoutXML references attribute '{linkedField}' on alias '{alias}', which is missing from <link-entity alias=\"{alias}\"> in FetchXML");
                         continue;
                     }
                     if (!fetchAttributes.Contains(cell))
@@ -247,7 +275,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         if (orderAttr != null && !layoutCells.Contains(orderAttr) &&
                             !string.Equals(orderAttr, rowId, StringComparison.OrdinalIgnoreCase))
                         {
-                            errors.Add($"Sync: <order attribute=\"{orderAttr}\"> in FetchXML but '{orderAttr}' has no <cell> in LayoutXML — sort column must be visible");
+                            if (allowQueryOnlyColumns && fetchAttributes.Contains(orderAttr))
+                                warnings.Add($"Sync: <order attribute=\"{orderAttr}\"> sorts on a query-only FetchXML column without a visible <cell> — allowed for this view type.");
+                            else
+                                errors.Add($"Sync: <order attribute=\"{orderAttr}\"> in FetchXML but '{orderAttr}' has no <cell> in LayoutXML — sort column must be visible");
                         }
                     }
                 }
@@ -257,7 +288,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 errors.Add($"Sync: Failed to parse XMLs for sync check — {ex.Message}");
             }
 
-            return errors;
+            return (errors, warnings);
+        }
+
+        internal static bool SupportsQueryOnlyFetchColumns(
+            int? queryType,
+            string rowId,
+            HashSet<string> fetchAttributes)
+        {
+            // Lookup (64), Associated (2), QuickFind (4), and AdvancedFind (1) views routinely
+            // select query-only columns (e.g. parentpositionid in Position Lookup View) without
+            // rendering a <cell> in LayoutXML.
+            if (queryType is 64 or 4 or 2 or 1)
+                return true;
+
+            // Business Process Flow backing-entity views (including querytype=0 Public views)
+            // use businessprocessflowinstanceid as primary key and routinely fetch BPF runtime
+            // columns (activestageid, traversedpath, processid, bpf_*id) without visible cells.
+            if (string.Equals(rowId, "businessprocessflowinstanceid", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (fetchAttributes != null)
+            {
+                if (fetchAttributes.Contains("businessprocessflowinstanceid"))
+                    return true;
+
+                if (fetchAttributes.Contains("activestageid") &&
+                    (fetchAttributes.Contains("processid") ||
+                     fetchAttributes.Contains("traversedpath") ||
+                     fetchAttributes.Any(a => a.StartsWith("bpf_", StringComparison.OrdinalIgnoreCase))))
+                    return true;
+            }
+
+            return false;
         }
 
         // ── Quick Find Validation ─────────────────────────────────────────

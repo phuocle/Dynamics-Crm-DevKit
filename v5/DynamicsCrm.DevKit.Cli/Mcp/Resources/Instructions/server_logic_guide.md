@@ -261,8 +261,64 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 ### Detail Includes
 - Ordered stage IDs, names, categories, primary entities, `nextStageId`, `steps` (`attributeName`, `displayName`, `isRequired`), and `branches` (`condition`, `targetStageId`, `targetStageName`)
 - `securityRoles` associated with the BPF (separate from stage list)
-- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (`payload.xaml`, `payload.check_active_instances` default `true`: unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes.
-- `create_definition` / `update_definition` author SDK-native BPF definitions (`name`, `entity_name`, `solution_name`, `payload.uniquename`, optional `payload.preserve_id`, `payload.xaml`, `payload.description`, `payload.expected_version`), returning `addedToSolution` and `solutionWarning`; `assign_roles` / `revoke_roles` bind or unbind security roles (`id`, optional `payload.backing_entity`, `payload.role_ids` / `payload.role_names`, `payload.depth` in `User|BusinessUnit|Parent:ChildBU|Organization`). Direct `clientdata` stage JSON mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
+
+### `manage_logic(resource='bpf')` Payload Contracts (`validate` vs `create_definition`)
+
+| Action | Mode | Allowed `payload` keys | Notes |
+|---|---|---|---|
+| `validate` | Read-only (0 writes) | `definition`, `definition_json`, `check_active_instances` *(default `true`)* | Pass **either** top-level `id` (existing BPF `workflowid`) **or** `payload.definition` / `payload.definition_json` (mutually exclusive). **`payload.xaml` is rejected by runtime.** Checks unreachable stages, cycles, dangling branches, missing primary entity, and active instance impact. |
+| `create_definition` | Mutating (SDK-native) | `xaml` *(required)*, `uniquename` *(required)*, `clientdata`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `name` and `entity_name` (and optional `solution_name`); returns `addedToSolution` and `solutionWarning`. |
+| `update_definition` | Mutating (SDK-native) | `xaml`, `clientdata`, `uniquename`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `id` (BPF `workflowid`) and at least one updated field. |
+| `assign_roles` / `revoke_roles` | Mutating | `backing_entity`, `role_ids`, `role_names`, `depth` (`User\|BusinessUnit\|Parent:ChildBU\|Organization`) | Requires top-level `id` (BPF `workflowid`). |
+
+Direct `clientdata` stage JSON mutation (`create`/`update`/`create_stage`/`update_stage`/`delete_stage`/`patch_clientdata`) and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
+
+### Runnable `validate` Example (3 Stages, 2 Edges, Read-Only)
+
+```json
+{
+  "definition": {
+    "name": "Document Approval Process",
+    "primary_entity": "account",
+    "entry_stage_id": "stage-1",
+    "stages": [
+      {
+        "stage_id": "stage-1",
+        "stage_name": "Draft",
+        "stage_category": "Qualify",
+        "primary_entity": "account",
+        "next_stage_id": "stage-2",
+        "order": 1,
+        "steps": [
+          { "attributeName": "name", "displayName": "Account Name", "isRequired": true }
+        ]
+      },
+      {
+        "stage_id": "stage-2",
+        "stage_name": "Review",
+        "stage_category": "Develop",
+        "primary_entity": "account",
+        "next_stage_id": "stage-3",
+        "order": 2,
+        "steps": [
+          { "attributeName": "telephone1", "displayName": "Main Phone", "isRequired": false }
+        ]
+      },
+      {
+        "stage_id": "stage-3",
+        "stage_name": "Approved",
+        "stage_category": "Close",
+        "primary_entity": "account",
+        "order": 3,
+        "steps": [
+          { "attributeName": "description", "displayName": "Approval Notes", "isRequired": true }
+        ]
+      }
+    ]
+  },
+  "check_active_instances": false
+}
+```
 
 ## `business_rules` — inspect_automation(resource='business_rules')
 

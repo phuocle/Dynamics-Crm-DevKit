@@ -51,10 +51,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             "- business_rule: validate | create | update | activate | deactivate | delete | undo\n" +
             "- workflow: validate | create | update | execute_workflow | activate | deactivate | delete | undo\n" +
             "- flow: validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo\n" +
-            "- bpf: validate | create_definition | update_definition | assign_roles | revoke_roles | activate | deactivate | delete\n" +
+            "- bpf: validate (id or definition) | create_definition/update_definition (xaml) | assign_roles | revoke_roles | activate | deactivate | delete\n" +
             "- duplicate_rule: list | detail | create | update | publish | unpublish | delete\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, duplicate_rule; set_state")]
+            "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, bpfs, duplicate_rule; set_state")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,
             string? action = null,

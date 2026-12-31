@@ -236,7 +236,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return null;
             }
 
-            var result = DisplayNameFirstResolver.ResolveApp(_orgService, appName.Trim(), "manage_commanding(resource='command')");
+            var result = DisplayNameFirstResolver.ResolveApp(_orgService, appName.Trim(), "manage_commanding(resource='command')", readDraft: true);
+            if (!result.IsSuccess && result.Status == ResolveStatus.Error)
+                result = DisplayNameFirstResolver.ResolveApp(_orgService, appName.Trim(), "manage_commanding(resource='command')", readDraft: false);
             if (result.IsSuccess)
                 return result.Value.Id;
 

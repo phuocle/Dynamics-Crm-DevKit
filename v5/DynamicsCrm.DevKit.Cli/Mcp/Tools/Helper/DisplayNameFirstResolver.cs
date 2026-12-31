@@ -352,7 +352,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         internal static ResolveResult<Entity> ResolveApp(
             IOrganizationService orgService,
             string input,
-            string callerToolName)
+            string callerToolName,
+            bool readDraft = false)
         {
             return ResolveDataverseRecord(
                 orgService,
@@ -368,7 +369,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 ambiguousTag: "[AmbiguousApp]",
                 notFoundTag: "[NotFoundApp]",
                 notFoundTip: $"Hint: Use manage_ui(resource='app', action='list') before calling {callerToolName}.",
-                retryParameterName: "app");
+                retryParameterName: "app",
+                readDraft: readDraft);
         }
 
         internal static ResolveResult<Entity> ResolveWebResource(
