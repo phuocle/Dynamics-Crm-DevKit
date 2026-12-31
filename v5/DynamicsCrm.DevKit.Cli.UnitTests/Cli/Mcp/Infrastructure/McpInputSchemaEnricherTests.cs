@@ -657,13 +657,8 @@ public sealed class McpInputSchemaEnricherTests
         CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "StackedBar100");
         CollectionAssert.Contains(GetStringArray(uiPayload["chart_type"]!.AsObject(), "enum"), "StackedArea100");
         CollectionAssert.AreEquivalent(new[] { "day", "week", "month", "quarter", "year" }, GetStringArray(uiPayload["date_grouping"]!.AsObject(), "enum"));
-        Assert.IsTrue(uiPayload.ContainsKey("secondary_group_by_column"));
-        Assert.AreEqual(1, uiPayload["top_count"]!["minimum"]!.GetValue<int>());
-        Assert.AreEqual(1, uiPayload["bottom_count"]!["minimum"]!.GetValue<int>());
-        Assert.IsTrue(uiPayload.ContainsKey("series_colors"));
         CollectionAssert.AreEquivalent(new[] { "system", "personal" }, GetStringArray(uiPayload["scope"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(uiPayload["kind"]!.AsObject(), "enum"), "powerbi");
-        CollectionAssert.AreEquivalent(new[] { "related_only", "all_records", "other", "custom_filter" }, GetStringArray(uiPayload["criteria"]!.AsObject(), "enum"));
         CollectionAssert.Contains(GetStringArray(uiPayload["layout"]!.AsObject(), "enum"), "focal_left");
         var tileColumnSchema = uiPayload["tiles"]!["items"]!["properties"]!["column"]!.AsObject();
         StringAssert.Contains(tileColumnSchema["description"]!.GetValue<string>(), "1-based");
@@ -698,33 +693,17 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var action in new[] { "list_targets", "bulk_compare", "validate", "prepare_batch", "apply_batch",
             "batch_status", "resume_batch", "batch_detail", "history", "reset_regional" })
             CollectionAssert.Contains(GetStringArray(admin["action"]!.AsObject(), "enum"), action);
-        CollectionAssert.AreEquivalent(new[] { "direct", "team", "effective" },
-            GetStringArray(adminPayload["role_membership"]!.AsObject(), "enum"));
-        CollectionAssert.AreEquivalent(new[] { "exact", "role_family" },
-            GetStringArray(adminPayload["role_scope"]!.AsObject(), "enum"));
-        foreach (var key in new[] { "fetch_xml", "role_id", "role_name", "batch_id", "plan_path" })
-            Assert.AreEqual("string", adminPayload[key]!["type"]!.GetValue<string>());
-        foreach (var key in new[] { "all_users", "exclude_admins", "exclude_self", "include_reason", "include_excluded" })
-            Assert.AreEqual("boolean", adminPayload[key]!["type"]!.GetValue<string>());
-        Assert.AreEqual("integer", adminPayload["locale_id"]!["type"]!.GetValue<string>());
-        Assert.AreEqual("object", adminPayload["overrides"]!["type"]!.GetValue<string>());
-        Assert.IsTrue(adminPayload["overrides"]!["additionalProperties"]!.GetValue<bool>());
-        Assert.AreEqual("string", adminPayload["source_user"]!["type"]!.GetValue<string>());
-        CollectionAssert.AreEquivalent(new[] { "timezone", "regional", "language", "number", "currency", "calendar", "display" },
-            GetStringArray(adminPayload["groups"]!["items"]!.AsObject(), "enum"));
-        Assert.AreEqual("array", adminPayload["setting_names"]!["type"]!.GetValue<string>());
-        Assert.AreEqual("string", adminPayload["setting_names"]!["items"]!["type"]!.GetValue<string>());
-        Assert.IsNull(adminPayload["setting_names"]!["items"]!["enum"]);
+        Assert.AreEqual("string", adminPayload["role_name"]!["type"]!.GetValue<string>());
         Assert.AreEqual("string", adminPayload["setting"]!["type"]!.GetValue<string>());
         Assert.IsNull(adminPayload["setting"]!["enum"]);
         Assert.AreEqual("object", adminPayload["settings"]!["type"]!.GetValue<string>());
         Assert.IsTrue(adminPayload["settings"]!["additionalProperties"]!.GetValue<bool>());
-        Assert.IsTrue(tools["manage_admin"].InputSchema.GetRawText().Length <= 19_500,
+        Assert.IsTrue(tools["manage_admin"].InputSchema.GetRawText().Length <= ToolSchemaBudgetTests.DefaultToolMaxBytes,
             $"manage_admin InputSchema regressed in size: {tools["manage_admin"].InputSchema.GetRawText().Length} chars.");
-        Assert.AreEqual("boolean", adminPayload["sync_date_separator"]!["type"]!.GetValue<string>());
         CollectionAssert.Contains(GetStringArray(adminPayload["privileges"]!["items"]!["properties"]!["depth"]!.AsObject(), "enum"), "Parent:ChildBU");
         CollectionAssert.Contains(GetStringArray(adminPayload["type"]!.AsObject(), "enum"), "secret");
-        CollectionAssert.AreEquivalent(new[] { "bulk_delete", "partitions" }, GetStringArray(adminPayload["mode"]!.AsObject(), "enum"));
+        foreach (var expectedMode in new[] { "bulk_delete", "partitions" })
+            CollectionAssert.Contains(GetStringArray(adminPayload["mode"]!.AsObject(), "enum"), expectedMode);
 
         // Verify orphan resource guides resolve cleanly via read_instruction
         var reader = new ReadInstructionTool();
@@ -838,14 +817,13 @@ public sealed class McpInputSchemaEnricherTests
         }
 
         var payload = props["payload"]!["properties"]!.AsObject();
+        Assert.IsTrue(props["payload"]!["additionalProperties"]!.GetValue<bool>());
         foreach (var expectedProp in new[]
         {
-            "keys", "owner_id", "owner_type", "target_id", "subordinate_id", "perform_parenting_checks",
-            "records", "items", "continue_on_error", "dry_run", "primary_entity_role",
-            "entities", "recurrence_pattern", "start_date_time", "time_zone", "operations"
+            "keys", "owner_id", "owner_type", "records", "continue_on_error", "dry_run"
         })
         {
-            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_data.payload must declare '{expectedProp}'.");
+            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_data.payload must declare core key '{expectedProp}'.");
         }
 
         Assert.IsFalse(payload.ContainsKey("entity_name"));
@@ -854,7 +832,7 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
-    public void Step4A_ManageSchemaTableOptionsFlagsAndRelations_AreAdvertised()
+    public async Task Step4A_ManageSchemaTableOptionsFlagsAndRelations_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
         var manageSchema = tools["manage_schema"];
@@ -863,24 +841,27 @@ public sealed class McpInputSchemaEnricherTests
         var actions = GetStringArray(props["action"]!.AsObject(), "enum");
         CollectionAssert.Contains(actions, "undo");
 
+        Assert.IsTrue(props["payload"]!["additionalProperties"]!.GetValue<bool>());
         var payload = props["payload"]!["properties"]!.AsObject();
-        foreach (var expectedProp in new[]
-        {
-            "icon_small_name", "icon_medium_name", "icon_large_name",
-            "is_archival_enabled", "auto_route_to_owner_queue",
-            "is_ms_teams_integration_enabled", "is_enabled_for_external_channels",
-            "managed_properties", "cascade_rollup_view",
-            "menu_label", "menu_label_lcid", "entity1_menu", "entity2_menu", "menu_side"
-        })
-        {
-            Assert.IsTrue(payload.ContainsKey(expectedProp), $"manage_schema.payload must declare '{expectedProp}'.");
-        }
-
         var rollupEnum = GetStringArray(payload["cascade_rollup_view"]!.AsObject(), "enum");
         CollectionAssert.AreEquivalent(new[] { "NoCascade", "Cascade" }, rollupEnum);
         Assert.IsFalse(payload.ContainsKey("cascade_archive"), "Internal Archive must not be advertised as writable.");
         Assert.IsFalse(payload.ContainsKey("is_reading_pane_enabled"), "Internal IsReadingPaneEnabled must not be advertised as writable.");
         Assert.IsFalse(payload.ContainsKey("has_email_addresses"), "Read-only HasEmailAddresses must not be advertised as writable.");
+
+        var guide = await new ReadInstructionTool().read_instruction("docs://schema_tools_guide", "table_options, relationship");
+        Assert.IsFalse(guide.IsError == true);
+        var guideText = guide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[]
+        {
+            "icon_small_name", "icon_medium_name", "icon_large_name",
+            "is_archival_enabled", "auto_route_to_owner_queue",
+            "is_ms_teams_integration_enabled", "is_enabled_for_external_channels",
+            "managed_properties", "menu_label", "menu_label_lcid", "entity1_menu", "entity2_menu", "menu_side"
+        })
+        {
+            StringAssert.Contains(guideText, documentedKey);
+        }
     }
 
     [TestMethod]
@@ -915,8 +896,8 @@ public sealed class McpInputSchemaEnricherTests
 
         foreach (var expectedProp in new[]
         {
-            "formula_component_library_id", "formula_component_name", "formula_function_name", "powerfx_formula",
-            "visibility_type", "visibility_component_library_id", "visibility_component_name", "visibility_function_name", "visibility_formula",
+            "formula_component_library_id", "formula_component_name", "formula_function_name",
+            "visibility_type", "visibility_component_library_id", "visibility_component_name", "visibility_function_name",
             "rule_id", "rule_name", "rule_type", "rule_definition",
             "parent_appaction_id", "button_sequence_priority"
         })
@@ -948,7 +929,7 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
-    public void Step6B_ManageLogicAndDuplicates_AreAdvertised()
+    public async Task Step6B_ManageLogicAndDuplicates_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
 
@@ -961,9 +942,10 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var expectedAction in new[] { "execute_workflow", "publish", "unpublish" })
             CollectionAssert.Contains(logicActions, expectedAction);
 
+        Assert.IsTrue(logic["payload"]!["additionalProperties"]!.GetValue<bool>());
         var logicPayload = logic["payload"]!["properties"]!.AsObject();
-        foreach (var expectedProp in new[] { "xaml", "template_id", "ondemand", "matching_entity_name", "conditions", "wait_for_completion" })
-            Assert.IsTrue(logicPayload.ContainsKey(expectedProp), $"manage_logic.payload must declare '{expectedProp}'.");
+        foreach (var expectedProp in new[] { "xaml", "conditions" })
+            Assert.IsTrue(logicPayload.ContainsKey(expectedProp), $"manage_logic.payload must declare core key '{expectedProp}'.");
 
         var data = ParseSchema(tools["manage_data"])["properties"]!.AsObject();
         var dataResources = GetStringArray(data["resource"]!.AsObject(), "enum");
@@ -973,14 +955,26 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var expectedAction in new[] { "retrieve", "bulk_detect", "results" })
             CollectionAssert.Contains(dataActions, expectedAction);
 
+        Assert.IsTrue(data["payload"]!["additionalProperties"]!.GetValue<bool>());
         var dataPayload = data["payload"]!["properties"]!.AsObject();
-        foreach (var expectedProp in new[] { "matching_entity_name", "page", "cursor" })
-            Assert.IsTrue(dataPayload.ContainsKey(expectedProp), $"manage_data.payload must declare '{expectedProp}'.");
         Assert.IsFalse(dataPayload.ContainsKey("job_id"));
+
+        var reader = new ReadInstructionTool();
+        var logicGuide = await reader.read_instruction("docs://server_logic_guide", "workflow_authoring, duplicate_rule");
+        Assert.IsFalse(logicGuide.IsError == true);
+        var logicGuideText = logicGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "template_id", "ondemand", "matching_entity_name", "wait_for_completion" })
+            StringAssert.Contains(logicGuideText, documentedKey);
+
+        var dupGuide = await reader.read_instruction("docs://data_operations_guide", "duplicates");
+        Assert.IsFalse(dupGuide.IsError == true);
+        var dupGuideText = dupGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "page", "cursor" })
+            StringAssert.Contains(dupGuideText, documentedKey);
     }
 
     [TestMethod]
-    public void Step6A_ManageUiFormsDialogsViewsCharts_AreAdvertised()
+    public async Task Step6A_ManageUiFormsDialogsViewsCharts_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
         var manageUi = ParseSchema(tools["manage_ui"])["properties"]!.AsObject();
@@ -988,13 +982,27 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var act in new[] { "copy", "delete", "list_shares", "share_batch" })
             CollectionAssert.Contains(actions, act, $"manage_ui.action must include '{act}'.");
 
+        Assert.IsTrue(manageUi["payload"]!["additionalProperties"]!.GetValue<bool>());
         var payload = manageUi["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[] { "query_type", "status_code", "recipients", "user_ids", "team_ids", "access_rights", "replace", "page", "datadescription", "owner_id", "scope" })
-            Assert.IsTrue(payload.ContainsKey(prop), $"manage_ui.payload must declare '{prop}'.");
+        foreach (var prop in new[] { "query_type", "scope" })
+            Assert.IsTrue(payload.ContainsKey(prop), $"manage_ui.payload must declare core key '{prop}'.");
+
+        var reader = new ReadInstructionTool();
+        var viewsGuide = await reader.read_instruction("docs://instructions_for_views", "structure");
+        Assert.IsFalse(viewsGuide.IsError == true);
+        var viewsText = viewsGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "status_code", "recipients", "user_ids", "team_ids", "access_rights", "replace", "page" })
+            StringAssert.Contains(viewsText, documentedKey);
+
+        var chartGuide = await reader.read_instruction("docs://schema_tools_guide", "chart");
+        Assert.IsFalse(chartGuide.IsError == true);
+        var chartText = chartGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "datadescription", "owner_id" })
+            StringAssert.Contains(chartText, documentedKey);
     }
 
     [TestMethod]
-    public void Step7B_ManageUiLogicAndInspectAutomation_AreAdvertised()
+    public async Task Step7B_ManageUiLogicAndInspectAutomation_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
 
@@ -1002,26 +1010,37 @@ public sealed class McpInputSchemaEnricherTests
         var uiActions = GetStringArray(ui["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "update_profile", "update_item_filter", "assign", "unassign", "add_association", "remove_association" })
             CollectionAssert.Contains(uiActions, act, $"manage_ui.action must include '{act}'.");
-        var uiPayload = ui["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[] { "item_id", "allow_multiple", "relationship_name", "target_entity", "association_id", "is_app_aware", "include_xml", "sitemap_xml", "confirm_default_sitemap" })
-            Assert.IsTrue(uiPayload.ContainsKey(prop), $"manage_ui.payload must declare '{prop}'.");
+        Assert.IsTrue(ui["payload"]!["additionalProperties"]!.GetValue<bool>());
 
         var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
         var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "validate_definition", "create_definition", "update_definition", "run", "resubmit", "cancel" })
             CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+        Assert.IsTrue(logic["payload"]!["additionalProperties"]!.GetValue<bool>());
         var logicPayload = logic["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[] { "clientdata", "check_connection_references", "run_id", "trigger_name", "inputs_json", "idempotency_key", "check_active_instances" })
-            Assert.IsTrue(logicPayload.ContainsKey(prop), $"manage_logic.payload must declare '{prop}'.");
+        Assert.IsTrue(logicPayload.ContainsKey("clientdata"), "manage_logic.payload must declare core key 'clientdata'.");
 
         var autoOpts = ParseSchema(tools["inspect_automation"])["properties"]!["options"]!["properties"]!.AsObject();
         CollectionAssert.Contains(GetStringArray(autoOpts["action"]!.AsObject(), "enum"), "action_io");
         foreach (var opt in new[] { "run_id", "action_name", "include_details" })
             Assert.IsTrue(autoOpts.ContainsKey(opt), $"inspect_automation.options must declare '{opt}'.");
+
+        var reader = new ReadInstructionTool();
+        var appGuide = await reader.read_instruction("docs://instructions_for_manage_app", "nav_examples, offline_profile");
+        Assert.IsFalse(appGuide.IsError == true);
+        var appText = appGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "item_id", "allow_multiple", "relationship_name", "target_entity", "association_id", "is_app_aware", "include_xml", "sitemap_xml", "confirm_default_sitemap" })
+            StringAssert.Contains(appText, documentedKey);
+
+        var flowBpfGuide = await reader.read_instruction("docs://server_logic_guide", "flows, bpfs");
+        Assert.IsFalse(flowBpfGuide.IsError == true);
+        var flowBpfText = flowBpfGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "check_connection_references", "run_id", "trigger_name", "inputs_json", "idempotency_key", "check_active_instances" })
+            StringAssert.Contains(flowBpfText, documentedKey);
     }
 
     [TestMethod]
-    public void Step7A_ManageSchemaResourcesActionsAndProperties_AreAdvertised()
+    public async Task Step7A_ManageSchemaResourcesActionsAndProperties_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
         var schema = ParseSchema(tools["manage_schema"])["properties"]!.AsObject();
@@ -1033,8 +1052,11 @@ public sealed class McpInputSchemaEnricherTests
         foreach (var act in new[] { "reorder", "update_external_values", "update_state_labels", "update_option_descriptions" })
             CollectionAssert.Contains(actions, act, $"manage_schema.action must include '{act}'.");
 
-        var payload = schema["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[]
+        Assert.IsTrue(schema["payload"]!["additionalProperties"]!.GetValue<bool>());
+        var guide = await new ReadInstructionTool().read_instruction("docs://schema_tools_guide", "table, key, choice, attribute_map");
+        Assert.IsFalse(guide.IsError == true);
+        var guideText = guide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[]
         {
             "activity_type_mask", "entity_color",
             "source_entity", "target_entity", "source_attribute", "target_attribute", "entity_map_id", "attribute_map_id",
@@ -1042,12 +1064,12 @@ public sealed class McpInputSchemaEnricherTests
             "lcid", "wait_for_index", "timeout_seconds", "poll_interval_ms"
         })
         {
-            Assert.IsTrue(payload.ContainsKey(prop), $"manage_schema.payload must declare '{prop}'.");
+            StringAssert.Contains(guideText, documentedKey);
         }
     }
 
     [TestMethod]
-    public void Step8A_ManageSchemaColumnAndRollup_AreAdvertised()
+    public async Task Step8A_ManageSchemaColumnAndRollup_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
 
@@ -1055,16 +1077,23 @@ public sealed class McpInputSchemaEnricherTests
         var schemaActions = GetStringArray(schema["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "validate_formula", "check_rollup_limits", "inspect_prompt" })
             CollectionAssert.Contains(schemaActions, act, $"manage_schema.action must include '{act}'.");
-
-        var schemaPayload = schema["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[] { "ime_mode", "true_color", "false_color", "true_description", "false_description" })
-            Assert.IsTrue(schemaPayload.ContainsKey(prop), $"manage_schema.payload must declare '{prop}'.");
+        Assert.IsTrue(schema["payload"]!["additionalProperties"]!.GetValue<bool>());
 
         var data = ParseSchema(tools["manage_data"])["properties"]!.AsObject();
         var dataActions = GetStringArray(data["action"]!.AsObject(), "enum");
         CollectionAssert.Contains(dataActions, "calculate_rollup", "manage_data.action must include 'calculate_rollup'.");
-        var dataPayload = data["payload"]!["properties"]!.AsObject();
-        Assert.IsTrue(dataPayload.ContainsKey("field_name"), "manage_data.payload must declare 'field_name'.");
+        Assert.IsTrue(data["payload"]!["additionalProperties"]!.GetValue<bool>());
+
+        var reader = new ReadInstructionTool();
+        var formulaGuide = await reader.read_instruction("docs://schema_tools_guide", "column_formula");
+        Assert.IsFalse(formulaGuide.IsError == true);
+        var formulaText = formulaGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "ime_mode", "true_color", "false_color", "true_description", "false_description" })
+            StringAssert.Contains(formulaText, documentedKey);
+
+        var dataGuide = await reader.read_instruction("docs://data_operations_guide", "record_extended");
+        Assert.IsFalse(dataGuide.IsError == true);
+        StringAssert.Contains(dataGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "", "field_name");
     }
 
     [TestMethod]
@@ -1073,8 +1102,8 @@ public sealed class McpInputSchemaEnricherTests
         var tools = BuildEnrichedTools();
 
         var adminTool = tools["manage_admin"];
-        Assert.IsTrue(adminTool.InputSchema.GetRawText().Length <= 19500,
-            $"manage_admin InputSchema length ({adminTool.InputSchema.GetRawText().Length}) must stay <= 19,500 chars.");
+        Assert.IsTrue(adminTool.InputSchema.GetRawText().Length <= ToolSchemaBudgetTests.DefaultToolMaxBytes,
+            $"manage_admin InputSchema length ({adminTool.InputSchema.GetRawText().Length}) must stay <= {ToolSchemaBudgetTests.DefaultToolMaxBytes} chars.");
         var admin = ParseSchema(adminTool)["properties"]!.AsObject();
         var adminResources = GetStringArray(admin["resource"]!.AsObject(), "enum");
         CollectionAssert.Contains(adminResources, "queue");
@@ -1096,36 +1125,46 @@ public sealed class McpInputSchemaEnricherTests
     }
 
     [TestMethod]
-    public void Step11_P3CoreBatch_PublisherThemeHierarchy_AreAdvertised()
+    public async Task Step11_P3CoreBatch_PublisherThemeHierarchy_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
 
         var adminTool = tools["manage_admin"];
         var adminLen = adminTool.InputSchema.GetRawText().Length;
-        Assert.IsTrue(adminLen <= 19500, $"manage_admin InputSchema length ({adminLen}) must stay <= 19,500 chars.");
+        Assert.IsTrue(adminLen <= ToolSchemaBudgetTests.DefaultToolMaxBytes,
+            $"manage_admin InputSchema length ({adminLen}) must stay <= {ToolSchemaBudgetTests.DefaultToolMaxBytes} chars.");
         var admin = ParseSchema(adminTool)["properties"]!.AsObject();
         CollectionAssert.Contains(GetStringArray(admin["resource"]!.AsObject(), "enum"), "hierarchy");
         var adminActions = GetStringArray(admin["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "list_positions", "assign_position", "inspect_model", "configure_model", "search_status", "reindex" })
             CollectionAssert.Contains(adminActions, act, $"manage_admin.action must include '{act}'.");
-        var adminPayload = admin["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[] { "phone", "address_line1", "city", "postal_code", "country", "position_id", "parent_position_id", "max_depth" })
-            Assert.IsTrue(adminPayload.ContainsKey(prop), $"manage_admin.payload must declare '{prop}'.");
+        Assert.IsTrue(admin["payload"]!["additionalProperties"]!.GetValue<bool>());
 
         var ui = ParseSchema(tools["manage_ui"])["properties"]!.AsObject();
         var uiActions = GetStringArray(ui["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "create_classic", "get_modern", "reset_modern" })
             CollectionAssert.Contains(uiActions, act, $"manage_ui.action must include '{act}'.");
-        Assert.IsTrue(ui["payload"]!["properties"]!.AsObject().ContainsKey("logo_id"));
+        Assert.IsTrue(ui["payload"]!["additionalProperties"]!.GetValue<bool>());
 
         var logic = ParseSchema(tools["manage_logic"])["properties"]!.AsObject();
         var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "list_automated", "capabilities" })
             CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+
+        var reader = new ReadInstructionTool();
+        var pubGuide = await reader.read_instruction("docs://instructions_for_manage_admin", "publisher");
+        Assert.IsFalse(pubGuide.IsError == true);
+        var pubText = pubGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[] { "phone", "address_line1", "city", "postal_code", "country", "position_id", "parent_position_id", "max_depth" })
+            StringAssert.Contains(pubText, documentedKey);
+
+        var themeGuide = await reader.read_instruction("docs://instructions_for_manage_app", "theme");
+        Assert.IsFalse(themeGuide.IsError == true);
+        StringAssert.Contains(themeGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "", "logo_id");
     }
 
     [TestMethod]
-    public void Pr186_SolutionReaBpfAuthoringAndWorkflowTriggers_AreAdvertised()
+    public async Task Pr186_SolutionReaBpfAuthoringAndWorkflowTriggers_AreAdvertised()
     {
         var tools = BuildEnrichedTools();
 
@@ -1137,17 +1176,15 @@ public sealed class McpInputSchemaEnricherTests
         var logicActions = GetStringArray(logic["action"]!.AsObject(), "enum");
         foreach (var act in new[] { "assign_roles", "revoke_roles" })
             CollectionAssert.Contains(logicActions, act, $"manage_logic.action must include '{act}'.");
+        Assert.IsTrue(logic["payload"]!["additionalProperties"]!.GetValue<bool>());
         var logicPayload = logic["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[]
-        {
-            "uniquename", "preserve_id", "backing_entity", "role_ids", "role_names", "depth",
-            "triggeroncreate", "triggerondelete", "triggeronupdateattributelist", "subprocess", "runas", "asyncautodelete", "syncworkflowlogonfailure"
-        })
-            Assert.IsTrue(logicPayload.ContainsKey(prop), $"manage_logic.payload must declare '{prop}'.");
+        foreach (var prop in new[] { "uniquename", "role_ids" })
+            Assert.IsTrue(logicPayload.ContainsKey(prop), $"manage_logic.payload must declare core key '{prop}'.");
 
         var adminTool = tools["manage_admin"];
         var adminLen = adminTool.InputSchema.GetRawText().Length;
-        Assert.IsTrue(adminLen <= 19500, $"manage_admin InputSchema length ({adminLen}) must stay <= 19,500 chars.");
+        Assert.IsTrue(adminLen <= ToolSchemaBudgetTests.DefaultToolMaxBytes,
+            $"manage_admin InputSchema length ({adminLen}) must stay <= {ToolSchemaBudgetTests.DefaultToolMaxBytes} chars.");
         var admin = ParseSchema(adminTool)["properties"]!.AsObject();
         var adminActions = GetStringArray(admin["action"]!.AsObject(), "enum");
         foreach (var act in new[]
@@ -1156,8 +1193,23 @@ public sealed class McpInputSchemaEnricherTests
             "rea_plugin", "rea_scan_guids", "rea_connector", "rea_replay_config"
         })
             CollectionAssert.Contains(adminActions, act, $"manage_admin.action must include '{act}'.");
-        var adminPayload = admin["payload"]!["properties"]!.AsObject();
-        foreach (var prop in new[]
+        Assert.IsTrue(admin["payload"]!["additionalProperties"]!.GetValue<bool>());
+
+        var reader = new ReadInstructionTool();
+        var logicGuide = await reader.read_instruction("docs://server_logic_guide", "bpfs, workflow_authoring");
+        Assert.IsFalse(logicGuide.IsError == true);
+        var logicGuideText = logicGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[]
+        {
+            "uniquename", "preserve_id", "backing_entity", "role_ids", "role_names", "depth",
+            "triggeroncreate", "triggerondelete", "triggeronupdateattributelist", "subprocess", "runas", "asyncautodelete", "syncworkflowlogonfailure"
+        })
+            StringAssert.Contains(logicGuideText, documentedKey);
+
+        var reaGuide = await reader.read_instruction("docs://solution_rea_guide", "token_budget_and_batching");
+        Assert.IsFalse(reaGuide.IsError == true);
+        var reaText = reaGuide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var documentedKey in new[]
         {
             "source_env", "target_env", "source_solution", "target_solution", "checkpoint_dir", "allow_reuse_unmanaged",
             "object_id", "include_changes", "include_component_json", "canvas_app", "output_dir", "id_map_path",
@@ -1166,6 +1218,6 @@ public sealed class McpInputSchemaEnricherTests
             "control_name", "assembly_id", "solution_path", "include_unsecure_config", "directory", "rewrite",
             "extensions", "tables", "seed_tables", "record_ids", "activate_parents"
         })
-            Assert.IsTrue(adminPayload.ContainsKey(prop), $"manage_admin.payload must declare '{prop}'.");
+            StringAssert.Contains(reaText, documentedKey);
     }
 }

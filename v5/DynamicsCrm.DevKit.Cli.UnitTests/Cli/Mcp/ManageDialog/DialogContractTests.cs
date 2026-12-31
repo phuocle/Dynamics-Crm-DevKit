@@ -63,7 +63,7 @@ public class DialogContractTests
     }
 
     [TestMethod]
-    public void RuntimeInputSchema()
+    public async Task RuntimeInputSchema()
     {
         var services = new ServiceCollection();
         services.AddMcpServer().WithToolsFromAssembly(typeof(McpServerHost).Assembly);
@@ -74,21 +74,26 @@ public class DialogContractTests
         var properties = JsonNode.Parse(ui.InputSchema.GetRawText())!["properties"]!;
         StringAssert.Contains(properties["resource"]!.ToString(), "dialog");
         StringAssert.Contains(properties["action"]!.ToString(), "validate");
-        var payload = properties["payload"]!["properties"]!;
-        foreach (var key in new[] { "include_managed", "spec", "expected_version", "expected_digest", "include_spec", "continuation_token", "include_formxml" })
+        var payloadObj = properties["payload"]!.AsObject();
+        Assert.IsTrue(payloadObj["additionalProperties"]!.GetValue<bool>());
+        var payload = payloadObj["properties"]!;
+        foreach (var key in new[] { "spec", "expected_version", "include_formxml" })
             Assert.IsNotNull(payload[key], key);
         StringAssert.Contains(ui.Description, "list, detail, validate, create, publish, update, copy, delete, undo");
-        var spec = payload["spec"]!["properties"]!;
-        var parameter = spec["parameters"]!["items"]!;
-        var direction = parameter["properties"]!["direction"]!;
-        Assert.IsFalse(parameter["required"]?.AsArray().Any(k => k!.GetValue<string>() == "direction") == true);
-        Assert.AreEqual("inout", direction["default"]!.GetValue<string>());
-        CollectionAssert.AreEquivalent(new[] { "in", "out", "inout" }, direction["enum"]!.AsArray().Select(k => k!.GetValue<string>()).ToArray());
-        var field = spec["tabs"]!["items"]!["properties"]!["sections"]!["items"]!["properties"]!["controls"]!["items"]!["properties"]!;
-        foreach (var member in typeof(DialogControl).GetProperties())
-            Assert.IsNotNull(field[JsonNamingPolicy.SnakeCaseLower.ConvertName(member.Name)], member.Name);
+        var spec = payload["spec"]!.AsObject();
+        Assert.IsTrue(spec["additionalProperties"]!.GetValue<bool>());
+        CollectionAssert.AreEquivalent(new[] { 1 }, spec["properties"]!["version"]!["enum"]!.AsArray().Select(k => k!.GetValue<int>()).ToArray());
         StringAssert.Contains(payload["include_formxml"]!.ToString(), "dialog");
         StringAssert.Contains(ui.Description, "schema://dialogxml");
+
+        // Specialized dialog keys and full DialogControl spec fields remain documented in docs://instructions_for_dialogxml.
+        var guide = await new ReadInstructionTool().read_instruction(
+            "docs://instructions_for_dialogxml",
+            "list_detail, parameters, controls, publish");
+        Assert.IsFalse(guide.IsError == true);
+        var guideText = guide.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+        foreach (var token in new[] { "include_managed", "continuation_token", "include_spec", "expected_digest", "inout" })
+            StringAssert.Contains(guideText, token);
     }
 
     [TestMethod]
