@@ -18,7 +18,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     public sealed class InspectMetadataTool(IMcpConnectionResolver connections) : McpToolBase
     {
         private static readonly string[] TopLevelKeys = ["resource", "name", "filter", "detail_level", "max_records", "env"];
-        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name", "option_value", "lcids"];
+        private static readonly string[] TableOptionKeys = ["custom_only", "include_intersect", "names", "table_type", "include_relationships", "action", "attribute_name", "attribute_names", "option_value", "lcids"];
         private static readonly string[] SolutionComponentOptionKeys = ["include_active_layers", "active_layers_only", "component_type", "include_layer_delta", "output_path"];
         private static readonly string[] CustomControlOptionKeys = ["name_match", "kind", "data_type", "action"];
         private static readonly string[] DependencyOptionKeys = ["component_type", "object_id", "mode"];
@@ -119,7 +119,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     if (!string.IsNullOrWhiteSpace(filter)) disallowed.Add("filter");
                     if (!string.IsNullOrWhiteSpace(detail_level)) disallowed.Add("detail_level");
                     if (max_records.HasValue) disallowed.Add("max_records");
-                    foreach (var optKey in new[] { "custom_only", "include_intersect", "names", "table_type", "include_relationships" })
+                    foreach (var optKey in new[] { "custom_only", "include_intersect", "names", "table_type", "include_relationships", "attribute_names" })
                     {
                         if (payload.HasKey(optKey)) disallowed.Add($"options.{optKey}");
                     }
@@ -180,16 +180,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             labelOptionValue,
                             labelLcids).ConfigureAwait(false),
 
-                        "tables" => await GetTablesTool.ForConnection(conn).get_tables(
-                            name ?? "",
-                            filter ?? "",
-                            payload.GetBool("custom_only", false),
-                            payload.GetBool("include_intersect", false),
-                            payload.GetString("names", ""),
-                            detail_level ?? "compact",
-                            max_records ?? 100,
-                            payload.GetString("table_type", ""),
-                            payload.GetBool("include_relationships", true)).ConfigureAwait(false),
+                        "tables" => await RunGetTablesAsync(conn, name, filter, detail_level, max_records, payload).ConfigureAwait(false),
 
                         "solution_components" => new GetSolutionComponentsTool(conn.OrgService)
                         {
@@ -230,6 +221,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error(ex.Message, "Check options types and retry.");
                 }
             }, cancellationToken);
+        }
+
+        private static Task<CallToolResult> RunGetTablesAsync(
+            ConnectionBundle conn,
+            string? name,
+            string? filter,
+            string? detailLevel,
+            int? maxRecords,
+            McpPayload payload)
+        {
+            var customOnly = payload.GetBool("custom_only", false);
+            var attrNames = new List<string>();
+            var singleAttr = payload.GetString("attribute_name", "").Trim();
+            if (!string.IsNullOrWhiteSpace(singleAttr))
+                attrNames.Add(singleAttr);
+            var multiAttr = payload.GetStringArray("attribute_names");
+            if (multiAttr is { Length: > 0 })
+            {
+                foreach (var n in multiAttr)
+                {
+                    if (!string.IsNullOrWhiteSpace(n))
+                        attrNames.Add(n.Trim());
+                }
+            }
+
+            var hasAttrFilter = attrNames.Count > 0 || customOnly;
+            var includeRelationships = payload.HasKey("include_relationships")
+                ? payload.GetBool("include_relationships", true)
+                : !hasAttrFilter;
+            var effectiveDetailLevel = !string.IsNullOrWhiteSpace(detailLevel)
+                ? detailLevel!
+                : (attrNames.Count > 0 ? "standard" : "compact");
+
+            return GetTablesTool.ForConnection(conn).GetTablesAsync(
+                name ?? "",
+                filter ?? "",
+                customOnly,
+                payload.GetBool("include_intersect", false),
+                payload.GetString("names", ""),
+                effectiveDetailLevel,
+                maxRecords ?? 100,
+                payload.GetString("table_type", ""),
+                includeRelationships,
+                attrNames.Count > 0 ? attrNames : null);
         }
 
         private Task<CallToolResult> InspectComponentAsync(string resource, McpPayload options, string? env, CancellationToken cancellationToken)

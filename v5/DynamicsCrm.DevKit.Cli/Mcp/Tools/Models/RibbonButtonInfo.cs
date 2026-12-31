@@ -6,7 +6,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
     internal sealed class RibbonButtonInfo
     {
         [JsonPropertyName("sequence")]
-        public int Sequence { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Sequence { get; set; }
 
         [JsonPropertyName("id")]
         public string Id { get; set; }
@@ -19,7 +20,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string Label { get; set; }
 
         [JsonPropertyName("isOob")]
-        public bool IsOob { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? IsOob { get; set; }
 
         [JsonPropertyName("isCustom")]
         public bool IsCustom { get; set; }

@@ -77,32 +77,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             "mode", "source_env", "target_env", "source_solution", "target_solution",
             "control_name", "output_dir",
             "publisher_unique_name", "publisher_display_name", "publisher_prefix",
-            "checkpoint_dir", "workspace_dir"
+            "checkpoint_dir", "workspace_dir", "inline_detail"
         ];
 
         private static readonly string[] PluginKeys =
         [
             "source_env", "source_solution", "target_env", "target_solution",
             "assembly_id", "output_dir", "solution_path", "include_unsecure_config",
-            "workspace_dir"
+            "workspace_dir", "inline_detail"
         ];
 
         private static readonly string[] WebResourceKeys =
         [
             "source_env", "source_solution", "target_env", "target_solution",
-            "checkpoint_dir", "workspace_dir", "project_dir", "mode"
+            "checkpoint_dir", "workspace_dir", "project_dir", "mode", "inline_detail"
         ];
 
         private static readonly string[] ReportKeys =
         [
             "source_env", "source_solution", "target_env", "target_solution",
-            "checkpoint_dir", "workspace_dir", "project_dir", "mode"
+            "checkpoint_dir", "workspace_dir", "project_dir", "mode", "inline_detail"
         ];
 
         private static readonly string[] UiKeys =
         [
             "source_env", "source_solution", "target_env", "target_solution",
-            "checkpoint_dir", "workspace_dir", "mode"
+            "checkpoint_dir", "workspace_dir", "mode", "inline_detail"
         ];
 
         private static readonly string[] ScanGuidsKeys =
@@ -724,16 +724,46 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
 
             var missingAssets = PcfExtractor.ValidateManifestAssets(extracted.ManifestXml, extracted.Assets);
 
+            var inlineDetail = payload.GetBool("inline_detail", false);
+
             if (mode == "extract")
             {
                 string? savedManifest = !string.IsNullOrWhiteSpace(outputDir)
                     ? PcfExtractor.SaveToDirectory(extracted, outputDir)
                     : null;
 
+                var savedToFiles = CollectExistingPaths(savedManifest);
+                var warnings = missingAssets.Count > 0
+                    ? CapWarnings(missingAssets.Select(m => $"Missing manifest asset: {m}"), "Check extracted ControlManifest.Input.xml.")
+                    : Array.Empty<string>();
+
+                if (!inlineDetail && !string.IsNullOrWhiteSpace(savedManifest))
+                {
+                    return McpToolResults.Success(
+                        $"Extracted PCF '{extracted.Name}' ({extracted.Assets.Count} asset(s), missing={missingAssets.Count}).",
+                        new
+                        {
+                            status = "ok",
+                            action = "rea_pcf",
+                            mode = "extract",
+                            extracted.CustomControlId,
+                            extracted.Name,
+                            extracted.Version,
+                            assetCount = extracted.Assets.Count,
+                            hasBundleJs = extracted.BundleJs != null,
+                            missingAssetsCount = missingAssets.Count,
+                            savedManifest,
+                            savedToFiles,
+                            warnings,
+                            errors = Array.Empty<string>()
+                        });
+                }
+
                 return McpToolResults.Success(
                     $"Extracted PCF '{extracted.Name}' ({extracted.Assets.Count} asset(s), missing={missingAssets.Count}).",
                     new
                     {
+                        status = "ok",
                         action = "rea_pcf",
                         mode = "extract",
                         extracted.CustomControlId,
@@ -742,7 +772,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                         assetCount = extracted.Assets.Count,
                         hasBundleJs = extracted.BundleJs != null,
                         missingAssets,
-                        savedManifest
+                        savedManifest,
+                        savedToFiles,
+                        warnings,
+                        errors = Array.Empty<string>()
                     });
             }
 
@@ -755,7 +788,47 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     ? Path.Combine(workspaceRoot, devkitSolName)
                     : workspaceRoot;
                 var ws = PcfReverseHelper.PrepareReverseWorkspace(extracted, resolvedOutputDir, devkitWorkspaceDir);
-                return McpToolResults.Success($"Prepared PCF Mode 2 reverse workspace for '{extracted.Name}'.", ws);
+                var savedToFiles = CollectExistingPaths(ws.ManifestInputPath, ws.IndexTsSkeletonPath, ws.PlanMarkdownPath);
+                if (!inlineDetail)
+                {
+                    return McpToolResults.Success(
+                        $"Prepared PCF Mode 2 reverse workspace for '{extracted.Name}'.",
+                        new
+                        {
+                            status = "ok",
+                            action = "rea_pcf",
+                            mode = "reverse",
+                            extracted.CustomControlId,
+                            extracted.Name,
+                            extracted.Version,
+                            assetCount = extracted.Assets.Count,
+                            ws.WorkspaceDirectory,
+                            ws.ManifestInputPath,
+                            ws.IndexTsSkeletonPath,
+                            ws.PlanMarkdownPath,
+                            recommendedStrategy = ws.Analysis.RecommendedStrategy,
+                            hasSourceMap = ws.Analysis.HasSourceMap,
+                            isHeavilyObfuscated = ws.Analysis.IsHeavilyObfuscated,
+                            savedToFiles,
+                            warnings = CapWarnings(ws.Analysis.Notes, $"See {ws.PlanMarkdownPath}."),
+                            errors = Array.Empty<string>()
+                        });
+                }
+
+                return McpToolResults.Success(
+                    $"Prepared PCF Mode 2 reverse workspace for '{extracted.Name}'.",
+                    new
+                    {
+                        status = "ok",
+                        action = "rea_pcf",
+                        mode = "reverse",
+                        ws.WorkspaceDirectory,
+                        ws.ManifestInputPath,
+                        ws.IndexTsSkeletonPath,
+                        ws.PlanMarkdownPath,
+                        ws.Analysis,
+                        savedToFiles
+                    });
             }
 
             var publisher = ResolveTargetPublisher(dstConn!.OrgService, targetSol!, payload);
@@ -810,6 +883,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
             var allowedStepIds = PluginReversePipeline.LoadSolutionStepIds(srcConn.OrgService, srcSol.Id);
 
             var includeUnsecureConfig = payload.GetBool("include_unsecure_config", false);
+            var inlineDetail = payload.GetBool("inline_detail", false);
             var extracted = PluginReversePipeline.ExtractAssembly(srcConn.OrgService, assemblyId, allowedStepIds);
             if (!includeUnsecureConfig)
                 extracted = RedactUnsecureConfig(extracted);
@@ -822,11 +896,68 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 planMarkdownPath = PluginReversePipeline.SaveReverseWorkspace(extracted, outputDir, slnPath, targetEnv, targetSol);
 
             var plan = PluginReversePipeline.GenerateScaffoldPlan(extracted, slnPath, outputDir ?? ".");
+            var managedIdentityDto = extracted.ManagedIdentity == null
+                ? null
+                : new
+                {
+                    id = extracted.ManagedIdentity.Id,
+                    name = extracted.ManagedIdentity.Name,
+                    tenantId = extracted.ManagedIdentity.TenantId,
+                    applicationId = extracted.ManagedIdentity.ApplicationId,
+                    targetType = extracted.ManagedIdentity.TargetType
+                };
+
+            var regPlanPath = !string.IsNullOrWhiteSpace(outputDir) ? Path.Combine(outputDir, "registration-plan.json") : null;
+            var primaryDllPath = !string.IsNullOrWhiteSpace(outputDir) && !string.IsNullOrWhiteSpace(extracted.PrimaryDllFileName)
+                ? Path.Combine(outputDir, Path.GetFileName(extracted.PrimaryDllFileName))
+                : null;
+            var nupkgPath = !string.IsNullOrWhiteSpace(outputDir) && extracted.NupkgBytes is { Length: > 0 }
+                ? Directory.EnumerateFiles(outputDir, "*.nupkg", SearchOption.TopDirectoryOnly).FirstOrDefault()
+                : null;
+            var savedToFiles = CollectExistingPaths(regPlanPath, planMarkdownPath, primaryDllPath, nupkgPath);
+
+            var stepsCount = extracted.Types.Sum(t => t.Steps.Count);
+            var customApisCount = extracted.Types.Sum(t => t.CustomApis?.Count ?? 0);
+            var workflowActivitiesCount = extracted.Types.Count(t => t.IsWorkflowActivity);
+
+            if (!string.IsNullOrWhiteSpace(outputDir) && !inlineDetail)
+            {
+                return McpToolResults.Success(
+                    $"Extracted plugin '{extracted.Name}' (isPackage={extracted.IsPackage}, types={extracted.Types.Count}, steps={stepsCount}, scopedSteps={allowedStepIds.Count}). Full details saved to '{outputDir}'.",
+                    new
+                    {
+                        status = "ok",
+                        action = "rea_plugin",
+                        extracted.AssemblyId,
+                        extracted.Name,
+                        extracted.Version,
+                        extracted.SourceType,
+                        extracted.IsPackage,
+                        extracted.PrimaryDllFileName,
+                        dllBytes = extracted.PrimaryDllBytes.Length,
+                        typesCount = extracted.Types.Count,
+                        stepsCount,
+                        scopedStepsCount = allowedStepIds.Count,
+                        customApisCount,
+                        workflowActivitiesCount,
+                        nugetDependenciesCount = extracted.NugetDependencies.Count,
+                        managedIdentity = managedIdentityDto,
+                        planMarkdownPath,
+                        registrationPlanPath = File.Exists(regPlanPath) ? regPlanPath : null,
+                        savedToFiles,
+                        warnings = CapWarnings(
+                            extracted.Types.SelectMany(t => t.Steps).SelectMany(s => s.ManualReviewNotes ?? []),
+                            "See registration-plan.json for full details."),
+                        errors = Array.Empty<string>(),
+                        unsecureConfigIncluded = includeUnsecureConfig
+                    });
+            }
 
             return McpToolResults.Success(
                 $"Extracted plugin '{extracted.Name}' (isPackage={extracted.IsPackage}, types={extracted.Types.Count}, scopedSteps={allowedStepIds.Count}).",
                 new
                 {
+                    status = "ok",
                     action = "rea_plugin",
                     extracted.AssemblyId,
                     extracted.Name,
@@ -835,20 +966,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     extracted.IsPackage,
                     extracted.PrimaryDllFileName,
                     dllBytes = extracted.PrimaryDllBytes.Length,
+                    typesCount = extracted.Types.Count,
+                    stepsCount,
+                    scopedStepsCount = allowedStepIds.Count,
                     extracted.NugetDependencies,
-                    managedIdentity = extracted.ManagedIdentity == null
-                        ? null
-                        : new
-                        {
-                            id = extracted.ManagedIdentity.Id,
-                            name = extracted.ManagedIdentity.Name,
-                            tenantId = extracted.ManagedIdentity.TenantId,
-                            applicationId = extracted.ManagedIdentity.ApplicationId,
-                            targetType = extracted.ManagedIdentity.TargetType
-                        },
+                    managedIdentity = managedIdentityDto,
                     extracted.Types,
                     plan,
                     planMarkdownPath,
+                    savedToFiles,
                     unsecureConfigIncluded = includeUnsecureConfig
                 });
         }
@@ -903,10 +1029,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 targetEnv,
                 targetSol);
 
+            var inlineDetail = payload.GetBool("inline_detail", false);
+            var savedToFiles = CollectExistingPaths(result.ManifestPath, result.PlanMarkdownPath, result.ExtractedDirectory);
+
+            if (!inlineDetail)
+            {
+                return McpToolResults.Success(
+                    $"Processed {result.TotalCount} Web Resource(s) for '{solName}' (mode={result.Mode}, custom={result.CustomScriptsCount}, devkit={result.DevKitGeneratedCount}, static={result.StaticAssetsCount}).",
+                    new
+                    {
+                        status = "ok",
+                        action = "rea_webresource",
+                        workspaceRoot,
+                        checkpointDir,
+                        result.SolutionName,
+                        result.PublisherPrefix,
+                        result.Mode,
+                        result.HasTypeScriptOrSourceMaps,
+                        result.RecommendedProjectType,
+                        result.ManifestPath,
+                        result.PlanMarkdownPath,
+                        result.ExtractedDirectory,
+                        result.TotalCount,
+                        result.CustomScriptsCount,
+                        result.DevKitGeneratedCount,
+                        result.StaticAssetsCount,
+                        savedToFiles,
+                        warnings = Array.Empty<string>(),
+                        errors = Array.Empty<string>()
+                    });
+            }
+
             return McpToolResults.Success(
                 $"Processed {result.TotalCount} Web Resource(s) for '{solName}' (mode={result.Mode}, custom={result.CustomScriptsCount}, devkit={result.DevKitGeneratedCount}, static={result.StaticAssetsCount}).",
                 new
                 {
+                    status = "ok",
                     action = "rea_webresource",
                     workspaceRoot,
                     checkpointDir,
@@ -922,6 +1080,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     result.CustomScriptsCount,
                     result.DevKitGeneratedCount,
                     result.StaticAssetsCount,
+                    savedToFiles,
                     result.Items
                 });
         }
@@ -976,10 +1135,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 targetEnv,
                 targetSol);
 
+            var inlineDetail = payload.GetBool("inline_detail", false);
+            var savedToFiles = CollectExistingPaths(result.ManifestPath, result.PlanMarkdownPath, result.ExtractedDirectory);
+
+            if (!inlineDetail)
+            {
+                return McpToolResults.Success(
+                    $"Processed {result.TotalCount} SSRS Report(s) for '{solName}' (mode={result.Mode}).",
+                    new
+                    {
+                        status = "ok",
+                        action = "rea_report",
+                        workspaceRoot,
+                        checkpointDir,
+                        result.SolutionName,
+                        result.PublisherPrefix,
+                        result.Mode,
+                        result.ManifestPath,
+                        result.PlanMarkdownPath,
+                        result.ExtractedDirectory,
+                        result.TotalCount,
+                        savedToFiles,
+                        warnings = Array.Empty<string>(),
+                        errors = Array.Empty<string>()
+                    });
+            }
+
             return McpToolResults.Success(
                 $"Processed {result.TotalCount} SSRS Report(s) for '{solName}' (mode={result.Mode}).",
                 new
                 {
+                    status = "ok",
                     action = "rea_report",
                     workspaceRoot,
                     checkpointDir,
@@ -990,6 +1176,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     result.PlanMarkdownPath,
                     result.ExtractedDirectory,
                     result.TotalCount,
+                    savedToFiles,
                     result.Items
                 });
         }
@@ -1039,11 +1226,58 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                 targetEnv,
                 targetSol);
 
-            // Keep inline response compact (< 128 KB): all raw XML/JSON blueprints live on disk under 03-ui/.
+            var inlineDetail = payload.GetBool("inline_detail", false);
+            var savedToFiles = CollectExistingPaths(
+                result.ManifestPath,
+                result.PlanMarkdownPath,
+                result.CommandsFilePath,
+                result.GridControlsFilePath,
+                result.AppModulesFilePath);
+            var totals = new
+            {
+                fullEntities = result.FullEntitiesCount,
+                forms = result.FormsCount,
+                views = result.ViewsCount,
+                charts = result.ChartsCount,
+                dashboards = result.DashboardsCount,
+                dialogs = result.DialogsCount,
+                tableGridPcfs = result.TableGridPcfCount,
+                ribbons = result.RibbonsCount,
+                appModules = result.AppModulesCount,
+                appActions = result.AppActionsCount,
+                siteMaps = result.SiteMapsCount
+            };
+
+            if (!inlineDetail)
+            {
+                return McpToolResults.Success(
+                    $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, ribbons={result.RibbonsCount}, appModules={result.AppModulesCount}, appActions={result.AppActionsCount}).",
+                    new
+                    {
+                        status = "ok",
+                        action = "rea_ui",
+                        workspaceRoot,
+                        checkpointDir,
+                        result.SolutionName,
+                        result.Mode,
+                        result.OutputDirectory,
+                        result.ManifestPath,
+                        result.PlanMarkdownPath,
+                        result.CommandsFilePath,
+                        result.GridControlsFilePath,
+                        result.AppModulesFilePath,
+                        totals,
+                        savedToFiles,
+                        warnings = Array.Empty<string>(),
+                        errors = Array.Empty<string>()
+                    });
+            }
+
             return McpToolResults.Success(
                 $"Extracted UI parity blueprint for '{solName}' (fullEntities={result.FullEntitiesCount}, forms={result.FormsCount}, views={result.ViewsCount}, charts={result.ChartsCount}, dashboards={result.DashboardsCount}, dialogs={result.DialogsCount}, tableGridPcfs={result.TableGridPcfCount}, ribbons={result.RibbonsCount}, appModules={result.AppModulesCount}, appActions={result.AppActionsCount}).",
                 new
                 {
+                    status = "ok",
                     action = "rea_ui",
                     workspaceRoot,
                     checkpointDir,
@@ -1055,23 +1289,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.SolutionPackaging
                     result.CommandsFilePath,
                     result.GridControlsFilePath,
                     result.AppModulesFilePath,
-                    totals = new
-                    {
-                        fullEntities = result.FullEntitiesCount,
-                        forms = result.FormsCount,
-                        views = result.ViewsCount,
-                        charts = result.ChartsCount,
-                        dashboards = result.DashboardsCount,
-                        dialogs = result.DialogsCount,
-                        tableGridPcfs = result.TableGridPcfCount,
-                        ribbons = result.RibbonsCount,
-                        appModules = result.AppModulesCount,
-                        appActions = result.AppActionsCount,
-                        siteMaps = result.SiteMapsCount
-                    },
+                    totals,
+                    savedToFiles,
                     ribbons = result.Ribbons,
                     perEntitySummary = result.PerEntitySummary
                 });
+        }
+
+        private static string[] CollectExistingPaths(params string?[] candidates)
+        {
+            var list = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(c)) continue;
+                if ((File.Exists(c) || Directory.Exists(c)) && seen.Add(c))
+                    list.Add(c);
+            }
+            return list.ToArray();
+        }
+
+        private static string[] CapWarnings(IEnumerable<string>? warnings, string overflowHint, int maxItems = 8, int maxItemChars = 180)
+        {
+            if (warnings == null) return [];
+            var all = warnings.Where(w => !string.IsNullOrWhiteSpace(w)).Select(w => w.Trim()).ToList();
+            if (all.Count == 0) return [];
+            var capped = all.Take(maxItems)
+                .Select(w => w.Length > maxItemChars ? w[..(maxItemChars - 3)] + "..." : w)
+                .ToList();
+            if (all.Count > maxItems)
+                capped.Add($"(+{all.Count - maxItems} more — {overflowHint})");
+            return capped.ToArray();
         }
 
         private static string? TryResolvePublisherPrefix(IOrganizationService orgService, Entity solutionEntity)

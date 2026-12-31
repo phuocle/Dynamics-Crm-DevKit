@@ -75,7 +75,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             }, cancellationToken);
         }
 
-        public async Task<CallToolResult> get_tables(
+        public Task<CallToolResult> get_tables(
             [Description("Logical name → detail mode. Empty = list mode.")] string entity_name = "",
             [Description("LIST: keyword filter on entity. DETAIL: single value = prefix match on logical names; comma/pipe/semicolon-separated = word-boundary match on logical name + exact match on display name.")] string filter = "",
             [Description("LIST: custom tables only; DETAIL: custom attributes only (IsCustomAttribute=true).")] bool custom_only = false,
@@ -85,6 +85,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("LIST: maximum 1-500 entities. Default 100.")] int max_records = 100,
             [Description("LIST: optional table type filter ('standard', 'virtual', 'elastic', 'activity').")] string table_type = "",
             [Description("DETAIL: include 1:N, N:1, N:N relationships (default true; false omits relationships in standard/full).")] bool include_relationships = true)
+            => GetTablesAsync(entity_name, filter, custom_only, include_intersect, names, detail_level, max_records, table_type, include_relationships, null);
+
+        internal async Task<CallToolResult> GetTablesAsync(
+            string entity_name = "",
+            string filter = "",
+            bool custom_only = false,
+            bool include_intersect = false,
+            string names = "",
+            string detail_level = "compact",
+            int max_records = 100,
+            string table_type = "",
+            bool include_relationships = true,
+            IReadOnlyCollection<string> attribute_names = null)
         {
             try
             {
@@ -98,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return Error($"'{table_type}' is not a valid table_type.", "Valid values: standard, virtual, elastic, activity.");
 
                 if (!string.IsNullOrWhiteSpace(entity_name))
-                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships, custom_only);
+                    return await GetEntityDetail(entity_name.Trim(), trimmedFilter, detailLevel, include_relationships, custom_only, attribute_names);
 
                 if (max_records <= 0) max_records = 100;
                 if (max_records > 500) max_records = 500;
@@ -111,7 +124,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         }
 
         private async Task<CallToolResult> GetEntityDetail(string entityName, string attributeFilter, string detailLevel,
-            bool includeRelationships = true, bool customOnly = false)
+            bool includeRelationships = true, bool customOnly = false, IReadOnlyCollection<string> attributeNames = null)
         {
             var entities = await _metadataService.GetEntitiesMetadataAsync(EntityFilters.Entity);
             var candidates = entities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
@@ -160,12 +173,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var logicalName = resolved.Value.LogicalName;
             var metadata = await _metadataService.FetchEntityMetadataAsync(logicalName);
+            var exactAttributeNames = attributeNames != null
+                ? new HashSet<string>(attributeNames.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()), StringComparer.OrdinalIgnoreCase)
+                : null;
+            if (exactAttributeNames is { Count: 0 })
+                exactAttributeNames = null;
             var filterInfo = ParseDetailFilter(attributeFilter);
             var usedSubstringFallback = false;
             var labelResolver = detailLevel == "full"
                 ? DslOptionLabelResolver.FromEntity(metadata, name => _metadataService.FetchEntityMetadataAsync(name).GetAwaiter().GetResult())
                 : null;
-            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, customOnly, out usedSubstringFallback, labelResolver);
+            var table = BuildTableDetail(metadata, filterInfo, detailLevel, includeRelationships, customOnly, out usedSubstringFallback, labelResolver, exactAttributeNames);
             // The entity catalog includes drafts. FetchEntityMetadataAsync reads published metadata.
             // Only emit draftCapabilities and pendingPublish when unpublished capability changes exist.
             var pendingPublish = TableCapabilitiesOperation.PendingPublish(resolved.Value, metadata);
@@ -353,15 +371,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             value.HasValue && value.Value != Guid.Empty ? value.Value : null;
 
         private static TableDetailEntry BuildTableDetail(EntityMetadata metadata, DetailFilterInfo filterInfo, string detailLevel,
-            bool includeRelationships, bool customOnly, out bool usedSubstringFallback, DslOptionLabelResolver labelResolver = null)
+            bool includeRelationships, bool customOnly, out bool usedSubstringFallback, DslOptionLabelResolver labelResolver = null,
+            HashSet<string> exactAttributeNames = null)
         {
             var summary = BuildTableSummary(metadata);
             var full = detailLevel == "full";
             var isVirtualTable = string.Equals(summary.TableType, "Virtual", StringComparison.OrdinalIgnoreCase);
             var enforceStateTransitions = metadata.EnforceStateTransitions == true;
-            var matchedAttributes = FilterAttributesForOutput(metadata.Attributes, filterInfo, customOnly: customOnly).ToList();
+            var matchedAttributes = FilterAttributesForOutput(metadata.Attributes, filterInfo, customOnly: customOnly, exactAttributeNames: exactAttributeNames).ToList();
             usedSubstringFallback = false;
-            if (matchedAttributes.Count == 0 && filterInfo.HasFilter && !filterInfo.IsMultiValue)
+            if (matchedAttributes.Count == 0 && exactAttributeNames == null && filterInfo.HasFilter && !filterInfo.IsMultiValue)
             {
                 var substringMatches = FilterAttributesForOutput(metadata.Attributes, filterInfo, substringFallback: true, customOnly: customOnly).ToList();
                 if (substringMatches.Count > 0)
@@ -377,21 +396,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var emitRelationships = includeRelationships && detailLevel != "compact";
             var oneToMany = emitRelationships
                 ? (metadata.OneToManyRelationships ?? [])
-                    .Where(r => MatchesRelationshipFilter(r, filterInfo))
+                    .Where(r => (!customOnly || r.IsCustomRelationship == true) && MatchesRelationshipFilter(r, filterInfo))
                     .OrderBy(r => r.ReferencingEntity)
                     .Select(r => BuildRelationship(r, full))
                     .ToList()
                 : [];
             var manyToOne = emitRelationships
                 ? (metadata.ManyToOneRelationships ?? [])
-                    .Where(r => MatchesRelationshipFilter(r, filterInfo))
+                    .Where(r => (!customOnly || r.IsCustomRelationship == true) && MatchesRelationshipFilter(r, filterInfo))
                     .OrderBy(r => r.ReferencedEntity)
                     .Select(r => BuildRelationship(r, full))
                     .ToList()
                 : [];
             var manyToMany = emitRelationships
                 ? (metadata.ManyToManyRelationships ?? [])
-                    .Where(r => MatchesManyToManyFilter(r, filterInfo))
+                    .Where(r => (!customOnly || r.IsCustomRelationship == true) && MatchesManyToManyFilter(r, filterInfo))
                     .OrderBy(r => r.IntersectEntityName)
                     .Select(r => new TableManyToManyRelationshipEntry
                     {
@@ -482,7 +501,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         /// - Applies the optional logical-name prefix filter.
         /// </summary>
         private static IEnumerable<AttributeMetadata> FilterAttributesForOutput(
-            AttributeMetadata[] attributes, DetailFilterInfo filterInfo, bool substringFallback = false, bool customOnly = false)
+            AttributeMetadata[] attributes, DetailFilterInfo filterInfo, bool substringFallback = false, bool customOnly = false,
+            HashSet<string> exactAttributeNames = null)
         {
             var logicalNames = new HashSet<string>(
                 attributes.Select(a => a.LogicalName ?? ""),
@@ -505,6 +525,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                 if (customOnly && a.IsCustomAttribute != true)
                     continue;
+
+                if (exactAttributeNames != null)
+                {
+                    var matchLogical = !string.IsNullOrEmpty(a.LogicalName) && exactAttributeNames.Contains(a.LogicalName);
+                    var matchSchema = !string.IsNullOrEmpty(a.SchemaName) && exactAttributeNames.Contains(a.SchemaName);
+                    if (!matchLogical && !matchSchema)
+                        continue;
+                }
 
                 if (filterInfo.HasFilter)
                 {
@@ -736,11 +764,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (detailLevel == "full")
                 PopulateFormulaInfo(entry, entityLogicalName, attribute, allEntityAttributes, labelResolver);
 
-            // Standard: strip full-only fields to reduce payload
+            // Standard: strip full-only fields to reduce payload (keep isAuditEnabled and OptionSet color)
             if (detailLevel == "standard")
             {
                 entry.Description = null;
-                entry.IsAuditEnabled = null;
                 entry.IsValidForAdvancedFind = null;
                 entry.IsSecured = null;
                 entry.IsSortable = null;
@@ -759,7 +786,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entry.CanStoreFullImage = null;
                 entry.IsPrimaryImage = null;
                 if (entry.Options != null)
-                    foreach (var o in entry.Options) { o.Color = null; o.Description = null; }
+                    foreach (var o in entry.Options) { o.Description = null; }
                 if (entry.Options is { Count: 0 })
                     entry.Options = null;
             }

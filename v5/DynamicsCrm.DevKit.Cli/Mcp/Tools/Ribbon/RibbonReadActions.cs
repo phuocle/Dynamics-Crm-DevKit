@@ -191,13 +191,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             ["sub_grid"]  = (RibbonLocationFilters.SubGrid,  "MainTab.Actions"),
         };
 
-        private CallToolResult ListRibbonButtons(string entityName)
+        private CallToolResult ListRibbonButtons(
+            string entityName,
+            string surface = "",
+            bool customOnly = false,
+            string nameFilter = "",
+            string detailLevel = "")
         {
+            var normalizedSurface = string.IsNullOrWhiteSpace(surface) ? "all" : surface.Trim().ToLowerInvariant();
+            if (normalizedSurface != "all" && !SurfaceRibbonMap.ContainsKey(normalizedSurface))
+            {
+                return Error(
+                    $"Invalid surface '{surface.Trim()}' for action='buttons'.",
+                    "Valid values: 'all', 'form', 'main_grid', 'sub_grid'.");
+            }
+
+            var normalizedDetail = (detailLevel ?? "").Trim().ToLowerInvariant();
+            if (normalizedDetail is not ("" or "compact" or "full"))
+            {
+                return Error(
+                    $"Invalid detail_level '{detailLevel.Trim()}' for action='buttons'.",
+                    "Valid values: 'compact', 'full'.");
+            }
+
+            var trimmedFilter = (nameFilter ?? "").Trim();
+            var hasFilter = normalizedSurface != "all" || customOnly || !string.IsNullOrEmpty(trimmedFilter);
+            var useCompact = normalizedDetail == "compact" || (string.IsNullOrEmpty(normalizedDetail) && hasFilter);
+
+            var surfacesToInspect = normalizedSurface == "all"
+                ? SurfaceRibbonMap.ToList()
+                : [new KeyValuePair<string, (RibbonLocationFilters Filter, string GroupSuffix)>(normalizedSurface, SurfaceRibbonMap[normalizedSurface])];
+
             var allSurfaces = new List<RibbonSurfaceButtons>();
 
             var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
             var reporter = McpProgressContext.Current;
-            var totalSteps = isApplicationRibbon ? 2 : SurfaceRibbonMap.Count + 1;
+            var totalSteps = isApplicationRibbon ? 2 : surfacesToInspect.Count + 1;
             reporter.Report(1, totalSteps, $"Loading DevKit ribbon metadata for '{entityName}'...", force: true);
 
             // Load hidden buttons, custom buttons (including custom groups), and LocLabels from read-only ribbon layer
@@ -218,17 +247,17 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             var entityToken = RibbonXmlHelpers.ResolveLocationEntityToken(entityName);
             var surfaceIndex = 0;
-            foreach (var (surface, (filter, groupSuffix)) in SurfaceRibbonMap)
+            foreach (var (surfaceName, (filter, groupSuffix)) in surfacesToInspect)
             {
                 surfaceIndex++;
                 if (!isApplicationRibbon)
-                    reporter.Report(1 + surfaceIndex, totalSteps, $"Inspecting '{surface}' ribbon buttons for '{entityName}' ({surfaceIndex}/{SurfaceRibbonMap.Count})...", force: true);
+                    reporter.Report(1 + surfaceIndex, totalSteps, $"Inspecting '{surfaceName}' ribbon buttons for '{entityName}' ({surfaceIndex}/{surfacesToInspect.Count})...", force: true);
                 try
                 {
-                    var surfaceResult = new RibbonSurfaceButtons { Surface = surface };
-                    hiddenBySurface.TryGetValue(surface, out var hiddenForSurface);
+                    var surfaceResult = new RibbonSurfaceButtons { Surface = surfaceName };
+                    hiddenBySurface.TryGetValue(surfaceName, out var hiddenForSurface);
                     hiddenForSurface ??= [];
-                    customBySurface.TryGetValue(surface, out var customForSurface);
+                    customBySurface.TryGetValue(surfaceName, out var customForSurface);
                     customForSurface ??= [];
 
                     string xml;
@@ -267,14 +296,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     }
 
                     // Re-sort after appending custom/hidden buttons
-                    surfaceResult.Items = surfaceResult.Items.OrderBy(b => b.Sequence).ThenBy(b => b.IsHide ? 1 : 0).ToList();
+                    var items = surfaceResult.Items.OrderBy(b => b.Sequence ?? 0).ThenBy(b => b.IsHide ? 1 : 0).AsEnumerable();
+
+                    if (customOnly)
+                        items = items.Where(b => b.IsCustom || b.IsHide);
+
+                    if (!string.IsNullOrEmpty(trimmedFilter))
+                    {
+                        items = items.Where(b =>
+                            (b.Id != null && b.Id.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase)) ||
+                            (b.Label != null && b.Label.Contains(trimmedFilter, StringComparison.OrdinalIgnoreCase)));
+                    }
+
+                    if (useCompact)
+                    {
+                        surfaceResult.Items = items.Select(b => new RibbonButtonInfo
+                        {
+                            Id = b.Id,
+                            Label = b.Label,
+                            IsCustom = b.IsCustom,
+                            IsHide = b.IsHide,
+                            Command = b.Command
+                        }).ToList();
+                    }
+                    else
+                    {
+                        surfaceResult.Items = items.ToList();
+                    }
 
                     allSurfaces.Add(surfaceResult);
                 }
                 catch (Exception ex)
                 {
                     throw new InvalidOperationException(
-                        $"ListRibbonButtons stage=surface({surface}, filter={filter}, groupSuffix={groupSuffix}): {ex.GetType().Name} {ex.Message}", ex);
+                        $"ListRibbonButtons stage=surface({surfaceName}, filter={filter}, groupSuffix={groupSuffix}): {ex.GetType().Name} {ex.Message}", ex);
                 }
             }
 
@@ -518,7 +573,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 }
             }
 
-            return result.OrderBy(b => b.Sequence).ToList();
+            return result.OrderBy(b => b.Sequence ?? 0).ToList();
         }
 
         // ── Action: detail ───────────────────────────────────────────────

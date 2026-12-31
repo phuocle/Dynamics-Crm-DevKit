@@ -17,7 +17,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     {
         private static readonly string[] RibbonKeys =
         [
-            "operations", "ribbonxml", "backup_path", "publish_scope", "publish"
+            "operations", "ribbonxml", "backup_path", "publish_scope", "publish",
+            "surface", "custom_only", "name_filter", "detail_level"
         ];
 
         private static readonly string[] CommandKeys =
@@ -124,7 +125,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             p.GetJsonString("operations"),
                             p.GetString("ribbonxml"),
                             p.GetString("backup_path"),
-                            solution_name ?? "").ConfigureAwait(false);
+                            solution_name ?? "",
+                            p.GetString("surface"),
+                            p.GetBool("custom_only", false),
+                            p.GetString("name_filter"),
+                            p.GetString("detail_level")).ConfigureAwait(false);
                     }
 
                     var labelArg = p.GetString("label");

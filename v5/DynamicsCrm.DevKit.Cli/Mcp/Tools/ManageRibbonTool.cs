@@ -94,7 +94,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description(OperationsDescription)] string operations = "",
             [Description("update: alternatively, inline RibbonDiffXml or a file path; applied as a patch preserving missing existing elements. If operations is provided it takes precedence.")] string ribbonxml = "",
             [Description("undo only: .ribbon.json backup file path returned by a previous update.")] string backup_path = "",
-            [Description("Optional solution unique or display name for action='list'.")] string solution_name = "")
+            [Description("Optional solution unique or display name for action='list'.")] string solution_name = "",
+            [Description("buttons only: 'all' (default), 'form', 'main_grid', or 'sub_grid'.")] string surface = "",
+            [Description("buttons only: when true, return only custom buttons and hidden overrides.")] bool custom_only = false,
+            [Description("buttons only: case-insensitive substring match on button id or label.")] string name_filter = "",
+            [Description("buttons only: 'compact' or 'full'. Defaults to 'compact' when filters are set, else 'full'.")] string detail_level = "")
         {
             var actionName = (action ?? "").Trim().ToLowerInvariant();
 
@@ -117,7 +121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                             var (entityName, entityError) = ResolveEntityLogicalName(entity_name);
                             if (entityError != null) return entityError;
                             var busy = TryBlockRibbonReadbackWhenBusy("buttons", entityName);
-                            return busy ?? ListRibbonButtons(entityName);
+                            return busy ?? ListRibbonButtons(entityName, surface, custom_only, name_filter, detail_level);
                         }
 
                     case "detail":

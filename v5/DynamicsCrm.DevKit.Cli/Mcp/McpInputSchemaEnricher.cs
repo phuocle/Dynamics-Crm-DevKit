@@ -265,13 +265,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                 ObjectParamName: "options",
                 ObjectProperties: new()
                 {
-                    ["custom_only"] = Bool("tables", false),
+                    ["custom_only"] = Bool("tables: custom tables/columns/relationships only", false),
                     ["include_intersect"] = Bool("tables", false),
                     ["names"] = Str("tables: CSV logical names"),
                     ["table_type"] = StrEnum("tables", ["standard", "virtual", "elastic", "activity"]),
-                    ["include_relationships"] = Bool("tables detail: false omits relationships", true),
+                    ["include_relationships"] = Bool("tables detail: false omits relationships (defaults false with column filter)", true),
                     ["action"] = StrEnum("tables: 'get_auto_number_seed'|'get_labels'; virtual_providers: 'list_providers'|'list_sources'|'detail'; pages: 'detail'; custom_controls: 'bundle_info'", ["get_auto_number_seed", "get_labels", "list_providers", "list_sources", "detail", "bundle_info"]),
-                    ["attribute_name"] = Str("tables (get_auto_number_seed/get_labels): column logical name"),
+                    ["attribute_name"] = Str("tables: column logical name filter (or get_auto_number_seed/get_labels)"),
+                    ["attribute_names"] = StrArray("tables: exact column logical/schema names"),
                     ["option_value"] = Int("tables (get_labels): option integer value"),
                     ["lcids"] = ArrayOf("tables (get_labels): filter LCIDs", Int()),
                     ["provider_id"] = Str("virtual_providers: EntityDataProvider GUID"),
@@ -889,6 +890,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                         }),
                         acceptString: true),
                     ["ribbonxml"] = Str("ribbon update: RibbonDiffXml/path"),
+                    ["surface"] = StrEnum("ribbon buttons", ["all", "form", "main_grid", "sub_grid"], "all"),
+                    ["custom_only"] = Bool("ribbon buttons: custom/hidden only", false),
+                    ["detail_level"] = StrEnum("ribbon buttons", ["compact", "full"]),
                     ["publish"] = Bool("false defers command or ribbon update/undo publishing (command hide/show batch defaults to false; pass true for one final publish). rebuild_cache requires true.", true),
                     ["continue_on_error"] = Bool("command hide/show batch: continue remaining items on error", true),
                     ["backup_path"] = Str("undo: v2 file"),
@@ -909,7 +913,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["app_name"] = Str("display/unique name"),
                     ["origin"] = StrEnum(null, ["default", "migrated", "enhanced_migrated", "all"]),
                     ["action_type"] = StrEnum(null, ["none", "formula", "javascript"]),
-                    ["name_filter"] = Str(),
+                    ["name_filter"] = Str("command/ribbon buttons: id or label substring"),
                     ["include_rules"] = Bool(null, false),
                     ["include_children"] = Bool(null, false),
                     ["max_records"] = Int(null, 50),
@@ -1577,6 +1581,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp
                     ["seed_tables"] = StrArray(),
                     ["record_ids"] = StrArray(),
                     ["activate_parents"] = Bool(),
+                    ["inline_detail"] = Bool("rea_* full inline", false),
                 })
         };
 
