@@ -20,6 +20,29 @@ Separate **Checkpoint State** from the **DevKit Source Workspace** (relative pat
 
 Check `progress.json` and `id-map.json` before each batch: skip ONLY verified `done` batches; never skip `partial`, `checkpoint_failed`, or `recovery_required`. Mutating REA routes (`rea_canvas_app deploy`, `rea_pcf deploy`, `rea_connector deploy`, `rea_replay_config`) mandate `solution_name` + verified `checkpoint_dir`.
 
+## `token_budget_and_batching`
+
+Enforce these 4 rules on every REA run to prevent O(N²) context bloat and token waste:
+
+1. **Mandatory Native Batch (`payload.items[]`) & Workflow Orchestration:**
+   - **MUST use native `payload.items[]`** (NEVER call one-by-one) on batch-enabled routes:
+     - `manage_schema(resource='column', action='create'|'update', entity_name=..., solution_name=..., payload={'items':[...],'publish':false,'continue_on_error':true})` — batch all columns of a table (or chunks of 15–30) per call instead of 140+ single calls.
+     - `manage_commanding(resource='command', action='hide'|'show', solution_name=..., payload={'items':[...],'publish':false,'continue_on_error':true})` — batch all modern command hides/shows per table/app (e.g. 80+ Activate/Deactivate/New hides in a few calls).
+   - For any replay or parity loop with `> 5` items lacking native batch (Views, Forms, Charts, Table Grid PCFs, AppModule components, per-table `env_diff`): **MUST** batch via a workflow orchestration script (calling MCP tools) or phase-isolated subagents (Phase 1: Schema, Phase 2: Server/WebResource/PCF/Report, Phase 3: UI/Commanding, Phase 4: Verification & SolutionPackager) — **NEVER** run item-by-item loops in the main conversation.
+   - Always pass `publish: false` on bulk mutations and run `manage_admin(resource='publish', action='publish')` **once** at the end of a phase / Pre-Publish Gate.
+
+2. **No Full-File Ingestion (cut `read_file` context bloat):**
+   - **NEVER read files `> 10 KB` in full** into LLM context (`01-inventory.json`, `02-schema.json`, `02-schema-parity-checklist.json`, `grid-controls.json`, `REA-UI-PLAN.md`, `*.min.js`, `*.ribbondiff.xml`, `output.txt`, unpacked `Entity.xml`, etc.).
+   - Use local scripts (PowerShell/Python) to filter, count, diff, or transform large files and print only compact summaries (counts, missing items, error lines, or the exact slice needed).
+   - When inspecting large System Entities (`contact`, `systemuser`, etc.) via MCP: ALWAYS use filters & compact modes (`options.attribute_names`, `options.custom_only=true`, `detail_level='compact'|'standard'`, `surface`/`name_filter`); never fetch `detail_level='full'` for the whole table just to verify a few columns.
+
+3. **Strict MCP/CLI-Only Dataverse Boundary:**
+   - ALL Dataverse reads and writes MUST go exclusively through **MCP tools** or the **`devkit` CLI**.
+   - **NEVER read `.env` files** and **NEVER** write custom scripts that call Dataverse Web API directly using credentials from `.env` (even batching/orchestration scripts must invoke MCP tools or `devkit` CLI).
+
+4. **Compact Progress Reporting:**
+   - After writing plan or report files (`REA-*-PLAN.md`, `99-diff-and-gap-report.md`), do NOT repeat the full file contents in chat; report only concise counts, key findings, and file paths.
+
 ## `replay_order`
 
 **Exact Metadata Naming Parity (Mandatory):** ALWAYS pass exact source `SchemaName`/`LogicalName` verbatim, case-for-case from `02-schema.json` (tables, primary name, columns, choices, relationships, alternate keys). Never omit `schema_name` or reformat casing (`snake_case`, `UPPERCASE`, `PascalCase`).

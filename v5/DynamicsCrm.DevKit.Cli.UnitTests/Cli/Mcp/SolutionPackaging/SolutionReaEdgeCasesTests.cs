@@ -14,7 +14,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.SolutionPackaging;
 
@@ -286,6 +289,63 @@ public sealed class SolutionReaEdgeCasesTests
         })
         {
             StringAssert.Contains(prompt, expected, $"solution_rea prompt must document '{expected}'.");
+        }
+    }
+
+    [TestMethod]
+    public async Task SolutionReaGuideAndPrompt_EnforceTokenBudgetBatchingAndCompactPromptSize()
+    {
+        // 1. token_budget_and_batching section exists and loads cleanly via read_instruction
+        var tool = new ReadInstructionTool();
+        var sectionRes = await tool.read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("token_budget_and_batching"));
+        Assert.IsFalse(sectionRes.IsError == true, sectionRes.StructuredContent?.GetRawText());
+        var sectionContent = sectionRes.StructuredContent!.Value.GetProperty("content").GetString() ?? "";
+
+        StringAssert.Contains(sectionContent, "payload.items[]");
+        StringAssert.Contains(sectionContent, "manage_schema(resource='column'");
+        StringAssert.Contains(sectionContent, "manage_commanding(resource='command'");
+        StringAssert.Contains(sectionContent, "publish: false");
+        StringAssert.Contains(sectionContent, "> 10 KB");
+        StringAssert.Contains(sectionContent, "attribute_names");
+        StringAssert.Contains(sectionContent, ".env");
+
+        // 2. Both section batches referenced in prompt Step 1 load cleanly within ReadInstructionTool's 16 KB limit
+        var batch1 = await tool.read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("preflight_gate, checkpoint_layout, token_budget_and_batching, hard_limitations"));
+        Assert.IsFalse(batch1.IsError == true, batch1.StructuredContent?.GetRawText());
+
+        var batch2 = await tool.read_instruction(
+            JsonValue.Create("docs://solution_rea_guide"),
+            JsonValue.Create("replay_order, final_verification_gate"));
+        Assert.IsFalse(batch2.IsError == true, batch2.StructuredContent?.GetRawText());
+
+        // 3. Rendered solution_rea prompt is <= 6,144 bytes (6 KB) and retains all mandatory gates
+        var prompt = DevKitPrompts.SolutionRea("PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged");
+        var promptBytes = Encoding.UTF8.GetByteCount(prompt);
+        Assert.IsTrue(promptBytes <= 6144, $"Rendered solution_rea prompt must be <= 6,144 bytes, got {promptBytes} bytes.");
+
+        var promptFullOpts = DevKitPrompts.SolutionRea(
+            "PROD", "DEV2", "ContosoManaged", "ContosoUnmanaged",
+            decompile_pcf: "true", include_seed_data: "con_config");
+        var promptFullBytes = Encoding.UTF8.GetByteCount(promptFullOpts);
+        Assert.IsTrue(promptFullBytes <= 6144, $"Rendered solution_rea prompt (with optional flags) must be <= 6,144 bytes, got {promptFullBytes} bytes.");
+
+        foreach (var gate in new[]
+        {
+            "token_budget_and_batching",
+            "payload.items[]",
+            "manage_schema(resource='column'",
+            "manage_commanding(resource='command'",
+            "rea_preflight",
+            "SolutionPackager",
+            "99-diff-and-gap-report.md",
+            "Strict Evidence-Only Rule"
+        })
+        {
+            StringAssert.Contains(prompt, gate, $"Compact solution_rea prompt must retain mandatory gate '{gate}'.");
         }
     }
 }
