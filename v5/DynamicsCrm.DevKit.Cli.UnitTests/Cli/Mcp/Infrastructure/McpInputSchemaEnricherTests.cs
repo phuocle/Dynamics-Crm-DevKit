@@ -894,7 +894,7 @@ public sealed class McpInputSchemaEnricherTests
 
         foreach (var expectedAction in new[]
         {
-            "set_visibility", "create_rule", "update_rule", "delete_rule",
+            "set_visibility", "list_rules", "associate_rule", "create_rule", "update_rule", "delete_rule",
             "create_group", "update_group", "reorder_group", "delete_group"
         })
         {
