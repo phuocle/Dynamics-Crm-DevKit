@@ -130,6 +130,10 @@ namespace DynamicsCrm.DevKit.Cli.Commands
 
             var server = new TaskServer(args, json);
             await server.RunAsync();
+            if (server.HasDeploymentErrors)
+            {
+                throw new DevKitDeploymentException(server.BuildDeploymentFailureSummary());
+            }
         }
 
         private static async Task RunDataSourceAsync(ServerCommandArgs settings, Json json)

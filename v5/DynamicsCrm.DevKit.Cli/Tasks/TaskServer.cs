@@ -37,6 +37,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public string SolutionPrefix { get; set; }
         public string CurrentDirectory { get; set; }
         public string TaskType { get; set; }
+        public List<string> WrittenSteps { get; } = new List<string>();
+        public List<string> FailedSteps { get; } = new List<string>();
+        public bool HasDeploymentErrors => FailedSteps.Count > 0;
         public IOrganizationServiceAsync2 OrgServiceAsync { get; set; }
         public CommandLineArgs Arg { get; set; }
         private JsonServer Json { get; }
@@ -68,6 +71,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
         public async Task RunAsync()
         {
+            WrittenSteps.Clear();
+            FailedSteps.Clear();
             SpectreLog.ActionWithLevel0("START");
             if (await IsValidAsync())
             {
@@ -117,6 +122,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         {
                             SpectreLog.ActionError(ERROR);
                             SpectreLog.ActionError($"Assembly {Path.GetFileName(fileDll)} not signed. Assembly deployment stopped.");
+                            FailedSteps.Add($"Assembly '{Path.GetFileName(fileDll)}': signing failed ({ERROR})");
                             continue;
                         }
                         else
@@ -128,6 +134,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         SpectreLog.ActionError(ERROR);
                         SpectreLog.ActionError($"Assembly {Path.GetFileName(fileDll)} not signed. Assembly deployment stopped.");
+                        FailedSteps.Add($"Assembly '{Path.GetFileName(fileDll)}': signing error ({ERROR})");
                         continue;
                     }
                     await DeployDllAsync(fileDll, DeployFileType.Dll);
@@ -363,6 +370,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 if (rows.Entities.Count > 0 && rows.Entities.Count != 1)
                 {
                     SpectreLog.ActionError($"Found more than 1 plugin assembly name {assemblyName}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Assembly '{assemblyName}': found {rows.Entities.Count} duplicate pluginassembly records");
                     return null;
                 }
             }
@@ -394,6 +402,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 XrmHelper.COUNT_ExecuteAsync++;
                 var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                 pluginAssemblyId = response.id;
+                WrittenSteps.Add($"Assembly '{assemblyName}' (Registered)");
             }
             else
             {
@@ -416,10 +425,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         XrmHelper.COUNT_ExecuteAsync++;
                         await OrgServiceAsync.ExecuteAsync(request);
+                        WrittenSteps.Add($"Assembly '{assemblyName}' (Updated)");
                     }
                     catch (Exception fe)
                     {
                         SpectreLog.ActionError($"{fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
+                        FailedSteps.Add($"Assembly '{assemblyName}': update failed ({fe.Message.TrimEnd('.')})");
                         return null;
                     }
                 }
@@ -794,7 +805,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     foreach (var entity in rows)
                     {
                         var Aliased = entity.GetAttributeValue<AliasedValue>("s.primaryobjecttypecode");
-                        var key = $"{Aliased.Value}-{entity.GetAttributeValue<string>("name")}";
+                        var entityKey = ResolvePrimaryObjectTypeCodeKey(Aliased?.Value);
+                        var key = $"{entityKey}-{entity.GetAttributeValue<string>("name")}";
                         var er = new EntityReference("sdkmessage", entity.GetAttributeValue<Guid>("sdkmessageid"));
                         if (!_SdkMessagesCache.Contains(new KeyValuePair<string, EntityReference>(key, er)))
                             _SdkMessagesCache.Add(new KeyValuePair<string, EntityReference>(key, er));
@@ -874,10 +886,19 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 await LoadAllCustomApisAsync();
             }
             var pluginAssemblyId = await DeployAssemblyAsync(file, deployFileType);
-            if (pluginAssemblyId == null) return;
+            if (pluginAssemblyId == null)
+            {
+                LogPartialDeploymentSummaryIfFailed();
+                return;
+            }
             if (Arg.OnlyUpdateAssembly)
             {
                 SpectreLog.ActionWithLevel1(CliAction.FLAG, "OnlyUpdateAssembly", "true");
+                return;
+            }
+            if (!PreflightCustomApisAndSdkMessages(types))
+            {
+                LogPartialDeploymentSummaryIfFailed();
                 return;
             }
             var sortedTypes = types.OrderBy(type =>
@@ -887,9 +908,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 var pluginType = attributes[0].PluginType;
                 return pluginType switch
                 {
-                    PluginType.Plugin => 0,
-                    PluginType.CustomAction => 1,
-                    PluginType.CustomApi => 2,
+                    PluginType.CustomApi => 0,
+                    PluginType.Plugin => 1,
+                    PluginType.CustomAction => 2,
                     PluginType.Workflow => 3,
                     PluginType.DataProvider => 4,
                     _ => int.MaxValue
@@ -910,20 +931,29 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     if (error == null)
                     {
                         SpectreLog.ActionWithLevel2(CliAction.UNREGISTERED.Trim(), attributes[0].PluginType.ToString(), type.FullName);
+                        WrittenSteps.Add($"Unregistered {attributes[0].PluginType} '{type.FullName}'");
                         continue;
                     }
                     else if (error == true)
                     {
                         SpectreLog.ActionWithLevel2(CliAction.UNREGISTERED.Trim(), attributes[0].PluginType.ToString(), type.FullName);
+                        WrittenSteps.Add($"Unregistered {attributes[0].PluginType} '{type.FullName}'");
                         continue;
                     }
                     else
                     {
+                        FailedSteps.Add($"Unregister '{type.FullName}': unregister failed");
+                        LogPartialDeploymentSummaryIfFailed();
                         return;
                     }
                 }
                 var pluginTypeId = await DeployPluginTypeAsync(pluginAssemblyId.Value, type, attributes[0], deployFileType);
-                if (pluginTypeId == null) return;
+                if (pluginTypeId == null)
+                {
+                    FailedSteps.Add($"PluginType '{type.FullName}': failed to register/update plugintype");
+                    LogPartialDeploymentSummaryIfFailed();
+                    return;
+                }
                 if (type.IsWorkflow) continue;
                 foreach (var attribute in attributes)
                 {
@@ -932,17 +962,28 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         case PluginType.Plugin:
                         case PluginType.CustomAction:
                             var pluginStepId = await DeployPluginStepAsync(pluginTypeId.Value, type, attribute);
-                            if (pluginStepId == null) return;
+                            if (pluginStepId == null)
+                            {
+                                LogPartialDeploymentSummaryIfFailed();
+                                return;
+                            }
                             if (attribute.PluginType == PluginType.Plugin && HasPluginImage(attribute))
                             {
                                 if (Helper.IsSupportPluginImage(attribute))
                                 {
                                     var pluginImageId = await DeployPluginImageAsync(pluginStepId.Value, attribute);
-                                    if (pluginImageId == null) return;
+                                    if (pluginImageId == null)
+                                    {
+                                        FailedSteps.Add($"Image on step '{attribute.Name}': failed to register/update plugin image");
+                                        LogPartialDeploymentSummaryIfFailed();
+                                        return;
+                                    }
                                 }
                                 else
                                 {
                                     SpectreLog.ActionError($"The message {attribute.Message} of {attribute.Name} not support Image. Assembly deployed, but the deployment of this assembly stopped.");
+                                    FailedSteps.Add($"Step '{attribute.Name}': message '{attribute.Message}' does not support plugin images");
+                                    LogPartialDeploymentSummaryIfFailed();
                                     return;
                                 }
                             }
@@ -951,7 +992,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                             providerEvents[attribute].PluginTypeId = pluginTypeId.Value;
                             break;
                         case PluginType.CustomApi:
-                            await DeployCustomApiStepAsync(pluginTypeId.Value, type.FullName, attribute);
+                            var customApiOk = await DeployCustomApiStepAsync(pluginTypeId.Value, type.FullName, attribute);
+                            if (!customApiOk)
+                            {
+                                LogPartialDeploymentSummaryIfFailed();
+                                return;
+                            }
                             break;
                         default:
                             break;
@@ -960,6 +1006,104 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             foreach (var group in providerEvents.Values.GroupBy(item => item.DataSource))
                 await RegisterDataProviderAsync(group.ToList(), group.Key);
+        }
+
+        private string ResolvePrimaryObjectTypeCodeKey(object rawValue)
+        {
+            if (rawValue is OptionSetValue opt)
+            {
+                var matched = _ObjectTypeCodesCache.FirstOrDefault(x => x.Value == opt.Value);
+                return !string.IsNullOrEmpty(matched.Key) ? matched.Key : opt.Value.ToString();
+            }
+            if (rawValue is int otc)
+            {
+                var matched = _ObjectTypeCodesCache.FirstOrDefault(x => x.Value == otc);
+                return !string.IsNullOrEmpty(matched.Key) ? matched.Key : otc.ToString();
+            }
+            return rawValue?.ToString() ?? string.Empty;
+        }
+
+        private bool PreflightCustomApisAndSdkMessages(List<InspectedPluginType> types)
+        {
+            var preflightErrors = new List<string>();
+            var registeredCustomApiMessages = new HashSet<string>(
+                types.SelectMany(t => _AttributesCache.FirstOrDefault(x => x.Key == t.FullName).Value ?? new List<CrmPluginRegistrationAttribute>())
+                     .Where(a => !a.Unregister && a.PluginType == PluginType.CustomApi && !string.IsNullOrWhiteSpace(a.Message))
+                     .Select(a => a.Message),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var type in types)
+            {
+                var attributes = _AttributesCache.FirstOrDefault(x => x.Key == type.FullName).Value;
+                if (attributes == null || attributes.Count == 0 || attributes[0].Unregister) continue;
+
+                foreach (var attribute in attributes)
+                {
+                    if (attribute.Unregister) continue;
+
+                    if (attribute.PluginType == PluginType.CustomApi)
+                    {
+                        var customApis = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();
+                        if (customApis.Count != 1)
+                        {
+                            var reason = customApis.Count == 0
+                                ? $"Custom API '{attribute.Message}' (required by '{type.FullName}') does not exist in Dataverse. Create or import the Custom API before deploying dependent plugin steps."
+                                : $"Custom API '{attribute.Message}' (required by '{type.FullName}') matched {customApis.Count} records in Dataverse; expected 1.";
+                            preflightErrors.Add($"CustomApi '{attribute.Message}' ({type.FullName}): {reason}");
+                        }
+                    }
+                    else if (attribute.PluginType is PluginType.Plugin or PluginType.CustomAction)
+                    {
+                        var sdkMessageId = GetSdkMessageId(attribute.EntityLogicalName, attribute.Message);
+                        if (sdkMessageId == null)
+                        {
+                            var customApiHint = registeredCustomApiMessages.Contains(attribute.Message ?? string.Empty)
+                                ? $" Ensure Custom API '{attribute.Message}' exists in Dataverse so its SDK message is provisioned before registering dependent step '{attribute.Name}'."
+                                : "";
+                            preflightErrors.Add($"Step '{attribute.Name}' ({type.FullName}): SDK message '{attribute.Message}' for entity '{attribute.EntityLogicalName}' was not found in Dataverse (sdkmessageid would be NULL).{customApiHint}");
+                        }
+                    }
+                }
+            }
+
+            if (preflightErrors.Count == 0)
+                return true;
+
+            foreach (var err in preflightErrors)
+            {
+                SpectreLog.ActionError($"Preflight failed — {err}");
+                FailedSteps.Add(err);
+            }
+            SpectreLog.ActionError("Preflight failed before writing dependent steps. Assembly deployment stopped.");
+            return false;
+        }
+
+        internal string BuildDeploymentFailureSummary()
+        {
+            var writtenSummary = WrittenSteps.Count > 0
+                ? $"Written ({WrittenSteps.Count}): {string.Join("; ", WrittenSteps)}"
+                : "Written (0): none";
+            var failedSummary = FailedSteps.Count > 0
+                ? $"Failed ({FailedSteps.Count}): {string.Join("; ", FailedSteps)}"
+                : "Failed (0): none";
+            return $"Server deployment completed with errors. {writtenSummary} | {failedSummary}";
+        }
+
+        private void LogPartialDeploymentSummaryIfFailed()
+        {
+            if (FailedSteps.Count == 0) return;
+            SpectreLog.ActionError("Deployment summary (partial/failed):");
+            if (WrittenSteps.Count > 0)
+            {
+                foreach (var w in WrittenSteps)
+                    SpectreLog.ActionError($"  [Written] {w}");
+            }
+            else
+            {
+                SpectreLog.ActionError("  [Written] (none)");
+            }
+            foreach (var f in FailedSteps)
+                SpectreLog.ActionError($"  [Failed]  {f}");
         }
 
         private async Task<Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent>> PrepareDataProvidersAsync()
@@ -1079,13 +1223,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
         }
 
-        private async Task DeployCustomApiStepAsync(Guid pluginTypeId, string pluginTypeName, CrmPluginRegistrationAttribute attribute)
+        private async Task<bool> DeployCustomApiStepAsync(Guid pluginTypeId, string pluginTypeName, CrmPluginRegistrationAttribute attribute)
         {
             var rows = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();
             if (rows.Count != 1)
             {
                 SpectreLog.ActionError($"Custom Api with message {attribute.Message} not found. Assembly deployed, but the deployment of this assembly stopped.");
-                return;
+                FailedSteps.Add($"CustomApi '{attribute.Message}' ({pluginTypeName}): Custom API not found");
+                return false;
             }
             if (rows[0].GetAttributeValue<EntityReference>("plugintypeid")?.Id.ToString("D") == pluginTypeId.ToString("D"))
             {
@@ -1100,6 +1245,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     XrmHelper.COUNT_UpdateAsync++;
                     await OrgServiceAsync.UpdateAsync(update);
                     SpectreLog.ActionWithLevel3(CliAction.DEACTIVATED, $"{attribute.Message}", pluginTypeName, new List<string> { "MainOperation", "Synchronous" });
+                    WrittenSteps.Add($"CustomApi '{attribute.Message}' (Deactivated)");
                 }
             }
             else
@@ -1115,8 +1261,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     update["plugintypeid"] = new EntityReference("plugintype", pluginTypeId);
                     XrmHelper.COUNT_UpdateAsync++;
                     await OrgServiceAsync.UpdateAsync(update);
+                    WrittenSteps.Add($"CustomApi '{attribute.Message}' (Registered)");
                 }
             }
+            return true;
         }
         private async Task<Guid?> DeployPluginImageAsync(Guid pluginStepId, CrmPluginRegistrationAttribute attribute)
         {
@@ -1260,6 +1408,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 if (attribute?.FilteringAttributes?.Trim().Length == 0)
                 {
                     SpectreLog.ActionError($"{type.FullName} The {attribute?.Message} message need provide FilteringAttributes value. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute?.Name}': missing FilteringAttributes for '{attribute?.Message}'");
                     return null;
                 }
                 if (attribute?.FilteringAttributes.Trim() == "*")
@@ -1285,6 +1434,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 if (rows.Count > 0 && rows.Count != 1)
                 {
                     SpectreLog.ActionError($"Found more than 1 step name {type.FullName}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute.Name}': found {rows.Count} duplicate step records");
                     return null;
                 }
             }
@@ -1341,15 +1491,18 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     XrmHelper.COUNT_ExecuteAsync++;
                     var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                     pluginStepId = response.id;
+                    WrittenSteps.Add($"Step '{attribute.Name}' ({attribute.Message}, Registered)");
                 }
                 catch (Exception fe)
                 {
                     if (fe.Message.Contains("The dependent component Attribute "))
                     {
                         SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
+                        FailedSteps.Add($"Step '{attribute.Name}': invalid Image Attribute '{attribute.FilteringAttributes}'");
                         return null;
                     }
                     SpectreLog.ActionError($"{attribute.Name} register failed: {fe.Message.TrimEnd(".".ToCharArray())}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute.Name}': {fe.Message.TrimEnd('.')}");
                     return null;
                 }
             }
@@ -1460,6 +1613,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         XrmHelper.COUNT_ExecuteAsync++;
                         await OrgServiceAsync.ExecuteAsync(request);
+                        WrittenSteps.Add($"Step '{attribute.Name}' ({attribute.Message}, Updated)");
                     }
                     catch (Exception fe)
                     {
@@ -1467,6 +1621,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         {
                             SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
+                        FailedSteps.Add($"Step '{attribute.Name}': update failed ({fe.Message.TrimEnd('.')})");
                         return null;
                     }
                 }

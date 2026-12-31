@@ -51,18 +51,7 @@ public sealed class TaskServerDeployCoverageTests
                 var query = (QueryBase)call.Arguments[0];
                 var fetch = (query as FetchExpression)?.Query ?? string.Empty;
                 _fetches.Add(fetch);
-                if (fetch.Contains("entity name='solution'"))
-                {
-                    return Task.FromResult(new EntityCollection(new List<Entity>
-                    {
-                        new("solution", Guid.NewGuid())
-                        {
-                            ["uniquename"] = "solution",
-                            ["p.customizationprefix"] = new AliasedValue("p", "customizationprefix", "all")
-                        }
-                    }));
-                }
-                return Task.FromResult(new EntityCollection());
+                return Task.FromResult(BuildMockFetchCollection(fetch));
             });
         A.CallTo(() => _service.ExecuteAsync(A<OrganizationRequest>.Ignored))
             .ReturnsLazily(call => Task.FromResult(OnExecute((OrganizationRequest)call.Arguments[0])));
@@ -108,7 +97,8 @@ public sealed class TaskServerDeployCoverageTests
                 for (var i = 0; i < multiple.Requests.Count; i++)
                 {
                     var retrieve = new RetrieveMultipleResponse();
-                    retrieve.Results["EntityCollection"] = new EntityCollection();
+                    var subFetch = (multiple.Requests[i] as RetrieveMultipleRequest)?.Query is FetchExpression fe ? fe.Query : string.Empty;
+                    retrieve.Results["EntityCollection"] = BuildMockFetchCollection(subFetch);
                     responses.Add(new ExecuteMultipleResponseItem { RequestIndex = i, Response = retrieve });
                 }
                 multipleResponse.Results["Responses"] = responses;
@@ -134,6 +124,82 @@ public sealed class TaskServerDeployCoverageTests
             default:
                 return new OrganizationResponse();
         }
+    }
+
+    private static EntityCollection BuildMockFetchCollection(string fetch)
+    {
+        fetch = (fetch ?? string.Empty).Replace('"', '\'');
+        if (fetch.Contains("entity name='solution'"))
+        {
+            return new EntityCollection(new List<Entity>
+            {
+                new("solution", Guid.NewGuid())
+                {
+                    ["uniquename"] = "solution",
+                    ["p.customizationprefix"] = new AliasedValue("p", "customizationprefix", "all")
+                }
+            });
+        }
+        if (fetch.Contains("entity name='customapi'"))
+        {
+            var matches = System.Text.RegularExpressions.Regex.Matches(fetch, @"attribute='uniquename'\s+operator='eq'\s+value='([^']+)'");
+            var rows = matches.Cast<System.Text.RegularExpressions.Match>()
+                .Select(m => m.Groups[1].Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(u => new Entity("customapi", Guid.NewGuid()) { ["uniquename"] = u })
+                .ToList();
+            return new EntityCollection(rows);
+        }
+        if (fetch.Contains("<entity name='sdkmessagefilter'"))
+        {
+            var rows = new List<Entity>();
+            foreach (var ent in new[] { "account", "contact" })
+            {
+                foreach (var msg in new[] { "Create", "Update", "Delete", "v4_AccountCustomAction", "v4_AccountCustomApi" })
+                {
+                    rows.Add(new Entity("sdkmessagefilter", Guid.NewGuid())
+                    {
+                        ["sdkmessagefilterid"] = Guid.NewGuid(),
+                        ["primaryobjecttypecode"] = ent,
+                        ["s.name"] = new AliasedValue("sdkmessage", "name", msg)
+                    });
+                }
+            }
+            return new EntityCollection(rows);
+        }
+        if (fetch.Contains("<entity name='sdkmessage'"))
+        {
+            if (fetch.Contains("sdkmessagefilter"))
+            {
+                var rows = new List<Entity>();
+                foreach (var ent in new[] { "account", "contact" })
+                {
+                    foreach (var msg in new[] { "Create", "Update", "Delete", "v4_AccountCustomAction", "v4_AccountCustomApi" })
+                    {
+                        var msgId = Guid.NewGuid();
+                        rows.Add(new Entity("sdkmessage", msgId)
+                        {
+                            ["sdkmessageid"] = msgId,
+                            ["name"] = msg,
+                            ["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", ent)
+                        });
+                    }
+                }
+                return new EntityCollection(rows);
+            }
+            var msgMatches = System.Text.RegularExpressions.Regex.Matches(fetch, @"attribute='name'\s+operator='eq'\s+value='([^']+)'");
+            var unboundRows = msgMatches.Cast<System.Text.RegularExpressions.Match>()
+                .Select(m => m.Groups[1].Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(name =>
+                {
+                    var msgId = Guid.NewGuid();
+                    return new Entity("sdkmessage", msgId) { ["sdkmessageid"] = msgId, ["name"] = name };
+                })
+                .ToList();
+            return new EntityCollection(unboundRows);
+        }
+        return new EntityCollection();
     }
 
     private TaskServer CreateTask(CommandLineArgs arg, Json json)

@@ -132,7 +132,7 @@ public sealed class TaskServerExtraCoverageTests
                     foreach (var row in _sdkMessageRows.Entities)
                     {
                         if (!row.Contains("s.primaryobjecttypecode"))
-                            row["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", new OptionSetValue(1));
+                            row["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account");
                     }
                 }
                 return _sdkMessageRows;
