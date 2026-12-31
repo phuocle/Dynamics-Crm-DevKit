@@ -2,6 +2,7 @@ using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.ConnectionBuilder;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Services.Ai;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
@@ -319,6 +320,9 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 Console.ForegroundColor = previousColor;
             }
         }
+        private static string IndentLines(string text, string indent) =>
+            string.Join(Environment.NewLine, text.Replace("\r\n", "\n").Split('\n').Select(line => string.IsNullOrEmpty(line) ? "" : indent + line));
+
         private void PrintSetupGuide()
         {
             WriteGuideHeading("DevKit MCP Setup Guide");
@@ -331,35 +335,20 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                 FromPac for org-a and ClientSecret for org-b. Replace the PAC profile, Dataverse URL,
                 application (client) ID and client secret with your values. Keep .env out of Git.
                 For one environment, keep just the default group and configure its authentication.
-
-                  # Group default, alias org-a
-                  DEVKIT_AUTH_TYPE=FromPac
-                  DEVKIT_PAC_PROFILE=PAC_PROFILE_NAME
-                  DEVKIT_ALIAS=org-a
-
-                  # Group 1, alias org-b
-                  DEVKIT_1_AUTH_TYPE=ClientSecret
-                  DEVKIT_1_URL=https://org-b.crm.dynamics.com
-                  DEVKIT_1_CLIENT_ID=APP_ID
-                  DEVKIT_1_CLIENT_SECRET=APP_SECRET
-                  DEVKIT_1_ALIAS=org-b
-                  DEVKIT_1_DRY_RUN=true
                 """);
+            Console.WriteLine();
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildEnvExampleSample(), "  "));
             Console.WriteLine();
 
             WriteGuideHeading("2. Add one entry to your MCP client");
             Console.WriteLine("""
                 For Codex, merge this stdio server entry into .codex/config.toml. For other clients,
                 see the matching example below. Launch the server from the project directory.
-
-                  [mcp_servers.dynamicscrm-devkit]
-                  command = "devkit"
-                  args = ["mcp", "devkit-codex"]
-                  startup_timeout_sec = 20
-                  tool_timeout_sec = 600
-
-                These args start the server in group default and make group 1 available on demand.
                 """);
+            Console.WriteLine();
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildCodexTomlSection(), "  "));
+            Console.WriteLine();
+            Console.WriteLine("These args start the server in group default and make group 1 available on demand.");
             Console.WriteLine();
 
             WriteGuideHeading("3. Reload the client and verify the groups");
@@ -391,34 +380,37 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Console.WriteLine();
 
             WriteGuideHeading("Other MCP clients");
-            Console.WriteLine("""
+            var claudeJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildClaudeConfigDocument());
+            var copilotJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildCopilotConfigDocument());
+            var antigravityJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildAntigravityConfigDocument());
+            var zcodeJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildZCodeConfigDocument());
+            Console.WriteLine($"""
                 Use one of these entries in step 2. Merge it into the client config. Keep credentials in .env.
 
                 Claude Code (.mcp.json)
-                {"mcpServers":{"dynamicscrm-devkit":{"command":"devkit","args":["mcp","devkit-claude"],"timeout":600000}}}
+                {claudeJson}
 
                 VS Code Copilot (.vscode/mcp.json)
-                {"servers":{"dynamicscrm-devkit":{"type":"stdio","command":"devkit","args":["mcp","devkit-copilot"]}}}
+                {copilotJson}
 
                 Antigravity (.agents/mcp_config.json, .agents/plugins/<name>/mcp_config.json, or ~/.gemini/config/mcp_config.json)
-                {"mcpServers":{"dynamicscrm-devkit":{"command":"devkit","args":["mcp","devkit-antigravity"],"timeoutSeconds":600,"tools":{"get_context":{"eager":true}}}}}
+                {antigravityJson}
                 (Keep get_context eager so the agent sees built-in playbooks immediately; keep the other 13 tools lazy-loaded to save tokens.)
 
                 ZCode (.zcode/config.json or ~/.zcode/cli/config.json)
-                {"mcp":{"servers":{"dynamicscrm-devkit":{"type":"stdio","command":"devkit","args":["mcp","devkit-zcode"],"timeoutMs":600000}}}}
+                {zcodeJson}
                 """);
             Console.WriteLine();
 
             WriteGuideHeading("Antigravity plugin UX (optional)");
-            Console.WriteLine("""
+            var promptsBlock = string.Join(",\n", McpClientConfigBuilder.AntigravitySuggestedPrompts.Select(p => $"       \"{p}\""));
+            Console.WriteLine($$"""
                 When packaging DevKit inside an Antigravity plugin (.agents/plugins/<name>/):
                 1. Eager-load only get_context in mcp_config.json (see above).
                 2. Add up to 3 starter prompts in plugin.json so new users see one-click entry points:
                    {
                      "suggestedPrompts": [
-                       "Inspect configured Dataverse environments and verify my connection",
-                       "List available DevKit workflow playbooks and recommend one for my task",
-                       "Run a pre-release audit on a Dataverse solution"
+                {{promptsBlock}}
                      ]
                    }
                 3. Add a concise always-on rules/AGENTS.md (5-8 lines):
@@ -488,13 +480,11 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Console.WriteLine("""
                 Add a second entry only if you want a separate process with a different startup group.
                 Use a unique client key and instance name. For example, add this entry in Codex.
-
-                  [mcp_servers.dynamicscrm-devkit-2]
-                  command = "devkit"
-                  args = ["mcp", "devkit-codex-2", "--env", "1"]
-                  startup_timeout_sec = 20
-                  tool_timeout_sec = 600
-
+                """);
+            Console.WriteLine();
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildCodexTomlSection(envAlias: "1", serverKey: $"{McpClientConfigBuilder.ServerKey}-2", instanceName: $"{McpClientConfigBuilder.CodexInstanceName}-2"), "  "));
+            Console.WriteLine();
+            Console.WriteLine("""
                 Both servers still serve the configured groups. After reloading the client, call
                 get_context(action='whoami') on each server to verify its startup group and process ID.
                 """);
@@ -549,28 +539,19 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             }
 
             var rootDir = Path.GetFullPath(outputDir.Trim());
-            Directory.CreateDirectory(rootDir);
-
-            var prompts = Mcp.Prompts.DevKitPromptCatalog.GetCatalog();
-            var utf8NoBom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            var exported = McpSkillExporter.Export(rootDir, overwriteExisting: true, dryRun: false);
 
             Console.WriteLine();
-            Console.WriteLine($"Exporting DevKit MCP Prompts as Skills ({prompts.Count}) -> {rootDir}");
+            Console.WriteLine($"Exporting DevKit MCP Prompts as Skills ({exported.Count}) -> {rootDir}");
             Console.WriteLine("=========================================================================");
 
-            foreach (var prompt in prompts)
+            foreach (var item in exported)
             {
-                var kebab = Mcp.Prompts.DevKitPromptCatalog.ToKebabCase(prompt.Name);
-                var skillDir = Path.Combine(rootDir, kebab);
-                Directory.CreateDirectory(skillDir);
-                var skillFile = Path.Combine(skillDir, "SKILL.md");
-                var markdown = Mcp.Prompts.DevKitPromptCatalog.BuildSkillMarkdown(prompt);
-                File.WriteAllText(skillFile, markdown, utf8NoBom);
-                Console.WriteLine($"  + {kebab}/SKILL.md  (prompt: {prompt.Name})");
+                Console.WriteLine($"  + {item.SkillKebabName}/SKILL.md  (prompt: {item.PromptName})");
             }
 
             Console.WriteLine("=========================================================================");
-            Console.WriteLine($"Exported {prompts.Count} skill(s) to '{rootDir}'.");
+            Console.WriteLine($"Exported {exported.Count} skill(s) to '{rootDir}'.");
             return 0;
         }
     }

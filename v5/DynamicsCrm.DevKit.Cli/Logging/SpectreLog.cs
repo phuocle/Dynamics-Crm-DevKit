@@ -81,6 +81,7 @@ namespace DynamicsCrm.DevKit.Cli
                   devkit --version
 
                 [green]Commands[/]
+                  [cyan]ai[/]                     AI workspace setup (e.g. devkit ai init)
                   [cyan]auth[/]                   Authentication and security utilities (e.g. devkit auth cert)
                   [cyan]generator[/]              Generate JavaScript/TypeScript and late-bound C# code
                   [cyan]mcp[/]                    Start an MCP server over stdio

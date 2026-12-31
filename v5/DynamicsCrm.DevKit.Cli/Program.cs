@@ -194,6 +194,17 @@ namespace DynamicsCrm.DevKit.Cli
                           .WithExample(new[] { "new-item", "--type", TemplateCatalog.WorkflowId, "--name", "MyWorkflow", "--project", "Contoso.Server" })
                           .WithExample(new[] { "new-item", "--type", TemplateCatalog.DataverseTestId, "--project", "Contoso.DataverseTests", "--test-target", "Contoso.OnUpdate" });
 
+                    config.AddBranch("ai", ai =>
+                    {
+                        ai.SetDescription("AI workspace setup (multi-client MCP configs, AGENTS.md, and DevKit skills)");
+                        ai.AddCommand<AiInitCommand>("init")
+                            .WithDescription("Bootstrap an AI-ready Dataverse workspace (Antigravity, Codex, Claude Code, ZCode, GitHub Copilot MCP configs, managed AGENTS.md, and DevKit skills)")
+                            .WithExample(new[] { "ai", "init" })
+                            .WithExample(new[] { "ai", "init", "--dir", ".", "--clients", "all", "--solution", "contoso_app" })
+                            .WithExample(new[] { "ai", "init", "--clients", "antigravity,codex", "--env", "org-b", "--dry-run" })
+                            .WithExample(new[] { "ai", "init", "--update" });
+                    });
+
                     config.AddBranch("auth", auth =>
                     {
                         auth.SetDescription("Authentication and security utilities (certificate generation, connection helpers)");
