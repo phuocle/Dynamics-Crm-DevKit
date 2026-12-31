@@ -24,10 +24,10 @@
 		<ToolCommandName>devkit</ToolCommandName>
 		<PackageOutputPath>./nupkg</PackageOutputPath>
 		<PackageId>DynamicsCrm.DevKit.Cli</PackageId>
-		<PackageDescription>CLI tool for DynamicsCrm.DevKit - Generate form, webapi, plugin code and deploy to Dynamics 365</PackageDescription>
+		<PackageDescription>CLI tool and MCP server for DynamicsCrm.DevKit — scaffold projects/items, generate JS/TS/C# code, deploy plugins/web resources/reports/PCF, package solutions, bootstrap multi-client AI workspaces (devkit ai init), and host 14 Dataverse MCP tools.</PackageDescription>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
 		<Authors>PhuocLe</Authors>
-		<PackageTags>dynamics365;crm;devkit;cli;codegen</PackageTags>
+		<PackageTags>dynamics365;dataverse;powerplatform;crm;devkit;cli;mcp;ai;codegen</PackageTags>
 	</PropertyGroup>
 	<ItemGroup>
 	  <None Remove="Nuget\**" />

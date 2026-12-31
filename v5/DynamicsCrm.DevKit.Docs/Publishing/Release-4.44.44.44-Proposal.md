@@ -20,14 +20,15 @@
   - `v5/AGENTS.md`: đã thêm `ai` → `AiInitCommand` vào bảng CLI commands.
 - **Wiki submodule (`v5/DynamicsCrm.DevKit.Wiki`):** đang ở `cab8e64` (`master...origin/master`), đã đồng bộ cho `v4.44.44.44`. *(Lưu ý nhỏ: nếu muốn có trang Wiki riêng cho `devkit ai init` và dòng mới trong `CLI-Commands`, có thể bổ sung thêm vào Wiki repo trước hoặc ngay sau release).*
 
-### B. Các điểm còn lại cần chốt/dọn trước khi chạy Build Final & PR
+### B. Các điểm đã xử lý trong Bước 0 (sẵn sàng commit & sang Bước 1)
 
-| # | Hạng mục còn lại | Mức độ | Hành động đề xuất trước khi Release |
+| # | Hạng mục | Trạng thái | Ghi chú |
 |---|---|---|---|
-| **1** | **File rác ở repo root đã commit trên `v5.5`:** `results/101830/exports/s7_rdl/S7_Local_Test_Report.rdl` (từ commit `1836800f0`) nằm trong diff `master..v5.5`. | **Cao** | Nên `git rm` khỏi `v5.5` trước khi tạo PR vào `master` để tránh đưa file test tạm lên nhánh chính. |
-| **2** | **File gói cũ thừa trong `v5/Published/4.44.44.44/`:** còn sót `DynamicsCrm.DevKit.Tool.4.44.44.44.nupkg` (từ `20/12/2026`). Trong `v5.5`, `DynamicsCrm.DevKit.Tool` đã được gộp vào `devkit tool` và gỡ khỏi solution & `README.md`. | **Cao** | **Tuyệt đối không upload** file này lên NuGet hay GitHub Release. Xóa khỏi `v5/Published/4.44.44.44/` trên máy trước khi release. |
-| **3** | **Metadata gói tùy chọn (nên cân nhắc trước khi pack final):**<br>• `DynamicsCrm.DevKit.Cli.csproj` đang có `<PackageDescription>` và `<PackageTags>` khá cũ (chưa nhắc tới Dataverse, Power Platform, MCP server, `ai init`).<br>• `DynamicsCrm.DevKit.Vsix/source.extension.cs` thiếu tag `Dataverse` so với `source.extension.vsixmanifest`.<br>• 4 file config AI client (`v5/.mcp.json`, `v5/.codex/config.toml`, `v5/.vscode/mcp.json`, `v5/.zcode/config.json`) đang được track trên `v5.5` — cần xác nhận không chứa secret/cấu hình riêng. | **Trung bình** | Rà soát & tinh chỉnh 1 lần trước khi chạy `Release-DynamicsCrm-DevKit.ps1 -Clean` (vì metadata `.nuspec` trên NuGet bị khóa theo version `4.44.44.44`). |
-| **4** | **Tên nhánh & trạng thái lịch sử Git:**<br>• Nhánh phát triển thực tế là **`v5.5`** (không có dấu chấm sau `v`).<br>• `master` đang ở `3f1c1b5c7` (`0` commit ahead), `v5.5` ahead `master` >1,620 commits → merge sạch không conflict. | **Thông tin** | Chờ GitHub Action `MCP token audit` xanh trên PR trước khi merge vào `master`. |
+| **1** | **File rác ở repo root:** `results/101830/exports/s7_rdl/S7_Local_Test_Report.rdl` | **Đã xóa** *(chờ commit)* | Đã xóa thư mục `results/` ở repo root để không lọt vào PR `v5.5 → master`. |
+| **2** | **File gói cũ thừa trong `v5/Published/4.44.44.44/`:** `DynamicsCrm.DevKit.Tool.4.44.44.44.nupkg` | **Đã xóa trên đĩa** | `Published/` nằm trong `.gitignore`; đảm bảo không upload nhầm lên NuGet / GitHub Release. |
+| **3** | **Metadata gói CLI & VSIX:** `<PackageDescription>` / `<PackageTags>` trong `DynamicsCrm.DevKit.Cli.csproj` và `Tags` trong `DynamicsCrm.DevKit.Vsix/source.extension.cs` | **Đã cập nhật** *(chờ commit)* | Đã bổ sung `Dataverse`, `Power Platform`, `MCP`, `devkit ai init` cho trang NuGet và đồng bộ tag `Dataverse` với `source.extension.vsixmanifest`. |
+| **4** | **Rà soát 4 file config AI client trong `v5/`:** `.mcp.json`, `.codex/config.toml`, `.vscode/mcp.json`, `.zcode/config.json` | **Đạt** | Đã kiểm tra: không có secret, không có credential hay đường dẫn máy cá nhân; đều dùng `.env` mode + relative path `DynamicsCrm.DevKit.TestMCP`. |
+| **5** | **Tên nhánh & trạng thái lịch sử Git:** nhánh **`v5.5`** ahead `master` (`3f1c1b5c7`), `0` conflict | **Thông tin** | Chờ GitHub Action `MCP token audit` xanh trên PR trước khi merge vào `master`. |
 
 ---
 
@@ -308,11 +309,11 @@ Khác với NuGet.org, **file `.vsix` không tự đẩy `README.md` lên phần
 
 ### Bước 0 — Chuẩn bị & Freeze trên `v5.5`
 - [x] Commit `devkit ai init` + unit tests (`4c1502e92`, `ef9f45e2c`).
-- [x] Đồng bộ `README.md`, `README.MCP.md`, `v5/DynamicsCrm.DevKit.Cli/README.md`, `v5/DynamicsCrm.DevKit.Vsix/README.md`, và `v5/AGENTS.md`.
-- [ ] Xóa file rác `results/101830/exports/s7_rdl/S7_Local_Test_Report.rdl` khỏi Git (nếu đồng ý dọn trước PR).
-- [ ] Xóa file thừa `v5/Published/4.44.44.44/DynamicsCrm.DevKit.Tool.4.44.44.44.nupkg` trên đĩa.
-- [ ] *(Tuỳ chọn)* Cập nhật `<PackageDescription>` / `<PackageTags>` trong `DynamicsCrm.DevKit.Cli.csproj` và rà soát 4 file config AI client trong `v5/`.
-- [ ] Xác nhận `git status` trên `v5.5` sạch 100%, toàn bộ 21 file `dateReplacement` giữ nguyên `xxxx.yy.zz HH.mm.ss` và version `4.44.44.44`.
+- [x] Đồng bộ `README.md`, `README.MCP.md`, `v5/DynamicsCrm.DevKit.Cli/README.md`, `v5/DynamicsCrm.DevKit.Vsix/README.md`, và `v5/AGENTS.md` (`535a2b53c`).
+- [x] Xóa file rác `results/101830/exports/s7_rdl/S7_Local_Test_Report.rdl` (đang chờ commit).
+- [x] Xóa file thừa `v5/Published/4.44.44.44/DynamicsCrm.DevKit.Tool.4.44.44.44.nupkg` trên đĩa.
+- [x] Cập nhật `<PackageDescription>` / `<PackageTags>` trong `DynamicsCrm.DevKit.Cli.csproj`, đồng bộ `Tags` trong `source.extension.cs`, và rà soát 4 file config AI client trong `v5/` (không có secret).
+- [ ] Commit & push thay đổi Bước 0, xác nhận `git status` trên `v5.5` sạch 100%, toàn bộ 21 file `dateReplacement` giữ nguyên `xxxx.yy.zz HH.mm.ss` và version `4.44.44.44`.
 
 ### Bước 1 — Build & Full Verification
 - [ ] Chạy `Release-DynamicsCrm-DevKit.ps1 -Clean` → ra đủ 3 file trong `v5/Published/4.44.44.44/`.

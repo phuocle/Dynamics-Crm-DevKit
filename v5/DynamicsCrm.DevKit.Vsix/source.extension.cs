@@ -13,6 +13,6 @@ namespace DynamicsCrm.DevKit
         public const string Language = "en-US";
         public const string Version = "4.44.44.44";
         public const string Author = "PhuocLe";
-        public const string Tags = "Dynamics; Dynamics 365; Dynamics CRM; Tool; JavaScript; CDS";
+        public const string Tags = "Dynamics; Dynamics 365; Dynamics CRM; Tool; JavaScript; CDS; Dataverse";
     }
 }
