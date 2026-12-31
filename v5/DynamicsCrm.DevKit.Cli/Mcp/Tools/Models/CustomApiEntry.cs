@@ -35,6 +35,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("processingType")]
         public string ProcessingType { get; set; }
 
+        [JsonPropertyName("workflowSdkStepEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? WorkflowSdkStepEnabled { get; set; }
+
+        [JsonPropertyName("executePrivilegeName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ExecutePrivilegeName { get; set; }
+
         [JsonPropertyName("pluginType")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string PluginType { get; set; }
@@ -69,6 +77,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("solutionId")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string SolutionId { get; set; }
+
+        [JsonPropertyName("solutionName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string SolutionName { get; set; }
 
         [JsonPropertyName("createdOn")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

@@ -35,6 +35,13 @@ declare namespace DevKit {
          */
         interface IControl {
             /**
+             * Adds an event handler for a named event on a custom code component control.
+             * @param name The name of the custom event configured for the custom component.
+             * @param callback The function to add to the named event.
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/addeventhandler
+             */
+            AddEventHandler(name: string, callback: (executionContext: any) => void): void;
+            /**
              * Sets a function to be called when the OnChange event occurs
              * @param callback
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes/addonchange
@@ -376,7 +383,7 @@ declare namespace DevKit {
             AllowCreateNew(callback: (executionContext: any) => boolean): void;
             /**
              * Returns the integer value of the business process flow category
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formContext-data-process/stage/getCategory
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-data-process/stage/getcategory
              */
             readonly Category: OptionSet.ProcessCategory;
             /**
@@ -604,6 +611,11 @@ declare namespace DevKit {
              */
             interface IControlText extends IControl {
                 /**
+                 * Gets the text currently being entered, or undefined when the control cannot supply it.
+                 * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getvalue
+                 */
+                readonly LiveValue: string | undefined;
+                /**
                  * Returns the maximum length of the string attribute
                  * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes/getmaxlength
                  */
@@ -619,6 +631,11 @@ declare namespace DevKit {
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes
              */
             interface IControlNumber extends IControl {
+                /**
+                 * Gets the text currently being entered, or undefined when the control cannot supply it.
+                 * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getvalue
+                 */
+                readonly LiveValue: string | undefined;
                 /**
                  * Returns the maximum allowed value
                  * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes/getmax
@@ -1043,6 +1060,11 @@ declare namespace DevKit {
          */
         interface IControlText extends IControl {
             /**
+             * Gets the text currently being entered, or undefined when the control cannot supply it.
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getvalue
+             */
+            readonly LiveValue: string | undefined;
+            /**
              * Returns a number indicating the maximum length of a string or memo attribute
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes/getmaxlength
              */
@@ -1059,6 +1081,11 @@ declare namespace DevKit {
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes
          */
         interface IControlNumber extends IControl {
+            /**
+             * Gets the text currently being entered, or undefined when the control cannot supply it.
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getvalue
+             */
+            readonly LiveValue: string | undefined;
             /**
              * Returns a number indicating the maximum allowed value for an attribute
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/attributes/getmax
@@ -1397,6 +1424,12 @@ declare namespace DevKit {
               */
             readonly Object: any;
             /**
+             * Gets or sets the data query string parameter passed to a web resource.
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getdata
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/setdata
+             */
+            Data: string;
+            /**
              * Get/Set the current URL being displayed in an IFRAME or web resource
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/getsrc
              * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/controls/setsrc
@@ -1541,29 +1574,29 @@ declare namespace DevKit {
         }
         /**
          * Interface for sections within a tab
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections
          */
         interface Section {
             /**
              * Get the name of the section
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/getname
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/getname
              */
             readonly Name: string;
             /**
              * Get the tab containing the section
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/getparent
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/getparent
              */
             readonly Parent: any;
             /**
              * Get/Set the label for the section
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/getlabel
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/setlabel
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/getlabel
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/setlabel
              */
             Label: string;
             /**
              * Get/Set a value that indicates whether the section is currently visible
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/getvisible
-             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-sections/setvisible
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/getvisible
+             * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-ui-tab-sections/setvisible
              */
             Visible: boolean;
             /**
@@ -2443,9 +2476,55 @@ declare namespace DevKit {
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-webapi/isavailableoffline
          */
         IsAvailable(entityLogicalName: string): boolean;
+        /**
+         * Returns whether an entity is offline enabled
+         * @param entityLogicalName Logical name of the entity. For example: "account".
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-webapi/isavailableoffline
+         */
+        IsAvailableOffline(entityLogicalName: string): boolean;
+    }
+    type M365CopilotAgentMode = "agentPage" | "mentioned";
+    interface M365CopilotAgent {
+        agentId: string | null;
+        mode: M365CopilotAgentMode | null;
+    }
+    interface MCSResponse {
+        type: string;
+        id?: string;
+        locale?: string;
+        replyToId?: string;
+        timestamp?: string;
+        speak?: string;
+        text?: string;
+        textFormat?: "plain" | "markdown" | "xml";
+        suggestedActions?: { actions: any[]; to?: string[] };
+        value?: unknown;
+        valueType?: string;
+        name?: string;
+        attachmentLayout?: "list" | "carousel";
+        attachments?: Array<{ content: unknown; contentType?: string }>;
+    }
+    interface PowerAppsContent {
+        schemaVersion?: string;
+        appType?: "ModelApp" | "CanvasApp" | "CodeApp";
+        appId?: string;
+        orgId?: string;
+        geo?: string;
+        entity?: string;
+        filterXML?: string;
+        filterId?: string;
+        extendedContext?: Array<Record<string, unknown>>;
+        telemetryContext?: { clientSessionId?: string; clientRequestId?: string };
+        selectedRecords?: { selectedContents: any[] };
+        messageAnnotationAppContext?: string;
+    }
+    interface SendPromptToM365CopilotOptions {
+        gptId?: string;
+        autoSubmit?: boolean;
     }
     /**
-     * Provides methods to interact with Microsoft Copilot Studio topics (Preview feature)
+     * Provides methods to interact with Microsoft 365 Copilot and Copilot Studio.
+     * Some methods remain preview; see the linked Microsoft documentation.
      * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-copilot
      */
     interface Copilot {
@@ -2457,7 +2536,7 @@ declare namespace DevKit {
          * @param errorCallback The function that will be called if the operation fails
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-copilot/executeevent
          */
-        ExecuteEvent(eventName: string, eventParameters: any, successCallback: (result: Array<any>) => void, errorCallback?: (error: any) => void): void;
+        ExecuteEvent(eventName: string, eventParameters: any, successCallback: (result: Array<MCSResponse>) => void, errorCallback?: (error: any) => void): void;
         /**
          * Executes a Copilot Studio topic by event name and returns a promise
          * @param eventName The name of the event configured in Copilot Studio
@@ -2465,7 +2544,7 @@ declare namespace DevKit {
          * @returns Promise that resolves with the Copilot Studio response
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-copilot/executeevent
          */
-        ExecuteEvent(eventName: string, eventParameters?: any): Promise<Array<any>>;
+        ExecuteEvent(eventName: string, eventParameters?: any): Promise<Array<MCSResponse>>;
         /**
          * Executes a Copilot Studio topic by sending a natural language prompt
          * @param promptText The natural language prompt to send to Copilot Studio
@@ -2473,14 +2552,23 @@ declare namespace DevKit {
          * @param errorCallback The function to call if the operation fails
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-copilot/executeprompt
          */
-        ExecutePrompt(promptText: string, successCallback: (result: Array<any>) => void, errorCallback?: (error: any) => void): void;
+        ExecutePrompt(promptText: string, successCallback: (result: Array<MCSResponse>) => void, errorCallback?: (error: any) => void): void;
         /**
          * Executes a Copilot Studio topic by sending a natural language prompt and returns a promise
          * @param promptText The natural language prompt to send to Copilot Studio
          * @returns Promise that resolves with the Copilot Studio response
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-copilot/executeprompt
          */
-        ExecutePrompt(promptText: string): Promise<Array<any>>;
+        ExecutePrompt(promptText: string): Promise<Array<MCSResponse>>;
+        AddActionHandler(actionId: string, actionHandler: Function, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        AddDefaultActionHandlers(actionId: string, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        GetCurrentAgent(successCallback?: (agent: M365CopilotAgent | undefined) => void, errorCallback?: (error: any) => void): Promise<M365CopilotAgent | undefined> | void;
+        IsM365CopilotEnabled(successCallback?: (enabled: boolean) => void, errorCallback?: (error: any) => void): Promise<boolean> | void;
+        OpenM365CopilotPanel(successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        RemoveActionHandler(actionId: string, actionHandler: Function, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        RemoveDefaultActionHandlers(actionId: string, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        SendPromptToM365Copilot(promptText: string, options?: SendPromptToM365CopilotOptions, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
+        UpdateContext(context: PowerAppsContent, successCallback?: () => void, errorCallback?: (error: any) => void): Promise<void> | void;
     }
     /**
      * Base interface for entity attribute metadata
@@ -2924,6 +3012,11 @@ declare namespace DevKit {
          */
         readonly Depth: number;
         /**
+         * Returns the native stage change direction, preserving its casing, or undefined when unavailable.
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/events/onstagechange
+         */
+        readonly Direction: "Next" | "Previous" | "next" | "previous" | undefined;
+        /**
          * Returns an object with methods to manage the events.
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/executioncontext/geteventargs
          */
@@ -2958,6 +3051,16 @@ declare namespace DevKit {
         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/save-event-arguments/getsaveerrorinfo
         */
         readonly SaveErrorInfo: string;
+        /**
+        * Returns the native stage from the event arguments, or undefined when unavailable.
+        * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-data-process#stage-methods
+        */
+        readonly Stage: any;
+        /**
+        * Returns the clicked lookup tag and the originating column name, or undefined when unavailable.
+        * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/events/onlookuptagclick
+        */
+        readonly TagValue: (EntityReference & { name: string; fieldName: string }) | undefined;
     }
     /**
      * Provides event arguments for execution context events
@@ -3308,7 +3411,7 @@ declare namespace DevKit {
          * @param errorCallback A function to execute when the operation fails.
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-navigation/navigateto
          */
-        NavigateTo(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard, navigationOptions?: NavigationOptions, successCallback?: (result: any) => void, errorCallback?: (error: Error) => void): void;
+        NavigateTo(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard | PageInputCustom | PageInputGenerative, navigationOptions?: NavigationOptions, successCallback?: (result: any) => void, errorCallback?: (error: Error) => void): void;
         /**
          * Navigates to the specified page and returns a promise
          * @param pageInput Input about the page to navigate to. The object definition changes depending on the type of page to navigate to: entity list or HTML web resource.
@@ -3316,7 +3419,7 @@ declare namespace DevKit {
          * @returns Promise that resolves on successful navigation to the page when navigating inline and on closing the dialog when navigating to a dialog.
          * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-navigation/navigateto
          */
-        NavigateTo(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard, navigationOptions?: NavigationOptions): Promise<any>;
+        NavigateTo(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard | PageInputCustom | PageInputGenerative, navigationOptions?: NavigationOptions): Promise<any>;
         /**
          * Opens a dialog box to select files from your computer (web client) or mobile device (mobile clients).
          * @param filePickOption An object pick file option
@@ -3501,7 +3604,7 @@ declare namespace DevKit {
         /**
          * [Deprecated] Returns the ID of the base currency for the current organization
          * @deprecated use {@link BaseCurrency}
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#basecurrencyid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly BaseCurrencyId: Guid;
         /**
@@ -3511,7 +3614,7 @@ declare namespace DevKit {
         readonly BaseCurrency: EntityReference;
         /**
          * Returns the default country/region code for phone numbers for the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#defaultcountrycode
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly DefaultCountryCode: string;
         /**
@@ -3521,37 +3624,37 @@ declare namespace DevKit {
         readonly FullNameConventionCode: OptionSet.FullNameConventionCode;
         /**
          * Indicates whether the auto-save option is enabled for the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#isautosaveenabled
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly IsAutoSaveEnabled: boolean;
         /**
          * Indicates whether the current organization is a trial organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#istrialorganization
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly IsTrialOrganization: boolean;
         /**
          * Returns the preferred language ID for the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#languageid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly LanguageId: number;
         /**
          * Returns the expiry date for the current organization if it is a trial organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#organizationexpirydate
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly OrganizationExpiryDate: Date;
         /**
          * Returns the ID of the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#organizationid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly OrganizationId: Guid;
         /**
          * Returns the unique name of the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#uniquename
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly UniqueName: string;
         /**
          * Indicates whether the Skype protocol is used for the current organization
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings#useskypeprotocol
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/organizationsettings
          */
         readonly UseSkypeProtocol: boolean;
     }
@@ -3651,27 +3754,27 @@ declare namespace DevKit {
         readonly DateFormattingInfo: DateFormattingInfo;
         /**
          * Returns the ID of the default dashboard for the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#defaultdashboardid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly DefaultDashboardId: Guid;
         /**
          * Indicates whether guided help is enabled for the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#isguidedhelpenabled
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly IsGuidedHelpEnabled: boolean;
         /**
          * Indicates whether high contrast is enabled for the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#ishighcontrastenabled
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly IsHighContrastEnabled: boolean;
         /**
          * Indicates whether the language for the current user is a right-to-left (RTL) language
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#isrtl
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly IsRTL: boolean;
         /**
          * Returns the language ID for the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#languageid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly LanguageId: number;
         /**
@@ -3681,13 +3784,13 @@ declare namespace DevKit {
         readonly Roles: Collections<EntityReference>;
         /**
          * Returns an array of strings that represent the GUID values of each of the security role privilege that the user is associated with or any teams that the user is associated with
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#securityroleprivileges
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly SecurityRolePrivileges: Array<Guid>;
         /**
          * [Deprecated] Returns an array of strings that represent the GUID values of each of the security role privilege that the user is associated with or any teams that the user is associated with
          * @deprecated use {@link SecurityRolePrivileges}
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#securityroles
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly SecurityRoles: Array<Guid>;
         /**
@@ -3698,17 +3801,17 @@ declare namespace DevKit {
         /**
          * [Deprecated] Returns the transaction currency ID for the current user.
          * @deprecated use {@link TransactionCurrency}
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#transactioncurrencyid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly TransactionCurrencyId: Guid;
         /**
          * Returns the GUID of the SystemUser.Id value for the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#userid
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly UserId: Guid;
         /**
          * Returns the name of the current user
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings#username
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-utility/getglobalcontext/usersettings
          */
         readonly UserName: string;
         /**
@@ -3832,7 +3935,7 @@ declare namespace DevKit {
         /**
          * Removes an event handler from the PostSave Event event.
          * @param callback The function to be removed from the PostSave event.
-         * https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-data-entity/removeonpostsave
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/formcontext-data-entity/removeonpostsave
          */
         RemoveOnPostSave(callback: (executionContext: any) => void): void;
         /**
@@ -4176,6 +4279,21 @@ declare namespace DevKit {
         /** The ID of the dashboard to load. If you don't specify the ID, navigates to the default dashboard. */
         dashboardId: string
     }
+    /** Page input for navigating to a custom page. */
+    interface PageInputCustom {
+        pageType: "custom";
+        name: string;
+        entityName?: string;
+        recordId?: string;
+    }
+    /** Page input for navigating to a generative page. */
+    interface PageInputGenerative {
+        pageType: "generative";
+        pageId: string;
+        recordId?: string;
+        entityName?: string;
+        data?: Record<string, any>;
+    }
     /**
      * Navigation options for navigateTo method
      * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-navigation/navigateto
@@ -4403,7 +4521,7 @@ declare namespace DevKit {
         /** Specify whether the pane should be selected or expanded. */
         select(): void,
         /** Opens a page within the selected pane. This is similar to the navigateTo method. */
-        navigate(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard, navigationOptions?: NavigationOptions, successCallback?: (result: any) => void, errorCallback?: (error: Error) => void): void,
+        navigate(pageInput: PageInputEntityList | PageInputHtmlWebResource | PageInputEntityRecord | PageInputDashboard | PageInputCustom, navigationOptions?: NavigationOptions, successCallback?: (result: any) => void, errorCallback?: (error: Error) => void): void,
         /** The badge to be displayed on the pane. */
         badge?: number
     }
@@ -4414,7 +4532,7 @@ declare namespace DevKit {
     interface ISidePanes {
         /**
          * Get/Set the display state of the side panes: 0=Collapsed, 1=Expanded
-         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-app-sidepanes#state
+         * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-app-sidepanes
          */
         DisplayState: OptionSet.SidePaneState;
         /**
@@ -4925,7 +5043,7 @@ declare namespace OptionSet {
     }
     /**
      * Display state of the side pane
-     * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-app-sidepanes#state
+     * @link https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/reference/xrm-app-sidepanes
      */
     enum SidePaneState {
         /** Side pane is fully expanded and visible */
@@ -4960,16 +5078,92 @@ declare namespace OptionSet {
      */
     interface IDialogFormBase<TDialog> {
         Dialog: TDialog;
-        Utility: Utility;
-        Close(): void;
-    }
-    /**
-     * Class for devKit.LoadFormDialog constructor
-     */
-    class LoadFormDialog<TDialog> implements IDialogFormBase<TDialog> {
-        constructor(executionContext: any, fields: Array<string>, defaultWebResourceName?: string);
-        Dialog: TDialog;
-        Utility: Utility;
+        Utility: DevKit.Utility;
         Close(): void;
     }
 }
+
+// @ts-ignore The browser runtime also declares this const when devkit.js is included in the project.
+declare const devKit: {
+    /**
+     * Builds a form wrapper object from a formContext.
+     */
+    LoadForm(formContext: any): Omit<DevKit.IForm, "ExecutionContext" | "WebApi" | "Copilot" | "SidePanes" | "Utility">;
+    /**
+     * Builds the BPF process wrapper object for the given BPF field logical names.
+     */
+    LoadProcess(formContext: any, bpf: Array<string>): DevKit.Controls.IProcess & Record<string, any>;
+    /**
+     * Builds field wrappers for the given logical names.
+     * @param type Optional logical-name prefix, e.g. "header_" or "header_process_".
+     */
+    LoadFields(formContext: any, fields: Array<string>, type?: string): any;
+    /**
+     * Builds a single field wrapper for the given attribute/control pair.
+     */
+    LoadField(formContext: any, field: any, attribute?: any, control?: any): void;
+    /**
+     * Builds tab (and section) wrappers for the given tab logical names.
+     */
+    LoadTabs(formContext: any, tabItems: Array<string>): any;
+    /**
+     * Builds navigation item wrappers.
+     */
+    LoadNavigations(formContext: any, navigationItems: Array<string>): Record<string, DevKit.Controls.NavigationItem>;
+    /**
+     * Builds quick form wrappers.
+     */
+    LoadQuickForms(formContext: any, quickItems: Array<string>): any;
+    /**
+     * Builds grid (subgrid) wrappers for the given grid control logical names.
+     */
+    LoadGrids(formContext: any, gridItems: Array<string>): Record<string, DevKit.Controls.Grid>;
+    /**
+     * Builds the Utility wrapper (Xrm.App/Device/Encoding/Navigation/Panel/Utility + global context).
+     */
+    LoadUtility(defaultWebResourceName?: string): DevKit.Utility;
+    /**
+     * Builds the Xrm.WebApi wrapper.
+     */
+    LoadWebApi(): DevKit.WebApi;
+    /**
+     * Builds the Xrm.Copilot wrapper.
+     */
+    LoadCopilot(): DevKit.Copilot;
+    /**
+     * Builds the execution context wrapper.
+     */
+    LoadExecutionContext(executionContext: any): DevKit.ExecutionContext;
+    /**
+     * Builds a dialog wrapper. Generated dialogs call this with `new`.
+     */
+    LoadFormDialog: {
+        <TDialog = Record<string, any>>(executionContext: any, fields?: Array<string>, defaultWebResourceName?: string): OptionSet.IDialogFormBase<TDialog>;
+        new <TDialog = Record<string, any>>(executionContext: any, fields?: Array<string>, defaultWebResourceName?: string): OptionSet.IDialogFormBase<TDialog>;
+    };
+    /**
+     * Builds the Xrm.App.sidePanes wrapper.
+     */
+    LoadSidePanes(): DevKit.ISidePanes;
+    /**
+     * Builds the full form wrapper from a form config.
+     */
+    LoadFormV2(executionContext: any, defaultWebResourceName: string | undefined, formConfig: {
+        body?: Array<string>;
+        tab?: Array<string>;
+        header?: Array<string>;
+        bpf?: Array<string>;
+        quick?: Array<string>;
+        grid?: Array<string>;
+        navigation?: Array<string>;
+        dialog?: Array<string>;
+    }): DevKit.IForm & {
+        Body: Record<string, any>;
+        Header: Record<string, any>;
+        Process: DevKit.Controls.IProcess & Record<string, any>;
+        QuickForm: Record<string, any>;
+        Grid: Record<string, DevKit.Controls.Grid>;
+        Navigation: Record<string, DevKit.Controls.NavigationItem>;
+        Dialog: Record<string, any> & { Close(): void };
+    };
+};

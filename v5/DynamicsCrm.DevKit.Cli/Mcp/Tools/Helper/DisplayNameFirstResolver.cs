@@ -19,6 +19,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         Error
     }
 
+    internal enum EntityNameMatchMode
+    {
+        Default,
+        ExactLogicalNameFirst,
+        ExactLogicalNameOnly
+    }
+
     internal sealed class ResolveCandidate
     {
         public string DisplayName { get; init; }
@@ -163,10 +170,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         internal static ResolveResult<EntityMetadata> ResolveEntity(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
-            string callerToolName)
+            string callerToolName,
+            bool withNotFoundTip = true,
+            EntityNameMatchMode matchMode = EntityNameMatchMode.Default) =>
+            ResolveEntity(orgService, input, callerToolName, out _, withNotFoundTip, matchMode);
+
+        internal static ResolveResult<EntityMetadata> ResolveEntity(
+            IOrganizationService orgService,
+            string input,
+            string callerToolName,
+            out EntityMetadata[] entityCatalog,
+            bool withNotFoundTip = true,
+            EntityNameMatchMode matchMode = EntityNameMatchMode.Default)
         {
+            entityCatalog = [];
             try
             {
                 var request = new RetrieveAllEntitiesRequest
@@ -174,25 +193,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     EntityFilters = EntityFilters.Entity,
                     RetrieveAsIfPublished = true
                 };
-                var response = (RetrieveAllEntitiesResponse)serviceClient.Execute(request);
-                var candidates = response.EntityMetadata.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
+                var response = (RetrieveAllEntitiesResponse)orgService.Execute(request);
+                entityCatalog = response.EntityMetadata;
+                var matchingEntities = entityCatalog;
+                if (matchMode != EntityNameMatchMode.Default)
                 {
-                    Value = e,
-                    DisplayName = e.DisplayName?.UserLocalizedLabel?.Label,
-                    LogicalName = e.LogicalName,
-                    SchemaName = e.SchemaName,
-                    Id = e.MetadataId,
-                    Kind = "entity",
-                    CanonicalName = e.LogicalName
-                });
+                    var trimmed = input?.Trim();
+                    var exactMatches = entityCatalog.Where(e => EqualsIgnoreCase(e.LogicalName, trimmed)).ToArray();
+                    if (exactMatches.Length > 0 || matchMode == EntityNameMatchMode.ExactLogicalNameOnly)
+                        matchingEntities = exactMatches;
+                }
 
-                return Resolve(
-                    input,
-                    candidates,
-                    "[AmbiguousEntity]",
-                    "[NotFoundEntity]",
-                    $"Tip: Use get_tables to list entities before calling {callerToolName}.",
-                    "entity_name");
+                return MatchEntity(matchingEntities, input, callerToolName, withNotFoundTip);
             }
             catch (Exception ex)
             {
@@ -200,11 +212,56 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
         }
 
+        private static ResolveResult<EntityMetadata> MatchEntity(
+            EntityMetadata[] matchingEntities, string input, string callerToolName, bool withNotFoundTip)
+        {
+            var candidates = matchingEntities.Select(e => new DisplayNameFirstCandidate<EntityMetadata>
+            {
+                Value = e,
+                DisplayName = e.DisplayName?.UserLocalizedLabel?.Label,
+                LogicalName = e.LogicalName,
+                SchemaName = e.SchemaName,
+                Id = e.MetadataId,
+                Kind = "entity",
+                CanonicalName = e.LogicalName
+            });
+
+            return Resolve(
+                input,
+                candidates,
+                "[AmbiguousEntity]",
+                "[NotFoundEntity]",
+                withNotFoundTip ? $"Hint: Use inspect_metadata(resource='tables') to list entities before calling {callerToolName}." : null,
+                "entity_name");
+        }
+
+        // Both selectors must refer to the same table in a single metadata snapshot.
+        internal static ResolveResult<EntityMetadata> ResolveTableSelectors(
+            IOrganizationService orgService, string input, string alternateSelector, string callerToolName,
+            EntityNameMatchMode matchMode = EntityNameMatchMode.Default)
+        {
+            var primary = ResolveEntity(orgService, input, callerToolName, out var catalog, matchMode: matchMode);
+            if (string.IsNullOrWhiteSpace(alternateSelector) || EqualsIgnoreCase(input?.Trim(), alternateSelector.Trim()) ||
+                primary.Status is ResolveStatus.Error or ResolveStatus.Ambiguous)
+                return primary;
+
+            if (primary.IsSuccess)
+            {
+                var other = MatchEntity(catalog, alternateSelector, callerToolName, withNotFoundTip: false);
+                if (other.IsSuccess && EqualsIgnoreCase(primary.Value.LogicalName, other.Value.LogicalName))
+                    return primary;
+            }
+
+            return Error<EntityMetadata>("name and entity_name must identify the same table.");
+        }
+
         internal static ResolveResult<AttributeMetadata> ResolveAttribute(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string entityLogicalName,
             string input,
-            string callerToolName)
+            string callerToolName,
+            bool exactLogicalName = false,
+            string exactDisplayNameFallback = null)
         {
             try
             {
@@ -214,7 +271,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     EntityFilters = EntityFilters.Attributes,
                     RetrieveAsIfPublished = true
                 };
-                var response = (RetrieveEntityResponse)serviceClient.Execute(request);
+                var response = (RetrieveEntityResponse)orgService.Execute(request);
                 var candidates = response.EntityMetadata.Attributes.Select(a => new DisplayNameFirstCandidate<AttributeMetadata>
                 {
                     Value = a,
@@ -226,12 +283,32 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     CanonicalName = a.LogicalName
                 });
 
+                if (exactLogicalName)
+                {
+                    var matchedName = input;
+                    var phase = "logical";
+                    var matches = candidates.Where(a => EqualsIgnoreCase(a.LogicalName, input)).ToList();
+                    if (matches.Count == 0 && !string.IsNullOrWhiteSpace(exactDisplayNameFallback))
+                    {
+                        matchedName = exactDisplayNameFallback;
+                        phase = "display";
+                        matches = candidates.Where(a => EqualsIgnoreCase(a.DisplayName, exactDisplayNameFallback)).ToList();
+                    }
+
+                    return matches.Count switch
+                    {
+                        1 => Ok(matches[0]),
+                        > 1 => Ambiguous<AttributeMetadata>("[AmbiguousField]", matchedName, phase, matches, "attribute_name"),
+                        _ => new ResolveResult<AttributeMetadata> { Status = ResolveStatus.NotFound }
+                    };
+                }
+
                 return Resolve(
                     input,
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityLogicalName}') to list fields before calling {callerToolName}.",
+                    $"Hint: Use inspect_metadata(resource='tables', name='{entityLogicalName}') to list fields before calling {callerToolName}.",
                     "attribute_name");
             }
             catch (Exception ex)
@@ -241,13 +318,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         internal static ResolveResult<OptionSetMetadataBase> ResolveGlobalOptionSet(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
             string callerToolName)
         {
             try
             {
-                var response = (RetrieveAllOptionSetsResponse)serviceClient.Execute(new RetrieveAllOptionSetsRequest());
+                var response = (RetrieveAllOptionSetsResponse)orgService.Execute(new RetrieveAllOptionSetsRequest { RetrieveAsIfPublished = true });
                 var candidates = response.OptionSetMetadata.Select(os => new DisplayNameFirstCandidate<OptionSetMetadataBase>
                 {
                     Value = os,
@@ -263,7 +340,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     candidates,
                     "[AmbiguousChoice]",
                     "[NotFoundChoice]",
-                    $"Tip: Use manage_choice(action='list') before calling {callerToolName}.",
+                    $"Hint: Use manage_schema(resource='choice', action='list') before calling {callerToolName}.",
                     "optionset_name");
             }
             catch (Exception ex)
@@ -273,12 +350,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         internal static ResolveResult<Entity> ResolveApp(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
-            string callerToolName)
+            string callerToolName,
+            bool readDraft = false)
         {
             return ResolveDataverseRecord(
-                serviceClient,
+                orgService,
                 input,
                 entityName: "appmodule",
                 idColumn: "appmoduleid",
@@ -290,17 +368,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 kind: "app",
                 ambiguousTag: "[AmbiguousApp]",
                 notFoundTag: "[NotFoundApp]",
-                notFoundTip: $"Tip: Use manage_app(action='list') before calling {callerToolName}.",
-                retryParameterName: "app");
+                notFoundTip: $"Hint: Use manage_ui(resource='app', action='list') before calling {callerToolName}.",
+                retryParameterName: "app",
+                readDraft: readDraft);
         }
 
         internal static ResolveResult<Entity> ResolveWebResource(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
-            string callerToolName)
+            string callerToolName,
+            bool withNotFoundTip = true,
+            bool readDraft = false)
         {
             return ResolveDataverseRecord(
-                serviceClient,
+                orgService,
                 input,
                 entityName: "webresource",
                 idColumn: "webresourceid",
@@ -312,21 +393,45 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 kind: "webresource",
                 ambiguousTag: "[AmbiguousWebResource]",
                 notFoundTag: "[NotFoundWebResource]",
-                notFoundTip: $"Tip: Use manage_webresource(action='list') before calling {callerToolName}.",
-                retryParameterName: "web_resource_id");
+                notFoundTip: withNotFoundTip ? $"Hint: Use manage_assets(resource='webresource', action='list') before calling {callerToolName}." : null,
+                retryParameterName: "web_resource_id",
+                readDraft: readDraft);
+        }
+
+        internal static ResolveResult<Entity> ResolveReport(
+            IOrganizationService orgService,
+            string input,
+            string callerToolName,
+            bool withNotFoundTip = true)
+        {
+            return ResolveDataverseRecord(
+                orgService,
+                input,
+                entityName: "report",
+                idColumn: "reportid",
+                columns: new ColumnSet("reportid", "name", "filename", "languagecode", "ismanaged", "modifiedon", "modifiedby"),
+                displayColumn: "name",
+                logicalColumn: null,
+                uniqueColumn: "filename",
+                schemaColumn: null,
+                kind: "report",
+                ambiguousTag: "[AmbiguousReport]",
+                notFoundTag: "[NotFoundReport]",
+                notFoundTip: withNotFoundTip ? $"Hint: Use manage_assets(resource='report', action='list') before calling {callerToolName}." : null,
+                retryParameterName: "report_id");
         }
 
         internal static ResolveResult<Entity> ResolveEnvironmentVariableDefinition(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
             string callerToolName)
         {
             return ResolveDataverseRecord(
-                serviceClient,
+                orgService,
                 input,
                 entityName: "environmentvariabledefinition",
                 idColumn: "environmentvariabledefinitionid",
-                columns: new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "description"),
+                columns: new ColumnSet("environmentvariabledefinitionid", "schemaname", "displayname", "type", "defaultvalue", "description", "ismanaged", "isrequired", "hint", "learnmoreurl", "inputcontrolconfig"),
                 displayColumn: "displayname",
                 logicalColumn: null,
                 uniqueColumn: null,
@@ -334,12 +439,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 kind: "environmentvariable",
                 ambiguousTag: "[AmbiguousEnvironmentVariable]",
                 notFoundTag: "[NotFoundEnvironmentVariable]",
-                notFoundTip: $"Tip: Use manage_environment_variable(action='list') before calling {callerToolName}.",
+                notFoundTip: $"Hint: Use manage_admin(resource='env_var', action='list') before calling {callerToolName}.",
                 retryParameterName: "variable_name");
         }
 
         internal static ResolveResult<Entity> ResolveDataverseRecord(
-            ServiceClient serviceClient,
+            IOrganizationService orgService,
             string input,
             string entityName,
             string idColumn,
@@ -352,9 +457,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             string ambiguousTag,
             string notFoundTag,
             string notFoundTip,
-            string retryParameterName)
+            string retryParameterName,
+            bool readDraft = false)
         {
-            if (serviceClient == null)
+            if (orgService == null)
                 return Error<Entity>("IOrganizationService is null.");
             if (string.IsNullOrWhiteSpace(input))
                 return Error<Entity>("Input cannot be empty.");
@@ -381,7 +487,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
                 query.Criteria = filter;
 
-                var rows = serviceClient.RetrieveMultiple(query).Entities;
+                var rows = (readDraft ? DraftReader.Read(orgService, query) : orgService.RetrieveMultiple(query)).Entities;
                 var candidates = rows.Select(e => new DisplayNameFirstCandidate<Entity>
                 {
                     Value = e,
@@ -416,7 +522,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         {
             var candidateList = candidates?.ToList() ?? [];
             var sb = new StringBuilder();
-            sb.AppendLine($"{tag} Multiple candidates match '{input}' during {phase} name search.");
+            sb.AppendLine($"Multiple candidates match '{input}' during {phase} name search.");
             sb.AppendLine($"Re-call with a more specific {retryParameterName} value.");
             sb.AppendLine();
             sb.AppendLine("DisplayName\tLogicalName\tUniqueName\tSchemaName\tId");
@@ -472,7 +578,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         private static string FormatNotFound(string tag, string input, string notFoundTip)
         {
             var sb = new StringBuilder();
-            sb.Append($"{tag} '{input}' was not found by Display Name or Logical/Unique/Schema Name.");
+            sb.Append($"'{input}' was not found by Display Name or Logical/Unique/Schema Name.");
             if (!string.IsNullOrWhiteSpace(notFoundTip))
                 sb.AppendLine().Append(notFoundTip);
             return sb.ToString();

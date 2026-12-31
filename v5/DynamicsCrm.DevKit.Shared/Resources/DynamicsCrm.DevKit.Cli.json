@@ -76,7 +76,9 @@
       "profile": "DEBUG",
       "solution": "???",
       "displayname": "???",
-      "pluralname": "???"
+      "pluralname": "???",
+      "schemaname": "",
+      "logicalname": ""
     }
   ],
   "generators": [

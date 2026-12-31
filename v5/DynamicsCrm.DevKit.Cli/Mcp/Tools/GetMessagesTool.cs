@@ -9,23 +9,27 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
-    public class GetMessagesTool
+    public class GetMessagesTool : McpToolBase
     {
         private readonly MetadataService _metadataService;
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
 
-        public GetMessagesTool(MetadataService metadataService, ServiceClient serviceClient)
+        private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+
+        public GetMessagesTool(MetadataService metadataService, IOrganizationService orgService) : this(metadataService, orgService, null) { }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public GetMessagesTool(MetadataService metadataService, IOrganizationService orgService, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
+            _connections = connections;
             _metadataService = metadataService;
-            _serviceClient = serviceClient;
+            _orgService = orgService;
         }
 
         private static readonly Dictionary<int, string> AvailabilityMap = new()
@@ -43,73 +47,70 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [4] = "Org"
         };
 
-        private static readonly Dictionary<int, string> ArgumentTypeMap = new()
-        {
-            [0] = "Boolean",
-            [1] = "DateTime",
-            [2] = "Decimal",
-            [3] = "Entity",
-            [4] = "EntityCollection",
-            [5] = "EntityReference",
-            [6] = "Float",
-            [7] = "Integer",
-            [8] = "Money",
-            [9] = "Picklist",
-            [10] = "String",
-            [11] = "StringArray",
-            [12] = "Guid"
-        };
-
-        [McpServerTool(Name = "get_messages", Title = "List SDK messages and custom actions",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetMessagesResult)),
-        Description(
-            "SDK messages + Custom Actions for an entity (or global with entity_name='none'). message_name empty = list. Set = detail (params, supported entities, plugin steps). Covers legacy Custom Actions (workflow-based, category=3); for modern Custom APIs use get_custom_apis.\n\n" +
-
+        
+        [Description(
+            "List SDK messages and legacy workflow Custom Actions, or inspect one message/action in detail.\n\n" +
             "WHEN TO USE:\n" +
-            "- Find SDK messages available for plugin registration\n" +
-            "- Discover Custom Actions on an entity\n" +
-            "- Inspect input/output parameters of a legacy Custom Action")]
+            "- Discover available SDK messages for an entity before writing plugin registration\n" +
+            "- Inspect a legacy Custom Action's input/output parameters from XAML\n" +
+            "- Inspect a Custom Action's decompiled steps and dependencies\n" +
+            "- Check plugin step count registered on a specific message\n\n" +
+            "MIGRATION RULE (STRICT): Inspect and convert ONE custom action at a time in detail mode. Never batch-convert actions.\n\n" +
+            "RELATED TOOLS:\n" +
+            "- manage_logic(resource='custom_api') → modern Custom API definitions (replaces Custom Actions)\n" +
+            "- inspect_automation(resource='plugins') → plugin assemblies/types/steps registered on these messages\n" +
+            "- inspect_automation(resource='workflows') → classic workflow definitions (background + realtime)")]
+        public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
+            [Description("Entity Display/logical name. 'none'/empty = global. Ignored in detail mode.")] string entity_name = "none",
+            [Description("Message/Action name → detail mode. Empty = list mode.")] string message_name = "",
+            [Description("List: include Custom Actions. false = SDK only. Ignored in detail mode.")] bool include_custom_actions = true,
+            [Description("List: maximum 1-500 names per category. Default 100.")] int max_records = 100,
+            [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
+            {
+                var worker = new GetMessagesTool(conn.Metadata, conn.OrgService);
+                return worker.get_messages(entity_name, message_name, include_custom_actions, max_records);
+            }, cancellationToken);
+        }
+
         public async Task<CallToolResult> get_messages(
-            [Description(
-                "Entity Display Name or logical name. 'none'/empty = global messages (WhoAmI, etc.). Ignored in detail mode (when message_name is set)."
-            )] string entity_name = "none",
-            [Description(
-                "Message/Action name → detail mode. Empty = list mode."
-            )] string message_name = "",
-            [Description(
-                "List: include Custom Actions. false = SDK messages only. Ignored in detail mode."
-            )] bool include_custom_actions = true)
+            [Description("Entity Display/logical name. 'none'/empty = global. Ignored in detail mode.")] string entity_name = "none",
+            [Description("Message/Action name → detail mode. Empty = list mode.")] string message_name = "",
+            [Description("List: include Custom Actions. false = SDK only. Ignored in detail mode.")] bool include_custom_actions = true,
+            [Description("List: maximum 1-500 names per category. Default 100.")] int max_records = 100)
         {
             try
             {
                 // Detail mode
                 if (!string.IsNullOrWhiteSpace(message_name))
-                    return await GetMessageDetailAsync(message_name.Trim(), entity_name);
+                    return GetMessageDetail(message_name.Trim(), entity_name);
 
                 // List mode
                 var scopeResult = ResolveEntityScope(entity_name);
                 if (!string.IsNullOrEmpty(scopeResult.Error))
-                    return ErrorResult(scopeResult.Error);
+                    return Error(
+                        scopeResult.Error.Split("\r\n")[0],
+                        "Use inspect_metadata(resource='tables') to list entities before calling inspect_automation(resource='messages').");
                 entity_name = scopeResult.Scope;
-                return await GetMessageListAsync(entity_name, include_custom_actions);
+                if (max_records <= 0) max_records = 100;
+                if (max_records > 500) max_records = 500;
+                return await GetMessageListAsync(entity_name, include_custom_actions, max_records);
             }
             catch (Exception ex)
             {
-                return ErrorResult($"Error: Failed to load messages: {ex.Message}");
+                return ThrowExceptionFriendly(ex);
             }
         }
 
-        private async Task<CallToolResult> GetMessageListAsync(string entityName, bool includeCustomActions)
+        private async Task<CallToolResult> GetMessageListAsync(string entityName, bool includeCustomActions, int maxRecords)
         {
-            var normalizedScope = MessageDiscoveryHelper.NormalizeScope(entityName);
-            var text = await MessageDiscoveryHelper.GetMessageMarkdownAsync(
-                _metadataService, entityName, includeCustomActions);
+            var normalizedScope = NormalizeScope(entityName);
 
-            // Parse counts from the formatted text for structured output
-            var sdkMessages = await GetSdkMessageNamesAsync(normalizedScope);
+            var sdkMessages = (await GetSdkMessageNamesAsync(normalizedScope)).Take(maxRecords).ToList();
             var customActions = includeCustomActions
-                ? await GetCustomActionNamesAsync(normalizedScope)
+                ? (await GetCustomActionNamesAsync(normalizedScope)).Take(maxRecords).ToList()
                 : [];
 
             var structured = new GetMessagesResult
@@ -123,11 +124,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 CustomActions = customActions.Count > 0 ? customActions : null
             };
 
-            return new CallToolResult
-            {
-                Content = [new TextContentBlock { Text = text }],
-                StructuredContent = JsonSerializer.SerializeToElement(structured)
-            };
+            var scopeLabel = normalizedScope == "none" ? "global" : normalizedScope;
+            return Success(
+                $"{scopeLabel}: {structured.TotalCount} messages ({sdkMessages.Count} SDK, {customActions.Count} custom actions).",
+                structured);
         }
 
         private (string Scope, string Error) ResolveEntityScope(string entityName)
@@ -136,14 +136,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 entityName.Trim().Equals("none", StringComparison.OrdinalIgnoreCase))
                 return ("none", null);
 
-            var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entityName.Trim(), "get_messages");
+            var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entityName.Trim(), "inspect_automation(resource='messages')");
             if (!entityResult.IsSuccess)
-                return (null, $"Error: entity_name '{entityName.Trim()}': {entityResult.Error}");
+                return (null, $"entity_name '{entityName.Trim()}': {entityResult.Error}");
 
             return (entityResult.Value.LogicalName, null);
         }
 
-        private async Task<CallToolResult> GetMessageDetailAsync(string messageName, string entityName)
+        private CallToolResult GetMessageDetail(string messageName, string entityName)
         {
             // Step 1: Try to find as SDK message
             var sdkMsg = FindSdkMessage(messageName);
@@ -170,9 +170,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 return FormatCustomActionDetail(action, sdkMsgForAction);
             }
 
-            return ErrorResult(
-                $"Error: Message or Custom Action '{messageName}' not found.\n" +
-                $"Call get_messages without message_name to list all available messages for the entity.");
+            return Error(
+                $"Message or Custom Action '{messageName}' not found.",
+                "Call inspect_automation(resource='messages') without message_name to list all available messages for the entity.");
         }
 
         private CallToolResult FormatSdkMessageDetail(Entity sdkMsg, bool isCustomOperation)
@@ -182,11 +182,21 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var isActive = sdkMsg.GetAttributeValue<bool?>("isactive") ?? true;
             var availability = sdkMsg.GetAttributeValue<int?>("availability") ?? 0;
 
-            // Get supported entities from sdkmessagefilter
             var supportedEntities = GetSupportedEntities(msgId);
-
-            // Count registered plugin steps
             var pluginStepCount = CountPluginSteps(msgId);
+
+            const int inlineEntityLimit = 50;
+            string offloadPath = null;
+            var inlineEntities = supportedEntities;
+            if (supportedEntities.Count > inlineEntityLimit)
+            {
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(null, "default", "messages");
+                var fullJson = System.Text.Json.JsonSerializer.Serialize(
+                    new { messageId = msgId.ToString(), name, supportedEntityCount = supportedEntities.Count, supportedEntities },
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                offloadPath = DevKitWorkspaceHelper.WriteUniqueBackupText(outputDir, msgId, "supported_entities.json", fullJson);
+                inlineEntities = supportedEntities.Take(inlineEntityLimit).ToList();
+            }
 
             var detail = new SdkMessageDetail
             {
@@ -195,39 +205,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 IsActive = isActive,
                 IsCustomAction = isCustomOperation,
                 Availability = AvailabilityMap.TryGetValue(availability, out var avail) ? avail : availability.ToString(),
-                SupportedEntities = supportedEntities.Count > 0 ? supportedEntities : null,
+                SupportedEntities = inlineEntities.Count > 0 ? inlineEntities : null,
                 PluginStepCount = pluginStepCount
             };
-
-            var label = isCustomOperation ? "Custom Action" : "SDK Message";
-            var sb = new StringBuilder(512);
-            sb.AppendLine($"[{label}] {name}");
-            sb.AppendLine();
-            sb.AppendLine($"messageId: {msgId}");
-            sb.AppendLine($"isActive: {(isActive ? "Yes" : "No")}");
-            sb.AppendLine($"availability: {detail.Availability}");
-            sb.AppendLine($"pluginSteps: {pluginStepCount}");
-
-            if (supportedEntities.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine($"[Supported Entities] {supportedEntities.Count}");
-                foreach (var e in supportedEntities)
-                    sb.AppendLine($"- {e}");
-            }
 
             var structured = new GetMessagesResult
             {
                 TotalCount = 1,
                 Mode = "detail",
-                MessageDetail = detail
+                MessageDetail = detail,
+                FilePath = offloadPath
             };
 
-            return new CallToolResult
-            {
-                Content = [new TextContentBlock { Text = sb.ToString() }],
-                StructuredContent = JsonSerializer.SerializeToElement(structured)
-            };
+            var label = isCustomOperation ? "custom action" : "SDK message";
+            var summary = offloadPath != null
+                ? $"{label} '{name}': {pluginStepCount} plugin steps, {supportedEntities.Count} supported entities (full list written to '{offloadPath}', showing first {inlineEntities.Count} inline)."
+                : $"{label} '{name}': {pluginStepCount} plugin steps, {supportedEntities.Count} supported entities.";
+            return offloadPath != null
+                ? Success(summary, structured, hint: McpFileOffloadHint.InspectFile(offloadPath))
+                : Success(summary, structured);
         }
 
         private CallToolResult FormatCustomActionDetail(Entity workflow, Entity sdkMsg)
@@ -243,11 +239,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var owner = workflow.GetAttributeValue<EntityReference>("ownerid")?.Name ?? "";
             var modifiedOn = workflow.GetAttributeValue<DateTime?>("modifiedon")?.ToString("yyyy-MM-dd") ?? "";
 
-            // Get input/output parameters from process entity (argumentdescription XML)
-            var (inputParams, outputParams) = GetActionParameters(workflowId);
-
-            // Count plugin steps
+            var (inputParams, outputParams, xaml) = GetActionParameters(workflowId);
             var pluginStepCount = sdkMsg != null ? CountPluginSteps(sdkMsg.Id) : 0;
+
+            var decompiled = new WorkflowEntry
+            {
+                WorkflowId = workflowId.ToString(),
+                Name = name,
+                PrimaryEntity = primaryEntity,
+                Mode = "Custom Action",
+                Scope = ScopeMap.TryGetValue(scopeValue, out var actionScope) ? actionScope : scopeValue.ToString(),
+                Category = "Custom Action"
+            };
+            WorkflowXamlDecompiler.Decompile(xaml, decompiled, _orgService);
+            var workflowText = WorkflowTextRenderer.Render(decompiled);
 
             var detail = new CustomActionDetail
             {
@@ -263,43 +268,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ModifiedOn = modifiedOn,
                 InputParameters = inputParams.Count > 0 ? inputParams : null,
                 OutputParameters = outputParams.Count > 0 ? outputParams : null,
-                PluginStepCount = pluginStepCount
+                PluginStepCount = pluginStepCount,
+                XamlParseStatus = decompiled.XamlParseStatus,
+                ParseIssues = decompiled.ParseIssues,
+                Dependencies = decompiled.Dependencies,
+                WorkflowText = workflowText,
+                Steps = decompiled.Steps
             };
-
-            var sb = new StringBuilder(1024);
-            sb.AppendLine($"[Custom Action] {name}");
-            sb.AppendLine();
-            sb.AppendLine($"workflowId: {workflowId}");
-            sb.AppendLine($"uniqueName: {uniqueName}");
-            sb.AppendLine($"primaryEntity: {primaryEntity}");
-            sb.AppendLine($"scope: {detail.Scope}");
-            sb.AppendLine($"status: {detail.Status}");
-            sb.AppendLine($"isManaged: {(isManaged ? "Yes" : "No")}");
-            if (isCustomizable.HasValue)
-                sb.AppendLine($"isCustomizable: {(isCustomizable.Value ? "Yes" : "No")}");
-            sb.AppendLine($"owner: {owner}");
-            sb.AppendLine($"modifiedOn: {modifiedOn}");
-            sb.AppendLine($"pluginSteps: {pluginStepCount}");
-
-            if (inputParams.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine($"[Input Parameters] {inputParams.Count}");
-                sb.AppendLine();
-                sb.AppendLine("Name\tType\tRequired\tEntityName\tDescription");
-                foreach (var p in inputParams)
-                    sb.AppendLine($"{EscapeTab(p.Name)}\t{p.Type}\t{(p.IsRequired ? "Yes" : "No")}\t{EscapeTab(p.EntityName ?? "-")}\t{EscapeTab(p.Description ?? "")}");
-            }
-
-            if (outputParams.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine($"[Output Parameters] {outputParams.Count}");
-                sb.AppendLine();
-                sb.AppendLine("Name\tType\tEntityName\tDescription");
-                foreach (var p in outputParams)
-                    sb.AppendLine($"{EscapeTab(p.Name)}\t{p.Type}\t{EscapeTab(p.EntityName ?? "-")}\t{EscapeTab(p.Description ?? "")}");
-            }
 
             var structured = new GetMessagesResult
             {
@@ -308,11 +283,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ActionDetail = detail
             };
 
-            return new CallToolResult
-            {
-                Content = [new TextContentBlock { Text = sb.ToString() }],
-                StructuredContent = JsonSerializer.SerializeToElement(structured)
-            };
+            return Success(
+                $"custom action '{name}': {inputParams.Count} input params, {outputParams.Count} output params, {pluginStepCount} plugin steps. XAML: {decompiled.XamlParseStatus}.",
+                structured);
         }
 
         // ── Query helpers ────────────────────────────────────────────────────────
@@ -334,16 +307,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
   </entity>
 </fetch>";
 
-            try
-            {
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                return result.Entities.Count > 0 ? result.Entities[0] : null;
-            }
-            catch { return null; }
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
         private Entity FindCustomAction(string actionName)
         {
+            var unprefixedName = RemovePublisherPrefix(actionName);
             var fetchXml = $@"<fetch top='1'>
   <entity name='workflow'>
     <attribute name='workflowid'/>
@@ -363,17 +333,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
       <filter type='or'>
         <condition attribute='name' operator='eq' value='{EscapeXml(actionName)}'/>
         <condition attribute='uniquename' operator='eq' value='{EscapeXml(actionName)}'/>
+        <condition attribute='uniquename' operator='eq' value='{EscapeXml(unprefixedName)}'/>
       </filter>
     </filter>
   </entity>
 </fetch>";
 
-            try
-            {
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                return result.Entities.Count > 0 ? result.Entities[0] : null;
-            }
-            catch { return null; }
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            return result.Entities.Count > 0 ? result.Entities[0] : null;
         }
 
         private List<string> GetSupportedEntities(Guid sdkMessageId)
@@ -389,17 +356,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
   </entity>
 </fetch>";
 
-            try
-            {
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                return result.Entities
-                    .Select(e => e.GetAttributeValue<string>("primaryobjecttypecode") ?? "")
-                    .Where(s => !string.IsNullOrWhiteSpace(s) && s != "none")
-                    .Distinct()
-                    .OrderBy(s => s)
-                    .ToList();
-            }
-            catch { return []; }
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            return result.Entities
+                .Select(e => e.GetAttributeValue<string>("primaryobjecttypecode") ?? "")
+                .Where(s => !string.IsNullOrWhiteSpace(s) && s != "none")
+                .Distinct()
+                .OrderBy(s => s)
+                .ToList();
         }
 
         private int CountPluginSteps(Guid sdkMessageId)
@@ -421,155 +384,120 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
   </entity>
 </fetch>";
 
-            try
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            if (result.Entities.Count > 0)
             {
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                if (result.Entities.Count > 0)
-                {
-                    var alias = result.Entities[0].GetAttributeValue<AliasedValue>("cnt");
-                    if (alias?.Value is int count) return count;
-                }
+                var alias = result.Entities[0].GetAttributeValue<AliasedValue>("cnt");
+                if (alias?.Value is int count) return count;
             }
-            catch { /* best-effort count query — returns 0 on failure */ }
             return 0;
         }
 
-        private (List<ActionParameterEntry> inputs, List<ActionParameterEntry> outputs) GetActionParameters(Guid workflowId)
+        private (List<ActionParameterEntry> inputs, List<ActionParameterEntry> outputs, string xaml) GetActionParameters(Guid workflowId)
         {
             var inputs = new List<ActionParameterEntry>();
             var outputs = new List<ActionParameterEntry>();
 
-            // Custom Action parameters are stored in process XML (argumentdescription or clientdata)
-            // Query the workflow entity for XAML content and parse, OR query sdkmessagerequestfield/sdkmessageresponsefield
-            // More reliable: query via sdkmessage → sdkmessagepair → sdkmessagerequest/response fields
-
-            // First find the SDK message for this action
-            var fetchMsg = $@"<fetch top='1'>
-  <entity name='sdkmessage'>
-    <attribute name='sdkmessageid'/>
-    <filter>
-      <condition attribute='name' operator='eq' value='{EscapeXml(GetWorkflowUniqueName(workflowId))}'/>
-    </filter>
-  </entity>
-</fetch>";
-
-            try
-            {
-                var msgResult = _serviceClient.RetrieveMultiple(new FetchExpression(fetchMsg));
-                if (msgResult.Entities.Count == 0) return (inputs, outputs);
-
-                var msgId = msgResult.Entities[0].Id;
-
-                // Query request fields
-                var fetchReq = $@"<fetch>
-  <entity name='sdkmessagerequest'>
-    <attribute name='sdkmessagerequestid'/>
-    <filter>
-      <condition attribute='sdkmessagepairid' operator='in'>
-        <value>{msgId}</value>
-      </condition>
-    </filter>
-    <link-entity name='sdkmessagepair' from='sdkmessagepairid' to='sdkmessagepairid'>
-      <filter>
-        <condition attribute='sdkmessageid' operator='eq' value='{msgId}'/>
-      </filter>
-    </link-entity>
-  </entity>
-</fetch>";
-
-                // Fallback: use workflow's input/output arguments from process entity
-                inputs = GetActionParametersFromProcess(workflowId, true);
-                outputs = GetActionParametersFromProcess(workflowId, false);
-            }
-            catch { /* best-effort parameter extraction — returns empty lists on failure */ }
-
-            return (inputs, outputs);
-        }
-
-        private List<ActionParameterEntry> GetActionParametersFromProcess(Guid workflowId, bool isInput)
-        {
-            var parameters = new List<ActionParameterEntry>();
-
-            // Query workflow's XAML for argument definitions
-            // Custom Actions store their arguments in the workflow.xaml field as XAML Activity definitions
             var fetchXml = $@"<fetch top='1'>
   <entity name='workflow'>
     <attribute name='xaml'/>
-    <attribute name='clientdata'/>
     <filter>
       <condition attribute='workflowid' operator='eq' value='{workflowId}'/>
     </filter>
   </entity>
 </fetch>";
 
-            try
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            if (result.Entities.Count == 0) return (inputs, outputs, null);
+
+            var xaml = result.Entities[0].GetAttributeValue<string>("xaml") ?? "";
+            if (string.IsNullOrEmpty(xaml)) return (inputs, outputs, null);
+
+            // XAML is typically a single line — split by <x:Property> tags instead of newlines.
+            // Each property has Name, Type (InArgument/OutArgument/InOutArgument),
+            // and optional ArgumentRequiredAttribute, ArgumentDescriptionAttribute,
+            // ArgumentEntityAttribute, ArgumentTargetAttribute inside <x:Property.Attributes>.
+            var segments = SplitXamlProperties(xaml);
+            foreach (var seg in segments)
             {
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                if (result.Entities.Count == 0) return parameters;
+                var nameMatch = ExtractAttribute(seg, "Name");
+                var typeMatch = ExtractAttribute(seg, "Type");
+                if (nameMatch == null || typeMatch == null) continue;
 
-                var xaml = result.Entities[0].GetAttributeValue<string>("xaml") ?? "";
-                if (string.IsNullOrEmpty(xaml)) return parameters;
+                // Skip internal framework arguments
+                if (nameMatch == "InputEntities" || nameMatch == "CreatedEntities") continue;
 
-                // Parse XAML arguments: <x:Property Name="ArgumentName" Type="InArgument(xxx)" />
-                // or <x:Property Name="ArgumentName" Type="OutArgument(xxx)" />
-                var directionPrefix = isInput ? "InArgument" : "OutArgument";
-                var inOutPrefix = isInput ? "InOutArgument" : null;
+                // Determine direction: InArgument, OutArgument, or InOutArgument
+                bool isInput = typeMatch.StartsWith("InArgument(") || typeMatch.StartsWith("InOutArgument(");
+                bool isOutput = typeMatch.StartsWith("OutArgument(") || typeMatch.StartsWith("InOutArgument(");
+                if (!isInput && !isOutput) continue;
 
-                var lines = xaml.Split('\n');
-                foreach (var line in lines)
+                // Extract the inner type: InArgument(x:String) -> x:String
+                var openParen = typeMatch.IndexOf('(');
+                var closeParen = typeMatch.LastIndexOf(')');
+                var innerType = openParen >= 0 && closeParen > openParen
+                    ? typeMatch.Substring(openParen + 1, closeParen - openParen - 1)
+                    : typeMatch;
+
+                var requiredAttr = ExtractAttribute(seg, "ArgumentRequiredAttribute Value=");
+                var isRequired = requiredAttr != null && requiredAttr.Equals("True", StringComparison.OrdinalIgnoreCase);
+
+                var description = ExtractAttribute(seg, "ArgumentDescriptionAttribute Value=");
+                var entityAttr = ExtractAttribute(seg, "ArgumentEntityAttribute Value=");
+
+                var entry = new ActionParameterEntry
                 {
-                    var trimmed = line.Trim();
-                    if (!trimmed.StartsWith("<x:Property ")) continue;
+                    Name = nameMatch,
+                    Type = SimplifyType(innerType),
+                    IsRequired = isRequired,
+                    Description = string.IsNullOrWhiteSpace(description) ? null : description,
+                    EntityName = string.IsNullOrWhiteSpace(entityAttr) ? null : entityAttr
+                };
 
-                    // Extract Name and Type
-                    var nameMatch = ExtractAttribute(trimmed, "Name");
-                    var typeMatch = ExtractAttribute(trimmed, "Type");
-                    if (nameMatch == null || typeMatch == null) continue;
-
-                    var isMatch = typeMatch.StartsWith(directionPrefix + "(") ||
-                                  (inOutPrefix != null && typeMatch.StartsWith(inOutPrefix + "("));
-
-                    // InOutArgument counts as both input and output
-                    if (!isMatch && typeMatch.StartsWith("InOutArgument("))
-                        isMatch = true;
-
-                    if (!isMatch) continue;
-
-                    // Extract the inner type: InArgument(String) -> String
-                    var openParen = typeMatch.IndexOf('(');
-                    var closeParen = typeMatch.LastIndexOf(')');
-                    var innerType = openParen >= 0 && closeParen > openParen
-                        ? typeMatch.Substring(openParen + 1, closeParen - openParen - 1)
-                        : typeMatch;
-
-                    // Check Required attribute
-                    var requiredAttr = ExtractAttribute(trimmed, "IsRequired");
-                    var isRequired = requiredAttr != null && requiredAttr.Equals("True", StringComparison.OrdinalIgnoreCase);
-
-                    parameters.Add(new ActionParameterEntry
-                    {
-                        Name = nameMatch,
-                        Type = SimplifyType(innerType),
-                        IsRequired = isRequired,
-                        EntityName = innerType.Contains("Entity") && !innerType.Equals("EntityReference") && !innerType.Equals("EntityCollection")
-                            ? ExtractEntityType(innerType)
-                            : null
-                    });
-                }
+                if (isInput) inputs.Add(entry);
+                if (isOutput) outputs.Add(entry);
             }
-            catch { /* skip malformed parameter XAML — returns partial list */ }
 
-            return parameters;
+            return (inputs, outputs, xaml);
         }
 
-        private string GetWorkflowUniqueName(Guid workflowId)
+        /// <summary>
+        /// Splits XAML into segments starting at each &lt;x:Property&gt; tag,
+        /// including the nested &lt;x:Property.Attributes&gt; block so attribute
+        /// extraction can find ArgumentRequired/Description/Entity values.
+        /// </summary>
+        private static List<string> SplitXamlProperties(string xaml)
         {
-            try
+            var segments = new List<string>();
+            var marker = "<x:Property ";
+            var idx = 0;
+            while (true)
             {
-                var entity = _serviceClient.Retrieve("workflow", workflowId, new ColumnSet("uniquename"));
-                return entity.GetAttributeValue<string>("uniquename") ?? "";
+                var start = xaml.IndexOf(marker, idx, StringComparison.Ordinal);
+                if (start < 0) break;
+                // A property with an <x:Property.Attributes> block ends with "</x:Property>".
+                // A self-closing property (no attributes block) ends with "/>".
+                // Distinguish by checking whether <x:Property.Attributes> appears before
+                // the first "/>" after the property start. If it does, the property has
+                // an attributes block and we must use "</x:Property>" as the end.
+                var attrsBlock = xaml.IndexOf("<x:Property.Attributes>", start, StringComparison.Ordinal);
+                var selfClose = xaml.IndexOf("/>", start, StringComparison.Ordinal);
+                int end;
+                if (attrsBlock >= 0 && attrsBlock < selfClose)
+                {
+                    var endTag = xaml.IndexOf("</x:Property>", attrsBlock, StringComparison.Ordinal);
+                    if (endTag < 0) break;
+                    end = endTag + "</x:Property>".Length;
+                }
+                else if (selfClose >= 0)
+                    end = selfClose + 2;
+                else
+                    break;
+
+                segments.Add(xaml.Substring(start, end - start));
+                idx = end;
             }
-            catch { return ""; }
+            return segments;
         }
 
         private async Task<List<string>> GetSdkMessageNamesAsync(string scope)
@@ -599,7 +527,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var customApis = await _metadataService.GetCustomApisAsync(scope);
             if (customApis.Count > 0)
             {
-                var apiNames = new HashSet<string>(customApis.Select(x => x.Name));
+                var apiNames = new HashSet<string>(customApis.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
                 names = names.Where(x => !apiNames.Contains(x));
             }
 
@@ -612,44 +540,99 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         // ── Helpers ──────────────────────────────────────────────────────────────
 
+        private static string NormalizeScope(string scope)
+        {
+            if (string.IsNullOrWhiteSpace(scope))
+                return "none";
+
+            var normalized = scope.Trim().ToLowerInvariant();
+            return normalized == "global" ? "none" : normalized;
+        }
+
         private static string ExtractAttribute(string xml, string attrName)
         {
-            var search = $"{attrName}=\"";
-            var idx = xml.IndexOf(search, StringComparison.OrdinalIgnoreCase);
+            // attrName is either a simple XAML attribute ("Name", "Type") or a compound
+            // pattern ("ArgumentRequiredAttribute Value=") where the first part is an
+            // element name (possibly XML-namespaced: mxsw:ArgumentRequiredAttribute)
+            // followed by a Value="..." attribute.
+            if (attrName.Contains(' '))
+            {
+                // Compound: "ElementName Value=" — find the element (ignoring ns prefix),
+                // then extract the Value attribute inside it.
+                var spaceIdx = attrName.IndexOf(' ');
+                var elementLocal = attrName.Substring(0, spaceIdx);   // e.g. "ArgumentRequiredAttribute"
+                var valueAttr = attrName.Substring(spaceIdx + 1);     // e.g. "Value="
+
+                // Find the element tag, ignoring any XML namespace prefix (mxsw:).
+                var elementIdx = FindElementStart(xml, elementLocal);
+                if (elementIdx < 0) return null;
+
+                // Find the Value="..." attribute after the element tag.
+                var search = $"{valueAttr}\"";
+                var valIdx = xml.IndexOf(search, elementIdx, StringComparison.OrdinalIgnoreCase);
+                if (valIdx < 0) return null;
+                valIdx += search.Length;
+                var end = xml.IndexOf('"', valIdx);
+                return end > valIdx ? xml.Substring(valIdx, end - valIdx) : null;
+            }
+
+            // Simple: "Name" → find Name="..."
+            var simple = $"{attrName}=\"";
+            var idx = xml.IndexOf(simple, StringComparison.OrdinalIgnoreCase);
             if (idx < 0) return null;
-            idx += search.Length;
-            var end = xml.IndexOf('"', idx);
-            return end > idx ? xml.Substring(idx, end - idx) : null;
+            idx += simple.Length;
+            var endSimple = xml.IndexOf('"', idx);
+            return endSimple > idx ? xml.Substring(idx, endSimple - idx) : null;
+        }
+
+        /// <summary>
+        /// Finds the start index of an element with the given local name,
+        /// ignoring XML namespace prefixes (e.g. mxsw:ArgumentRequiredAttribute).
+        /// </summary>
+        private static int FindElementStart(string xml, string localName)
+        {
+            // Search for "<prefix:localName" or "<localName"
+            var idx = 0;
+            while (true)
+            {
+                var lt = xml.IndexOf('<', idx);
+                if (lt < 0) return -1;
+                // Skip past any namespace prefix
+                var tagStart = lt + 1;
+                var colon = xml.IndexOf(':', tagStart);
+                int nameStart;
+                if (colon >= 0 && colon < xml.Length && colon - tagStart <= 60)
+                    nameStart = colon + 1;
+                else
+                    nameStart = tagStart;
+
+                if (xml.Length - nameStart >= localName.Length &&
+                    xml.Substring(nameStart, localName.Length).Equals(localName, StringComparison.OrdinalIgnoreCase))
+                    return lt;
+
+                idx = lt + 1;
+            }
         }
 
         private static string SimplifyType(string type)
         {
             if (type == null) return "Unknown";
-            // Remove namespace: System.String -> String
+            // Remove XML namespace prefixes: x:String -> String, mxs:EntityReference -> EntityReference
+            var colon = type.LastIndexOf(':');
+            if (colon >= 0) type = type.Substring(colon + 1);
+            // Remove .NET namespace: System.String -> String
             var lastDot = type.LastIndexOf('.');
             return lastDot >= 0 ? type.Substring(lastDot + 1) : type;
         }
 
-        private static string ExtractEntityType(string type)
-        {
-            // EntityReference(account) -> account
-            var open = type.IndexOf('(');
-            var close = type.LastIndexOf(')');
-            if (open >= 0 && close > open)
-                return type.Substring(open + 1, close - open - 1);
-            return null;
-        }
-
         private static string EscapeXml(string value) =>
-            value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("'", "&apos;").Replace("\"", "&quot;");
+            System.Security.SecurityElement.Escape(value ?? "") ?? "";
 
-        private static string EscapeTab(string value) =>
-            value?.Replace("\t", " ").Replace("\n", " ").Replace("\r", "") ?? "";
-
-        private static CallToolResult ErrorResult(string message) => new()
+        private static string RemovePublisherPrefix(string name)
         {
-            Content = [new TextContentBlock { Text = message }],
-            IsError = true
-        };
+            if (string.IsNullOrWhiteSpace(name)) return name;
+            var separator = name.IndexOf('_');
+            return separator > 0 && separator < name.Length - 1 ? name.Substring(separator + 1) : name;
+        }
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.PowerPlatform.Dataverse.Client;
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using System;
@@ -13,11 +14,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 {
     internal sealed class FormFieldMetadata
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
 
-        public FormFieldMetadata(ServiceClient serviceClient)
+        public FormFieldMetadata(IOrganizationService orgService)
         {
-            _serviceClient = serviceClient;
+            _orgService = orgService;
         }
 
         public Dictionary<string, AttributeMetadata> LoadEntityAttributeMap(string entityName)
@@ -25,9 +26,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var request = new RetrieveEntityRequest
             {
                 LogicalName = entityName,
-                EntityFilters = EntityFilters.Attributes
+                EntityFilters = EntityFilters.Attributes,
+                RetrieveAsIfPublished = true
             };
-            var response = (RetrieveEntityResponse)_serviceClient.Execute(request);
+            var response = (RetrieveEntityResponse)_orgService.Execute(request);
             var attrMap = response.EntityMetadata.Attributes
                 .ToDictionary(a => a.LogicalName, a => a, StringComparer.OrdinalIgnoreCase);
 
@@ -64,7 +66,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityName}') to list fields before calling manage_form.",
+                    $"Tip: Use inspect_metadata(resource='tables', name='{entityName}') to list fields before calling manage_ui(resource='form').",
                     "operations field");
 
                 if (!result.IsSuccess)
@@ -132,11 +134,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         }
 
         public static (string fieldName, string label, bool disabled, bool visible,
-            int colspan, int rowspan, bool showlabel, bool hideOnPhone) ParseFieldSpec(JsonElement fieldEl)
+            int colspan, int rowspan, bool showlabel, bool hideOnPhone, int lockLevel) ParseFieldSpec(JsonElement fieldEl)
         {
             if (fieldEl.ValueKind == JsonValueKind.String)
             {
-                return (fieldEl.GetString(), null, false, true, 1, 1, true, false);
+                return (fieldEl.GetString(), null, false, true, 1, 1, true, false, 0);
             }
 
             var fieldName = FormXmlHelpers.GetStringProp(fieldEl, "field")
@@ -146,11 +148,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             var visible = FormXmlHelpers.GetBoolProp(fieldEl, "visible", true);
             var colspan = FormXmlHelpers.GetIntProp(fieldEl, "colspan", 1);
             var rowspan = FormXmlHelpers.GetIntProp(fieldEl, "rowspan", 1);
-            var showlabel = FormXmlHelpers.GetBoolProp(fieldEl, "showlabel", true);
+            var showlabel = GetFieldShowLabel(fieldEl) ?? true;
             var hideOnPhone = FormXmlHelpers.GetBoolProp(fieldEl, "hide_on_phone", false);
+            var lockLevel = FormXmlHelpers.GetIntProp(fieldEl, "locklevel", 0);
 
-            return (fieldName, label, disabled, visible, colspan, rowspan, showlabel, hideOnPhone);
+            return (fieldName, label, disabled, visible, colspan, rowspan, showlabel, hideOnPhone, lockLevel);
         }
+
+        internal static bool? GetFieldShowLabel(JsonElement fieldEl)
+            => FormXmlHelpers.GetBoolProp(fieldEl, "showlabel", "show_label", "showLabel");
 
         public static void ValidateFieldsExist(string entityName,
             HashSet<string> referencedFields, Dictionary<string, AttributeMetadata> attrMap)
@@ -170,7 +176,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (similar.Count > 0)
                     sb.AppendLine($"  Similar: {string.Join(", ", similar)}");
             }
-            sb.AppendLine($"\nTip: Use get_tables('{entityName}') to list all available fields.");
+            sb.AppendLine($"\nTip: Use inspect_metadata(resource='tables', name='{entityName}') to list all available fields.");
             throw new FormXmlOperationsException(sb.ToString());
         }
 

@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -16,7 +16,7 @@ Accelerates Dataverse server-side development for plugins, workflows, custom act
 
 * Pre-configured for .NET Framework 4.6.2
 * Strong-name key (SNK) file for assembly signing
-* Automated deployment scripts (deploy.debug.bat, deploy.debug.only.bat)
+* Automated deployment scripts (deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS), deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS))
 * Support for plugins, workflows, custom actions
 * Support for custom API and data providers
 * Reference to Shared Project for common code
@@ -37,18 +37,30 @@ Before creating this project, ensure you have:
 
 ## Key Components
 
-* **key.snk** - Strong-name key for assembly signing
-* **deploy.debug.bat** - Deploy and register server-side components
-* **deploy.debug.only.bat** - Deploy only (without building)
+* **&lt;ProjectName&gt;.snk** - Strong-name key for assembly signing
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy assembly and register/update server-side steps
+* **deploy.debug.only.bat (Windows) / deploy.debug.only.sh (Linux/macOS)** - Update assembly only (`--onlyupdateassembly`) without changing step registrations
 
 ## Deployment
 
-```bash
-# Build and deploy
+Windows:
+
+```bat
+rem Deploy assembly and register/update steps
 deploy.debug.bat
 
-# Deploy only
+rem Update assembly only
 deploy.debug.only.bat
+```
+
+Linux/macOS:
+
+```bash
+# Deploy assembly and register/update steps
+./deploy.debug.sh
+
+# Update assembly only
+./deploy.debug.only.sh
 ```
 
 ## References

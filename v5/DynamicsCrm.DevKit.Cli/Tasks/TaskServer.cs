@@ -1,4 +1,5 @@
 using DynamicsCrm.DevKit.Cli.CodeSigning;
+using DynamicsCrm.DevKit.Cli.Tasks.Server;
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.Models;
 using DynamicsCrm.DevKit.Shared.Services;
@@ -11,9 +12,7 @@ using NuGet.Packaging;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Tasks
@@ -22,13 +21,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
     {
         const int PACK = 50;
         private const string SPACE = "  ";
-        private readonly Dictionary<string, Assembly> _assemblyCache = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
-        private string _currentAssemblyDirectory = null;
+        private readonly Dictionary<string, InspectedAssemblyInfo> _assemblyCache = new Dictionary<string, InspectedAssemblyInfo>(StringComparer.OrdinalIgnoreCase);
 
         private DeploymentService _deploymentService;
-        private DeploymentService Deployment => _deploymentService ??= new DeploymentService(ServiceClient);
+        private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
         private MetadataService _metadataService;
-        private MetadataService Metadata => _metadataService ??= new MetadataService(ServiceClient);
+        private MetadataService Metadata => _metadataService ??= new MetadataService(OrgServiceAsync);
 
         private bool OK { get; set; } = false;
         private bool IS_MANAGED_IDENTITY { get; set; } = false;
@@ -39,14 +37,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         public string SolutionPrefix { get; set; }
         public string CurrentDirectory { get; set; }
         public string TaskType { get; set; }
-        public ServiceClient ServiceClient { get; set; }
+        public List<string> WrittenSteps { get; } = new List<string>();
+        public List<string> FailedSteps { get; } = new List<string>();
+        public bool HasDeploymentErrors => FailedSteps.Count > 0;
+        public IOrganizationServiceAsync2 OrgServiceAsync { get; set; }
         public CommandLineArgs Arg { get; set; }
         private JsonServer Json { get; }
-        private string CurrentFolder => $"{CurrentDirectory}\\{Json.folder}";
+        private string CurrentFolder => Path.Combine(CurrentDirectory, (Json.folder ?? string.Empty).TrimStart('\\', '/').Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
         public TaskServer(CommandLineArgs arg, Json json)
         {
             this.Arg = arg;
-            ServiceClient = arg.ServiceClient;
+            OrgServiceAsync = arg.ServiceClient;
             CurrentDirectory = arg.CurrentDirectory;
             switch (arg.Type)
             {
@@ -70,6 +71,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
         public async Task RunAsync()
         {
+            WrittenSteps.Clear();
+            FailedSteps.Clear();
             SpectreLog.ActionWithLevel0("START");
             if (await IsValidAsync())
             {
@@ -119,6 +122,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         {
                             SpectreLog.ActionError(ERROR);
                             SpectreLog.ActionError($"Assembly {Path.GetFileName(fileDll)} not signed. Assembly deployment stopped.");
+                            FailedSteps.Add($"Assembly '{Path.GetFileName(fileDll)}': signing failed ({ERROR})");
                             continue;
                         }
                         else
@@ -130,6 +134,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         SpectreLog.ActionError(ERROR);
                         SpectreLog.ActionError($"Assembly {Path.GetFileName(fileDll)} not signed. Assembly deployment stopped.");
+                        FailedSteps.Add($"Assembly '{Path.GetFileName(fileDll)}': signing error ({ERROR})");
                         continue;
                     }
                     await DeployDllAsync(fileDll, DeployFileType.Dll);
@@ -138,9 +143,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     var fileNuget = file;
                     SpectreLog.ActionWithLevel1(CliAction.FILE, Path.GetFileName(fileNuget));
-                    var fileNugetDll = GetDllFileFromNugetPackage(fileNuget);
+                    var inspected = InspectNugetIntoCache(fileNuget);
+                    if (inspected == null)
+                    {
+                        SpectreLog.ActionError($"Could not locate plugin assembly inside package '{Path.GetFileName(fileNuget)}'.");
+                        continue;
+                    }
                     // Extract types first to check for workflow
-                    var types = GetTypes(fileNugetDll);
+                    var types = PopulateTypesFromInfo(inspected);
                     // Check if package contains Workflow activities - NOT supported by Dataverse Plugin Packages
                     // See: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/dependent-assembly-plugins
                     var workflowTypes = _AttributesCache
@@ -159,7 +169,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         SpectreLog.ActionError("See: https://learn.microsoft.com/en-us/power-apps/developer/data-platform/dependent-assembly-plugins");
                         continue;
                     }
-                    (IS_MANAGED_IDENTITY, ERROR) = IsNeedSignAssembly(fileNugetDll);
+                    var providerEvents = await PrepareDataProvidersAsync();
+                    (IS_MANAGED_IDENTITY, ERROR) = IsNeedSignAssembly(inspected.FilePath);
                     if (IS_MANAGED_IDENTITY && ERROR.Length == 0)
                     {
                         (OK, ERROR) = await CodeSigner.SignNugetAsync(fileNuget, Path.Combine(CurrentDirectory, ManagedIdentityAttribute.CertificateFileName), ManagedIdentityAttribute.CertificatePassword);
@@ -187,8 +198,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         SpectreLog.ActionError($"Package {Path.GetFileName(fileNuget)} deployment failed.");
                         continue;
                     }
-                    // DeployDllAsync uses types from _AttributesCache, which was already populated by GetTypes above
-                    await DeployFileAsync(fileNugetDll, types, DeployFileType.Nuget);
+                    // DeployFileAsync uses types from _AttributesCache, which was already populated above
+                    await DeployFileAsync(inspected.FilePath, types, DeployFileType.Nuget, providerEvents);
                 }
                 else
                     SpectreLog.ActionError($"Not support file extension: {new FileInfo(file).Extension}");
@@ -196,7 +207,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         }
         private async Task<string> DeployPackageAsync(string file)
         {
-            var packageArchiveReader = new PackageArchiveReader(file);
+            using var packageArchiveReader = new PackageArchiveReader(file);
             byte[] inArray = File.ReadAllBytes(file);
             var newContent = Convert.ToBase64String(inArray);
             var packageName = packageArchiveReader.NuspecReader.GetId();
@@ -217,7 +228,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             Guid PluginPackageId = Guid.Empty;
             if (rows.Entities.Count == 0)
             {
@@ -230,7 +241,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var request = new CreateRequest { Target = entity };
                     request.Parameters.Add("SolutionUniqueName", Json.solution);
                     XrmHelper.COUNT_ExecuteAsync++;
-                    var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                    var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                     SpectreLog.ActionWithLevel1(CliAction.REGISTERED, "Package", Path.GetFileName(file));
                     PluginPackageId = response.id;
                 }
@@ -258,7 +269,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         var request = new UpdateRequest { Target = update };
                         request.Parameters.Add("SolutionUniqueName", Json.solution);
                         XrmHelper.COUNT_ExecuteAsync++;
-                        await ServiceClient.ExecuteAsync(request);
+                        await OrgServiceAsync.ExecuteAsync(request);
                         SpectreLog.ActionWithLevel1(CliAction.UPDATED, "Package", Path.GetFileName(file));
                         PluginPackageId = entity.Id;
                     }
@@ -282,7 +293,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     request2.Parameters.Add("SolutionUniqueName", Json.solution);
                     SpectreLog.ActionWithLevel1(CliAction.REGISTERED, "Bind", Path.GetFileName(file), "ApplicationId", applicationId.ToString());
                     XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request2);
+                    await OrgServiceAsync.ExecuteAsync(request2);
                 }
                 else if (rows.Entities[0].GetAttributeValue<EntityReference>("managedidentityid")?.Id == managedIdentityId)
                 {
@@ -299,7 +310,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     request2.Parameters.Add("SolutionUniqueName", Json.solution);
                     SpectreLog.ActionWithLevel1(CliAction.UPDATED, "Bind", Path.GetFileName(file), "ApplicationId", applicationId.ToString());
                     XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request2);
+                    await OrgServiceAsync.ExecuteAsync(request2);
                 }
             }
             return string.Empty;
@@ -334,9 +345,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
                 return ("Database", 0);
             }
-            var assembly = LoadAssemblyIntoCache(file);
-            var assemblyProperties = assembly.GetName().FullName.Split(",= ".ToCharArray(), StringSplitOptions.RemoveEmptyEntries);
-            var assemblyName = assemblyProperties[0];
+            var assemblyInfo = InspectAssemblyIntoCache(file);
+            var assemblyName = assemblyInfo.Name;
             var fetchData = new
             {
                 name = assemblyName
@@ -354,24 +364,28 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             if (rows.Entities.Count > 0)
             {
                 if (rows.Entities.Count > 0 && rows.Entities.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 plugin assembly name {assemblyName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 plugin assembly name {assemblyName}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Assembly '{assemblyName}': found {rows.Entities.Count} duplicate pluginassembly records");
                     return null;
                 }
             }
-            var newContent = Convert.ToBase64String(File.ReadAllBytes(file));
+            var assemblyBytes = deployFileType == DeployFileType.Nuget && assemblyInfo.RawBytes != null
+                ? assemblyInfo.RawBytes
+                : File.ReadAllBytes(file);
+            var newContent = Convert.ToBase64String(assemblyBytes);
             Guid pluginAssemblyId = Guid.NewGuid();
             var plugin = new Entity("pluginassembly")
             {
                 ["content"] = newContent,
-                ["name"] = assemblyProperties[0],
-                ["culture"] = assemblyProperties[4],
-                ["version"] = assemblyProperties[2],
-                ["publickeytoken"] = assemblyProperties[6],
+                ["name"] = assemblyInfo.Name,
+                ["culture"] = assemblyInfo.Culture,
+                ["version"] = assemblyInfo.Version,
+                ["publickeytoken"] = assemblyInfo.PublicKeyToken,
             };
             var (name_IsolationMode, value_IsolationMode) = GetIsolationMode(file);
             var (name_SourceType, value_SourceType) = GetSourceType(file);
@@ -386,8 +400,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 request.Parameters.Add("SolutionUniqueName", Json.solution);
                 SpectreLog.ActionWithLevel1(CliAction.REGISTERED, "Assembly", assemblyName, new List<string> { name_IsolationMode, name_SourceType });
                 XrmHelper.COUNT_ExecuteAsync++;
-                var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                 pluginAssemblyId = response.id;
+                WrittenSteps.Add($"Assembly '{assemblyName}' (Registered)");
             }
             else
             {
@@ -409,11 +424,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     try
                     {
                         XrmHelper.COUNT_ExecuteAsync++;
-                        await ServiceClient.ExecuteAsync(request);
+                        await OrgServiceAsync.ExecuteAsync(request);
+                        WrittenSteps.Add($"Assembly '{assemblyName}' (Updated)");
                     }
                     catch (Exception fe)
                     {
-                        SpectreLog.ActionError($"{fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                        SpectreLog.ActionError($"{fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
+                        FailedSteps.Add($"Assembly '{assemblyName}': update failed ({fe.Message.TrimEnd('.')})");
                         return null;
                     }
                 }
@@ -432,7 +449,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     request2.Parameters.Add("SolutionUniqueName", Json.solution);
                     SpectreLog.ActionWithLevel1(CliAction.REGISTERED, "Bind", assemblyName, "ApplicationId", applicationId.ToString());
                     XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request2);
+                    await OrgServiceAsync.ExecuteAsync(request2);
                 }
                 else if (rows.Entities[0].GetAttributeValue<EntityReference>("managedidentityid")?.Id == managedIdentityId)
                 {
@@ -449,15 +466,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     request2.Parameters.Add("SolutionUniqueName", Json.solution);
                     SpectreLog.ActionWithLevel1(CliAction.UPDATED, "Bind", assemblyName, "ApplicationId", applicationId.ToString());
                     XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request2);
+                    await OrgServiceAsync.ExecuteAsync(request2);
                 }
             }
             return pluginAssemblyId;
         }
         private (bool needSign, string error) IsNeedSignAssembly(string file)
         {
-            var assembly = LoadAssemblyIntoCache(file);
-            ManagedIdentityAttribute = GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute(assembly);
+            var assemblyInfo = InspectAssemblyIntoCache(file);
+            ManagedIdentityAttribute = assemblyInfo?.ManagedIdentityAttribute;
             if (ManagedIdentityAttribute == null) return (false, string.Empty);
             if (string.IsNullOrEmpty(ManagedIdentityAttribute.TenantId))
             {
@@ -502,7 +519,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 </fetch>";
 
                 XrmHelper.COUNT_RetrieveMultipleAsync++;
-                var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+                var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
                 var managedIdentity = new Entity("managedidentity")
                 {
                     ["tenantid"] = TenantId,
@@ -519,7 +536,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     request.Parameters.Add("SolutionUniqueName", Json.solution);
                     SpectreLog.ActionWithLevel1(CliAction.REGISTERED, "Managed Identity App", AppId);
                     XrmHelper.COUNT_ExecuteAsync++;
-                    var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                    var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                     if (isDevApplication && _ManagedIdentityId == null && _ApplicationId == null)
                     {
                         _ManagedIdentityId = response.id;
@@ -539,41 +556,6 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
             }
             return (_ManagedIdentityId.Value, _ApplicationId.Value);
-        }
-        private DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute GetDynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute(Assembly assembly)
-        {
-            // Support both old (typo) and new (correct) attribute names for backward compatibility
-            var attributeData = CustomAttributeData.GetCustomAttributes(assembly)
-                .Where(data => data.AttributeType.FullName.Contains("PluginManagedIdentityAssemblyAttribute"))
-                .FirstOrDefault();
-            if (attributeData == null) return null;
-            var attribute = new DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute();
-            var properties = typeof(DynamicsCrmDevKitPluginManagedIdentityAssemblyAttribute).GetProperties();
-            foreach (var namedArgument in attributeData.NamedArguments)
-            {
-                string propertyName = namedArgument.MemberName;
-                object rawValue = namedArgument.TypedValue.Value;
-                var targetProperty = properties.FirstOrDefault(p => p.Name == propertyName);
-
-                if (targetProperty != null)
-                {
-                    object finalValue = rawValue;
-                    if (targetProperty.PropertyType.IsGenericType && targetProperty.PropertyType.GetGenericTypeDefinition() == typeof(Nullable<>))
-                    {
-                        Type underlyingType = Nullable.GetUnderlyingType(targetProperty.PropertyType);
-                        if (underlyingType != null && underlyingType.IsEnum)
-                        {
-                            finalValue = Enum.ToObject(underlyingType, rawValue);
-                        }
-                    }
-                    else if (targetProperty.PropertyType.IsEnum)
-                    {
-                        finalValue = Enum.ToObject(targetProperty.PropertyType, rawValue);
-                    }
-                    targetProperty.SetValue(attribute, finalValue);
-                }
-            }
-            return attribute;
         }
         public async Task<bool> IsValidAsync()
         {
@@ -600,47 +582,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        private string GetDllFileFromNugetPackage(string file)
-        {
-            var tempFile = Path.Combine(Path.GetTempPath(), Path.GetFileName(file));
-            Helper.TryDeleteFile(tempFile);
-            File.Copy(file, tempFile);
-            using PackageArchiveReader packageArchiveReader = new(tempFile);
-            var folder = $"{CurrentFolder}\\DynamicsCrm.DevKit.Cli.Temp";
-            Helper.TryDeleteDirectory(folder);
-            ExtractZip(packageArchiveReader, folder);
-            var currentDllFiles = Directory.GetFiles(CurrentFolder, "*.dll", SearchOption.AllDirectories);
-            foreach (var dllFile in currentDllFiles)
-            {
-                var destFile = Path.Combine(folder, Path.GetFileName(dllFile));
-                if (!File.Exists(destFile))
-                {
-                    File.Copy(dllFile, destFile);
-                }
-            }
-            var files = Directory.GetFiles(folder).ToList();
-            var fileNameWithoutExtention = Path.GetFileNameWithoutExtension(file);
-            var nugetVerion = packageArchiveReader.NuspecReader.GetVersion().ToFullString();
-            fileNameWithoutExtention = fileNameWithoutExtention.Substring(0, fileNameWithoutExtention.Length - nugetVerion.Length);
-            var returnFiles = files.Where(x => x.Contains(fileNameWithoutExtention)).ToList();
-            if (returnFiles.Count == 1)
-            {
-                var returnFile = returnFiles.First();
-                foreach (var _file in files)
-                {
-                    if (_file == returnFile) continue;
-                    LoadAssemblyIntoCache(_file);
-                }
-                LoadAssemblyIntoCache(returnFile);
-                return returnFile;
-            }
-            return string.Empty;
-        }
         private async Task DeployDllAsync(string file, DeployFileType deployFileType = DeployFileType.Dll)
         {
             var types = GetTypes(file);
             if (!await IsValidTypesAsync(file, types, deployFileType)) return;
-            await DeployFileAsync(file, types, deployFileType);
+            var providerEvents = await PrepareDataProvidersAsync();
+            await DeployFileAsync(file, types, deployFileType, providerEvents);
         }
         private readonly List<KeyValuePair<string, int>> _ObjectTypeCodesCache = new List<KeyValuePair<string, int>>();
         private readonly List<KeyValuePair<string, Entity>> _PluginTypesCache = new List<KeyValuePair<string, Entity>>();
@@ -845,7 +792,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 {
                     var fetchXml = $@"
 <fetch>
-  <entity name='sdkmessage'>4
+  <entity name='sdkmessage'>
     <attribute name='sdkmessageid' />
     <attribute name='name' />
     <link-entity name='sdkmessagefilter' from='sdkmessageid' to='sdkmessageid' link-type='inner' alias='s'>
@@ -858,7 +805,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     foreach (var entity in rows)
                     {
                         var Aliased = entity.GetAttributeValue<AliasedValue>("s.primaryobjecttypecode");
-                        var key = $"{Aliased.Value}-{entity.GetAttributeValue<string>("name")}";
+                        var entityKey = ResolvePrimaryObjectTypeCodeKey(Aliased?.Value);
+                        var key = $"{entityKey}-{entity.GetAttributeValue<string>("name")}";
                         var er = new EntityReference("sdkmessage", entity.GetAttributeValue<Guid>("sdkmessageid"));
                         if (!_SdkMessagesCache.Contains(new KeyValuePair<string, EntityReference>(key, er)))
                             _SdkMessagesCache.Add(new KeyValuePair<string, EntityReference>(key, er));
@@ -925,7 +873,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 }
             }
         }
-        private async Task DeployFileAsync(string file, List<TypeInfo> types, DeployFileType deployFileType)
+        private async Task DeployFileAsync(string file, List<InspectedPluginType> types, DeployFileType deployFileType,
+            Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent> providerEvents)
         {
             if (!Arg.OnlyUpdateAssembly)
             {
@@ -936,12 +885,20 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 await LoadAll_SdkMessages_SdkMessageFilters_Async();
                 await LoadAllCustomApisAsync();
             }
-            var dataProviderEvents = new List<DataProviderEvent>();
             var pluginAssemblyId = await DeployAssemblyAsync(file, deployFileType);
-            if (pluginAssemblyId == null) return;
+            if (pluginAssemblyId == null)
+            {
+                LogPartialDeploymentSummaryIfFailed();
+                return;
+            }
             if (Arg.OnlyUpdateAssembly)
             {
                 SpectreLog.ActionWithLevel1(CliAction.FLAG, "OnlyUpdateAssembly", "true");
+                return;
+            }
+            if (!PreflightCustomApisAndSdkMessages(types))
+            {
+                LogPartialDeploymentSummaryIfFailed();
                 return;
             }
             var sortedTypes = types.OrderBy(type =>
@@ -951,9 +908,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 var pluginType = attributes[0].PluginType;
                 return pluginType switch
                 {
-                    PluginType.Plugin => 0,
-                    PluginType.CustomAction => 1,
-                    PluginType.CustomApi => 2,
+                    PluginType.CustomApi => 0,
+                    PluginType.Plugin => 1,
+                    PluginType.CustomAction => 2,
                     PluginType.Workflow => 3,
                     PluginType.DataProvider => 4,
                     _ => int.MaxValue
@@ -974,21 +931,30 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     if (error == null)
                     {
                         SpectreLog.ActionWithLevel2(CliAction.UNREGISTERED.Trim(), attributes[0].PluginType.ToString(), type.FullName);
+                        WrittenSteps.Add($"Unregistered {attributes[0].PluginType} '{type.FullName}'");
                         continue;
                     }
                     else if (error == true)
                     {
                         SpectreLog.ActionWithLevel2(CliAction.UNREGISTERED.Trim(), attributes[0].PluginType.ToString(), type.FullName);
+                        WrittenSteps.Add($"Unregistered {attributes[0].PluginType} '{type.FullName}'");
                         continue;
                     }
                     else
                     {
+                        FailedSteps.Add($"Unregister '{type.FullName}': unregister failed");
+                        LogPartialDeploymentSummaryIfFailed();
                         return;
                     }
                 }
                 var pluginTypeId = await DeployPluginTypeAsync(pluginAssemblyId.Value, type, attributes[0], deployFileType);
-                if (pluginTypeId == null) return;
-                if (IsWorkflowType(type)) continue;
+                if (pluginTypeId == null)
+                {
+                    FailedSteps.Add($"PluginType '{type.FullName}': failed to register/update plugintype");
+                    LogPartialDeploymentSummaryIfFailed();
+                    return;
+                }
+                if (type.IsWorkflow) continue;
                 foreach (var attribute in attributes)
                 {
                     switch (attribute.PluginType)
@@ -996,198 +962,275 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         case PluginType.Plugin:
                         case PluginType.CustomAction:
                             var pluginStepId = await DeployPluginStepAsync(pluginTypeId.Value, type, attribute);
-                            if (pluginStepId == null) return;
+                            if (pluginStepId == null)
+                            {
+                                LogPartialDeploymentSummaryIfFailed();
+                                return;
+                            }
                             if (attribute.PluginType == PluginType.Plugin && HasPluginImage(attribute))
                             {
                                 if (Helper.IsSupportPluginImage(attribute))
                                 {
                                     var pluginImageId = await DeployPluginImageAsync(pluginStepId.Value, attribute);
-                                    if (pluginImageId == null) return;
+                                    if (pluginImageId == null)
+                                    {
+                                        FailedSteps.Add($"Image on step '{attribute.Name}': failed to register/update plugin image");
+                                        LogPartialDeploymentSummaryIfFailed();
+                                        return;
+                                    }
                                 }
                                 else
                                 {
-                                    SpectreLog.ActionError($"The message {attribute.Message} of {attribute.Name} not support Image. Assemply deployed, but the deployment of this assembly stopped.");
+                                    SpectreLog.ActionError($"The message {attribute.Message} of {attribute.Name} not support Image. Assembly deployed, but the deployment of this assembly stopped.");
+                                    FailedSteps.Add($"Step '{attribute.Name}': message '{attribute.Message}' does not support plugin images");
+                                    LogPartialDeploymentSummaryIfFailed();
                                     return;
                                 }
                             }
                             break;
                         case PluginType.DataProvider:
-                            dataProviderEvents.Add(new DataProviderEvent
-                            {
-                                PluginTypeId = pluginTypeId.Value,
-                                Message = attribute.Message,
-                                DataSource = attribute.DataSource
-                            });
-                            SpectreLog.ActionWithLevel3(CliAction.DO_NOTHING, $"{attribute.Message}", attribute.Name, new List<string> { "MainOperation", "Synchronous" });
+                            providerEvents[attribute].PluginTypeId = pluginTypeId.Value;
                             break;
                         case PluginType.CustomApi:
-                            await DeployCustomApiStepAsync(pluginTypeId.Value, type.FullName, attribute);
+                            var customApiOk = await DeployCustomApiStepAsync(pluginTypeId.Value, type.FullName, attribute);
+                            if (!customApiOk)
+                            {
+                                LogPartialDeploymentSummaryIfFailed();
+                                return;
+                            }
                             break;
                         default:
                             break;
                     }
                 }
             }
-            if (dataProviderEvents.Count > 0)
+            foreach (var group in providerEvents.Values.GroupBy(item => item.DataSource))
+                await RegisterDataProviderAsync(group.ToList(), group.Key);
+        }
+
+        private string ResolvePrimaryObjectTypeCodeKey(object rawValue)
+        {
+            if (rawValue is OptionSetValue opt)
             {
-                var dataSources = from dataProviderEvent in dataProviderEvents
-                                  group dataProviderEvent by dataProviderEvent.DataSource into @group
-                                  select new { DataSource = @group.Key };
-                foreach (var dataSource in dataSources)
+                var matched = _ObjectTypeCodesCache.FirstOrDefault(x => x.Value == opt.Value);
+                return !string.IsNullOrEmpty(matched.Key) ? matched.Key : opt.Value.ToString();
+            }
+            if (rawValue is int otc)
+            {
+                var matched = _ObjectTypeCodesCache.FirstOrDefault(x => x.Value == otc);
+                return !string.IsNullOrEmpty(matched.Key) ? matched.Key : otc.ToString();
+            }
+            return rawValue?.ToString() ?? string.Empty;
+        }
+
+        private bool PreflightCustomApisAndSdkMessages(List<InspectedPluginType> types)
+        {
+            var preflightErrors = new List<string>();
+            var registeredCustomApiMessages = new HashSet<string>(
+                types.SelectMany(t => _AttributesCache.FirstOrDefault(x => x.Key == t.FullName).Value ?? new List<CrmPluginRegistrationAttribute>())
+                     .Where(a => !a.Unregister && a.PluginType == PluginType.CustomApi && !string.IsNullOrWhiteSpace(a.Message))
+                     .Select(a => a.Message),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var type in types)
+            {
+                var attributes = _AttributesCache.FirstOrDefault(x => x.Key == type.FullName).Value;
+                if (attributes == null || attributes.Count == 0 || attributes[0].Unregister) continue;
+
+                foreach (var attribute in attributes)
                 {
-                    if (dataSource.DataSource == null) continue;
-                    if (await IsValidDataProviderAsync(dataProviderEvents, dataSource.DataSource))
+                    if (attribute.Unregister) continue;
+
+                    if (attribute.PluginType == PluginType.CustomApi)
                     {
-                        await RegisterDataProviderAsync(dataProviderEvents, dataSource.DataSource);
+                        var customApis = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();
+                        if (customApis.Count != 1)
+                        {
+                            var reason = customApis.Count == 0
+                                ? $"Custom API '{attribute.Message}' (required by '{type.FullName}') does not exist in Dataverse. Create or import the Custom API before deploying dependent plugin steps."
+                                : $"Custom API '{attribute.Message}' (required by '{type.FullName}') matched {customApis.Count} records in Dataverse; expected 1.";
+                            preflightErrors.Add($"CustomApi '{attribute.Message}' ({type.FullName}): {reason}");
+                        }
+                    }
+                    else if (attribute.PluginType is PluginType.Plugin or PluginType.CustomAction)
+                    {
+                        var sdkMessageId = GetSdkMessageId(attribute.EntityLogicalName, attribute.Message);
+                        if (sdkMessageId == null)
+                        {
+                            var customApiHint = registeredCustomApiMessages.Contains(attribute.Message ?? string.Empty)
+                                ? $" Ensure Custom API '{attribute.Message}' exists in Dataverse so its SDK message is provisioned before registering dependent step '{attribute.Name}'."
+                                : "";
+                            preflightErrors.Add($"Step '{attribute.Name}' ({type.FullName}): SDK message '{attribute.Message}' for entity '{attribute.EntityLogicalName}' was not found in Dataverse (sdkmessageid would be NULL).{customApiHint}");
+                        }
                     }
                 }
             }
+
+            if (preflightErrors.Count == 0)
+                return true;
+
+            foreach (var err in preflightErrors)
+            {
+                SpectreLog.ActionError($"Preflight failed — {err}");
+                FailedSteps.Add(err);
+            }
+            SpectreLog.ActionError("Preflight failed before writing dependent steps. Assembly deployment stopped.");
+            return false;
         }
-        private async Task<bool> IsValidDataProviderAsync(List<DataProviderEvent> dataProviderEvents, string dataSource)
+
+        internal string BuildDeploymentFailureSummary()
         {
-            var checkDataSource = dataSource.ToLower().StartsWith(SolutionPrefix.ToLower()) ? dataSource : $"{SolutionPrefix?.ToLower()}{dataSource}";
-            if (!await Metadata.IsExistDataSourceAsync($"{checkDataSource}"))
+            var writtenSummary = WrittenSteps.Count > 0
+                ? $"Written ({WrittenSteps.Count}): {string.Join("; ", WrittenSteps)}"
+                : "Written (0): none";
+            var failedSummary = FailedSteps.Count > 0
+                ? $"Failed ({FailedSteps.Count}): {string.Join("; ", FailedSteps)}"
+                : "Failed (0): none";
+            return $"Server deployment completed with errors. {writtenSummary} | {failedSummary}";
+        }
+
+        private void LogPartialDeploymentSummaryIfFailed()
+        {
+            if (FailedSteps.Count == 0) return;
+            SpectreLog.ActionError("Deployment summary (partial/failed):");
+            if (WrittenSteps.Count > 0)
             {
-                SpectreLog.ActionError($"DataSource {dataSource} with prefix {SolutionPrefix.ToLower()} not exist ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
+                foreach (var w in WrittenSteps)
+                    SpectreLog.ActionError($"  [Written] {w}");
             }
-            var countRetrieve = dataProviderEvents.Count(x => x.Message == "Retrieve" && x.DataSource == dataSource);
-            if (countRetrieve != 0 && countRetrieve != 1)
+            else
             {
-                SpectreLog.ActionError($"Multiple message Retrieve found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
+                SpectreLog.ActionError("  [Written] (none)");
             }
-            var countRetrieveMultiple = dataProviderEvents.Count(x => x.Message == "RetrieveMultiple" && x.DataSource == dataSource);
-            if (countRetrieveMultiple != 0 && countRetrieveMultiple != 1)
+            foreach (var f in FailedSteps)
+                SpectreLog.ActionError($"  [Failed]  {f}");
+        }
+
+        private async Task<Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent>> PrepareDataProvidersAsync()
+        {
+            // Key by the actual attribute instance so equal registrations on different
+            // types are still detected as duplicates before uploading the DLL or package.
+            var events = new Dictionary<CrmPluginRegistrationAttribute, DataProviderEvent>(ReferenceEqualityComparer.Instance);
+            if (Arg.OnlyUpdateAssembly) return events;
+
+            var prefix = (SolutionPrefix ?? string.Empty).ToLowerInvariant();
+            foreach (var (_, attributes) in _AttributesCache)
             {
-                SpectreLog.ActionError($"Multiple message RetrieveMultiple found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                return false;
-            }
-            if (await Deployment.IsVirtualTableSupportCRUDAsync())
-            {
-                var countCreate = dataProviderEvents.Count(x => x.Message == "Create" && x.DataSource == dataSource);
-                if (countCreate != 0 && countCreate != 1)
+                if (attributes.Count == 0 || attributes[0].Unregister) continue;
+                foreach (var attribute in attributes.Where(a => a.PluginType == PluginType.DataProvider))
                 {
-                    SpectreLog.ActionError($"Multiple message Create found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
+                    if (string.IsNullOrWhiteSpace(attribute.DataSource))
+                        throw new DevKitDeploymentException($"DataSource is required for data provider message '{attribute.Message}'.");
+                    var name = attribute.DataSource.Trim().ToLowerInvariant();
+                    events.Add(attribute, new DataProviderEvent
+                    {
+                        DataSource = name.StartsWith(prefix, StringComparison.Ordinal) ? name : prefix + name,
+                        Message = attribute.Message
+                    });
+                }
+            }
+
+            foreach (var group in events.Values.GroupBy(item => item.DataSource))
+            {
+                if (!await IsValidDataProviderAsync(group.ToList(), group.Key))
+                    throw new DevKitDeploymentException($"Invalid data provider for '{group.Key}'.");
+            }
+            return events;
+        }
+
+        private async Task<bool> IsValidDataProviderAsync(List<DataProviderEvent> events, string dataSource)
+        {
+            if (!await Metadata.IsExistDataSourceAsync(dataSource))
+            {
+                SpectreLog.ActionError($"DataSource '{dataSource}' does not exist.");
+                return false;
+            }
+
+            var columns = await Deployment.GetDataProviderColumnsAsync();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in events)
+            {
+                if (string.IsNullOrWhiteSpace(item.Message) || !columns.TryGetValue(item.Message, out var column) ||
+                    (column.IsValidForCreate != true && column.IsValidForUpdate != true))
+                {
+                    SpectreLog.ActionError($"Data provider message '{item.Message}' is not supported for '{dataSource}' in this organization.");
                     return false;
                 }
-                var countUpdate = dataProviderEvents.Count(x => Helper.IsMessageUpdate(x.Message) && x.DataSource == dataSource);
-                if (countUpdate != 0 && countUpdate != 1)
+                if (!seen.Add(item.Message))
                 {
-                    SpectreLog.ActionError($"Multiple message Update found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
-                    return false;
-                }
-                var countDelete = dataProviderEvents.Count(x => x.Message == "Delete" && x.DataSource == dataSource);
-                if (countDelete != 0 && countDelete != 1)
-                {
-                    SpectreLog.ActionError($"Multiple message Delete found with data source {dataSource} ({checkDataSource}). Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Multiple handlers for '{item.Message}' found for data source '{dataSource}'.");
                     return false;
                 }
             }
             return true;
         }
-        private async Task RegisterDataProviderAsync(List<DataProviderEvent> dataProviderEvents, string dataSource)
+
+        // Microsoft.Crm.Common.ObjectModel.Plugin.ThrowSdkMessageNotImplementedPlugin
+        private static readonly Guid NotImplementedPluginId = new("c1919979-0021-4f11-a587-a8f904bdfdf9");
+
+        private async Task RegisterDataProviderAsync(List<DataProviderEvent> events, string dataSource)
         {
-            var events = string.Empty;
-            var logicalNameDataSource = dataSource.ToLower().StartsWith(SolutionPrefix.ToLower()) ? dataSource.ToLower() : $"{SolutionPrefix?.ToLower()}{dataSource}".ToLower();
-            var entity = new Entity("entitydataprovider");
-            entity.Attributes.Add("name", logicalNameDataSource);
-            entity.Attributes.Add("datasourcelogicalname", logicalNameDataSource);
-            entity.Attributes.Add("solutionid", SolutionId);
-            var retrieve = dataProviderEvents.Where(x => x.Message == "Retrieve" && x.DataSource == dataSource).FirstOrDefault();
-            if (retrieve == null)
-                entity.Attributes.Add("retrieveplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-            else
+            var columns = await Deployment.GetDataProviderColumnsAsync();
+            var existing = await Deployment.GetEntityDataProviderIdAsync(dataSource);
+            var handlers = events.ToDictionary(item => item.Message, StringComparer.OrdinalIgnoreCase);
+            var target = new Entity("entitydataprovider");
+            var messages = new List<string>();
+            foreach (var (message, column) in columns)
             {
-                entity.Attributes.Add("retrieveplugin", retrieve.PluginTypeId);
-                events += "Retrieve, ";
-            }
-            var retrievemultiple = dataProviderEvents.Where(x => x.Message == "RetrieveMultiple" && x.DataSource == dataSource).FirstOrDefault();
-            if (retrievemultiple == null)
-                entity.Attributes.Add("retrievemultipleplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-            else
-            {
-                entity.Attributes.Add("retrievemultipleplugin", retrievemultiple.PluginTypeId);
-                events += "RetrieveMultiple, ";
-            }
-            if (await Deployment.IsVirtualTableSupportCRUDAsync())
-            {
-                var create = dataProviderEvents.Where(x => x.Message == "Create" && x.DataSource == dataSource).FirstOrDefault();
-                if (create == null)
-                    entity.Attributes.Add("createplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
+                if (!handlers.TryGetValue(message, out var handler))
                 {
-                    entity.Attributes.Add("createplugin", create.PluginTypeId);
-                    events += "Create, ";
+                    // A partial deployment must preserve handlers registered by other assemblies.
+                    if (existing == null && column.IsValidForCreate == true)
+                        target[column.LogicalName] = NotImplementedPluginId;
+                    continue;
                 }
-                var update = dataProviderEvents.Where(x => Helper.IsMessageUpdate(x.Message) && x.DataSource == dataSource).FirstOrDefault();
-                if (update == null)
-                    entity.Attributes.Add("updateplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
-                {
-                    entity.Attributes.Add("updateplugin", update.PluginTypeId);
-                    events += "Update, ";
-                }
-                var delete = dataProviderEvents.Where(x => x.Message == "Delete" && x.DataSource == dataSource).FirstOrDefault();
-                if (delete == null)
-                    entity.Attributes.Add("deleteplugin", new Guid("{c1919979-0021-4f11-a587-a8f904bdfdf9}"));
-                else
-                {
-                    entity.Attributes.Add("deleteplugin", delete.PluginTypeId);
-                    events += "Delete, ";
-                }
+
+                if (handler.PluginTypeId == Guid.Empty)
+                    throw new DevKitDeploymentException($"Missing plug-in type for '{message}' on data source '{dataSource}'.");
+                messages.Add(message);
+                if (existing != null && existing.GetAttributeValue<Guid?>(column.LogicalName) == handler.PluginTypeId)
+                    continue;
+                if ((existing == null ? column.IsValidForCreate : column.IsValidForUpdate) != true)
+                    throw new DevKitDeploymentException($"Cannot {(existing == null ? "create" : "update")} '{column.LogicalName}' for data source '{dataSource}'.");
+                target[column.LogicalName] = handler.PluginTypeId;
             }
-            events = events.TrimEnd(", ".ToCharArray());
-            events = string.Join(", ", events.Split(",".ToCharArray()).Select(x => x.Trim()).OrderBy(x => x)).Trim();
-            var entityDataProvider = await Deployment.GetEntityDataProviderIdAsync(logicalNameDataSource);
-            if (entityDataProvider == null)
+
+            messages.Sort(StringComparer.Ordinal);
+            if (existing == null)
             {
-                var request = new CreateRequest();
-                request.Parameters ??= [];
-                request.Target = entity;
+                target["name"] = dataSource;
+                target["datasourcelogicalname"] = dataSource;
+                target["solutionid"] = SolutionId;
+                var request = new CreateRequest { Target = target };
                 request.Parameters.Add("SuppressDuplicateDetection", true);
                 request.Parameters.Add("SolutionUniqueName", Json.solution);
-                SpectreLog.ActionWithLevel2(CliAction.REGISTERED, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
                 XrmHelper.COUNT_ExecuteAsync++;
-                await ServiceClient.ExecuteAsync(request);
+                await OrgServiceAsync.ExecuteAsync(request);
+                SpectreLog.ActionWithLevel2(CliAction.REGISTERED, PluginType.DataSource.ToString(), dataSource, messages);
+            }
+            else if (target.Attributes.Count > 0)
+            {
+                target.Id = existing.Id;
+                var request = new UpdateRequest { Target = target };
+                request.Parameters.Add("SolutionUniqueName", Json.solution);
+                XrmHelper.COUNT_ExecuteAsync++;
+                await OrgServiceAsync.ExecuteAsync(request);
+                SpectreLog.ActionWithLevel2(CliAction.UPDATED, PluginType.DataSource.ToString(), dataSource, messages);
             }
             else
             {
-                var entitydataproviderid = entityDataProvider.GetAttributeValue<Guid?>("entitydataproviderid");
-                var retrieveplugin = entityDataProvider.GetAttributeValue<Guid?>("retrieveplugin");
-                var retrievemultipleplugin = entityDataProvider.GetAttributeValue<Guid?>("retrievemultipleplugin");
-                var createplugin = entityDataProvider.GetAttributeValue<Guid?>("createplugin");
-                var deleteplugin = entityDataProvider.GetAttributeValue<Guid?>("deleteplugin");
-                var updateplugin = entityDataProvider.GetAttributeValue<Guid?>("updateplugin");
-                if (retrievemultipleplugin != entity.GetAttributeValue<Guid>("retrievemultipleplugin") ||
-                    retrieveplugin != entity.GetAttributeValue<Guid>("retrieveplugin") ||
-                    createplugin != entity.GetAttributeValue<Guid>("createplugin") ||
-                    deleteplugin != entity.GetAttributeValue<Guid>("deleteplugin") ||
-                    updateplugin != entity.GetAttributeValue<Guid>("updateplugin")
-                    )
-                {
-                    entity.Attributes.Add("entitydataproviderid", entitydataproviderid.Value);
-                    var request = new UpdateRequest
-                    {
-                        Target = entity
-                    };
-                    SpectreLog.ActionWithLevel2(CliAction.UPDATED, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
-                    XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request);
-                }
-                else
-                {
-                    SpectreLog.ActionWithLevel2(CliAction.DO_NOTHING, PluginType.DataSource.ToString(), logicalNameDataSource, events.Split(",".ToCharArray()).ToList().Select(x => x.Trim()).ToList());
-                }
+                SpectreLog.ActionWithLevel2(CliAction.DO_NOTHING, PluginType.DataSource.ToString(), dataSource, messages);
             }
         }
-        private async Task DeployCustomApiStepAsync(Guid pluginTypeId, string pluginTypeName, CrmPluginRegistrationAttribute attribute)
+
+        private async Task<bool> DeployCustomApiStepAsync(Guid pluginTypeId, string pluginTypeName, CrmPluginRegistrationAttribute attribute)
         {
             var rows = _CustomApisCache.Where(x => x.Key == attribute.Message).Select(x => x.Value).ToList();
             if (rows.Count != 1)
             {
-                SpectreLog.ActionError($"Custom Api with message {attribute.Message} not found. Assemply deployed, but the deployment of this assembly stopped.");
-                return;
+                SpectreLog.ActionError($"Custom Api with message {attribute.Message} not found. Assembly deployed, but the deployment of this assembly stopped.");
+                FailedSteps.Add($"CustomApi '{attribute.Message}' ({pluginTypeName}): Custom API not found");
+                return false;
             }
             if (rows[0].GetAttributeValue<EntityReference>("plugintypeid")?.Id.ToString("D") == pluginTypeId.ToString("D"))
             {
@@ -1200,8 +1243,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var update = new Entity("customapi", rows[0].Id);
                     update["plugintypeid"] = null;
                     XrmHelper.COUNT_UpdateAsync++;
-                    await ServiceClient.UpdateAsync(update);
+                    await OrgServiceAsync.UpdateAsync(update);
                     SpectreLog.ActionWithLevel3(CliAction.DEACTIVATED, $"{attribute.Message}", pluginTypeName, new List<string> { "MainOperation", "Synchronous" });
+                    WrittenSteps.Add($"CustomApi '{attribute.Message}' (Deactivated)");
                 }
             }
             else
@@ -1216,9 +1260,11 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var update = new Entity("customapi", rows[0].Id);
                     update["plugintypeid"] = new EntityReference("plugintype", pluginTypeId);
                     XrmHelper.COUNT_UpdateAsync++;
-                    await ServiceClient.UpdateAsync(update);
+                    await OrgServiceAsync.UpdateAsync(update);
+                    WrittenSteps.Add($"CustomApi '{attribute.Message}' (Registered)");
                 }
             }
+            return true;
         }
         private async Task<Guid?> DeployPluginImageAsync(Guid pluginStepId, CrmPluginRegistrationAttribute attribute)
         {
@@ -1243,7 +1289,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 plugin image name {imageName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 plugin image name {imageName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return Guid.Empty;
                 }
             }
@@ -1273,22 +1319,22 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     try
                     {
                         XrmHelper.COUNT_ExecuteAsync++;
-                        var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                        var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                         return response.id;
                     }
                     catch (Exception fe)
                     {
                         if (fe.Message.Contains("entity doesn't contain attribute with"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         else if (fe.Message.Contains("does not support this image type") || fe.Message.Contains("does not support Post Image"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         else
                         {
-                            SpectreLog.ActionError($"{fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         return Guid.Empty;
                     }
@@ -1319,23 +1365,23 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     {
                         SpectreLog.ActionWithLevel4(CliAction.DELETED, imageType.ToString(), "Fields", imageAttributes.Split(",".ToCharArray()).ToList());
                         XrmHelper.COUNT_DeleteAsync++;
-                        await ServiceClient.DeleteAsync("sdkmessageprocessingstepimage", rows[0].Id);
+                        await OrgServiceAsync.DeleteAsync("sdkmessageprocessingstepimage", rows[0].Id);
                         return Guid.NewGuid();
                     }
                     try
                     {
                         XrmHelper.COUNT_UpdateAsync++;
-                        await ServiceClient.UpdateAsync(pluginImage);
+                        await OrgServiceAsync.UpdateAsync(pluginImage);
                     }
                     catch (Exception fe)
                     {
                         if (fe.Message.Contains("entity doesn't contain attribute with"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} have invalid {imageType} Attribute {imageAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         if (fe.Message.Contains("does not support this image type") || fe.Message.Contains("does not support Post Image"))
                         {
-                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{pluginStepName} does not support this image type {imageType}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
                         return Guid.Empty;
                     }
@@ -1355,13 +1401,14 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 return true;
             return false;
         }
-        private async Task<Guid?> DeployPluginStepAsync(Guid pluginTypeId, TypeInfo type, CrmPluginRegistrationAttribute attribute)
+        private async Task<Guid?> DeployPluginStepAsync(Guid pluginTypeId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute)
         {
             if (Helper.IsMessageUpdate(attribute?.Message))
             {
                 if (attribute?.FilteringAttributes?.Trim().Length == 0)
                 {
-                    SpectreLog.ActionError($"{type.FullName} The {attribute?.Message} message need provide FilteringAttributes value. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"{type.FullName} The {attribute?.Message} message need provide FilteringAttributes value. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute?.Name}': missing FilteringAttributes for '{attribute?.Message}'");
                     return null;
                 }
                 if (attribute?.FilteringAttributes.Trim() == "*")
@@ -1386,7 +1433,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 step name {type.FullName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 step name {type.FullName}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute.Name}': found {rows.Count} duplicate step records");
                     return null;
                 }
             }
@@ -1425,7 +1473,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var secureEntity = new Entity("sdkmessageprocessingstepsecureconfig");
                     secureEntity["secureconfig"] = attribute.SecureConfiguration;
                     XrmHelper.COUNT_CreateAsync++;
-                    var sdkmessageprocessingstepsecureconfigid = await ServiceClient.CreateAsync(secureEntity);
+                    var sdkmessageprocessingstepsecureconfigid = await OrgServiceAsync.CreateAsync(secureEntity);
                     SecureConfigurationAction = CliAction.REGISTERED;
                     pluginStep["sdkmessageprocessingstepsecureconfigid"] = new EntityReference("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid);
                 }
@@ -1441,17 +1489,20 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 try
                 {
                     XrmHelper.COUNT_ExecuteAsync++;
-                    var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                    var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                     pluginStepId = response.id;
+                    WrittenSteps.Add($"Step '{attribute.Name}' ({attribute.Message}, Registered)");
                 }
                 catch (Exception fe)
                 {
                     if (fe.Message.Contains("The dependent component Attribute "))
                     {
-                        SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                        SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
+                        FailedSteps.Add($"Step '{attribute.Name}': invalid Image Attribute '{attribute.FilteringAttributes}'");
                         return null;
                     }
-                    SpectreLog.ActionError($"{attribute.Name} register failed: {fe.Message.TrimEnd(".".ToCharArray())}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"{attribute.Name} register failed: {fe.Message.TrimEnd(".".ToCharArray())}. Assembly deployed, but the deployment of this assembly stopped.");
+                    FailedSteps.Add($"Step '{attribute.Name}': {fe.Message.TrimEnd('.')}");
                     return null;
                 }
             }
@@ -1471,9 +1522,9 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         u["sdkmessageprocessingstepid"] = pluginStepId.Value;
                         u["sdkmessageprocessingstepsecureconfigid"] = null;
                         XrmHelper.COUNT_UpdateAsync++;
-                        await ServiceClient.UpdateAsync(u);
+                        await OrgServiceAsync.UpdateAsync(u);
                         XrmHelper.COUNT_DeleteAsync++;
-                        await ServiceClient.DeleteAsync("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid.Value);
+                        await OrgServiceAsync.DeleteAsync("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid.Value);
                         SecureConfigurationAction = CliAction.UNREGISTERED;
                         hasChangedPluginStep = true;
                     }
@@ -1489,7 +1540,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                             var update = new Entity("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid.Value);
                             update["secureconfig"] = attribute.SecureConfiguration;
                             XrmHelper.COUNT_UpdateAsync++;
-                            await ServiceClient.UpdateAsync(update);
+                            await OrgServiceAsync.UpdateAsync(update);
                             SecureConfigurationAction = CliAction.UPDATED;
                             hasChangedPluginStep = true;
                         }
@@ -1501,13 +1552,13 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                         var secureEntity2 = new Entity("sdkmessageprocessingstepsecureconfig");
                         secureEntity2["secureconfig"] = attribute.SecureConfiguration;
                         XrmHelper.COUNT_CreateAsync++;
-                        var sdkmessageprocessingstepsecureconfigid2 = await ServiceClient.CreateAsync(secureEntity2);
+                        var sdkmessageprocessingstepsecureconfigid2 = await OrgServiceAsync.CreateAsync(secureEntity2);
                         SecureConfigurationAction = CliAction.REGISTERED;
                         var u = new Entity("sdkmessageprocessingstep");
                         u["sdkmessageprocessingstepid"] = pluginStepId.Value;
                         u["sdkmessageprocessingstepsecureconfigid"] = new EntityReference("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid2);
                         XrmHelper.COUNT_UpdateAsync++;
-                        await ServiceClient.UpdateAsync(u);
+                        await OrgServiceAsync.UpdateAsync(u);
                     }
                 }
                 else if (attribute.SecureConfiguration?.Trim().Length > 0 && secureEntity == null)
@@ -1515,7 +1566,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var create = new Entity("sdkmessageprocessingstepsecureconfig");
                     create["secureconfig"] = attribute.SecureConfiguration;
                     XrmHelper.COUNT_CreateAsync++;
-                    var sdkmessageprocessingstepsecureconfigid = await ServiceClient.CreateAsync(create);
+                    var sdkmessageprocessingstepsecureconfigid = await OrgServiceAsync.CreateAsync(create);
                     SecureConfigurationAction = CliAction.REGISTERED;
                     pluginStep["sdkmessageprocessingstepsecureconfigid"] = new EntityReference("sdkmessageprocessingstepsecureconfig", sdkmessageprocessingstepsecureconfigid);
                     hasChangedPluginStep = true;
@@ -1561,14 +1612,16 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     try
                     {
                         XrmHelper.COUNT_ExecuteAsync++;
-                        await ServiceClient.ExecuteAsync(request);
+                        await OrgServiceAsync.ExecuteAsync(request);
+                        WrittenSteps.Add($"Step '{attribute.Name}' ({attribute.Message}, Updated)");
                     }
                     catch (Exception fe)
                     {
                         if (fe.Message.Contains("The dependent component Attribute "))
                         {
-                            SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assemply deployed, but the deployment of this assembly stopped.");
+                            SpectreLog.ActionError($"{attribute.Name} have invalid Image Attribute {attribute.FilteringAttributes}. Assembly deployed, but the deployment of this assembly stopped.");
                         }
+                        FailedSteps.Add($"Step '{attribute.Name}': update failed ({fe.Message.TrimEnd('.')})");
                         return null;
                     }
                 }
@@ -1590,7 +1643,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 update["statecode"] = new OptionSetValue(1);
                 update["statuscode"] = new OptionSetValue(2);
                 XrmHelper.COUNT_UpdateAsync++;
-                await ServiceClient.UpdateAsync(update);
+                await OrgServiceAsync.UpdateAsync(update);
             }
             else if (
                 rows.Count > 0 &&
@@ -1601,7 +1654,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 update["statecode"] = new OptionSetValue(0);
                 update["statuscode"] = new OptionSetValue(1);
                 XrmHelper.COUNT_UpdateAsync++;
-                await ServiceClient.UpdateAsync(update);
+                await OrgServiceAsync.UpdateAsync(update);
             }
             return pluginStepId;
 
@@ -1649,20 +1702,10 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             void CliLogSecureUnsecure()
             {
-                if (SecureConfigurationAction == CliAction.DO_NOTHING)
+                if (!string.IsNullOrWhiteSpace(SecureConfigurationAction))
                 {
-                    SpectreLog.ActionWithLevel4(CliAction.DO_NOTHING, "Secure", "Configuration", attribute.SecureConfiguration);
-                }
-                else if (!string.IsNullOrWhiteSpace(SecureConfigurationAction))
-                {
-                    if (string.IsNullOrWhiteSpace(attribute.SecureConfiguration))
-                    {
-                        SpectreLog.ActionWithLevel4(CliAction.UNREGISTERED, "Secure", "Configuration", (string)null);
-                    }
-                    else
-                    {
-                        SpectreLog.ActionWithLevel4(SecureConfigurationAction.Trim(), "Secure", "Configuration", attribute.SecureConfiguration);
-                    }
+                    // Log only the action. Secure values must never reach either console renderer.
+                    SpectreLog.ActionWithLevel4(SecureConfigurationAction.Trim(), "Secure", "Configuration");
                 }
                 if (rows.Count == 0 && !string.IsNullOrWhiteSpace(attribute.UnSecureConfiguration))
                 {
@@ -1733,7 +1776,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 };
             }
         }
-        private async Task<bool?> UnregisterPluginTypeAsync(Guid pluginAssemblyId, TypeInfo type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
+        private async Task<bool?> UnregisterPluginTypeAsync(Guid pluginAssemblyId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
         {
             var rows = _PluginTypesCache.Where(x => x.Key == type.FullName).Select(x => x.Value).ToList();
             if (rows.Count != 1) return null;
@@ -1746,16 +1789,19 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     var update = new Entity("customapi", customApisCacheRows[0].Id);
                     update["plugintypeid"] = null;
                     XrmHelper.COUNT_UpdateAsync++;
-                    await ServiceClient.UpdateAsync(update);
+                    await OrgServiceAsync.UpdateAsync(update);
                 }
                 await DeletePluginStepsAsync();
-                XrmHelper.COUNT_DeleteAsync++;
-                await ServiceClient.DeleteAsync("plugintype", pluginTypeId);
+                if (deployFileType != DeployFileType.Nuget)
+                {
+                    XrmHelper.COUNT_DeleteAsync++;
+                    await OrgServiceAsync.DeleteAsync("plugintype", pluginTypeId);
+                }
                 return true;
             }
             catch (Exception fe)
             {
-                SpectreLog.ActionError($"Unregister {type.FullName} failed: {fe.Message} Assemply deployed, but the deployment of this assembly stopped.");
+                SpectreLog.ActionError($"Unregister {type.FullName} failed: {fe.Message} Assembly deployed, but the deployment of this assembly stopped.");
                 return false;
             }
             async Task DeletePluginStepsAsync()
@@ -1771,22 +1817,22 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
   </entity>
 </fetch>";
                 XrmHelper.COUNT_RetrieveMultipleAsync++;
-                var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+                var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
                 foreach (var row in rows.Entities)
                 {
                     XrmHelper.COUNT_DeleteAsync++;
-                    await ServiceClient.DeleteAsync("sdkmessageprocessingstep", row.Id);
+                    await OrgServiceAsync.DeleteAsync("sdkmessageprocessingstep", row.Id);
                 }
             }
         }
-        private async Task<Guid?> DeployPluginTypeAsync(Guid pluginAssemblyId, TypeInfo type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
+        private async Task<Guid?> DeployPluginTypeAsync(Guid pluginAssemblyId, InspectedPluginType type, CrmPluginRegistrationAttribute attribute, DeployFileType deployFileType)
         {
             var rows = _PluginTypesCache.Where(x => x.Key == type.FullName).Select(x => x.Value).ToList();
             if (rows.Count > 0)
             {
                 if (rows.Count > 0 && rows.Count != 1)
                 {
-                    SpectreLog.ActionError($"Found more than 1 type name {type.FullName}. Assemply deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"Found more than 1 type name {type.FullName}. Assembly deployed, but the deployment of this assembly stopped.");
                     return null;
                 }
                 if (deployFileType == DeployFileType.Nuget)
@@ -1812,7 +1858,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 request.Parameters.Add("SolutionUniqueName", Json.solution);
                 SpectreLog.ActionWithLevel2(CliAction.REGISTERED, attribute.PluginType.ToString(), type.FullName);
                 XrmHelper.COUNT_ExecuteAsync++;
-                var response = (CreateResponse)await ServiceClient.ExecuteAsync(request);
+                var response = (CreateResponse)await OrgServiceAsync.ExecuteAsync(request);
                 return response.id;
             }
             else
@@ -1835,7 +1881,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     };
                     request.Parameters.Add("SolutionUniqueName", Json.solution);
                     XrmHelper.COUNT_ExecuteAsync++;
-                    await ServiceClient.ExecuteAsync(request);
+                    await OrgServiceAsync.ExecuteAsync(request);
                     SpectreLog.ActionWithLevel2(CliAction.UPDATED, attribute.PluginType.ToString(), type.FullName);
                 }
                 else
@@ -1845,7 +1891,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return rows[0].Id;
         }
-        private async Task<bool> IsValidTypesAsync(string file, List<TypeInfo> types, DeployFileType deployFileType)
+        private async Task<bool> IsValidTypesAsync(string file, List<InspectedPluginType> types, DeployFileType deployFileType)
         {
             if (types.Count == 0 && deployFileType == DeployFileType.Nuget)
                 return false;
@@ -1864,7 +1910,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        private async Task<bool> IsValidTypesWithCDSAsync(List<TypeInfo> types, string fileNameWithoutExtension)
+        private async Task<bool> IsValidTypesWithCDSAsync(List<InspectedPluginType> types, string fileNameWithoutExtension)
         {
             var fetchData = new
             {
@@ -1884,28 +1930,28 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             if (rows.Entities.Count == 0) return true;
             foreach (var entity in rows.Entities)
             {
                 var typeName = entity.GetAttributeValue<AliasedValue>("plugintype.typename")?.Value.ToString();
                 if (types.Count(x => x.FullName == typeName) == 0)
                 {
-                    SpectreLog.ActionError($"Type: '{typeName}' not found in the assembly file. This type: '{typeName}' already registered to CRM/CDS. Assemply deployed, but the deployment of this assembly stopped.");
-                    SpectreLog.ActionError($"If you need to deploy this assembly. Please manually remove this type from Plugin Registration Tool and try it again.");
+                    SpectreLog.ActionError($"Type: '{typeName}' not found in the assembly file. This type: '{typeName}' already registered to CRM/CDS. Assembly deployed, but the deployment of this assembly stopped.");
+                    SpectreLog.ActionError($"To unregister '{typeName}' via DevKit CLI: temporarily keep '{typeName}' with [CrmPluginRegistration(..., Unregister = true)] (alongside the new class if renaming), run 'devkit server' to unregister it automatically, then delete the old class and redeploy — or remove it manually in Plugin Registration Tool.");
                     return false;
                 }
             }
             return true;
         }
-        private bool IsValidTypes(List<TypeInfo> types)
+        private bool IsValidTypes(List<InspectedPluginType> types)
         {
             foreach (var type in types)
             {
                 var attributes = _AttributesCache.FirstOrDefault(x => x.Key == type.FullName).Value;
                 if (attributes != null && attributes.Count() > 1)
                 {
-                    if (IsWorkflowType(type))
+                    if (type.IsWorkflow)
                     {
                         SpectreLog.ActionError($"Type '{type.FullName}' has multi attribute CrmPluginRegistration. Deploy stopped.");
                         return false;
@@ -1922,167 +1968,54 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             }
             return true;
         }
-        private List<CrmPluginRegistrationAttribute> GetCrmPluginRegistrationAttributes(TypeInfo type)
+        private InspectedAssemblyInfo InspectAssemblyIntoCache(string file)
         {
-            var list = new List<CrmPluginRegistrationAttribute>();
-            var attributes = type.GetCustomAttributesData();
-            foreach (var attribute in attributes)
-                list.Add(Helper.ConvertAttributeToCrmPluginRegistration(attribute));
-            return list;
-        }
-        private Assembly LoadAssemblyIntoCache(string file)
-        {
-            var normalizedPath = Path.GetFullPath(file);
-            string fileName = Path.GetFileName(file);
-            if (_assemblyCache.TryGetValue(fileName, out var cachedAssembly))
-            {
-                return cachedAssembly;
-            }
-            Assembly assembly = null;
+            if (string.IsNullOrWhiteSpace(file))
+                return null;
+            var fileName = Path.GetFileName(file);
+            if (_assemblyCache.TryGetValue(fileName, out var cachedInfo))
+                return cachedInfo;
+
             try
             {
-                _currentAssemblyDirectory = Path.GetDirectoryName(file);
-                var assemblyBytes = File.ReadAllBytes(file);
-                AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
-                assembly = Assembly.Load(assemblyBytes);
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                if (assembly != null)
-                {
-                    _assemblyCache[fileName] = assembly;
-                }
-            }
-            catch
-            {
-                // Silently continue - this is expected for dependency DLLs that may not load
-                // (e.g., Microsoft.Xrm.Sdk.Workflow.dll in packages with Workflow activities)
-            }
-            return assembly;
-        }
-        private List<TypeInfo> GetTypes(string file)
-        {
-            _currentAssemblyDirectory = Path.GetDirectoryName(file);
-            var assembly = LoadAssemblyIntoCache(file);
-            if (assembly == null) return new List<TypeInfo>();
-            var types = new List<TypeInfo>();
-            try
-            {
-                AppDomain.CurrentDomain.AssemblyResolve += CurrentDomain_AssemblyResolve;
-                var allTypes = assembly.DefinedTypes;
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                foreach (var type in allTypes)
-                {
-                    try
-                    {
-                        var attributes = type?.GetCustomAttributesData();
-                        if (attributes.Any(a => a.AttributeType.Name == typeof(CrmPluginRegistrationAttribute).Name))
-                            types.Add(type);
-                    }
-                    catch { /* skip types that fail attribute inspection (e.g. missing dependencies) */ }
-                }
-            }
-            catch (ReflectionTypeLoadException ex)
-            {
-                // Handle case where some types cannot be loaded (e.g., Workflow types with System.Activities dependency)
-                // Use ex.Types to get types that were successfully loaded
-                AppDomain.CurrentDomain.AssemblyResolve -= CurrentDomain_AssemblyResolve;
-                var loadedTypes = ex.Types?.Where(t => t != null).OfType<TypeInfo>().ToList() ?? new List<TypeInfo>();
-                foreach (var type in loadedTypes)
-                {
-                    try
-                    {
-                        var attributes = type?.GetCustomAttributesData();
-                        if (attributes != null && attributes.Any(a => a.AttributeType.Name == typeof(CrmPluginRegistrationAttribute).Name))
-                            types.Add(type);
-                    }
-                    catch { }
-                }
+                var inspected = CecilAssemblyInspector.Inspect(file);
+                if (inspected != null)
+                    _assemblyCache[fileName] = inspected;
+                return inspected;
             }
             catch (Exception ex)
             {
                 SpectreLog.ActionError($"Failed to read types from assembly {file}: {ex.Message}");
+                return null;
             }
-            types = [.. types.OrderBy(x => x.FullName)];
-            _AttributesCache.Clear();
-            foreach (var type in types)
-            {
-                var attributes = GetCrmPluginRegistrationAttributes(type);
-                _AttributesCache.Add(new KeyValuePair<string, List<CrmPluginRegistrationAttribute>>(type.FullName, attributes));
-            }
-            return types;
         }
-        private Assembly CurrentDomain_AssemblyResolve(object sender, ResolveEventArgs args)
+        private InspectedAssemblyInfo InspectNugetIntoCache(string fileNuget)
         {
             try
             {
-                var parts = args.Name.Split(',');
-                var assemblyName = parts[0].Trim();
-
-                // Check if already cached
-                if (_assemblyCache.TryGetValue(assemblyName + ".dll", out var cachedAssembly))
-                {
-                    return cachedAssembly;
-                }
-
-                // Try to load from current assembly directory first
-                if (!string.IsNullOrEmpty(_currentAssemblyDirectory))
-                {
-                    var localPath = Path.Combine(_currentAssemblyDirectory, assemblyName + ".dll");
-                    if (File.Exists(localPath))
-                    {
-                        var assemblyBytes = File.ReadAllBytes(localPath);
-                        var loaded = Assembly.Load(assemblyBytes);
-                        _assemblyCache[assemblyName + ".dll"] = loaded;
-                        return loaded;
-                    }
-                }
-
-                // Try to load from .NET Framework 4.x directory for WF4 assemblies (e.g., System.Activities)
-                // This is required for loading Workflow types that extend CodeActivity
-                var netFxPaths = new[]
-                {
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319"),
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework\v4.0.30319")
-                };
-
-                foreach (var netFxPath in netFxPaths)
-                {
-                    if (Directory.Exists(netFxPath))
-                    {
-                        var netFxAssemblyPath = Path.Combine(netFxPath, assemblyName + ".dll");
-                        if (File.Exists(netFxAssemblyPath))
-                        {
-                            var assemblyBytes = File.ReadAllBytes(netFxAssemblyPath);
-                            var loaded = Assembly.Load(assemblyBytes);
-                            _assemblyCache[assemblyName + ".dll"] = loaded;
-                            return loaded;
-                        }
-                    }
-                }
-
-                // Cannot resolve - return null (do NOT call Assembly.Load(args.Name) as it triggers infinite recursion)
-                return null;
+                var inspected = CecilAssemblyInspector.InspectNuget(fileNuget, CurrentFolder);
+                if (inspected != null)
+                    _assemblyCache[Path.GetFileName(inspected.FilePath)] = inspected;
+                return inspected;
             }
-            catch
+            catch (Exception ex)
             {
+                SpectreLog.ActionError($"Failed to inspect package {fileNuget}: {ex.Message}");
                 return null;
             }
         }
-        private bool IsWorkflowType(Type type)
+        private List<InspectedPluginType> PopulateTypesFromInfo(InspectedAssemblyInfo info)
         {
-            if (type?.FullName == "System.Activities.CodeActivity") return true;
-            if (type?.BaseType != null) return IsWorkflowType(type?.BaseType);
-            return false;
+            _AttributesCache.Clear();
+            if (info == null) return new List<InspectedPluginType>();
+            foreach (var type in info.PluginTypes)
+                _AttributesCache.Add(new KeyValuePair<string, List<CrmPluginRegistrationAttribute>>(type.FullName, type.Attributes));
+            return info.PluginTypes;
         }
-        private void ExtractZip(PackageArchiveReader packageArchiveReader, string folder)
+        private List<InspectedPluginType> GetTypes(string file)
         {
-            Helper.TryDeleteDirectory(folder);
-            if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-            var libFiles = packageArchiveReader.GetFiles("lib");
-            foreach (var libFile in libFiles)
-            {
-                var zip = packageArchiveReader.GetEntry(libFile);
-                zip.ExtractToFile($"{folder}\\{zip.Name}", true);
-            }
+            var info = InspectAssemblyIntoCache(file);
+            return PopulateTypesFromInfo(info);
         }
         private int? GetObjectTypeCode(string entityName)
         {

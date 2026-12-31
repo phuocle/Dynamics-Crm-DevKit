@@ -1075,11 +1075,12 @@ describe('devKit', () => {
         var columnNotExist = row0.Columns.get("col_not_exisit");
         expect(columnNotExist).toBeDefined();
         expect(form.Grid.Contacts.TotalRecordCount).toBe(2);
-        expect(form.Grid.Contacts.SelectedRows.getLength()).toBe(1);
-        expect(form.Grid.Contacts.SelectedRows.get(0)).toBeDefined();
-        form.Grid.Contacts.SelectedRows.forEach(function (row, index) {
-            expect(row).toBeDefined();
-        });
+        const selected = form.Grid.Contacts.SelectedRows;
+        expect(selected.getLength()).toBe(1);
+        expect(selected.get(0).EntityId).toBe("ROW1-GUID");
+        const selectedIds = [];
+        selected.forEach(row => selectedIds.push(row.EntityId));
+        expect(selectedIds).toEqual(["ROW1-GUID"]);
         // Test subgrid control properties (lines 514-520)
         expect(form.Grid.Contacts.ControlType).toBe("subgrid");
         expect(form.Grid.Contacts.ControlName).toBe("Contacts");
@@ -1568,7 +1569,7 @@ describe('devKit', () => {
                     executeMultiple: function () { onlineExecuteMultipleCalled = true; return mockPromise; }
                 },
                 offline: {
-                    isAvailable: function (entityName) { offlineAvailableCalled = true; return true; }
+                    isAvailableOffline: function (entityName) { offlineAvailableCalled = true; return true; }
                 }
             }
         };
@@ -1645,12 +1646,14 @@ describe('devKit', () => {
 
         online.ExecuteMultiple([{ getMetadata: () => ({}) }], successCallback, errorCallback);
 
-        // Test Offline.IsAvailable
+        // Test Offline.IsAvailable and Offline.IsAvailableOffline
         var offline = webApi.Offline;
         expect(offline).toBeDefined();
         var isAvailable = offline.IsAvailable("account");
         expect(offlineAvailableCalled).toBe(true);
         expect(isAvailable).toBe(true);
+        var isAvailableOffline = offline.IsAvailableOffline("account");
+        expect(isAvailableOffline).toBe(true);
     });
     test('devKit.LoadWebApi - Execute/ExecuteMultiple offline mode handling', () => {
         // Setup mock WebApi with offline mode enabled
@@ -1954,6 +1957,51 @@ describe('devKit', () => {
         // Test ExecutePrompt with callbacks
         copilot.ExecutePrompt("What is the weather?", successCallback, errorCallback);
     });
+    test('devKit.LoadCopilot exposes M365 Copilot methods', () => {
+        let thenCalls = 0;
+        const mockPromise = { then: function () { thenCalls++; return mockPromise; } };
+        const nativeMethods = [
+            'addActionHandler', 'addDefaultActionHandlers', 'getCurrentAgent', 'isM365CopilotEnabled',
+            'openM365CopilotPanel', 'removeActionHandler', 'removeDefaultActionHandlers',
+            'sendPromptToM365Copilot', 'updateContext'
+        ];
+        const calls = {};
+        const nativeCopilot = {};
+        nativeMethods.forEach(name => {
+            calls[name] = 0;
+            nativeCopilot[name] = function () { calls[name]++; return mockPromise; };
+        });
+        global.Xrm = { Copilot: nativeCopilot };
+
+        const copilot = devKit.LoadCopilot();
+        const action = () => { };
+        const success = () => { };
+        const error = () => { };
+        const context = { entity: 'account' };
+        const options = { autoSubmit: true };
+
+        expect(copilot.AddActionHandler('action', action)).toBe(mockPromise);
+        copilot.AddActionHandler('action', action, success, error);
+        expect(copilot.AddDefaultActionHandlers('action')).toBe(mockPromise);
+        copilot.AddDefaultActionHandlers('action', success, error);
+        expect(copilot.GetCurrentAgent()).toBe(mockPromise);
+        copilot.GetCurrentAgent(success, error);
+        expect(copilot.IsM365CopilotEnabled()).toBe(mockPromise);
+        copilot.IsM365CopilotEnabled(success, error);
+        expect(copilot.OpenM365CopilotPanel()).toBe(mockPromise);
+        copilot.OpenM365CopilotPanel(success, error);
+        expect(copilot.RemoveActionHandler('action', action)).toBe(mockPromise);
+        copilot.RemoveActionHandler('action', action, success, error);
+        expect(copilot.RemoveDefaultActionHandlers('action')).toBe(mockPromise);
+        copilot.RemoveDefaultActionHandlers('action', success, error);
+        expect(copilot.SendPromptToM365Copilot('hello', options)).toBe(mockPromise);
+        copilot.SendPromptToM365Copilot('hello', options, success, error);
+        expect(copilot.UpdateContext(context)).toBe(mockPromise);
+        copilot.UpdateContext(context, success, error);
+
+        nativeMethods.forEach(name => expect(calls[name]).toBe(2));
+        expect(thenCalls).toBe(9);
+    });
     test('devKit.LoadFormV2 - comprehensive form loading', () => {
         // Setup complex mock form context
         var attributes = new ItemCollectionMock([
@@ -2109,7 +2157,7 @@ describe('devKit', () => {
                     executeMultiple: function () { return mockPromise; }
                 },
                 offline: {
-                    isAvailable: function () { return true; }
+                    isAvailableOffline: function () { return true; }
                 }
             },
             Copilot: {
@@ -2136,6 +2184,14 @@ describe('devKit', () => {
         };
 
         var form = devKit.LoadFormV2(executionContext, "web-resource", formConfig);
+
+        var eventNameReceived = null;
+        var eventHandlerReceived = null;
+        stringControl.addEventHandler = function (name, callback) { eventNameReceived = name; eventHandlerReceived = callback; };
+        var customEventHandler = function () { };
+        form.Body.Name.AddEventHandler("customEvent", customEventHandler);
+        expect(eventNameReceived).toBe("customEvent");
+        expect(eventHandlerReceived).toBe(customEventHandler);
 
         // Verify form structure
         expect(form).toBeDefined();
@@ -2170,7 +2226,7 @@ describe('devKit', () => {
         global.Xrm = {
             App: { addGlobalNotification: function () { return mockPromise; }, clearGlobalNotification: function () { return mockPromise; }, sidePanes: { state: 0, createPane: function () { return mockPromise; }, getPane: function () { }, getAllPanes: function () { }, getSelectedPane: function () { } } },
             Utility: { getGlobalContext: function () { return { client: {}, organizationSettings: {}, userSettings: { getTimeZoneOffsetMinutes: function () { } }, getClientUrl: function () { }, getVersion: function () { } }; } },
-            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailable: function () { } } },
+            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailableOffline: function () { } } },
             Copilot: { executeEvent: function () { return mockPromise; }, executePrompt: function () { return mockPromise; } }
         };
 
@@ -2211,7 +2267,7 @@ describe('devKit', () => {
         global.Xrm = {
             App: { addGlobalNotification: function () { return mockPromise; }, clearGlobalNotification: function () { return mockPromise; }, sidePanes: { state: 0, createPane: function () { return mockPromise; }, getPane: function () { }, getAllPanes: function () { }, getSelectedPane: function () { } } },
             Utility: { getGlobalContext: function () { return { client: {}, organizationSettings: {}, userSettings: { getTimeZoneOffsetMinutes: function () { } }, getClientUrl: function () { }, getVersion: function () { } }; } },
-            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailable: function () { } } },
+            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailableOffline: function () { } } },
             Copilot: { executeEvent: function () { return mockPromise; }, executePrompt: function () { return mockPromise; } }
         };
 
@@ -2250,7 +2306,7 @@ describe('devKit', () => {
         global.Xrm = {
             App: { addGlobalNotification: function () { return mockPromise; }, clearGlobalNotification: function () { return mockPromise; }, sidePanes: { state: 0, createPane: function () { return mockPromise; }, getPane: function () { }, getAllPanes: function () { }, getSelectedPane: function () { } } },
             Utility: { getGlobalContext: function () { return { client: {}, organizationSettings: {}, userSettings: { getTimeZoneOffsetMinutes: function () { } }, getClientUrl: function () { }, getVersion: function () { } }; } },
-            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailable: function () { } } },
+            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailableOffline: function () { } } },
             Copilot: { executeEvent: function () { return mockPromise; }, executePrompt: function () { return mockPromise; } }
         };
 
@@ -2297,7 +2353,7 @@ describe('devKit', () => {
         global.Xrm = {
             App: { addGlobalNotification: function () { return mockPromise; }, clearGlobalNotification: function () { return mockPromise; }, sidePanes: { state: 0, createPane: function () { return mockPromise; }, getPane: function () { }, getAllPanes: function () { }, getSelectedPane: function () { } } },
             Utility: { getGlobalContext: function () { return { client: {}, organizationSettings: {}, userSettings: { getTimeZoneOffsetMinutes: function () { } }, getClientUrl: function () { }, getVersion: function () { } }; } },
-            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailable: function () { } } },
+            WebApi: { createRecord: function () { return mockPromise; }, online: { execute: function () { return mockPromise; }, executeMultiple: function () { return mockPromise; } }, offline: { isAvailableOffline: function () { } } },
             Copilot: { executeEvent: function () { return mockPromise; }, executePrompt: function () { return mockPromise; } }
         };
 
@@ -4305,6 +4361,117 @@ describe('devKit', () => {
         expect(form.Dialog.dialogfield).toBeDefined();
         form.Dialog.Close();
         expect(closed).toBe(true);
+    });
+
+    test('OptionSet.FileOption is an alias of OptionSet.OpenFileOption', () => {
+        expect(OptionSet.FileOption).toBe(OptionSet.OpenFileOption);
+        expect(OptionSet.FileOption.Open).toBe(1);
+        expect(OptionSet.FileOption.Save).toBe(2);
+    });
+
+    test('field.LiveValue reads the control value while typing', () => {
+        const attribute = { getValue: () => 'committed' };
+        const control = { getValue: () => 'typing', getAttribute: () => attribute };
+        const field = {};
+        devKit.LoadField({}, field, attribute, control);
+        expect(field.LiveValue).toBe('typing');
+        expect(field.Value).toBe('committed');
+    });
+
+    test.each([
+        ['there is no control', null],
+        ['the control has no getValue method', { getControlType: () => 'iframe' }]
+    ])('field.LiveValue is undefined when %s', (_label, control) => {
+        const field = {};
+        devKit.LoadField({}, field, { getValue: () => 1 }, control);
+        expect(field.LiveValue).toBeUndefined();
+        expect(field.Value).toBe(1);
+    });
+
+    test.each(['Next', 'previous'])('ExecutionContext preserves stage change direction %s', direction => {
+        const stage = { getId: () => 'stage-1' };
+        const context = devKit.LoadExecutionContext({
+            getEventArgs: () => ({ getDirection: () => direction, getStage: () => stage })
+        });
+        expect(context.Direction).toBe(direction);
+        expect(context.Stage).toBe(stage);
+        expect(context.TagValue).toBeUndefined();
+    });
+
+    test('ExecutionContext reads the selected stage without a direction', () => {
+        const stage = { getId: () => 'stage-1' };
+        const context = devKit.LoadExecutionContext({ getEventArgs: () => ({ getStage: () => stage }) });
+        expect(context.Stage).toBe(stage);
+        expect(context.Direction).toBeUndefined();
+    });
+
+    test('ExecutionContext reads the lookup tag and its field name', () => {
+        const tag = { id: 'tag-1', name: 'Tag', entityType: 'account', fieldName: 'parentaccountid' };
+        const context = devKit.LoadExecutionContext({ getEventArgs: () => ({ getTagValue: () => tag }) });
+        expect(context.TagValue).toBe(tag);
+        expect(context.Direction).toBeUndefined();
+        expect(context.Stage).toBeUndefined();
+    });
+
+    test.each([
+        ['OnSave', { getEventArgs: () => ({ getSaveMode: () => 1 }) }],
+        ['missing event args', { getEventArgs: () => undefined }],
+        ['a plain form context', {}],
+        ['a missing execution context', null]
+    ])('ExecutionContext stage and tag getters are undefined for %s', (_label, executionContext) => {
+        const context = devKit.LoadExecutionContext(executionContext);
+        expect(context.Direction).toBeUndefined();
+        expect(context.Stage).toBeUndefined();
+        expect(context.TagValue).toBeUndefined();
+    });
+
+    test('Utility.UserSettings.GetSecurityRolePrivilegesInfo resolves the promise', async () => {
+        global.Xrm = {
+            Utility: {
+                getGlobalContext: () => ({
+                    userSettings: { getSecurityRolePrivilegesInfo: () => Promise.resolve({ 'priv-1': { privilegeName: 'prvReadAccount' } }) }
+                })
+            }
+        };
+        const utility = devKit.LoadUtility('wr');
+        const privileges = await utility.UserSettings.GetSecurityRolePrivilegesInfo();
+        expect(privileges['priv-1'].privilegeName).toBe('prvReadAccount');
+    });
+
+    test('Utility.UserSettings.GetSecurityRolePrivilegesInfo supports callbacks', async () => {
+        global.Xrm = {
+            Utility: {
+                getGlobalContext: () => ({
+                    userSettings: { getSecurityRolePrivilegesInfo: () => Promise.resolve({ 'priv-2': { privilegeName: 'prvWriteAccount' } }) }
+                })
+            }
+        };
+        const utility = devKit.LoadUtility('wr');
+        let successArg = null;
+        utility.UserSettings.GetSecurityRolePrivilegesInfo(result => { successArg = result; }, null);
+        await Promise.resolve();
+        expect(successArg['priv-2'].privilegeName).toBe('prvWriteAccount');
+    });
+
+    test.each([
+        ['the API is missing', { userSettings: {} }],
+        ['user settings are missing', {}]
+    ])('Utility.UserSettings.GetSecurityRolePrivilegesInfo handles missing support when %s', async (_label, globalContext) => {
+        global.Xrm = { Utility: { getGlobalContext: () => globalContext } };
+        const { UserSettings: userSettings } = devKit.LoadUtility('wr');
+        const result = userSettings.GetSecurityRolePrivilegesInfo();
+        await expect(result).rejects.toThrow('getSecurityRolePrivilegesInfo is not available in this client');
+
+        let successCalled = false;
+        const onSuccess = () => { successCalled = true; };
+        let failure;
+        expect(userSettings.GetSecurityRolePrivilegesInfo(onSuccess, error => { failure = error; })).toBeUndefined();
+        expect(failure).toBeUndefined();
+        await Promise.resolve();
+        expect(failure).toEqual(new Error('getSecurityRolePrivilegesInfo is not available in this client'));
+        expect(userSettings.GetSecurityRolePrivilegesInfo(onSuccess)).toBeUndefined();
+        await Promise.resolve();
+        expect(successCalled).toBe(false);
     });
 });
 

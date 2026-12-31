@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "dynamicscrm-devkit": {
+      "command": "devkit",
+      "args": [
+        "mcp",
+        "devkit-claude"
+      ]
+    },
+    "test-mcp": {
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "DynamicsCrm.DevKit.TestMCP",
+        "-c",
+        "Release",
+        "--no-build"
+      ]
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "mcp": {
+    "servers": {
+      "devkit-zcode": {
+        "type": "stdio",
+        "command": "devkit",
+        "args": [
+          "mcp",
+          "devkit-zcode"
+        ],
+        "timeoutMs": 600000,
+        "enabled": false
+      },
+      "test-mcp": {
+        "type": "stdio",
+        "command": "dotnet",
+        "args": [
+          "run",
+          "--project",
+          "DynamicsCrm.DevKit.TestMCP",
+          "-c",
+          "Release",
+          "--no-build"
+        ],
+        "timeoutMs": 600000
+      }
+    }
+  },
+  "plugins": {
+    "enabledPlugins": {
+      "zcode-guide@zcode-plugins-official": false,
+      "presentations@zcode-plugins-official": false,
+      "spreadsheets@zcode-plugins-official": false
+    }
+  }
+}

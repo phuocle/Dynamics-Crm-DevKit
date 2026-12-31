@@ -35,7 +35,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 BooleanAttributeMetadata => ControlClassId.TWO_OPTIONS,
                 PicklistAttributeMetadata => ControlClassId.STATE_CODE,
                 StateAttributeMetadata => ControlClassId.STATE_CODE,
-                StatusAttributeMetadata => ControlClassId.STATE_CODE,
+                StatusAttributeMetadata => ControlClassId.STATUS_CODE,
                 DoubleAttributeMetadata => ControlClassId.FLOATING_POINT_NUMBER,
                 DecimalAttributeMetadata => ControlClassId.DECIMAL_NUMBER,
                 MoneyAttributeMetadata => ControlClassId.CURRENCY,
@@ -83,6 +83,42 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             return new XElement("cell",
                 new XAttribute("id", NewGuid()));
+        }
+
+        internal static List<XElement> FillEmptyPlaceholderCells(XElement rowsElement, List<XElement> cells)
+        {
+            if (cells.Count == 0) return cells;
+
+            var placeholders = rowsElement.Elements("row")
+                .SelectMany(r => r.Elements("cell"))
+                .Where(IsEmptyPlaceholderCell)
+                .ToList();
+            if (placeholders.Count == 0) return cells;
+
+            var unplaced = new List<XElement>();
+            var placeholderIdx = 0;
+            foreach (var cell in cells)
+            {
+                if (placeholderIdx < placeholders.Count && IsSingleSlotCell(cell))
+                    placeholders[placeholderIdx++].ReplaceWith(cell);
+                else
+                    unplaced.Add(cell);
+            }
+
+            return unplaced;
+        }
+
+        private static bool IsEmptyPlaceholderCell(XElement cell) =>
+            cell.Element("control") == null &&
+            !string.Equals(cell.Attribute("userspacer")?.Value, "true", StringComparison.OrdinalIgnoreCase) &&
+            IsSingleSlotCell(cell);
+
+        private static bool IsSingleSlotCell(XElement cell)
+        {
+            var colspan = cell.Attribute("colspan")?.Value;
+            var rowspan = cell.Attribute("rowspan")?.Value;
+            return (string.IsNullOrEmpty(colspan) || colspan == "1") &&
+                   (string.IsNullOrEmpty(rowspan) || rowspan == "1");
         }
 
         internal static List<XElement> BuildRows(List<XElement> cells, int sectionColumns)
@@ -297,7 +333,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 var targetRow = FindRowByFieldName(rowsElement, beforeField);
                 if (targetRow != null)
                 {
-                    foreach (var row in newRows.AsEnumerable().Reverse())
+                    foreach (var row in newRows)
                         targetRow.AddBeforeSelf(row);
                 }
                 else
@@ -306,12 +342,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         rowsElement.Add(row);
                 }
             }
-            else if (position == "first")
+            else if (string.Equals(position?.Trim(), "first", StringComparison.OrdinalIgnoreCase))
             {
                 var firstRow = rowsElement.Elements("row").FirstOrDefault();
                 if (firstRow != null)
                 {
-                    foreach (var row in newRows.AsEnumerable().Reverse())
+                    foreach (var row in newRows)
                         firstRow.AddBeforeSelf(row);
                 }
                 else
@@ -349,7 +385,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         internal static string[] GetTabColumnWidths(int tabColumns) => tabColumns switch
         {
             2 => ["50%", "50%"],
-            3 => ["33%", "34%", "33%"],
+            3 => ["34%", "33%", "33%"],
             _ => ["100%"]
         };
 
@@ -368,11 +404,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         }
 
         internal static bool GetBoolProp(JsonElement el, string name, bool defaultValue)
+            => GetBoolProp(el, name) ?? defaultValue;
+
+        internal static bool? GetBoolProp(JsonElement el, params string[] names)
         {
-            if (el.TryGetProperty(name, out var prop) &&
-                (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False))
-                return prop.GetBoolean();
-            return defaultValue;
+            foreach (var name in names)
+            {
+                if (el.TryGetProperty(name, out var prop) &&
+                    prop.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    return prop.GetBoolean();
+            }
+
+            return null;
+        }
+
+        internal static void RejectUnknownProperties(JsonElement element, string context, params string[] supportedKeys)
+        {
+            var unknown = element.EnumerateObject()
+                .Select(property => property.Name)
+                .Where(name => !supportedKeys.Contains(name))
+                .Distinct()
+                .ToList();
+            if (unknown.Count > 0)
+                throw new InvalidOperationException(
+                    $"{context}: unsupported properties: {string.Join(", ", unknown)}. Supported keys: {string.Join(", ", supportedKeys)}.");
+        }
+
+        internal static int GetSectionColumnCount(XElement section)
+        {
+            var value = (string)section.Attribute("columns");
+            return value switch
+            {
+                "11" => 2,
+                "111" => 3,
+                _ => int.TryParse(value, out var count) && count > 0 ? count : 1
+            };
         }
 
         internal static bool LevenshteinClose(string a, string b)
@@ -385,6 +451,33 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     dist++;
             dist += Math.Abs(a.Length - b.Length);
             return dist <= 2;
+        }
+
+        /// <summary>
+        /// Builds a hint string for "missing required key" errors: lists the keys the user
+        /// actually provided vs the valid keys, and flags near-matches (e.g. 'tab_name' for 'tab').
+        /// Returns empty string if the op has no properties.
+        /// </summary>
+        internal static string BuildProvidedKeysHint(JsonElement op, params string[] validKeys)
+        {
+            if (op.ValueKind != JsonValueKind.Object)
+                return string.Empty;
+
+            var provided = new List<string>();
+            foreach (var prop in op.EnumerateObject())
+                provided.Add(prop.Name);
+
+            if (provided.Count == 0)
+                return string.Empty;
+
+            var near = provided
+                .Where(p => validKeys.Any(v => LevenshteinClose(p, v) && !string.Equals(p, v, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+
+            var hint = $"Provided key(s): {string.Join(", ", provided)}. Valid: {string.Join(", ", validKeys)}.";
+            if (near.Count > 0)
+                hint += $" Did you mean: {string.Join(", ", near.Select(n => $"'{n}'"))}?";
+            return hint;
         }
     }
 }

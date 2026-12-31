@@ -1,0 +1,39 @@
+﻿{
+    "code":  "06",
+    "name":  "read_instruction (catalog, Auto-TOC, section filters, full 100% resource sweep)",
+    "pass":  4,
+    "fail":  0,
+    "total":  4,
+    "seconds":  1.4,
+    "timestamp":  "2026-12-03 08:50:11",
+    "cases":  [
+                  {
+                      "Id":  "06.01",
+                      "Name":  "Empty name returns full instruction \u0026 schema catalog",
+                      "Status":  "PASS",
+                      "Ms":  62,
+                      "Detail":  "instructions=12, schemas=4"
+                  },
+                  {
+                      "Id":  "06.02",
+                      "Name":  "Large guide Auto-TOC + section filter + section=\u0027all\u0027",
+                      "Status":  "PASS",
+                      "Ms":  26,
+                      "Detail":  "toc-\u003esection(section)-\u003eall(full) OK"
+                  },
+                  {
+                      "Id":  "06.03",
+                      "Name":  "Sweep 100% of catalog docs:// and schema:// resources",
+                      "Status":  "PASS",
+                      "Ms":  65,
+                      "Detail":  "Swept all 16/16 catalog docs \u0026 schemas cleanly"
+                  },
+                  {
+                      "Id":  "06.04",
+                      "Name":  "Negative: unknown resource name",
+                      "Status":  "PASS",
+                      "Ms":  18,
+                      "Detail":  "Unknown resource rejected cleanly"
+                  }
+              ]
+}

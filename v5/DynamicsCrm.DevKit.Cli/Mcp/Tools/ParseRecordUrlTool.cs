@@ -1,4 +1,5 @@
 using Microsoft.PowerPlatform.Dataverse.Client;
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using ModelContextProtocol.Protocol;
@@ -6,57 +7,77 @@ using ModelContextProtocol.Server;
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
-    public class ParseRecordUrlTool
+    public class ParseRecordUrlTool : McpToolBase
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
 
-        public ParseRecordUrlTool(ServiceClient serviceClient)
+        private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+
+        public ParseRecordUrlTool(IOrganizationService orgService) : this(orgService, null) { }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public ParseRecordUrlTool(IOrganizationService orgService, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
-            _serviceClient = serviceClient;
+            _connections = connections;
+            _orgService = orgService;
         }
 
-        [McpServerTool(Name = "parse_record_url", Title = "Parse a Dynamics 365 URL to entity and record ID",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(ParsedRecordUrlResult)),
-        Description(
-            "Extract entity logical name + record ID from a D365/Power Platform URL/GUID. Supports main.aspx (etn/etc), Web API, maker portal, rundialog, workflow/report/solution editor URLs, raw GUIDs. Returns EntityName, RecordId, Source, EnvironmentId (maker only). Auto-resolves etc → entitySetName via Dataverse.\n\n" +
-
+        
+        [Description(
+            "Parse a Dataverse/Power Platform URL or raw GUID into record and environment identifiers.\n\n" +
             "WHEN TO USE:\n" +
-            "- User pastes a record URL — extract entity + GUID before calling other tools\n" +
-            "- Convert raw GUID to typed reference when context is unknown\n" +
-            "- If EntityName='(unknown)', ask user for entity name or fuller URL")]
-        public CallToolResult parse_record_url(
-            [Description(
-                "URL, GUID, or text (record URL, Web API URL, maker portal URL, raw GUID)."
-            )] string input)
+            "- Call first when the user pastes a model-driven app, Web API, maker, admin, or legacy URL\n" +
+            "- Extract a GUID while preserving its URL context\n\n" +
+            "RELATED TOOLS:\n" +
+            "- manage_data(resource='record') → read or change a parsed record\n" +
+            "- inspect_metadata(resource='tables') → resolve or verify an unknown entity logical name")]
+        public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
+            [Description("URL, GUID, or text. URL-decoded automatically; first matching parser wins.")] string input = "",
+            [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
+            System.Threading.CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(input))
-                return ErrorResult("Error: input is required.\n" +
-                       "Valid input: Dynamics 365 record URL, Web API URL, maker portal URL, or raw GUID.");
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
+            {
+                var worker = new ParseRecordUrlTool(conn.OrgService);
+                return System.Threading.Tasks.Task.FromResult(worker.parse_record_url(input));
+            }, cancellationToken);
+        }
 
-            var decoded = Uri.UnescapeDataString(input.Trim());
+        public CallToolResult parse_record_url(
+            [Description("URL, GUID, or text. URL-decoded automatically; first matching parser wins.")] string input = "")
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(input))
+                    return Error("input is required.",
+                        "Provide a Dynamics 365 URL, Web API URL, maker portal URL, or raw GUID.");
 
-            // Try each parser in priority order
-            var result = TryParseMainAspx(decoded)
-                      ?? TryParseWebApi(decoded)
-                      ?? TryParseMakerPortal(decoded)
-                      ?? TryParseLegacyUrls(decoded)
-                      ?? TryParseRawGuid(decoded);
+                var decoded = Uri.UnescapeDataString(input.Trim());
 
-            if (result == null)
-                return ErrorResult("[ParsedUrl] Error: No GUID found in input.\n" +
-                       "Valid input: Dynamics 365 record URL, Web API URL, maker portal URL, or raw GUID.");
+                // Try each parser in priority order
+                var result = TryParseMainAspx(decoded)
+                          ?? TryParseWebApi(decoded)
+                          ?? TryParseMakerPortal(decoded)
+                          ?? TryParseLegacyUrls(decoded)
+                          ?? TryParseEntityColonGuid(decoded)
+                          ?? TryParseRawGuid(decoded);
 
-            return StructuredResult(result);
+                if (result == null)
+                    return Error("No GUID found in input.",
+                        "Provide a Dynamics 365 URL, Web API URL, maker portal URL, or raw GUID.");
+
+                return Success(BuildCompactText(result), result);
+            }
+            catch (Exception ex)
+            {
+                return ThrowExceptionFriendly(ex);
+            }
         }
 
         // ── Priority 1: Model-Driven App URLs (main.aspx) ─────────────────────────
@@ -123,10 +144,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 ? "Web API (resolved)"
                 : "Web API (unresolved)";
 
-            return FormatResult(logicalName ?? entitySetName, guid, source);
+            // Keep the entity-set name in its own field: when resolution fails,
+            // entityName stays null instead of borrowing the set name (different semantic).
+            return new ParsedRecordUrlResult
+            {
+                EntityName = logicalName,
+                EntitySetName = entitySetName,
+                RecordId = guid,
+                Source = source,
+                Tip = logicalName == null
+                    ? $"Resolve entity set name '{entitySetName}' with inspect_metadata(resource='tables')"
+                    : null
+            };
         }
 
         // ── Priority 3: Power Platform Maker Portal URLs ──────────────────────────
+
+        internal static bool NeedsOrgService(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+            var decoded = Uri.UnescapeDataString(input.Trim());
+            if (WebApiRegex.IsMatch(decoded))
+                return true;
+            if (decoded.IndexOf("main.aspx", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var qs = ExtractAndParseQueryString(decoded);
+                if (qs != null && string.IsNullOrEmpty(qs["etn"]) && !string.IsNullOrEmpty(qs["etc"]))
+                    return true;
+            }
+            return false;
+        }
 
         private static readonly Regex MakerFlowRunRegex = new(
             @"(?:make\.powerapps\.com|make\.powerautomate\.com)/environments/([0-9a-fA-F-]+)/flows/([0-9a-fA-F-]+)/runs/([0-9a-fA-F-]+)",
@@ -140,6 +188,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/solutions/([^\s/]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex MakerAppRegex = new(
+            @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/apps/([0-9a-fA-F-]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex MakerTableRegex = new(
+            @"make\.powerapps\.com/environments/([0-9a-fA-F-]+)/(?:entities|tables)/([^\s/?#]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private static readonly Regex AdminPortalRegex = new(
             @"admin\.powerplatform\.microsoft\.com/environments/([0-9a-fA-F-]+)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -150,27 +206,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var match = MakerFlowRunRegex.Match(input);
             if (match.Success)
             {
-                var envId = match.Groups[1].Value.ToLowerInvariant();
-                var flowId = match.Groups[2].Value.ToLowerInvariant();
-                var runId = match.Groups[3].Value.ToLowerInvariant();
-                return FormatMakerResult("flowsession", runId, envId,
-                    "make.powerautomate.com (flow run)", flowId);
+                // The character-class regex cannot prove GUID shape; reject
+                // malformed ids instead of returning them as valid identifiers.
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid) ||
+                    !Guid.TryParse(match.Groups[2].Value, out var flowGuid) ||
+                    !Guid.TryParse(match.Groups[3].Value, out var runGuid))
+                    return null;
+                return FormatMakerResult("flowsession", runGuid.ToString().ToLowerInvariant(),
+                    envGuid.ToString().ToLowerInvariant(),
+                    "make.powerautomate.com (flow run)", flowGuid.ToString().ToLowerInvariant());
             }
 
             // Flow
             match = MakerFlowRegex.Match(input);
             if (match.Success)
             {
-                var envId = match.Groups[1].Value.ToLowerInvariant();
-                var flowId = match.Groups[2].Value.ToLowerInvariant();
-                return FormatMakerResult("workflow", flowId, envId, "make.powerautomate.com (flow)");
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid) ||
+                    !Guid.TryParse(match.Groups[2].Value, out var flowGuid))
+                    return null;
+                return FormatMakerResult("workflow", flowGuid.ToString().ToLowerInvariant(),
+                    envGuid.ToString().ToLowerInvariant(), "make.powerautomate.com (flow)");
             }
 
             // Solution
             match = MakerSolutionRegex.Match(input);
             if (match.Success)
             {
-                var envId = match.Groups[1].Value.ToLowerInvariant();
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid))
+                    return null;
+                var envId = envGuid.ToString().ToLowerInvariant();
                 var solRaw = match.Groups[2].Value;
                 if (Guid.TryParse(solRaw, out var solGuid))
                     return FormatMakerResult("solution", solGuid.ToString().ToLowerInvariant(), envId, "make.powerapps.com (solution)");
@@ -178,11 +242,37 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return FormatMakerResult("solution", solRaw.ToLowerInvariant(), envId, "make.powerapps.com (solution, unique name - not a record GUID)");
             }
 
+            // App
+            match = MakerAppRegex.Match(input);
+            if (match.Success)
+            {
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid) ||
+                    !Guid.TryParse(match.Groups[2].Value, out var appGuid))
+                    return null;
+                return FormatMakerResult("appmodule", appGuid.ToString().ToLowerInvariant(),
+                    envGuid.ToString().ToLowerInvariant(), "make.powerapps.com (app)");
+            }
+
+            // Table / Entity
+            match = MakerTableRegex.Match(input);
+            if (match.Success)
+            {
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid))
+                    return null;
+                var envId = envGuid.ToString().ToLowerInvariant();
+                var tableRaw = match.Groups[2].Value;
+                if (Guid.TryParse(tableRaw, out var tableGuid))
+                    return FormatMakerResult("entity", tableGuid.ToString().ToLowerInvariant(), envId, "make.powerapps.com (table)");
+                return FormatMakerResult("entity", tableRaw.ToLowerInvariant(), envId, "make.powerapps.com (table, logical name)");
+            }
+
             // Admin portal
             match = AdminPortalRegex.Match(input);
             if (match.Success)
             {
-                var envId = match.Groups[1].Value.ToLowerInvariant();
+                if (!Guid.TryParse(match.Groups[1].Value, out var envGuid))
+                    return null;
+                var envId = envGuid.ToString().ToLowerInvariant();
                 return FormatMakerResult("environment", envId, envId, "admin.powerplatform.microsoft.com");
             }
 
@@ -246,7 +336,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             return null;
         }
 
-        // ── Priority 5: Raw GUID ──────────────────────────────────────────────────
+        // ── Priority 5: entity:guid shorthand & Raw GUID ──────────────────────────
+
+        private static readonly Regex EntityColonGuidRegex = new(
+            @"^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}?\s*$",
+            RegexOptions.Compiled);
+
+        private static ParsedRecordUrlResult TryParseEntityColonGuid(string input)
+        {
+            var match = EntityColonGuidRegex.Match(input);
+            if (!match.Success) return null;
+
+            return FormatResult(
+                match.Groups[1].Value.ToLowerInvariant(),
+                match.Groups[2].Value.ToLowerInvariant(),
+                "entity:guid");
+        }
 
         private static readonly Regex GuidRegex = new(
             @"\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}?",
@@ -272,42 +377,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private string ResolveEntityTypeCode(int objectTypeCode)
         {
-            try
-            {
-                var request = new RetrieveAllEntitiesRequest
-                {
-                    EntityFilters = EntityFilters.Entity,
-                    RetrieveAsIfPublished = true
-                };
-                var response = (RetrieveAllEntitiesResponse)_serviceClient.Execute(request);
-                var entity = response.EntityMetadata
-                    .FirstOrDefault(e => e.ObjectTypeCode == objectTypeCode);
-                return entity?.LogicalName;
-            }
-            catch
-            {
+            if (_orgService == null)
                 return null;
-            }
+
+            var request = new RetrieveAllEntitiesRequest
+            {
+                EntityFilters = EntityFilters.Entity,
+                RetrieveAsIfPublished = true
+            };
+            var response = (RetrieveAllEntitiesResponse)_orgService.Execute(request);
+            var entity = response.EntityMetadata
+                .FirstOrDefault(e => e.ObjectTypeCode == objectTypeCode);
+            return entity?.LogicalName;
         }
 
         private string ResolveEntitySetName(string entitySetName)
         {
-            try
-            {
-                var request = new RetrieveAllEntitiesRequest
-                {
-                    EntityFilters = EntityFilters.Entity,
-                    RetrieveAsIfPublished = true
-                };
-                var response = (RetrieveAllEntitiesResponse)_serviceClient.Execute(request);
-                var entity = response.EntityMetadata
-                    .FirstOrDefault(e => string.Equals(e.EntitySetName, entitySetName, StringComparison.OrdinalIgnoreCase));
-                return entity?.LogicalName;
-            }
-            catch
-            {
+            if (_orgService == null)
                 return null;
-            }
+
+            var request = new RetrieveAllEntitiesRequest
+            {
+                EntityFilters = EntityFilters.Entity,
+                RetrieveAsIfPublished = true
+            };
+            var response = (RetrieveAllEntitiesResponse)_orgService.Execute(request);
+            var entity = response.EntityMetadata
+                .FirstOrDefault(e => string.Equals(e.EntitySetName, entitySetName, StringComparison.OrdinalIgnoreCase));
+            return entity?.LogicalName;
         }
 
         // ── Formatting helpers ────────────────────────────────────────────────────
@@ -334,38 +431,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             };
         }
 
-        private static CallToolResult StructuredResult(ParsedRecordUrlResult result) => new()
+        private static string BuildCompactText(ParsedRecordUrlResult result)
         {
-            Content = [new TextContentBlock { Text = FormatText(result) }],
-            StructuredContent = JsonSerializer.SerializeToElement(result)
-        };
-
-        private static CallToolResult ErrorResult(string message) => new()
-        {
-            Content = [new TextContentBlock { Text = message }],
-            IsError = true
-        };
-
-        private static string FormatText(ParsedRecordUrlResult result)
-        {
-            var sb = new StringBuilder(256);
-            sb.AppendLine("[ParsedUrl]");
-            sb.AppendLine($"EntityName: {result.EntityName}");
-            sb.AppendLine($"RecordId: {result.RecordId}");
-            if (!string.IsNullOrWhiteSpace(result.EnvironmentId))
-                sb.AppendLine($"EnvironmentId: {result.EnvironmentId}");
-            sb.Append($"Source: {result.Source}");
-            if (!string.IsNullOrWhiteSpace(result.FlowId))
-            {
-                sb.AppendLine();
-                sb.Append($"FlowId: {result.FlowId}");
-            }
-            if (!string.IsNullOrWhiteSpace(result.Tip))
-            {
-                sb.AppendLine();
-                sb.Append($"Tip: {result.Tip}");
-            }
-            return sb.ToString();
+            var entityName = string.IsNullOrWhiteSpace(result.EntityName) ? "(unknown)" : result.EntityName;
+            var recordId = string.IsNullOrWhiteSpace(result.RecordId) ? "(none)" : result.RecordId;
+            return $"{entityName} {recordId} ({result.Source}).";
         }
 
         private static string CleanGuid(string value)

@@ -4,6 +4,7 @@ using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,8 +37,7 @@ namespace DynamicsCrm.DevKit.Cli
         {
             if (IsPlain)
             {
-                Console.WriteLine($"{PLAIN_PREFIX} DynamicsCrm.DevKit.Cli {Const.Version} Build: {Const.Build}");
-                Console.WriteLine($"{PLAIN_PREFIX} https://github.com/phuocle/Dynamics-Crm-DevKit");
+                WritePlainHeader(Console.Out);
                 return;
             }
             var width = 112;
@@ -58,135 +58,138 @@ namespace DynamicsCrm.DevKit.Cli
             AnsiConsole.MarkupLine($"[{colorBox}]║ [/][{colorText}]{part1}[/][green]{part2}[/][{colorText}]{part3}{padding}[/][{colorBox}]  ║[/]");
             AnsiConsole.MarkupLine($"[{colorBox}]╚{new string('═', width)}╝[/]");
         }
+        public static void WriteHeader(TextWriter output)
+        {
+            if (output == null) throw new ArgumentNullException(nameof(output));
+            WritePlainHeader(output);
+        }
+        private static void WritePlainHeader(TextWriter output)
+        {
+            output.WriteLine($"{PLAIN_PREFIX} DynamicsCrm.DevKit.Cli {Const.Version} Build: {Const.Build}");
+            output.WriteLine($"{PLAIN_PREFIX} https://github.com/phuocle/Dynamics-Crm-DevKit");
+            output.Flush();
+        }
         public static void WriteHelp()
         {
-            var mcpToolCount = Mcp.McpServerHost.GetToolCount(Mcp.McpServerHost.CategoryLevel["all"]);
-            var helpContent =
-                "Usage:\n" +
-                "  devkit generator --profile NAME --json FILE [options]\n" +
-                "  devkit server --profile NAME --json FILE [options]\n\n" +
-                "Commands:\n" +
-                "  generator              Generate form/webapi js/ts code, late-bound C# code\n" +
-                "  server                 Deploy plugins, workflows, dataproviders (auto-detect)\n" +
-                "  plugin                 (DEPRECATED) Use: devkit server\n" +
-                "  workflow               (DEPRECATED) Use: devkit server\n" +
-                "  dataprovider           (DEPRECATED) Use: devkit server\n" +
-                "  proxytype              (DEPRECATED) Auto-redirects to modelbuilder\n" +
-                "  modelbuilder           Generate early-bound entity classes using PAC ModelBuilder\n" +
-                "  webresource            Deploy web resources\n" +
-                "  solution               Extract or pack solutions using PAC CLI\n" +
-                "  legacy-solution        (DEPRECATED) Auto-redirects to solution\n" +
-                "  downloadreport         Download reports from a solution\n" +
-                "  uploadreport           Upload reports to a solution\n" +
-                "  downloadwebresource    Download web resources from a solution\n" +
-                "  datasource             Create data source entities\n" +
-                "  mcp                    Start MCP server for AI agent integration\n\n" +
-                "Connection Options:\n" +
-                "  --conn STRING          Dynamics 365 connection string (legacy)\n" +
-                "  --auth TYPE            Modern auth type (see below)\n" +
-                "  --url URL              Dynamics 365 environment URL\n" +
-                "  --clientid GUID        Azure AD application (client) ID\n" +
-                "  --clientsecret SECRET  Client secret (plain or encrypted)\n" +
-                "  --pacprofile NAME      PAC CLI profile name\n" +
-                "  --sdk-login            Use SDK OOB login dialog (legacy)\n\n" +
-                "Auth Types (--auth):\n" +
-                "  Interactive            Browser-based login (MFA supported)\n" +
-                "  DeviceCode             Device code flow for headless/SSH\n" +
-                "  ClientSecret           App registration with secret\n" +
-                "  FromPac                Use PAC CLI cached tokens\n" +
-                "  OAuth                  Username/password (legacy)\n" +
-                "  AD                     On-premise Active Directory\n\n" +
-                "Common Options:\n" +
-                "  --json FILE            Path to DynamicsCrm.DevKit.Cli.json\n" +
-                "  --profile NAME         Profile name from json file\n" +
-                "  --plain                Plain text output (for AI agents/CI)\n" +
-                "  --onlyupdateassembly   Fast deploy, only update the assembly (server command only)\n\n" +
-                "Examples:\n" +
-                "  devkit server --auth Interactive --url https://org.crm.dynamics.com --json cli.json --profile PROD\n" +
-                "  devkit server --auth FromPac --pacprofile DEVKITV4 --json cli.json --profile DEBUG\n" +
-                "  devkit server --auth ClientSecret --url URL --clientid ID --clientsecret SEC --json cli.json --profile CI\n" +
-                "  devkit mcp --auth ClientSecret --url URL --clientid ID --clientsecret SEC\n\n" +
-                "Project .env / MCP Environment Variables (DEVKIT_*):\n" +
-                "  Normal commands: CLI args > project .env > validation error.\n" +
-                "  MCP command: CLI args > OS DEVKIT_* environment variables > validation error.\n" +
-                "  DEVKIT_AUTH_TYPE     Auth type (Interactive, ClientSecret, FromPac, ...)\n" +
-                "  DEVKIT_URL           Environment URL\n" +
-                "  DEVKIT_CLIENT_ID     Azure AD application (client) ID\n" +
-                "  DEVKIT_CLIENT_SECRET Client secret\n" +
-                "  DEVKIT_PAC_PROFILE   PAC CLI profile name\n" +
-                "  NO_COLOR             Set to any value to enable plain text output\n\n" +
-                "MCP Server (AI Agent Integration):\n" +
-                $"  devkit mcp                   {mcpToolCount} tools + 10 resources: metadata, upsert, FetchXML, search, WebAPI, publish, trace logs, URL parser, forms, views, security, audit, sitemap, schema, env vars, business rules, workflows, Custom APIs, cloud flows, BPFs, system jobs, plugins, ribbon customizations, web resources, relationships\n" +
-                "  devkit mcp --setup-guide     Setup instructions for all IDEs\n";
+            var mcpToolCount = Mcp.McpServerHost.GetToolCatalog().Count;
+            var mcpResourceCount = Mcp.McpServerHost.GetResourceCount();
+            var mcpPromptCount = Mcp.McpServerHost.GetPromptCatalog().Count;
+            var helpContent = $$"""
+                [green]Usage[/]
+                  devkit [cyan]<command>[/] [dim][[options]][/]
+                  devkit [cyan]<command>[/] --help
+                  devkit --version
+
+                [green]Commands[/]
+                  [cyan]ai[/]                     AI workspace setup (e.g. devkit ai init)
+                  [cyan]auth[/]                   Authentication and security utilities (e.g. devkit auth cert)
+                  [cyan]generator[/]              Generate JavaScript/TypeScript and late-bound C# code
+                  [cyan]mcp[/]                    Start an MCP server over stdio
+                  [cyan]modelbuilder[/]           Generate early-bound entity classes using PAC ModelBuilder
+                  [cyan]new-item[/]               Create a DevKit item in an existing project
+                  [cyan]new-project[/]            Create a DevKit project in an existing solution
+                  [cyan]report[/]                 Work with reports (dataset, upload, download)
+                  [cyan]server[/]                 Deploy plugins, workflows and data providers, or create a data source
+                  [cyan]solution[/]               Extract or pack solutions using PAC CLI
+                  [cyan]tool[/]                   Utility tools (doc, doc-code, nuglify, coverage-to-xml, solution-layer)
+                  [cyan]webresource[/]            Upload or download web resources
+
+                [green]Connection options[/]
+                  --conn [cyan]STRING[/]             Dataverse SDK connection string (raw passthrough; decrypts DevKit secrets)
+                  --auth [cyan]TYPE[/]               Authentication type (see below)
+                  --url [cyan]URL[/]                 Dynamics 365 environment URL
+                  --clientid [cyan]GUID[/]           Application (client) ID
+                  --clientsecret [cyan]SECRET[/]     Client secret (plain or encrypted)
+                  --accesstoken [cyan]TOKEN[/]       Pre-acquired Dataverse bearer access token (for AccessToken auth)
+                  --tenantid [cyan]GUID_OR_DOMAIN[/] Optional Microsoft Entra Tenant ID
+                  --certthumbprint [cyan]HEX[/]      Certificate thumbprint in OS store (for Certificate auth)
+                  --certpath [cyan]FILE[/]           Path to .pfx/.p12/.pem certificate file (for Certificate auth)
+                  --certpassword [cyan]PASSWORD[/]   Optional password for certificate file (plain or encrypted)
+                  --certstore [cyan]NAME[/]          Certificate store name for thumbprint lookup (default: My)
+                  --pacprofile [cyan]NAME_OR_INDEX[/] PAC CLI profile for FromPac (default is the active profile)
+                  --username [cyan]USERNAME[/]       Account for OAuth or AD
+                  --password [cyan]PASSWORD[/]       Password for OAuth or AD
+                  --domain [cyan]DOMAIN[/]           Optional domain for AD
+
+                [green]Auth types (--auth)[/]
+                  [cyan]Interactive[/]            Browser-based login (MFA supported)
+                  [cyan]DeviceCode[/]             Device code flow for headless sessions
+                  [cyan]ClientSecret[/]           App registration with a client secret
+                  [cyan]Certificate[/]            App registration with X.509 certificate (Thumbprint or .pfx/.pem)
+                  [cyan]DefaultAzure[/]           Azure.Identity credential chain (az login, VS, Managed Identity)
+                  [cyan]ManagedIdentity[/]        Azure Managed Identity (System or User-Assigned, CLI/MCP)
+                  [cyan]WorkloadIdentity[/]       Secretless OIDC for GitHub Actions / Azure DevOps (CLI/MCP)
+                  [cyan]AccessToken[/]            Pre-acquired Dataverse OAuth2 bearer token (CLI/MCP)
+                  [cyan]FromPac[/]                Use a PAC CLI auth profile
+                  [cyan]OAuth[/]                  Username and password (legacy)
+                  [cyan]AD[/]                     On-premises Active Directory
+
+                [green]Other options[/]
+                  --json [cyan]FILE[/]            Path to the DevKit CLI JSON configuration
+                  --profile [cyan]NAME[/]         Profile from the JSON configuration
+                  --plain                Plain text output
+                  --onlyupdateassembly   Update just the assembly (server)
+                  --build [cyan]MODE[/]           TypeScript build for webresource --file (debug by default, or release)
+
+                [green]Examples[/]
+                  devkit [cyan]auth[/] [cyan]cert[/] [white]--name[/] [cyan]DevKit-SPN[/] [white]--out[/] [cyan]./certs[/] [white]--years[/] [cyan]2[/] [white]--install[/]
+                  devkit [cyan]tool[/] [cyan]doc[/] [white]--solution[/] [cyan]MySolution[/] [white]--out[/] [cyan]./docs[/]
+                  devkit [cyan]tool[/] [cyan]doc-code[/] [white]--folder[/] [cyan]./bin/Debug[/] [white]--out[/] [cyan]./docs[/]
+                  devkit [cyan]server[/] [white]--auth[/] [cyan]FromPac[/] [white]--pacprofile[/] [cyan]PAC_PROFILE_NAME[/] [white]--json[/] [cyan]cli.json[/] [white]--profile[/] [cyan]PROFILE_NAME[/]
+                  devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]--webresource[/] [cyan]contoso_/entities/Account.js[/]
+                  devkit [cyan]webresource[/] [white]--file[/] [cyan]entities/Account.ts[/] [white]--build[/] [cyan]release[/] [white]-wid[/] [cyan]00000000-0000-0000-0000-000000000000[/]
+
+                [green]Scaffolding[/]
+                  devkit [cyan]new-project[/] [cyan]list[/]   List project template IDs
+                  devkit [cyan]new-item[/] [cyan]list[/]      List item template IDs
+                  Both catalogs include DataverseTest. Use --help on each command for creation examples.
+                  Listing templates works offline. Creating projects and items requires a Dataverse connection.
+
+                [green]Project .env[/]
+                  Standard CLI commands use connection arguments first and fill missing values from .env.
+                  Search starts at the resolved --json file's directory, or at the working directory if no
+                  JSON file is resolved, and walks up to the drive root.
+                  MCP .env mode searches upward from the server's working directory.
+
+                  DEVKIT_AUTH_TYPE       Authentication type
+                  DEVKIT_URL             Environment URL
+                  DEVKIT_CLIENT_ID       Application (client) ID
+                  DEVKIT_CLIENT_SECRET   Client secret
+                  DEVKIT_TENANT_ID       Optional Microsoft Entra Tenant ID
+                  DEVKIT_CERT_THUMBPRINT Certificate thumbprint in OS store
+                  DEVKIT_CERT_PATH       Path to .pfx/.p12/.pem certificate file
+                  DEVKIT_CERT_PASSWORD   Optional password for certificate file
+                  DEVKIT_CERT_STORE      Certificate store name (default: My)
+                  DEVKIT_PAC_PROFILE     PAC CLI profile
+                  DEVKIT_NO_COLOR        Any non-empty value enables plain output when read from .env
+
+                [green]MCP server ({{mcpToolCount}} tools, {{mcpResourceCount}} resources, {{mcpPromptCount}} prompts)[/]
+                  devkit [cyan]mcp[/] [cyan]devkit-codex[/]               Start with the default .env group
+                  devkit [cyan]mcp[/] [cyan]devkit-codex[/] --env [cyan]org-b[/]   Choose the startup group by alias
+                  devkit [cyan]mcp[/] --setup-guide              Set up an MCP client and env groups
+                  devkit [cyan]mcp[/] --tools                    List the available tools
+                  devkit [cyan]mcp[/] --prompts                  List the built-in prompt playbooks
+
+                  With a configured default .env group, devkit mcp can start without a name.
+                  One server in .env mode can serve multiple env groups. Pass env on each Dataverse tool call.
+
+                [green]MCP configuration sources[/]
+                  Use an optional server name and optional --env to read project .env.
+                  Other configuration options, including --plain, --dry-run, --bypass-elicitation and --as-user,
+                  select args-only mode.
+                  Args-only mode requires complete connection arguments, skips .env and serves one organization.
+                  --env is available in .env mode. Use DEVKIT_NO_COLOR for plain output in that mode.
+                """;
 
             if (IsPlain)
             {
                 Console.WriteLine("DynamicsCrm.DevKit.Cli Help");
                 Console.WriteLine(new string('-', 40));
-                Console.WriteLine(helpContent);
+                Console.WriteLine(Markup.Remove(helpContent));
                 return;
             }
 
-            var panel = new Panel(
-                new Markup(
-                    "[green]Usage:[/]\n" +
-                    "  devkit [cyan]generator[/] --profile [yellow]NAME[/] --json [yellow]FILE[/] [dim][[options]][/]\n" +
-                    "  devkit [cyan]server[/] --profile [yellow]NAME[/] --json [yellow]FILE[/] [dim][[options]][/]\n\n" +
-                    "[green]Commands:[/]\n" +
-                    "  [cyan]generator[/]              Generate form/webapi js/ts code, late-bound C# code\n" +
-                    "  [cyan]server[/]                 Deploy plugins, workflows, dataproviders (auto-detect)\n" +
-                    "  [cyan]plugin[/]                 [red](DEPRECATED)[/] Use: devkit server\n" +
-                    "  [cyan]workflow[/]               [red](DEPRECATED)[/] Use: devkit server\n" +
-                    "  [cyan]dataprovider[/]           [red](DEPRECATED)[/] Use: devkit server\n" +
-                    "  [cyan]proxytype[/]              [red](DEPRECATED)[/] Auto-redirects to modelbuilder\n" +
-                    "  [cyan]modelbuilder[/]           Generate early-bound entity classes using PAC ModelBuilder\n" +
-                    "  [cyan]webresource[/]            Deploy web resources\n" +
-                    "  [cyan]solution[/]               Extract or pack solutions using PAC CLI\n" +
-                    "  [cyan]legacy-solution[/]        [red](DEPRECATED)[/] Auto-redirects to solution\n" +
-                    "  [cyan]downloadreport[/]         Download reports from a solution\n" +
-                    "  [cyan]uploadreport[/]           Upload reports to a solution\n" +
-                    "  [cyan]downloadwebresource[/]    Download web resources from a solution\n" +
-                    "  [cyan]datasource[/]             Create data source entities\n" +
-                    "  [cyan]mcp[/]                    Start MCP server for AI agent integration\n\n" +
-                    "[green]Connection Options:[/]\n" +
-                    "  --conn [yellow]STRING[/]          Dynamics 365 connection string (legacy)\n" +
-                    "  --auth [yellow]TYPE[/]            Modern auth type (see below)\n" +
-                    "  --url [yellow]URL[/]              Dynamics 365 environment URL\n" +
-                    "  --clientid [yellow]GUID[/]        Azure AD application (client) ID\n" +
-                    "  --clientsecret [yellow]SECRET[/]  Client secret (plain or encrypted)\n" +
-                    "  --pacprofile [yellow]NAME[/]      PAC CLI profile name\n" +
-                    "  --sdk-login            Use SDK OOB login dialog (legacy)\n\n" +
-                    "[green]Auth Types (--auth):[/]\n" +
-                    "  [cyan]Interactive[/]            Browser-based login (MFA supported)\n" +
-                    "  [cyan]DeviceCode[/]             Device code flow for headless/SSH\n" +
-                    "  [cyan]ClientSecret[/]           App registration with secret\n" +
-                    "  [cyan]FromPac[/]                Use PAC CLI cached tokens\n" +
-                    "  [cyan]OAuth[/]                  Username/password (legacy)\n" +
-                    "  [cyan]AD[/]                     On-premise Active Directory\n\n" +
-                    "[green]Common Options:[/]\n" +
-                    "  --json [yellow]FILE[/]            Path to DynamicsCrm.DevKit.Cli.json\n" +
-                    "  --profile [yellow]NAME[/]         Profile name from json file\n" +
-                    "  --plain                Plain text output (for AI agents/CI)\n" +
-                    "  --onlyupdateassembly   Fast deploy, only update the assembly (server command only)\n\n" +
-                    "[green]Examples:[/]\n" +
-                    "  devkit server --auth [cyan]Interactive[/] --url [cyan]https://org.crm.dynamics.com[/] --json [cyan]cli.json[/] --profile [cyan]PROD[/]\n" +
-                    "  devkit server --auth [cyan]FromPac[/] --pacprofile [cyan]DEVKITV4[/] --json [cyan]cli.json[/] --profile [cyan]DEBUG[/]\n" +
-                    "  devkit server --auth [cyan]ClientSecret[/] --url [cyan]URL[/] --clientid [cyan]ID[/] --clientsecret [cyan]SEC[/] --json [cyan]cli.json[/] --profile [cyan]CI[/]\n" +
-                    "  devkit mcp --auth [cyan]ClientSecret[/] --url [cyan]URL[/] --clientid [cyan]ID[/] --clientsecret [cyan]SEC[/]\n\n" +
-                    "[green]Project .env / MCP Environment Variables (DEVKIT_*):[/]\n" +
-                    "  Normal commands: CLI args > project .env > validation error.\n" +
-                    "  MCP command: CLI args > OS DEVKIT_* environment variables > validation error.\n" +
-                    "  [cyan]DEVKIT_AUTH_TYPE[/]     Auth type (Interactive, ClientSecret, FromPac, ...)\n" +
-                    "  [cyan]DEVKIT_URL[/]           Environment URL\n" +
-                    "  [cyan]DEVKIT_CLIENT_ID[/]     Azure AD application (client) ID\n" +
-                    "  [cyan]DEVKIT_CLIENT_SECRET[/] Client secret\n" +
-                    "  [cyan]DEVKIT_PAC_PROFILE[/]   PAC CLI profile name\n" +
-                    "  [cyan]NO_COLOR[/]             Set to any value to enable plain text output\n\n" +
-                    "[green]MCP Server (AI Agent Integration):[/]\n" +
-                    $"  devkit [cyan]mcp[/]                  {mcpToolCount} tools + 10 resources: metadata, upsert, FetchXML, search, WebAPI, publish, trace logs, URL parser, forms, views, security, audit, sitemap, schema, env vars, business rules, workflows, Custom APIs, cloud flows, BPFs, system jobs, plugins, ribbon customizations, web resources, relationships\n" +
-                    "  devkit [cyan]mcp[/] --setup-guide    Setup instructions for all IDEs\n"
-
-                ))
+            var panel = new Panel(new Markup(helpContent))
             {
                 Border = BoxBorder.Double,
                 BorderStyle = new Style(Color.Green),
@@ -300,6 +303,12 @@ namespace DynamicsCrm.DevKit.Cli
         {
             if (IsPlain) { Console.WriteLine($"{PLAIN_PREFIX} [ERROR] {message}"); return; }
             AnsiConsole.MarkupLine($"[white]{PREFIX}[/][green on grey23]{Escape(CliAction.ERROR)} [/][red on grey23]{Escape(message)}[/]");
+        }
+
+        public static void ActionWarning(string message)
+        {
+            if (IsPlain) { Console.WriteLine($"{PLAIN_PREFIX} [WARN] {message}"); return; }
+            AnsiConsole.MarkupLine($"[white]{PREFIX}[/][green on grey23]WARNING [/][yellow on grey23]{Escape(message)}[/]");
         }
 
         #endregion

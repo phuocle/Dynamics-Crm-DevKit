@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|   / _ \ | '_ \ / _` | | | | |_  / _ \ '__/ __|
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ _ / ___ \| | | | (_| | | |_| |/ /  __/ |  \__ \
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)_/   \_\_| |_|\__,_|_|\__, /___\___|_|  |___/
-        |___/                         https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss|___/
+        |___/                         https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss |___/
 ```
 # 🛡️ DynamicsCrm.DevKit Analyzers
 
@@ -38,7 +38,7 @@ dotnet add package DynamicsCrm.DevKit.Analyzers
 
 | Rule | Default severity | Summary |
 |---|---|---|
-| [DEVKIT1001](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DEVKIT1001) | Warning / Error | Create and update messages should use explicit filtering attributes, not empty or `*` filters. |
+| [DEVKIT1001](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DEVKIT1001) | Warning (Create*) / Error (Update*) | Create and update messages should use explicit filtering attributes, not empty or `*` filters. |
 | [DEVKIT1002](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DEVKIT1002) | Warning | Avoid `ColumnSet(true)` and all-column retrieval patterns. |
 | [DEVKIT1003](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DEVKIT1003) | Error | Validate plugin image compatibility by message and stage. |
 | [DEVKIT1004](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/DEVKIT1004) | Info | Flag deprecated SDK request usage. |
@@ -81,8 +81,9 @@ var account = service.Retrieve("account", id, new ColumnSet(true));
 
 ## 🔗 Links
 
-- [Repository README](../../README.md)
+- [Repository README](https://github.com/phuocle/Dynamics-Crm-DevKit)
+- [GitHub Wiki](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Analyzers)
 - [NuGet package](https://www.nuget.org/packages/DynamicsCrm.DevKit.Analyzers)
-- [Visual Studio extension](../DynamicsCrm.DevKit/README.md)
-- [CLI](../DynamicsCrm.DevKit.Cli/README.md)
+- [Visual Studio extension](https://marketplace.visualstudio.com/items?itemName=PhuocLe.DynamicsCrmDevKit)
+- [CLI](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 - [Issues](https://github.com/phuocle/Dynamics-Crm-DevKit/issues)

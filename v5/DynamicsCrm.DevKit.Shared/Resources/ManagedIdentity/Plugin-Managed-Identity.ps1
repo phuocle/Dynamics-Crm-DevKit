@@ -293,6 +293,8 @@ $certificateFileOut = if ($config.CertificateFileName.ToLower().EndsWith('.pfx')
 }
 
 $assemblyContent = @"
+using $SharedNameSpace$;
+
 [assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(
     TenantId = "$TenantId",
     ApplicationIds = "$applicationId",

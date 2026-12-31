@@ -1,0 +1,5 @@
+{
+  "name": "live-mcp-test",
+  "displayName": "DynamicsCrm.DevKit (LiveMcpTest)",
+  "description": "DynamicsCrm.DevKit MCP server and Dataverse tools for isolated live testing."
+}

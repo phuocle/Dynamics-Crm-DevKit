@@ -37,13 +37,8 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
 
             var publicClientBuilder = PublicClientApplicationBuilder
                 .Create(clientId)
+                .WithAuthority(CloudAuthorityHelper.GetAuthorityUrl(connection.Url, connection.TenantId))
                 .WithRedirectUri("http://localhost");
-
-            // Add tenant if specified
-            if (!string.IsNullOrEmpty(connection.TenantId))
-            {
-                publicClientBuilder.WithTenantId(connection.TenantId);
-            }
 
             var publicClient = publicClientBuilder.Build();
 
@@ -51,7 +46,7 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
             if (!string.IsNullOrEmpty(connection.Name))
             {
                 var tokenCache = new SecureTokenCache();
-                tokenCache.RegisterCache(publicClient, connection.Name);
+                await tokenCache.RegisterCacheAsync(publicClient, connection.Name).ConfigureAwait(false);
             }
 
             // Get token with device code flow

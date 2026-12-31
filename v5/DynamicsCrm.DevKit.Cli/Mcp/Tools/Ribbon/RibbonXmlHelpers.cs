@@ -12,12 +12,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 {
     internal static class RibbonXmlHelpers
     {
+        internal const string ApplicationRibbonTarget = "applicationribbon";
+        internal const string ApplicationRibbonEntityToken = "{!EntityLogicalName}";
+        internal const string ApplicationRibbonIdScope = "App";
+
         internal static readonly Dictionary<string, string> SurfaceLocationMap = new()
         {
             ["form"]      = "Mscrm.Form.{entity}.MainTab.Save.Controls._children",
             ["main_grid"] = "Mscrm.HomepageGrid.{entity}.MainTab.Actions.Controls._children",
             ["sub_grid"]  = "Mscrm.SubGrid.{entity}.MainTab.Actions.Controls._children",
         };
+
+        internal static bool IsApplicationRibbon(string entityName)
+        {
+            if (string.IsNullOrWhiteSpace(entityName))
+                return false;
+            var normalized = entityName.Trim();
+            return normalized.Equals("applicationribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("application_ribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("application ribbon", StringComparison.OrdinalIgnoreCase) ||
+                   normalized.Equals("global", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string ResolveLocationEntityToken(string entityName) =>
+            IsApplicationRibbon(entityName) ? ApplicationRibbonEntityToken : entityName;
+
+        internal static string ResolveIdScope(string entityName) =>
+            IsApplicationRibbon(entityName) ? ApplicationRibbonIdScope : entityName;
+
+        internal static string ResolveLocation(string entityName, string surface, JsonElement op)
+        {
+            var entityToken = ResolveLocationEntityToken(entityName);
+            var explicitLocation = GetJsonString(op, "location")?.Trim();
+            if (!string.IsNullOrWhiteSpace(explicitLocation))
+                return explicitLocation.Replace("{entity}", entityToken, StringComparison.OrdinalIgnoreCase);
+
+            var group = GetJsonString(op, "group")?.Trim();
+            if (!string.IsNullOrWhiteSpace(group))
+            {
+                var surfacePrefix = surface switch
+                {
+                    "form" => $"Mscrm.Form.{entityToken}",
+                    "main_grid" => $"Mscrm.HomepageGrid.{entityToken}",
+                    "sub_grid" => $"Mscrm.SubGrid.{entityToken}",
+                    _ => $"Mscrm.Form.{entityToken}"
+                };
+
+                var trimmedGroup = group.Trim('.');
+                if (trimmedGroup.EndsWith(".Controls._children", StringComparison.OrdinalIgnoreCase))
+                    return trimmedGroup.StartsWith("Mscrm.", StringComparison.OrdinalIgnoreCase)
+                        ? trimmedGroup.Replace("{entity}", entityToken, StringComparison.OrdinalIgnoreCase)
+                        : $"{surfacePrefix}.{trimmedGroup}";
+
+                return trimmedGroup.Contains('.')
+                    ? $"{surfacePrefix}.{trimmedGroup}.Controls._children"
+                    : $"{surfacePrefix}.MainTab.{trimmedGroup}.Controls._children";
+            }
+
+            return SurfaceLocationMap[surface].Replace("{entity}", entityToken);
+        }
+
+        internal static string ResolveTemplateAlias(JsonElement op, string defaultAlias = "isv")
+        {
+            var alias = GetJsonString(op, "template_alias")?.Trim();
+            if (!string.IsNullOrWhiteSpace(alias))
+                return alias;
+
+            var group = GetJsonString(op, "group")?.Trim().Trim('.');
+            const string controlsSuffix = ".Controls._children";
+            if (!string.IsNullOrWhiteSpace(group) && group.EndsWith(controlsSuffix, StringComparison.OrdinalIgnoreCase))
+                group = group.Substring(0, group.Length - controlsSuffix.Length);
+            if (!string.IsNullOrWhiteSpace(group) &&
+                !group.Equals("Save", StringComparison.OrdinalIgnoreCase) &&
+                !group.Equals("Actions", StringComparison.OrdinalIgnoreCase) &&
+                !group.EndsWith(".Save", StringComparison.OrdinalIgnoreCase) &&
+                !group.EndsWith(".Actions", StringComparison.OrdinalIgnoreCase))
+            {
+                return "o1";
+            }
+
+            return defaultAlias;
+        }
 
         internal static string GetEmptyRibbonDiffXml() =>
             @"<RibbonDiffXml>
@@ -41,14 +116,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             return customActions.Elements("CustomAction").Count();
         }
 
-        internal static XElement BuildButtonElement(string buttonId, string commandId, string tooltipTitle, int sequence, string modernImage, string tooltipDesc)
+        internal static XElement BuildButtonElement(string buttonId, string commandId, string tooltipTitle, int sequence, string modernImage, string tooltipDesc, string templateAlias = "isv")
         {
             var el = new XElement("Button",
                 new XAttribute("Command", commandId),
                 new XAttribute("Id", buttonId),
                 new XAttribute("LabelText", $"$LocLabels:{buttonId}.LabelText"),
                 new XAttribute("Sequence", sequence),
-                new XAttribute("TemplateAlias", "isv"));
+                new XAttribute("TemplateAlias", string.IsNullOrWhiteSpace(templateAlias) ? "isv" : templateAlias));
 
             if (!string.IsNullOrWhiteSpace(tooltipTitle))
                 el.Add(new XAttribute("ToolTipTitle", $"$LocLabels:{buttonId}.ToolTipTitle"));
@@ -66,21 +141,83 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             return el;
         }
 
-        internal static void UpsertLocLabel(XElement root, int lcid, string locLabelId, string description)
+        internal static void UpsertLocLabel(XElement root, int lcid, string locLabelId, string description) =>
+            UpsertLocLabelTranslations(root, lcid, locLabelId, description, translations: null, mergeExisting: false);
+
+        internal static void UpsertLocLabelTranslations(
+            XElement root,
+            int baseLcid,
+            string locLabelId,
+            string baseDescription,
+            Dictionary<int, string> translations,
+            bool mergeExisting)
         {
             var locLabelsEl = GetOrCreateElement(root, "LocLabels");
-
-            var existing = locLabelsEl.Elements("LocLabel")
+            var existingLabels = locLabelsEl.Elements("LocLabel")
                 .Where(e => string.Equals(e.Attribute("Id")?.Value, locLabelId, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            foreach (var e in existing) e.Remove();
+
+            var merged = new Dictionary<int, string>();
+            if (mergeExisting)
+            {
+                foreach (var title in existingLabels.SelectMany(l => l.Elements("Titles").Elements("Title")))
+                {
+                    if (int.TryParse(title.Attribute("languagecode")?.Value, out var code) && code > 0)
+                    {
+                        var desc = title.Attribute("description")?.Value;
+                        if (!string.IsNullOrWhiteSpace(desc))
+                            merged[code] = desc;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(baseDescription))
+                merged[baseLcid] = baseDescription;
+
+            if (translations != null)
+            {
+                foreach (var (code, desc) in translations)
+                    merged[code] = desc;
+            }
+
+            if (merged.Count == 0)
+                return;
+
+            foreach (var e in existingLabels) e.Remove();
+
+            var titlesEl = new XElement("Titles",
+                merged.OrderBy(kv => kv.Key)
+                    .Select(kv => new XElement("Title",
+                        new XAttribute("description", kv.Value),
+                        new XAttribute("languagecode", kv.Key))));
 
             locLabelsEl.Add(new XElement("LocLabel",
                 new XAttribute("Id", locLabelId),
-                new XElement("Titles",
-                    new XElement("Title",
-                        new XAttribute("description", description),
-                        new XAttribute("languagecode", lcid)))));
+                titlesEl));
+        }
+
+        internal static (Dictionary<int, string> Translations, string Error, string Hint) ReadTranslations(
+            JsonElement op, string propertyName)
+        {
+            if (!op.TryGetProperty(propertyName, out var prop))
+                return (null, null, null);
+            if (prop.ValueKind != JsonValueKind.Object)
+                return (null, $"'{propertyName}' must be a JSON object mapping LCID strings to text (e.g. {{\"1033\":\"Approve\",\"1066\":\"Duyệt\"}}).",
+                    $"Pass '{propertyName}' as an object with numeric LCID keys and non-empty string values.");
+
+            var result = new Dictionary<int, string>();
+            foreach (var entry in prop.EnumerateObject())
+            {
+                if (!int.TryParse(entry.Name.Trim(), out var lcid) || lcid <= 0)
+                    return (null, $"'{propertyName}' has invalid LCID key '{entry.Name}'.",
+                        "Use positive integer language codes such as \"1033\" (English) or \"1066\" (Vietnamese).");
+                if (entry.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(entry.Value.GetString()))
+                    return (null, $"'{propertyName}.{entry.Name}' must be a non-empty string.",
+                        "Provide a non-empty translated string for each LCID.");
+                result[lcid] = entry.Value.GetString().Trim();
+            }
+
+            return (result, null, null);
         }
 
         internal static XElement GetOrCreateElement(XElement parent, string name)
@@ -197,10 +334,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             var targetRules = targetDoc.Root.Element("RuleDefinitions");
             var existingRules = existingDoc.Root.Element("RuleDefinitions");
-            PreserveMissingChildrenById(
+            PreserveMissingChildren(
                 targetRules?.Element("TabDisplayRules"),
                 existingRules?.Element("TabDisplayRules"),
-                "TabDisplayRule");
+                e =>
+                {
+                    if (!string.Equals(e.Name.LocalName, "TabDisplayRule", StringComparison.OrdinalIgnoreCase))
+                        return null;
+                    var key = (string)e.Attribute("TabCommand") ?? (string)e.Attribute("Id");
+                    return string.IsNullOrWhiteSpace(key) ? null : $"TabDisplayRule:{key}";
+                });
             PreserveMissingChildrenById(
                 targetRules?.Element("DisplayRules"),
                 existingRules?.Element("DisplayRules"),

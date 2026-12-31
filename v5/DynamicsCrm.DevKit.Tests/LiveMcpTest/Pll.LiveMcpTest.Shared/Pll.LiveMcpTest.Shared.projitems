@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <HasSharedItems>true</HasSharedItems>
+    <SharedGUID>1fa53d9f-0b36-491b-bf82-6515b463ccf9</SharedGUID>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <Import_RootNamespace>Pll.LiveMcpTest.Shared</Import_RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Folder Include="$(MSBuildThisFileDirectory)Entities\" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Lib\**\*.cs" />
+    <None Include="$(MSBuildThisFileDirectory)Entities\generator.bat" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" />
+    <Compile Include="$(MSBuildThisFileDirectory)Entities\pll_family_event.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Entities\pll_family_event.generated.cs">
+      <DependentUpon>pll_family_event.cs</DependentUpon>
+    </Compile>
+    <Compile Include="$(MSBuildThisFileDirectory)Entities\pll_event_expense.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Entities\pll_event_expense.generated.cs">
+      <DependentUpon>pll_event_expense.cs</DependentUpon>
+    </Compile>
+  </ItemGroup>
+</Project>

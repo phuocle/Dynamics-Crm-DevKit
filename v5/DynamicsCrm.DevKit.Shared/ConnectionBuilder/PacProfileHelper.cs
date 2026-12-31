@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
@@ -52,12 +53,66 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
     public static class PacProfileHelper
     {
         /// <summary>
+        /// Gets the cross-platform directory where PAC CLI stores its authentication profiles and token cache.
+        /// Windows: %LOCALAPPDATA%\Microsoft\PowerAppsCLI
+        /// Linux/macOS: $XDG_DATA_HOME/Microsoft/PowerAppsCLI or $HOME/.local/share/Microsoft/PowerAppsCLI
+        /// </summary>
+        public static string GetPacCacheDirectory()
+        {
+            return GetPacCacheDirectory(
+                RuntimeInformation.IsOSPlatform(OSPlatform.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+                Environment.GetEnvironmentVariable("HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        }
+
+        /// <summary>
+        /// Resolves the PAC CLI cache directory from explicit platform inputs.
+        /// Exposed for deterministic cross-platform unit testing.
+        /// </summary>
+        public static string GetPacCacheDirectory(
+            bool isWindows,
+            string localAppData,
+            string xdgDataHome,
+            string homeDirectory)
+        {
+            if (isWindows)
+            {
+                return Path.Combine(
+                    localAppData ?? string.Empty,
+                    "Microsoft",
+                    "PowerAppsCLI");
+            }
+
+            if (!string.IsNullOrWhiteSpace(xdgDataHome))
+            {
+                return Path.Combine(
+                    xdgDataHome.Trim(),
+                    "Microsoft",
+                    "PowerAppsCLI");
+            }
+
+            if (!string.IsNullOrWhiteSpace(homeDirectory))
+            {
+                return Path.Combine(
+                    homeDirectory.Trim(),
+                    ".local",
+                    "share",
+                    "Microsoft",
+                    "PowerAppsCLI");
+            }
+
+            return Path.Combine(
+                localAppData ?? string.Empty,
+                "Microsoft",
+                "PowerAppsCLI");
+        }
+
+        /// <summary>
         /// Gets the path to the PAC CLI profiles file.
         /// </summary>
         public static string ProfilesPath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft",
-            "PowerAppsCLI",
+            GetPacCacheDirectory(),
             "authprofiles_v2.json");
 
         /// <summary>
@@ -65,17 +120,24 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
         /// </summary>
         /// <returns>List of profile info, or empty list if no profiles found.</returns>
         public static List<PacProfileInfo> GetPacProfiles()
+            => GetPacProfiles(ProfilesPath);
+
+        /// <summary>
+        /// Loads PAC profiles from an explicit file path. Kept public so callers
+        /// and tests can evaluate profile data without depending on machine state.
+        /// </summary>
+        public static List<PacProfileInfo> GetPacProfiles(string profilesPath)
         {
             var result = new List<PacProfileInfo>();
 
-            if (!File.Exists(ProfilesPath))
+            if (!File.Exists(profilesPath))
             {
                 return result;
             }
 
             try
             {
-                var json = File.ReadAllText(ProfilesPath);
+                var json = File.ReadAllText(profilesPath);
                 var jsonOptions = new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true
@@ -116,9 +178,10 @@ namespace DynamicsCrm.DevKit.Shared.ConnectionBuilder
         /// Check if PAC CLI profiles file exists.
         /// </summary>
         public static bool HasPacProfiles()
-        {
-            return File.Exists(ProfilesPath);
-        }
+            => HasPacProfiles(ProfilesPath);
+
+        /// <summary>Checks whether the specified PAC profiles file exists.</summary>
+        public static bool HasPacProfiles(string profilesPath) => File.Exists(profilesPath);
 
         #region JSON Models
 

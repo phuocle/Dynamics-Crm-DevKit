@@ -1,0 +1,28 @@
+{
+    "logicalName":  "devkit_dkfxe01relatedn1lookup",
+    "schemaName":  "devkit_DKFXE01RelatedN1Lookup",
+    "displayName":  "DKFX-E01 Related N:1 Lookup",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "If(IsBlank(primarycontactid.jobtitle), \"No Title\", primarycontactid.fullname \u0026 \" (\" \u0026 primarycontactid.jobtitle \u0026 \")\")",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "primarycontactid"
+                                                                ]
+                                                },
+                                                {
+                                                    "table":  "contact",
+                                                    "viaLookup":  "primarycontactid",
+                                                    "columns":  [
+                                                                    "fullname",
+                                                                    "jobtitle"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  true
+                            }
+}

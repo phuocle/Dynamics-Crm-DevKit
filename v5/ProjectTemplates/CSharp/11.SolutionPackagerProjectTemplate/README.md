@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -14,8 +14,8 @@ Streamlines Dataverse solution management for Application Lifecycle Management (
 
 ## Features
 
-* Extract-Both.bat for unpacking solutions
-* Pack-Both.bat for packing solutions
+* Extract-Both.bat (Windows) / Extract-Both.sh (Linux/macOS) for unpacking solutions
+* Pack-Both.bat (Windows) / Pack-Both.sh (Linux/macOS) for packing solutions
 * mapping.xml for customizing file mappings
 * Pre-configured for both managed and unmanaged solutions
 * Integration with source control systems
@@ -25,28 +25,28 @@ Streamlines Dataverse solution management for Application Lifecycle Management (
 
 Before creating this project, ensure you have:
 
-1. **DynamicsCrm.DevKit CLI** - Required for solution operations
-2. **Dataverse solution file** - .zip file of the solution to extract/pack
+1. **DynamicsCrm.DevKit CLI** - Required for solution operations (`devkit solution`)
+2. **Power Platform CLI (`pac`)** - Used by `devkit solution` to unpack and pack solutions
+3. **Dataverse connection** - Configured via CLI options or project `.env`
 
 ## Folder Structure
 
-After extraction, the following folders will be created:
-* **Managed/** - Managed solution extracted files
-* **Unmanaged/** - Unmanaged solution extracted files
-* **Original/** - Original solution zip files
+After extraction and packing with the default `Extract-Both` / `Pack-Both` profiles (`solutiontype: "Both"`), the configured profile folder contains:
+* **Both/** - Extracted solution files (both managed and unmanaged layers when using `solutiontype: "Both"`; custom profiles with `"Managed"` or `"Unmanaged"` use **Managed/** or **Unmanaged/** instead)
+* **Solutions-Extract/** - Solution `.zip` files exported from Dataverse
+* **Solutions-Pack/** - Repacked solution `.zip` files ready for deployment
 
 ## Key Components
 
 * **mapping.xml** - Customizes how solution components map to files and folders
-* **Extract-Both.bat** - Extracts both managed and unmanaged solutions
-* **Pack-Both.bat** - Packs both managed and unmanaged solutions
+* **Extract-Both.bat (Windows) / Extract-Both.sh (Linux/macOS)** - Exports and extracts both managed and unmanaged solutions from Dataverse
+* **Pack-Both.bat (Windows) / Pack-Both.sh (Linux/macOS)** - Packs both managed and unmanaged solutions from extracted source files
 
 ## Usage
 
-1. Place your solution .zip files in the project directory
-2. Run `Extract-Both.bat` to extract solution components to source control
-3. Modify solution components as needed
-4. Run `Pack-Both.bat` to repack solutions for deployment
+1. Run `Extract-Both.bat (Windows) / Extract-Both.sh (Linux/macOS)` to export and extract solution components to source control
+2. Review or modify solution components as needed
+3. Run `Pack-Both.bat (Windows) / Pack-Both.sh (Linux/macOS)` to repack solutions for deployment
 
 ## References
 

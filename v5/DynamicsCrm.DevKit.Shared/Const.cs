@@ -5,10 +5,11 @@ namespace DynamicsCrm.DevKit.Shared
 {
     public class Const
     {
-        public const string Version = "4.12.34.56";
+        public const string Version = "4.44.44.44";
         public const string Build = "xxxx.yy.zz HH.mm.ss";
         public const string CrmString = "Dataverse/CDS";
         public const string DynamicsCrmDevKit = "DynamicsCrm.DevKit";
+        public const string SystemAdministratorRoleName = "System Administrator";
         public const string DynamicsCrmDevKitJson = $"{Const.DynamicsCrmDevKit}.json";
         public const string DynamicsCrmDevKitCliJson = $"{Const.DynamicsCrmDevKit}.Cli.json";
         public const string DynamicsCrmDevKitConfigJson = $"{Const.DynamicsCrmDevKit}.Config.json";
@@ -60,5 +61,20 @@ namespace DynamicsCrm.DevKit.Shared
         
         /// <summary>PAC CLI profile integration (Phase 4)</summary>
         public const string FromPac = "FromPac";
+
+        /// <summary>Service Principal with X.509 Certificate (Thumbprint or file path)</summary>
+        public const string Certificate = "Certificate";
+
+        /// <summary>Azure.Identity DefaultAzureCredential (az login, Visual Studio, Managed Identity, etc.)</summary>
+        public const string DefaultAzure = "DefaultAzure";
+
+        /// <summary>Azure Managed Identity (System-Assigned or User-Assigned, CLI/MCP only)</summary>
+        public const string ManagedIdentity = "ManagedIdentity";
+
+        /// <summary>Workload Identity Federation / OIDC for CI/CD pipelines (GitHub Actions, Azure DevOps, AKS)</summary>
+        public const string WorkloadIdentity = "WorkloadIdentity";
+
+        /// <summary>Pre-acquired OAuth2 bearer access token (CLI/MCP only)</summary>
+        public const string AccessToken = "AccessToken";
     }
 }

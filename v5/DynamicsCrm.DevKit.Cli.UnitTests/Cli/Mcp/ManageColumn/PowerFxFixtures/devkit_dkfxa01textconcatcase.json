@@ -1,0 +1,21 @@
+{
+    "logicalName":  "devkit_dkfxa01textconcatcase",
+    "schemaName":  "devkit_DKFXA01TextConcatCase",
+    "displayName":  "DKFX-A01 Text Concat \u0026 Case",
+    "type":  "String",
+    "sourceType":  "PowerFx",
+    "formulaText":  "Concatenate(Upper(Trim(v4_string)), \" | \", Lower(Left(name, 10)), \" | \", Right(name, 4), \" | \", Mid(name, 2, 3))",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "name",
+                                                                    "v4_string"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

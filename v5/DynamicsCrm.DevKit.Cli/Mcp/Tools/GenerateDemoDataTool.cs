@@ -1,5 +1,6 @@
 using Bogus;
 using Microsoft.PowerPlatform.Dataverse.Client;
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
@@ -16,6 +17,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
 
@@ -34,98 +36,147 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
         public List<JsonElement> Values { get; set; }
     }
 
-    [McpServerToolType]
-    public class GenerateDemoDataTool
+    public class GenerateDemoDataTool : McpToolBase
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
+        private readonly McpDryRunOptions _options;
+        internal string _envFolder = "default";
 
-        public GenerateDemoDataTool(ServiceClient serviceClient)
+        private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+
+        public GenerateDemoDataTool(IOrganizationService orgService, McpDryRunOptions options) : this(orgService, options, null) { }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public GenerateDemoDataTool(IOrganizationService orgService, McpDryRunOptions options, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
-            _serviceClient = serviceClient;
+            _connections = connections;
+            _orgService = orgService;
+            _options = options ?? throw new ArgumentNullException(nameof(options));
         }
 
-        private static readonly ConcurrentDictionary<string, EntityMetadata> MetadataCache = new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, List<Guid>> LookupPoolCache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, EntityMetadata> _metadataCache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<string, List<Guid>> _lookupPoolCache = new(StringComparer.OrdinalIgnoreCase);
 
         private const int MaxCount = 500;
         private const int LookupPoolSize = 100;
 
-        [McpServerTool(Name = "generate_demo_data", Title = "Generate demo data for an entity",
-            Destructive = false, ReadOnly = true, Idempotent = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GenerateDemoDataResult)),
-        Description(
-            "Bogus-generated demo data for an entity → JSON file at .devkit/demo_data/ → pipe to create_records. from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
-
-            "field_overrides (JSON array of {logicalname, operator, values[]}):\n" +
-            "- eq: all records = values[0] (fixed GUID/string)\n" +
-            "- in: random pick from values[] (rotating lookups/enums)\n" +
-            "- startswith: 'ABC' → 'ABC_x7k2' (Bogus suffix)\n" +
-            "- endswith: '@acme.com' → 'john.doe@acme.com' (Bogus prefix)\n" +
-            "- contains: 'Manager' → 'Senior Manager II' (injected middle)\n" +
-            "- regex: '\\+84[0-9]{9}' → '+84912345678'\n\n" +
-
+        
+        [Description(
+            "Bogus-generated demo data for an entity → JSON file at {workspace}/.devkit/{envId}/demo_data/{entity}/ (workspace auto-resolved from MCP roots or server cwd) → pipe to manage_data(resource='bulk'). from_date/to_date REQUIRED (ISO 8601, ask user, never infer). Auto-selects creatable fields with smart mapping (email→Email, telephone→Phone…) and overriddencreatedon. Lookups: real GUIDs auto-fetched; polymorphic uses 'field@entity'.\n\n" +
             "WHEN TO USE:\n" +
-            "- Generate demo/test data for an entity → pipe to create_records\n" +
+            "- Generate demo/test data for an entity → pipe to manage_data(resource='bulk')\n" +
             "- Reproducible runs (fix seed); rotate lookups/enums via field_overrides 'in'\n" +
-            "- Pin specific FK values across all rows via field_overrides 'eq'")]
-        public CallToolResult generate_demo_data(
-            [Description("Entity logical name (e.g., 'account').")] string entity_name,
-            [Description("ISO 8601, e.g. '2026-01-01'. NEVER infer — ask user.")] string from_date,
-            [Description("ISO 8601, e.g. '2026-04-30'. Must be >= from_date.")] string to_date,
-            [Description("1–500.")] int count = 10,
-            [Description("Comma-separated logical names. Empty = auto-select creatable.")] string fields = "",
+            "- Pin specific FK values across all rows via field_overrides 'eq'\n\n" +
+            "RELATED TOOLS:\n" +
+            "- manage_data(resource='bulk') → import generated JSON into Dataverse\n" +
+            "- inspect_metadata(resource='tables') → discover entity fields before generating")]
+        public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
+            McpServer server,
+            [Description("Entity logical name (e.g., 'account').")] string entity_name = "",
+            [Description("ISO 8601, e.g. '2026-01-01'. NEVER infer — ask user.")] string from_date = "",
+            [Description("ISO 8601, e.g. '2026-04-30'. Must be >= from_date.")] string to_date = "",
+            [Description("1-500.")] int count = 10,
+            [Description("Comma-separated logical names (Display Names also resolve). Empty = auto-select creatable.")] string fields = "",
             [Description("0 = random; non-zero = reproducible.")] int seed = 0,
-            [Description("JSON array of {logicalname, operator, values[]}. Operators (see description). Example: [{\"logicalname\":\"jobtitle\",\"operator\":\"in\",\"values\":[\"CEO\",\"CFO\",\"CTO\"]}].")] string field_overrides = "")
+            [Description("JSON array of {logicalname, operator, values[]}. Operators: 'eq' (pin the exact value on every row), 'in' (random pick per row), 'startswith' (value + random suffix), 'endswith' (random prefix + value; '@domain' gets a realistic username prefix), 'contains' (seniority prefix + value), 'regex' (phone-style generator: [0-9]{n} becomes n digit placeholders, not a match test). Example: [{\"logicalname\":\"jobtitle\",\"operator\":\"in\",\"values\":[\"CEO\",\"CFO\",\"CTO\"]}].")] string field_overrides = "",
+            [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
+            System.Threading.CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(entity_name))
-                return ErrorResult("Error: entity_name is required.");
-
-            if (string.IsNullOrWhiteSpace(from_date) || string.IsNullOrWhiteSpace(to_date))
-                return ErrorResult("Error: from_date and to_date are required. DO NOT infer or assume these values — ask the user explicitly before calling this tool.");
-
-            if (!DateTime.TryParse(from_date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fromDt))
-                return ErrorResult($"Error: from_date '{from_date}' is not a valid date. Use ISO 8601 format, e.g. '2026-01-01'.");
-
-            if (!DateTime.TryParse(to_date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var toDt))
-                return ErrorResult($"Error: to_date '{to_date}' is not a valid date. Use ISO 8601 format, e.g. '2026-04-30'.");
-
-            if (toDt < fromDt)
-                return ErrorResult($"Error: to_date '{to_date}' must be >= from_date '{from_date}'.");
-
-            if (count > MaxCount)
-                return ErrorResult($"Error: count {count} exceeds maximum {MaxCount}.");
-
-            count = Math.Max(1, count);
-
-            var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entity_name.Trim(), "generate_demo_data");
-            if (!entityResult.IsSuccess)
-                return ErrorResult($"Error: {entityResult.Error}");
-            var entityName = entityResult.Value.LogicalName;
-
-            // Load metadata
-            var metadata = LoadEntityMetadata(entityName);
-            if (metadata == null)
-                return ErrorResult(
-                    $"Error: Entity '{entityName}' not found or metadata could not be loaded.\n" +
-                    "Use get_tables to verify the entity logical name.");
-
-            var warnings = new List<string>();
-
-            // Select fields
-            var selectedAttrs = SelectFields(metadata, fields, entityName, warnings);
-            if (selectedAttrs.Count == 0)
-                return ErrorResult($"Error: No valid fields found for entity '{entityName}'. Check entity name or specify fields explicitly.");
-
-            // Pre-fetch lookup pools
-            var lookupPools = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
-            var lookupsSampled = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var attr in selectedAttrs.OfType<LookupAttributeMetadata>())
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
             {
-                var targets = attr.Targets ?? Array.Empty<string>();
-                foreach (var target in targets)
+                var worker = new GenerateDemoDataTool(conn.OrgService, conn.Options) { _envFolder = conn.EnvFolderName };
+                return worker.generate_demo_data(server, entity_name, from_date, to_date, count, fields, seed, field_overrides);
+            }, cancellationToken);
+        }
+
+        public async Task<CallToolResult> generate_demo_data(
+            McpServer server,
+            [Description("Entity logical name (e.g., 'account').")] string entity_name = "",
+            [Description("ISO 8601, e.g. '2026-01-01'. NEVER infer — ask user.")] string from_date = "",
+            [Description("ISO 8601, e.g. '2026-04-30'. Must be >= from_date.")] string to_date = "",
+            [Description("1-500.")] int count = 10,
+            [Description("Comma-separated logical names (Display Names also resolve). Empty = auto-select creatable.")] string fields = "",
+            [Description("0 = random; non-zero = reproducible.")] int seed = 0,
+            [Description("JSON array of {logicalname, operator, values[]}. Operators: 'eq' (pin the exact value on every row), 'in' (random pick per row), 'startswith' (value + random suffix), 'endswith' (random prefix + value; '@domain' gets a realistic username prefix), 'contains' (seniority prefix + value), 'regex' (phone-style generator: [0-9]{n} becomes n digit placeholders, not a match test). Example: [{\"logicalname\":\"jobtitle\",\"operator\":\"in\",\"values\":[\"CEO\",\"CFO\",\"CTO\"]}].")] string field_overrides = "")
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(entity_name))
+                    return Error("entity_name is required.",
+                        "Provide the entity logical name, e.g. 'account'.");
+
+                if (string.IsNullOrWhiteSpace(from_date) || string.IsNullOrWhiteSpace(to_date))
+                    return Error("from_date and to_date are required.",
+                        "DO NOT infer or assume these values — ask the user explicitly before calling this tool.");
+
+                var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server);
+
+                if (!DateTime.TryParse(from_date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var fromDt))
+                    return Error($"from_date '{from_date}' is not a valid date.",
+                        "Use ISO 8601 format, e.g. '2026-01-01'.");
+
+                if (!DateTime.TryParse(to_date, CultureInfo.InvariantCulture, DateTimeStyles.None, out var toDt))
+                    return Error($"to_date '{to_date}' is not a valid date.",
+                        "Use ISO 8601 format, e.g. '2026-04-30'.");
+
+                if (toDt < fromDt)
+                    return Error($"to_date '{to_date}' must be >= from_date '{from_date}'.",
+                        "Pass a to_date on or after from_date (ISO 8601, e.g. '2026-04-30').");
+
+                if (count > MaxCount)
+                    return Error($"count {count} exceeds maximum {MaxCount}.",
+                        $"Pass count between 1 and {MaxCount}. For larger batches, call multiple times and pipe each output file into manage_data(resource='bulk').");
+
+                count = Math.Max(1, count);
+
+                var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "manage_data(resource='demo')");
+                if (!entityResult.IsSuccess)
                 {
-                    if (lookupPools.ContainsKey(target)) continue;
+                    if (entityResult.Status == ResolveStatus.Ambiguous)
+                    {
+                        var entityMatches = entityResult.Candidates.Select(c => new TableMatchEntry
+                        {
+                            DisplayName = c.DisplayName ?? "",
+                            LogicalName = c.LogicalName ?? "",
+                            SchemaName = c.SchemaName ?? ""
+                        }).ToList();
+                        return Error(
+                            entityResult.Error.Split("\r\n")[0],
+                            "Re-call with a more specific entity_name value.",
+                            new GenerateDemoDataResult { EntityMatches = entityMatches });
+                    }
+                    return Error(
+                        entityResult.Error.Split("\r\n")[0],
+                        "Use inspect_metadata(resource='tables') to discover valid entity names.");
+                }
+                var entityName = entityResult.Value.LogicalName;
+
+                var metadata = LoadEntityMetadata(entityName);
+
+                var warnings = new List<string>();
+
+                // Select fields
+                var selectedAttrs = SelectFields(metadata, fields, entityName, warnings);
+                if (selectedAttrs.Count == 0)
+                    return Error($"No valid fields found for entity '{entityName}'.",
+                        "Check the entity name or specify fields explicitly.");
+
+                // Pre-fetch lookup pools
+                var lookupPools = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
+                var lookupsSampled = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+                var distinctLookupTargets = selectedAttrs.OfType<LookupAttributeMetadata>()
+                    .SelectMany(attr => attr.Targets ?? Array.Empty<string>())
+                    .Where(t => !string.IsNullOrWhiteSpace(t))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var reporter = distinctLookupTargets.Count >= 2 ? McpProgressContext.Current : McpProgressReporter.None;
+                var targetIndex = 0;
+
+                foreach (var target in distinctLookupTargets)
+                {
+                    targetIndex++;
+                    reporter.Report(targetIndex, distinctLookupTargets.Count, $"Sampling lookup pool {targetIndex}/{distinctLookupTargets.Count} ('{target}')...", force: targetIndex == distinctLookupTargets.Count);
                     var guids = FetchLookupPool(target);
                     if (guids.Count == 0)
                     {
@@ -138,107 +189,157 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                         lookupsSampled[target] = guids.Count;
                     }
                 }
-            }
 
-            // Build faker
-            var actualSeed = seed == 0 ? Environment.TickCount : seed;
-            var faker = new Faker { Random = new Randomizer(actualSeed) };
+                // Build faker
+                var actualSeed = seed == 0 ? Environment.TickCount : seed;
+                var faker = new Faker { Random = new Randomizer(actualSeed) };
 
-            // Parse field_overrides
-            var overrides = new List<FieldOverride>();
-            if (!string.IsNullOrWhiteSpace(field_overrides))
-            {
-                try
+                // Parse field_overrides
+                var overrides = new List<FieldOverride>();
+                if (!string.IsNullOrWhiteSpace(field_overrides))
                 {
                     overrides = JsonSerializer.Deserialize<List<FieldOverride>>(field_overrides,
                         new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+
+                    foreach (var ov in overrides)
+                    {
+                        if (string.IsNullOrWhiteSpace(ov.LogicalName))
+                            return Error("each field_override must have a non-empty 'logicalname'.",
+                                "Pass the target field logical name, e.g. {\"logicalname\":\"jobtitle\",\"operator\":\"in\",\"values\":[\"CEO\"]}.");
+                        var op = ov.Operator?.ToLowerInvariant();
+                        if (op is not ("eq" or "in" or "startswith" or "endswith" or "contains" or "regex"))
+                            return Error($"unsupported operator '{ov.Operator}' for field '{ov.LogicalName}'.",
+                                "Valid values: eq, in, startswith, endswith, contains, regex.");
+                        if (ov.Values == null || ov.Values.Count == 0)
+                            return Error($"field_override for '{ov.LogicalName}' must have at least one value.",
+                                "Provide a non-empty values array, e.g. \"values\":[\"CEO\",\"CFO\"].");
+                    }
+
+                    var overrideError = NormalizeOverrides(metadata, overrides, entityName);
+                    if (overrideError != null)
+                        return Error(overrideError);
                 }
-                catch (Exception ex)
+
+                // Generate records
+                var records = new List<Dictionary<string, object>>(count);
+                var preGenWarningCount = warnings.Count;
+                for (var i = 0; i < count; i++)
                 {
-                    return ErrorResult($"Error: field_overrides is not valid JSON. {ex.Message}");
+                    var record = GenerateRecord(faker, entityName, selectedAttrs, lookupPools, fromDt, toDt, warnings);
+                    if (overrides.Count > 0)
+                        ApplyOverrides(faker, record, overrides, warnings);
+                    records.Add(record);
                 }
 
-                foreach (var ov in overrides)
+                // Deduplicate identical per-record warnings (e.g. empty picklist repeated across 500 records)
+                if (warnings.Count > preGenWarningCount)
                 {
-                    if (string.IsNullOrWhiteSpace(ov.LogicalName))
-                        return ErrorResult("Error: each field_override must have a non-empty 'logicalname'.");
-                    var op = ov.Operator?.ToLowerInvariant();
-                    if (op is not ("eq" or "in" or "startswith" or "endswith" or "contains" or "regex"))
-                        return ErrorResult($"Error: unsupported operator '{ov.Operator}' for field '{ov.LogicalName}'. Supported: eq, in, startswith, endswith, contains, regex.");
-                    if (ov.Values == null || ov.Values.Count == 0)
-                        return ErrorResult($"Error: field_override for '{ov.LogicalName}' must have at least one value.");
+                    var seen = new HashSet<string>(warnings.Take(preGenWarningCount), StringComparer.Ordinal);
+                    var deduped = warnings.Take(preGenWarningCount).ToList();
+                    for (var i = preGenWarningCount; i < warnings.Count; i++)
+                    {
+                        if (seen.Add(warnings[i]))
+                            deduped.Add(warnings[i]);
+                    }
+                    warnings = deduped;
                 }
 
-                var overrideError = NormalizeOverrides(metadata, overrides, entityName);
-                if (overrideError != null)
-                    return ErrorResult(overrideError);
+                var dryRunFieldNames = selectedAttrs.Select(a => a.LogicalName).ToList();
+                if (!dryRunFieldNames.Contains("overriddencreatedon"))
+                    dryRunFieldNames.Insert(0, "overriddencreatedon");
+
+                if (_options.DryRun)
+                {
+                    const int dryRunPreviewLimit = 5;
+                    var previewRecords = records.Count > dryRunPreviewLimit
+                        ? records.Take(dryRunPreviewLimit).ToList()
+                        : records;
+                    var dryRunStructured = new GenerateDemoDataResult
+                    {
+                        Entity = entityName,
+                        Count = count,
+                        Status = "not_executed",
+                        RecordsGenerated = records.Count,
+                        FieldsGenerated = dryRunFieldNames.Count,
+                        FieldList = dryRunFieldNames.Count > 0 ? dryRunFieldNames : null,
+                        Seed = actualSeed,
+                        Records = previewRecords,
+                        OverridesApplied = overrides.Count > 0
+                            ? overrides.Select(o => $"{o.LogicalName} ({o.Operator})").ToList()
+                            : null,
+                        LookupsSampled = lookupsSampled.Count > 0 ? lookupsSampled : null,
+                        Warnings = warnings.Count > 0 ? warnings : null
+                    };
+                    var previewSuffix = records.Count > dryRunPreviewLimit
+                        ? $"showing first {previewRecords.Count} preview record(s) inline"
+                        : "payload returned inline";
+                    return DryRun(
+                        $"Would generate {records.Count} '{entityName}' record(s) — {previewSuffix}, no file written.",
+                        dryRunStructured);
+                }
+
+                // Save to {workspace}/.devkit/{envId}/demo_data/{entity}/
+                var outputDir = DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, _envFolder, "demo_data", entityName);
+                Directory.CreateDirectory(outputDir);
+                var timestamp = DateTime.Now.ToString("yyyyMMddHHmm");
+
+                var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+                var json = JsonSerializer.Serialize(records, jsonOptions);
+                string filePath;
+                var suffix = 1;
+                while (true)
+                {
+                    filePath = Path.Combine(outputDir, suffix == 1 ? $"{timestamp}.demo.json" : $"{timestamp}-{suffix}.demo.json");
+                    try
+                    {
+                        using (var stream = new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        using (var writer = new StreamWriter(stream, Encoding.UTF8))
+                        {
+                            writer.Write(json);
+                        }
+                        break;
+                    }
+                    catch (IOException) when (File.Exists(filePath))
+                    {
+                        suffix++;
+                    }
+                }
+
+                var fieldNames = selectedAttrs.Select(a => a.LogicalName).ToList();
+                if (!fieldNames.Contains("overriddencreatedon"))
+                    fieldNames.Insert(0, "overriddencreatedon");
+
+                var generationWarnings = warnings.Count - preGenWarningCount;
+                var structured = new GenerateDemoDataResult
+                {
+                    Entity = entityName,
+                    Count = count,
+                    RecordsGenerated = records.Count,
+                    FieldsGenerated = fieldNames.Count,
+                    FieldList = fieldNames.Count > 0 ? fieldNames : null,
+                    FilePath = filePath,
+                    Seed = actualSeed,
+                    OverridesApplied = overrides.Count > 0
+                        ? overrides.Select(o => $"{o.LogicalName} ({o.Operator})").ToList()
+                        : null,
+                    LookupsSampled = lookupsSampled.Count > 0 ? lookupsSampled : null,
+                    Warnings = warnings.Count > 0 ? warnings : null
+                };
+
+                var summary = warnings.Count > 0
+                    ? $"Generated {records.Count}/{count} '{entityName}' records with {warnings.Count} warning(s) — payload written (see filePath)."
+                    : $"Generated {records.Count} '{entityName}' records — payload written (see filePath).";
+
+                var pipelineHint = McpFileOffloadHint.PassToBulkUpsert(filePath);
+                if (warnings.Count > 0 && generationWarnings > 0)
+                    return Partial($"{summary} {pipelineHint}", structured);
+
+                return Success(summary, structured, hint: pipelineHint);
             }
-
-            // Generate records
-            var records = new List<Dictionary<string, object>>(count);
-            for (var i = 0; i < count; i++)
+            catch (Exception ex)
             {
-                var record = GenerateRecord(faker, entityName, selectedAttrs, lookupPools, fromDt, toDt, warnings);
-                if (overrides.Count > 0)
-                    ApplyOverrides(faker, record, overrides, warnings);
-                records.Add(record);
+                return ThrowExceptionFriendly(ex);
             }
-
-            // Save to .devkit/demo_data/
-            var outputDir = Path.Combine(".devkit", "demo_data");
-            Directory.CreateDirectory(outputDir);
-            var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
-            var filePath = Path.Combine(outputDir, $"{entityName}_{timestamp}.json");
-
-            var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
-            var json = JsonSerializer.Serialize(records, jsonOptions);
-            File.WriteAllText(filePath, json, Encoding.UTF8);
-
-            var fieldNames = selectedAttrs.Select(a => a.LogicalName).ToList();
-            // Always include overriddencreatedon in field list display
-            if (!fieldNames.Contains("overriddencreatedon"))
-                fieldNames.Insert(0, "overriddencreatedon");
-
-            var structured = new GenerateDemoDataResult
-            {
-                Entity = entityName,
-                Count = count,
-                FieldsGenerated = fieldNames.Count,
-                FieldList = fieldNames,
-                FilePath = filePath,
-                LookupsSampled = lookupsSampled.Count > 0 ? lookupsSampled : null,
-                Warnings = warnings.Count > 0 ? warnings : null
-            };
-
-            var sb = new StringBuilder();
-            sb.AppendLine($"Generated {count} '{entityName}' records (seed: {actualSeed})");
-            if (overrides.Count > 0)
-                sb.AppendLine($"Field overrides applied: {string.Join(", ", overrides.Select(o => $"{o.LogicalName} ({o.Operator})"))}");
-            sb.AppendLine($"Fields: {string.Join(", ", fieldNames)}");
-
-            if (lookupsSampled.Count > 0)
-            {
-                var lookupSummary = string.Join(", ", lookupsSampled.Select(kv => $"{kv.Key} ({kv.Value} records)"));
-                sb.AppendLine($"Lookups sampled: {lookupSummary}");
-            }
-
-            sb.AppendLine($"File: {filePath}");
-            sb.AppendLine();
-            sb.AppendLine($"Next: create_records(entity_name=\"{entityName}\", records_json=\"{filePath}\")");
-
-            if (warnings.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("Warnings:");
-                foreach (var w in warnings)
-                    sb.AppendLine($"  {w}");
-            }
-
-            return new CallToolResult
-            {
-                Content = [new TextContentBlock { Text = sb.ToString() }],
-                StructuredContent = JsonSerializer.SerializeToElement(structured)
-            };
         }
 
         // ── Field selection ──────────────────────────────────────────────
@@ -305,7 +406,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityName}') to discover valid fields.",
+                    $"Tip: Use inspect_metadata(resource='tables', name='{entityName}') to discover valid fields.",
                     "fields");
 
                 if (resolved.IsSuccess)
@@ -329,7 +430,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 if (atIndex >= 0)
                 {
                     if (atIndex == 0 || atIndex == fieldInput.Length - 1)
-                        return $"Error: field_override '{fieldInput}' has invalid polymorphic lookup syntax. Use 'field@targetentity'.";
+                        return $"field_override '{fieldInput}' has invalid polymorphic lookup syntax. Use 'field@targetentity'.";
 
                     fieldToResolve = fieldInput[..atIndex];
                     targetSuffix = fieldInput[(atIndex + 1)..].Trim();
@@ -340,22 +441,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     candidates,
                     "[AmbiguousField]",
                     "[NotFoundField]",
-                    $"Tip: Use get_tables(entity_name='{entityName}') to discover valid fields.",
+                    $"Tip: Use inspect_metadata(resource='tables', name='{entityName}') to discover valid fields.",
                     "field_overrides[].logicalname");
 
                 if (!resolved.IsSuccess)
-                    return $"Error: field_override '{fieldInput}' could not be resolved: {resolved.Error}";
+                    return $"field_override '{fieldInput}' could not be resolved: {resolved.Error}";
 
                 if (targetSuffix.Length > 0)
                 {
                     if (resolved.Value is not LookupAttributeMetadata lookup)
-                        return $"Error: field_override '{fieldInput}' uses polymorphic syntax, but '{resolved.Value.LogicalName}' is not a lookup field.";
+                        return $"field_override '{fieldInput}' uses polymorphic syntax, but '{resolved.Value.LogicalName}' is not a lookup field.";
 
                     var targets = lookup.Targets ?? Array.Empty<string>();
                     if (!targets.Contains(targetSuffix, StringComparer.OrdinalIgnoreCase))
                     {
                         var validTargets = targets.Length == 0 ? "(none)" : string.Join(", ", targets);
-                        return $"Error: field_override '{fieldInput}' target '{targetSuffix}' is not valid for lookup '{resolved.Value.LogicalName}'. Valid targets: {validTargets}.";
+                        return $"field_override '{fieldInput}' target '{targetSuffix}' is not valid for lookup '{resolved.Value.LogicalName}'. Valid targets: {validTargets}.";
                     }
 
                     ov.LogicalName = $"{resolved.Value.LogicalName}@{targetSuffix.ToLowerInvariant()}";
@@ -563,23 +664,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
                     case "regex":
                     {
-                        // Map simple regex patterns to Bogus format strings
                         var pattern = OverrideValueAsString(values[0]);
                         var bogusFormat = Regex.Replace(pattern, @"\[0-9\]\{(\d+)\}", m =>
                         {
                             var len = int.Parse(m.Groups[1].Value);
                             return new string('#', len);
                         });
-                        // Strip leading/trailing anchors
                         bogusFormat = bogusFormat.TrimStart('^').TrimEnd('$');
-                        try
-                        {
-                            SetOverrideValue(record, field, faker.Phone.PhoneNumber(bogusFormat));
-                        }
-                        catch
-                        {
-                            warnings.Add($"field_override regex for '{field}': pattern '{pattern}' could not be applied — skipped.");
-                        }
+                        SetOverrideValue(record, field, faker.Phone.PhoneNumber(bogusFormat));
                         break;
                     }
                 }
@@ -814,54 +906,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
         private EntityMetadata LoadEntityMetadata(string entityName)
         {
-            return MetadataCache.GetOrAdd(entityName, name =>
+            return _metadataCache.GetOrAdd(entityName, name =>
             {
-                try
+                var request = new RetrieveEntityRequest
                 {
-                    var request = new RetrieveEntityRequest
-                    {
-                        LogicalName = name,
-                        EntityFilters = EntityFilters.Attributes
-                    };
-                    var response = (RetrieveEntityResponse)_serviceClient.Execute(request);
-                    return response.EntityMetadata;
-                }
-                catch
-                {
-                    return null;
-                }
+                    LogicalName = name,
+                    EntityFilters = EntityFilters.Attributes
+                };
+                var response = (RetrieveEntityResponse)_orgService.Execute(request);
+                return response.EntityMetadata;
             });
         }
 
         private List<Guid> FetchLookupPool(string targetEntity)
         {
-            return LookupPoolCache.GetOrAdd(targetEntity, target =>
+            return _lookupPoolCache.GetOrAdd(targetEntity, target =>
             {
+                // Check if entity has statecode attribute before adding filter
+                var hasStateCode = false;
                 try
                 {
-                    var fetchXml = $@"<fetch top='{LookupPoolSize}'>
-  <entity name='{target}'>
-    <attribute name='{target}id'/>
-    <filter><condition attribute='statecode' operator='eq' value='0'/></filter>
-    <order attribute='modifiedon' descending='true'/>
-  </entity>
-</fetch>";
-                    var results = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                    return results.Entities.Select(e => e.Id).ToList();
+                    var meta = LoadEntityMetadata(target);
+                    hasStateCode = meta.Attributes.Any(a => a.LogicalName == "statecode");
                 }
                 catch
                 {
-                    return [];
+                    // If metadata load fails, skip statecode filter
                 }
+
+                var filterClause = hasStateCode
+                    ? "<filter><condition attribute='statecode' operator='eq' value='0'/></filter>"
+                    : "";
+
+                var fetchXml = $@"<fetch top='{LookupPoolSize}'>
+  <entity name='{target}'>
+    <attribute name='{target}id'/>
+    {filterClause}
+    <order attribute='modifiedon' descending='true'/>
+  </entity>
+</fetch>";
+                var results = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+                return results.Entities.Select(e => e.Id).ToList();
             });
         }
 
         // ── Helpers ──────────────────────────────────────────────────────
-
-        private static CallToolResult ErrorResult(string message) => new()
-        {
-            Content = [new TextContentBlock { Text = message }],
-            IsError = true
-        };
     }
 }

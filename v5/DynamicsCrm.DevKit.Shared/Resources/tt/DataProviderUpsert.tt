@@ -1,0 +1,35 @@
+﻿using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Extensions;
+using System;
+using <#=Context.PluginSharedNameSpace#>;
+
+namespace <#=Context.PluginNameSpace#>
+{
+    [CrmPluginRegistration("<#=Context.PluginNameSpace#>.Upsert", "Upsert", PluginType.DataProvider, DataSource = "<#=Context.DataSource#>")]
+    public class Upsert : IPlugin
+    {
+        public void Execute(IServiceProvider serviceProvider)
+        {
+            var context = serviceProvider.GetExecutionContext7();
+            var tracing = (ITracingService)serviceProvider.GetService(typeof(ITracingService));
+            var serviceFactory = (IOrganizationServiceFactory)serviceProvider.GetService(typeof(IOrganizationServiceFactory));
+            var serviceAdmin = serviceFactory.CreateOrganizationService(null);
+            var service = serviceFactory.CreateOrganizationService(context.UserId);
+            var retriever = serviceProvider.Get<IEntityDataSourceRetrieverService>();
+            var dataSource = retriever.RetrieveEntityDataSource();
+
+            tracing?.DebugContext(context);
+
+            ExecutePlugin(context, serviceFactory, serviceAdmin, service, tracing, dataSource);
+        }
+
+        private void ExecutePlugin(IPluginExecutionContext7 context, IOrganizationServiceFactory serviceFactory, IOrganizationService serviceAdmin, IOrganizationService service, ITracingService tracing, Entity dataSource)
+        {
+            var target = context.InputParameterOrDefault<Entity>("Target");
+            // Upsert the row in the external data source. Return the persisted row and whether it was new.
+            // context.OutputParameters["Target"] = reference; // EntityReference
+            // context.OutputParameters["RecordCreated"] = created; // bool
+            throw new InvalidPluginExecutionException("Upsert is not implemented for this data provider.");
+        }
+    }
+}

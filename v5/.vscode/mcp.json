@@ -1,0 +1,24 @@
+{
+  "servers": {
+    "dynamicscrm-devkit": {
+      "type": "stdio",
+      "command": "devkit",
+      "args": [
+        "mcp",
+        "devkit-copilot"
+      ]
+    },
+    "test-mcp": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "DynamicsCrm.DevKit.TestMCP",
+        "-c",
+        "Release",
+        "--no-build"
+      ]
+    }
+  }
+}

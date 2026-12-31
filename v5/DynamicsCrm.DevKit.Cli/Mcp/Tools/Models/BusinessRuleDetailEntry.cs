@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -15,9 +16,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string EntityName { get; set; }
 
         [JsonPropertyName("scope")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Scope { get; set; }
 
+        [JsonPropertyName("triggerScope")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string TriggerScope { get; set; }
+
+        [JsonPropertyName("formId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? FormId { get; set; }
+
+        [JsonPropertyName("formName")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FormName { get; set; }
+
         [JsonPropertyName("status")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Status { get; set; }
 
         [JsonPropertyName("description")]
@@ -40,13 +55,23 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ModifiedBy { get; set; }
 
-        [JsonPropertyName("conditions")]
-        public List<string> Conditions { get; set; } = [];
-
-        [JsonPropertyName("actions")]
-        public List<string> Actions { get; set; } = [];
-
         [JsonPropertyName("xamlParseStatus")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string XamlParseStatus { get; set; }
+
+        /// <summary>
+        /// Internal decompiled AST used to render <see cref="RuleText"/> and verify decompilation in tests.
+        /// Omitted from serialized MCP JSON so clients receive concise DSL (<see cref="RuleText"/>) only.
+        /// </summary>
+        [JsonIgnore]
+        public List<WorkflowStepNode> Steps { get; set; }
+
+        [JsonPropertyName("ruleText")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RuleText { get; set; }
+
+        [JsonPropertyName("parseIssues")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<WorkflowParseIssue> ParseIssues { get; set; }
     }
 }

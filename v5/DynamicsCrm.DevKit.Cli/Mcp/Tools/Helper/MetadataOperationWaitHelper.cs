@@ -21,15 +21,65 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         public const int WebResourceWaitSeconds = 3;
 
         /// <summary>
+        /// Scales every metadata wait. Production default 100 (real waits).
+        /// Unit tests set 0 through InternalsVisibleTo: the in-memory fake
+        /// service has no propagation delay, so sleeping is pure test time.
+        /// </summary>
+        internal static int WaitScalePercent { get; set; } = 100;
+
+        /// <summary>
         /// Generic wait after metadata mutation. Use specific methods when available.
         /// </summary>
         /// <param name="seconds">Number of seconds to wait (0 or negative = no wait)</param>
         public static void WaitAfterMutation(int seconds = DefaultWaitSeconds)
         {
+            WaitAfterMutation(seconds, "Waiting for Dataverse metadata propagation", null);
+        }
+
+        internal static void WaitAfterMutation(int seconds, string reason, McpProgressSubScope subScope = null)
+        {
             if (seconds <= 0)
                 return;
 
-            Thread.Sleep(TimeSpan.FromSeconds(seconds));
+            var scaled = (int)Math.Round(seconds * (WaitScalePercent / 100.0), MidpointRounding.AwayFromZero);
+            if (scaled <= 0)
+                return;
+
+            WaitWithProgress(scaled, string.IsNullOrWhiteSpace(reason) ? "Waiting for Dataverse metadata propagation" : reason, subScope);
+        }
+
+        internal static void WaitWithProgress(int scaledSeconds, string reason, McpProgressSubScope subScope = null)
+        {
+            if (scaledSeconds <= 0)
+                return;
+
+            var reporter = McpProgressContext.Current;
+            if (!reporter.IsEnabled)
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(scaledSeconds));
+                return;
+            }
+
+            const int tickSeconds = 2;
+            var elapsed = 0;
+            ReportWait(reporter, subScope, 0, scaledSeconds, $"{reason} (0/{scaledSeconds}s)...");
+
+            while (elapsed < scaledSeconds)
+            {
+                reporter.CancellationToken.ThrowIfCancellationRequested();
+                var step = Math.Min(tickSeconds, scaledSeconds - elapsed);
+                Thread.Sleep(TimeSpan.FromSeconds(step));
+                elapsed += step;
+                ReportWait(reporter, subScope, elapsed, scaledSeconds, $"{reason} ({elapsed}/{scaledSeconds}s)...");
+            }
+        }
+
+        private static void ReportWait(McpProgressReporter reporter, McpProgressSubScope subScope, int elapsed, int total, string message)
+        {
+            if (subScope != null)
+                subScope.ReportStep(elapsed, total, message, force: true);
+            else
+                reporter.Report(elapsed, total, message, force: true);
         }
 
         /// <summary>
@@ -38,7 +88,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitAfterTableCreation()
         {
-            WaitAfterMutation(TableCreationWaitSeconds);
+            WaitAfterMutation(TableCreationWaitSeconds, "Waiting for table metadata propagation");
         }
 
         /// <summary>
@@ -46,7 +96,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitAfterColumnCreation()
         {
-            WaitAfterMutation(ColumnCreationWaitSeconds);
+            WaitAfterMutation(ColumnCreationWaitSeconds, "Waiting for column metadata propagation");
         }
 
         /// <summary>
@@ -54,7 +104,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitAfterChoiceOperation()
         {
-            WaitAfterMutation(ChoiceCreationWaitSeconds);
+            WaitAfterMutation(ChoiceCreationWaitSeconds, "Waiting for choice metadata propagation");
         }
 
         /// <summary>
@@ -63,7 +113,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitForPropagation()
         {
-            WaitAfterMutation(PropagationWaitSeconds);
+            WaitAfterMutation(PropagationWaitSeconds, "Waiting for full metadata propagation");
         }
 
         /// <summary>
@@ -71,7 +121,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitAfterFormView()
         {
-            WaitAfterMutation(FormViewWaitSeconds);
+            WaitAfterMutation(FormViewWaitSeconds, "Waiting for form/view publish propagation");
         }
 
         /// <summary>
@@ -80,7 +130,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// </summary>
         public static void WaitAfterWebResource()
         {
-            WaitAfterMutation(WebResourceWaitSeconds);
+            WaitAfterMutation(WebResourceWaitSeconds, "Waiting for web resource publish propagation");
         }
     }
 }

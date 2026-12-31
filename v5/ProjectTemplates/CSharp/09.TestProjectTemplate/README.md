@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -32,13 +32,17 @@ Before creating this project, ensure you have:
 
 ## Package Dependencies
 
-* FakeXrmEasy.v9 (2.8.0)
-* FakeXrmEasy.Core.v9 (2.8.0)
-* FakeXrmEasy.Plugins.v9 (2.8.1)
-* FakeXrmEasy.CodeActivities.v9 (2.6.1)
+* FakeXrmEasy.v9 (`2.*`)
+* FakeXrmEasy.Abstractions.v9 (`2.*`)
+* FakeXrmEasy.Core.v9 (`2.*`)
+* FakeXrmEasy.Messages.v9 (`2.*`)
+* FakeXrmEasy.Plugins.v9 (`2.*`)
+* FakeXrmEasy.CodeActivities.v9 (`2.*`)
+* Microsoft.CrmSdk.CoreAssemblies
+* Microsoft.CrmSdk.Workflow
 * MSTest.TestAdapter
 * MSTest.TestFramework
-* Bogus (35.6.5)
+* Bogus
 * NSubstitute
 * DynamicsCrm.DevKit.Analyzers
 

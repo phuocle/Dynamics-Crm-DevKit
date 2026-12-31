@@ -1,0 +1,21 @@
+{
+    "logicalName":  "devkit_dkfxd02datediffnow",
+    "schemaName":  "devkit_DKFXD02DateDiffNow",
+    "displayName":  "DKFX-D02 DateDiff \u0026 Now",
+    "type":  "Decimal",
+    "sourceType":  "PowerFx",
+    "formulaText":  "DateDiff(v4_datetime, Now(), TimeUnit.Days) + Year(v4_dateonly) + Month(v4_dateonly) + Day(v4_dateonly)",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "v4_dateonly",
+                                                                    "v4_datetime"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  true,
+                                "hasCrossTableDependencies":  false
+                            }
+}

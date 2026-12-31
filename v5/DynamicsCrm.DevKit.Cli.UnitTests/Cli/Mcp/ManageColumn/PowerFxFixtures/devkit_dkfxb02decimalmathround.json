@@ -1,0 +1,20 @@
+{
+    "logicalName":  "devkit_dkfxb02decimalmathround",
+    "schemaName":  "devkit_DKFXB02DecimalMathRound",
+    "displayName":  "DKFX-B02 Decimal Math \u0026 Round",
+    "type":  "Decimal",
+    "sourceType":  "PowerFx",
+    "formulaText":  "Round((v4_decimal * 1.15) - RoundDown(v4_decimal / 3, 2) + RoundUp(v4_decimal, 0), 2)",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "v4_decimal"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

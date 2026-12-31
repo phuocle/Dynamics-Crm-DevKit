@@ -23,5 +23,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("responseBody")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string ResponseBody { get; set; }
+
+        [JsonPropertyName("filePath")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string FilePath { get; set; }
+
+        [JsonPropertyName("truncated")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? Truncated { get; set; }
     }
 }

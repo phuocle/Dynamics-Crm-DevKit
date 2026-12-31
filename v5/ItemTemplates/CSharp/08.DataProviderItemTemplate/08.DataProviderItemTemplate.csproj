@@ -82,6 +82,11 @@
     <None Include="Retrieve.cs" />
     <None Include="RetrieveMultiple.cs" />
     <None Include="Update.cs" />
+    <None Include="Upsert.cs" />
+    <None Include="CreateMultiple.cs" />
+    <None Include="UpdateMultiple.cs" />
+    <None Include="DeleteMultiple.cs" />
+    <None Include="UpsertMultiple.cs" />
   </ItemGroup>
   <ItemGroup>
     <VSTemplate Include="CSharpDataProviderItemTemplate.vstemplate">

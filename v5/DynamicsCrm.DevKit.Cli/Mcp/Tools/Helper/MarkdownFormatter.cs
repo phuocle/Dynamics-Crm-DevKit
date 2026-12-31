@@ -239,11 +239,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             sb.AppendLine($"## Attributes — {attrs.Length}" +
                 (hasPrefix ? $" (filtered: {prefix}*)" : ""));
             sb.AppendLine();
-            sb.AppendLine("| LogicalName | Type | Required | Create | Update | Constraints | DisplayName |");
-            sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- |");
+            sb.AppendLine("| LogicalName | SchemaName | Type | Required | Create | Update | Constraints | DisplayName |");
+            sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
 
             foreach (var a in attrs)
             {
+                var schemaName = a.SchemaName ?? "";
                 var type = FormatAttributeType(a);
                 var required = a.RequiredLevel?.Value switch
                 {
@@ -256,7 +257,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var constraints = FormatConstraints(a);
                 var display = a.DisplayName?.UserLocalizedLabel?.Label ?? "";
 
-                sb.AppendLine($"| {a.LogicalName} | {type} | {required} | {canCreate} | {canUpdate} | {constraints} | {display} |");
+                sb.AppendLine($"| {a.LogicalName} | {schemaName} | {type} | {required} | {canCreate} | {canUpdate} | {constraints} | {display} |");
             }
 
             sb.AppendLine();
@@ -264,8 +265,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static string FormatAttributeType(AttributeMetadata attr) => attr switch
         {
-            LookupAttributeMetadata lk =>
-                $"Lookup -> {string.Join(", ", lk.Targets ?? [])}",
+            LookupAttributeMetadata lk => FormatLookupType(lk),
             PicklistAttributeMetadata { OptionSet.Options: not null } pk =>
                 $"Picklist ({string.Join("; ", pk.OptionSet.Options.Take(10).Select(FormatOption))})",
             StatusAttributeMetadata { OptionSet.Options: not null } st =>
@@ -277,11 +277,27 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             _ => attr.AttributeType?.ToString() ?? "Unknown"
         };
 
+        // Distinguish single Lookup vs Customer vs Polymorphic so the type string
+        // matches manage_column's `attribute_type` enum and AI can clone the column
+        // back without guessing. Targets detail is exposed via TableAttributeEntry.LookupTargets.
+        private static string FormatLookupType(LookupAttributeMetadata lk)
+        {
+            var typeName = lk.AttributeTypeName?.Value;
+            if (string.Equals(typeName, "CustomerType", StringComparison.OrdinalIgnoreCase))
+                return "Customer";
+            var targets = lk.Targets ?? [];
+            if (targets.Length > 1)
+                return "Polymorphic";
+            return "Lookup";
+        }
+
         private static string FormatConstraints(AttributeMetadata attr) => attr switch
         {
-            StringAttributeMetadata s => s.FormatName?.Value is not null and not "Text"
-                ? $"MaxLen={s.MaxLength} {s.FormatName.Value}"
-                : $"MaxLen={s.MaxLength}",
+            StringAttributeMetadata s => string.IsNullOrEmpty(s.AutoNumberFormat)
+                ? (s.FormatName?.Value is not null and not "Text"
+                    ? $"MaxLen={s.MaxLength} {s.FormatName.Value}"
+                    : $"MaxLen={s.MaxLength}")
+                : $"MaxLen={s.MaxLength} AutoNumber={s.AutoNumberFormat}",
             MemoAttributeMetadata m => m.FormatName?.Value is not null and not "Text"
                 ? $"MaxLen={m.MaxLength} {m.FormatName.Value}"
                 : $"MaxLen={m.MaxLength}",

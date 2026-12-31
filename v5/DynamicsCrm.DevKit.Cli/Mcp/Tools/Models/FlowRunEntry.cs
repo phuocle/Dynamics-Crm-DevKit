@@ -8,7 +8,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         [JsonPropertyName("flowSessionId")]
         public string FlowSessionId { get; set; }
 
+        [JsonPropertyName("runId")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RunId { get; set; }
+
         [JsonPropertyName("startedOn")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string StartedOn { get; set; }
 
         [JsonPropertyName("completedOn")]
@@ -16,6 +21,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Models
         public string CompletedOn { get; set; }
 
         [JsonPropertyName("status")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string Status { get; set; }
 
         [JsonPropertyName("duration")]

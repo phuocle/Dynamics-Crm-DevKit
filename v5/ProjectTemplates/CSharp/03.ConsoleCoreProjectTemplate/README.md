@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -33,8 +33,13 @@ Before creating this project, ensure you have:
 ## Package Dependencies
 
 * Microsoft.PowerPlatform.Dataverse.Client
+* Azure.Identity
+* Microsoft.Identity.Client.Extensions.Msal
 * Microsoft.Extensions.Configuration
 * Microsoft.Extensions.Configuration.Json
+* NSubstitute
+* System.Security.Cryptography.Pkcs
+* System.Security.Cryptography.Xml
 * DynamicsCrm.DevKit.Analyzers
 
 ## Key Components

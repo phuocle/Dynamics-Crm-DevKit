@@ -1,0 +1,46 @@
+﻿{
+    "code":  "14",
+    "name":  "manage_admin (role, field_security, env_var, org_setting, publisher, solution, audit, publish)",
+    "pass":  5,
+    "fail":  0,
+    "total":  5,
+    "seconds":  170.4,
+    "timestamp":  "2026-12-03 10:42:29",
+    "cases":  [
+                  {
+                      "Id":  "14.01",
+                      "Name":  "publisher \u0026 solution: list, create, detail, update, export, clone_patch/clone_solution (dry_run)",
+                      "Status":  "PASS",
+                      "Ms":  21348,
+                      "Detail":  "pub=\u0027dksmoke151221\u0027, sol=\u0027DevKitAdmin_103939\u0027 (export+import live 1704B), conn_refs=2"
+                  },
+                  {
+                      "Id":  "14.02",
+                      "Name":  "role: list -\u003e user -\u003e effective_privileges -\u003e create -\u003e detail -\u003e update -\u003e restore -\u003e assign/unassign -\u003e copy -\u003e compare -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  13324,
+                      "Detail":  "Role full 12-action lifecycle OK"
+                  },
+                  {
+                      "Id":  "14.03",
+                      "Name":  "field_security: list -\u003e create -\u003e detail -\u003e update -\u003e set_permissions (secured col) -\u003e assign/unassign -\u003e cleanup",
+                      "Status":  "PASS",
+                      "Ms":  59205,
+                      "Detail":  "Field Security Profile full 7-action lifecycle OK"
+                  },
+                  {
+                      "Id":  "14.04",
+                      "Name":  "env_var: list -\u003e create -\u003e detail -\u003e update -\u003e clear -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  3161,
+                      "Detail":  "env_var \u0027dks_AdminVar103939\u0027 full lifecycle OK"
+                  },
+                  {
+                      "Id":  "14.05",
+                      "Name":  "org_setting (list/detail), audit (status/set_org/set_table/set_column dry_run), search_index (status/set_org/set_table/set_find_columns live), publish",
+                      "Status":  "PASS",
+                      "Ms":  68004,
+                      "Detail":  "org_setting + audit + search_index (status/org/table/find_columns live) + publish OK"
+                  }
+              ]
+}

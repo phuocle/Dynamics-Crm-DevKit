@@ -9,35 +9,49 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
+using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 {
     internal sealed class RibbonSolutionFetcher
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
+        private readonly McpExecutionContext _context;
         private const string SOLUTION_NAME = "devkit_ribbon";
 
-        public RibbonSolutionFetcher(ServiceClient serviceClient)
+        public RibbonSolutionFetcher(IOrganizationService orgService, McpExecutionContext context)
         {
-            _serviceClient = serviceClient;
+            _orgService = orgService ?? throw new ArgumentNullException(nameof(orgService));
+            _context = context ?? throw new ArgumentNullException(nameof(context));
         }
 
         public string FetchExistingRibbonDiffXml(string entityName)
         {
+            _context.AssertMutationAllowed("prepare the ribbon solution for export");
             var solutionId = GetSolutionId();
             if (solutionId == null)
-                return RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            {
+                var (layerReadOk, layerXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
+                return layerReadOk && !string.IsNullOrWhiteSpace(layerXml)
+                    ? layerXml
+                    : RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            }
 
             try
             {
-                ResetSolutionToEntity(solutionId.Value, entityName);
+                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+                if (isApplicationRibbon)
+                    ResetSolutionToApplicationRibbon(solutionId.Value);
+                else
+                    ResetSolutionToEntity(solutionId.Value, entityName);
 
                 var exportReq = new ExportSolutionRequest
                 {
                     SolutionName = SOLUTION_NAME,
                     Managed = false
                 };
-                var exportResp = (ExportSolutionResponse)_serviceClient.Execute(exportReq);
+                var exportResp = (ExportSolutionResponse)_orgService.Execute(exportReq);
                 var zipBytes = exportResp.ExportSolutionFile;
 
                 using var ms = new MemoryStream(zipBytes);
@@ -52,19 +66,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 using var entryStream = customizationsEntry.Open();
                 var doc = XDocument.Load(entryStream);
 
-                var entityNode = doc.Descendants("Entity")
-                    .FirstOrDefault(e =>
-                    {
-                        var nameEl = e.Element("Name");
-                        return nameEl != null && string.Equals(
-                            nameEl.Value, entityName, StringComparison.OrdinalIgnoreCase);
-                    });
-
-                if (entityNode != null)
+                if (isApplicationRibbon)
                 {
-                    var ribbonDiffEl = entityNode.Element("RibbonDiffXml");
-                    if (ribbonDiffEl != null)
-                        return ribbonDiffEl.ToString();
+                    var rootRibbonDiffEl = doc.Root?.Element("RibbonDiffXml");
+                    if (rootRibbonDiffEl != null)
+                        return rootRibbonDiffEl.ToString();
+                }
+                else
+                {
+                    var entityNode = doc.Descendants("Entity")
+                        .FirstOrDefault(e =>
+                        {
+                            var nameEl = e.Element("Name");
+                            return nameEl != null && string.Equals(
+                                nameEl.Value, entityName, StringComparison.OrdinalIgnoreCase);
+                        });
+
+                    if (entityNode != null)
+                    {
+                        var ribbonDiffEl = entityNode.Element("RibbonDiffXml");
+                        if (ribbonDiffEl != null)
+                            return ribbonDiffEl.ToString();
+                    }
                 }
             }
             catch (Exception ex)
@@ -78,27 +101,103 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             return RibbonXmlHelpers.GetEmptyRibbonDiffXml();
         }
 
+        /// <summary>
+        /// Reads the published ribbon through RetrieveEntityRibbonRequest. This is
+        /// deliberately separate from FetchExistingRibbonDiffXml because exporting
+        /// the devkit solution requires destructive component reset operations.
+        /// </summary>
+        public string ReadRibbonWithoutMutation(string entityName, RibbonLocationFilters filter = RibbonLocationFilters.Form)
+        {
+            byte[] compressedXml;
+            if (RibbonXmlHelpers.IsApplicationRibbon(entityName))
+            {
+                var appResponse = (RetrieveApplicationRibbonResponse)_orgService.Execute(new RetrieveApplicationRibbonRequest());
+                compressedXml = appResponse?.CompressedApplicationRibbonXml;
+            }
+            else
+            {
+                var response = (RetrieveEntityRibbonResponse)_orgService.Execute(new RetrieveEntityRibbonRequest
+                {
+                    EntityName = entityName,
+                    RibbonLocationFilter = filter
+                });
+                compressedXml = response?.CompressedEntityXml;
+            }
+
+            if (compressedXml == null || compressedXml.Length == 0)
+                return RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+
+            using var input = new MemoryStream(compressedXml);
+            using var zip = new ZipArchive(input, ZipArchiveMode.Read);
+            var entry = zip.GetEntry("RibbonXml.xml") ??
+                        zip.Entries.FirstOrDefault(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
+            if (entry == null)
+                return RibbonXmlHelpers.GetEmptyRibbonDiffXml();
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd();
+        }
+
+        private void ResetSolutionToApplicationRibbon(Guid solutionId)
+        {
+            _context.AssertMutationAllowed("reset ribbon solution components");
+            var ribbonCustomizationId = GetApplicationRibbonCustomizationId();
+            if (ribbonCustomizationId == null)
+                throw new InvalidOperationException("ApplicationRibbon customization record (ribboncustomization with entity = null) was not found in Dataverse.");
+
+            RemoveAllSolutionComponents(solutionId);
+
+            // Component type 50 = RibbonCustomization; Dataverse requires DoNotIncludeSubcomponents = false for non-Entity roots.
+            SolutionComponentCreateHelper.AddExistingComponent(
+                _context,
+                _orgService,
+                ribbonCustomizationId.Value,
+                50,
+                SOLUTION_NAME,
+                addRequiredComponents: false,
+                doNotIncludeSubcomponents: false);
+        }
+
+        private Guid? GetApplicationRibbonCustomizationId()
+        {
+            var query = new QueryExpression("ribboncustomization")
+            {
+                NoLock = true,
+                ColumnSet = new ColumnSet("ribboncustomizationid", "ismanaged"),
+                TopCount = 5
+            };
+            query.Criteria.AddCondition("entity", ConditionOperator.Null);
+            query.AddOrder("ismanaged", OrderType.Ascending);
+
+            var entities = _orgService.RetrieveMultiple(query)?.Entities;
+            if (entities == null || entities.Count == 0)
+                return null;
+
+            var unmanaged = entities.FirstOrDefault(e => !e.GetAttributeValue<bool>("ismanaged"));
+            return (unmanaged ?? entities[0]).Id;
+        }
+
         private void ResetSolutionToEntity(Guid solutionId, string entityName)
         {
+            _context.AssertMutationAllowed("reset ribbon solution components");
             var metadataId = GetEntityMetadataId(entityName);
             if (metadataId == null)
                 return;
 
             RemoveAllSolutionComponents(solutionId);
 
-            _serviceClient.Execute(new AddSolutionComponentRequest
-            {
-                ComponentId = metadataId.Value,
-                ComponentType = 1,
-                SolutionUniqueName = SOLUTION_NAME,
-                AddRequiredComponents = false,
-                DoNotIncludeSubcomponents = true
-            });
+            SolutionComponentCreateHelper.AddExistingComponent(
+                _context,
+                _orgService,
+                metadataId.Value,
+                1,
+                SOLUTION_NAME,
+                addRequiredComponents: false,
+                doNotIncludeSubcomponents: true);
         }
 
         private Guid? GetEntityMetadataId(string entityName)
         {
-            var response = (RetrieveEntityResponse)_serviceClient.Execute(new RetrieveEntityRequest
+            var response = (RetrieveEntityResponse)_orgService.Execute(new RetrieveEntityRequest
             {
                 LogicalName = entityName,
                 EntityFilters = EntityFilters.Entity,
@@ -123,19 +222,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 }
             };
 
-            foreach (var component in _serviceClient.RetrieveMultiple(query).Entities)
+            foreach (var component in _orgService.RetrieveMultiple(query).Entities)
             {
                 var componentId = component.GetAttributeValue<Guid>("objectid");
                 var componentType = component.GetAttributeValue<OptionSetValue>("componenttype")?.Value;
                 if (componentId == Guid.Empty || !componentType.HasValue)
                     continue;
 
-                _serviceClient.Execute(new RemoveSolutionComponentRequest
-                {
-                    ComponentId = componentId,
-                    ComponentType = componentType.Value,
-                    SolutionUniqueName = SOLUTION_NAME
-                });
+                SolutionComponentCreateHelper.RemoveExistingComponent(
+                    _context,
+                    _orgService,
+                    componentId,
+                    componentType.Value,
+                    SOLUTION_NAME);
             }
         }
 
@@ -150,7 +249,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 </entity>
             </fetch>";
 
-            var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetch));
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetch));
             return result.Entities.Count > 0 ? result.Entities[0].Id : null;
         }
     }

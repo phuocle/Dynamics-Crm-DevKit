@@ -1,0 +1,32 @@
+﻿{
+    "code":  "12",
+    "name":  "manage_logic (custom_api CRUD, function list/detail, automation state validation)",
+    "pass":  3,
+    "fail":  0,
+    "total":  3,
+    "seconds":  13.1,
+    "timestamp":  "2026-12-03 08:50:24",
+    "cases":  [
+                  {
+                      "Id":  "12.01",
+                      "Name":  "custom_api: list -\u003e create (with req/resp params) -\u003e detail -\u003e update -\u003e delete",
+                      "Status":  "PASS",
+                      "Ms":  9407,
+                      "Detail":  "Custom API \u0027dks_SmokeApi085011\u0027 full CRUD + params OK"
+                  },
+                  {
+                      "Id":  "12.02",
+                      "Name":  "function: list Power Fx functions + detail if present (mcp-0 \u0026 mcp-1)",
+                      "Status":  "PASS",
+                      "Ms":  444,
+                      "Detail":  "function list OK on mcp-0 \u0026 mcp-1 (0 functions present)"
+                  },
+                  {
+                      "Id":  "12.03",
+                      "Name":  "Negative: invalid resource \u0026 invalid automation action",
+                      "Status":  "PASS",
+                      "Ms":  19,
+                      "Detail":  "Negative validations OK"
+                  }
+              ]
+}

@@ -23,17 +23,17 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
         private JsonSolutionPackager Json { get; set; } = json;
         public string CurrentDirectory { get; set; } = arg.CurrentDirectory;
         public string TaskType => $"[{nameof(CliType.solutionpackagers).ToUpper()}]";
-        public ServiceClient ServiceClient { get; set; } = arg.ServiceClient;
+        public IOrganizationServiceAsync2 OrgServiceAsync { get; set; } = arg.ServiceClient;
 
         private DeploymentService _deploymentService;
-        private DeploymentService Deployment => _deploymentService ??= new DeploymentService(ServiceClient);
-        private string SolutionXmlFile => $"{CurrentDirectory}\\{Json.folder}\\{Json.solutiontype}\\Other\\Solution.xml";
+        private DeploymentService Deployment => _deploymentService ??= new DeploymentService(OrgServiceAsync);
+        private string SolutionXmlFile => Path.Combine(CurrentDirectory, Json.folder ?? string.Empty, Json.solutiontype ?? string.Empty, "Other", "Solution.xml");
 
         public async Task<bool> IsValidAsync()
         {
             if (Json == null)
             {
-                SpectreLog.ActionError($"{TaskType} 'profile' not found: '{Json.profile}'. Please check DynamicsCrm.DevKit.Cli.json file.");
+                SpectreLog.ActionError($"{TaskType} 'profile' not found: '{Arg.Profile}'. Please check DynamicsCrm.DevKit.Cli.json file.");
                 return false;
             }
             if (Json.solution == "???" || (Json.solution != null && Json?.solution?.Trim().Length == 0))
@@ -128,7 +128,15 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     }
                 };
                 process.Start();
+
+                // "pac help" output exceeds the OS pipe buffer: without draining
+                // both pipes concurrently the child blocks on a full pipe while
+                // WaitForExit waits for the child to exit (mutual wait, hangs).
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                var errorTask = process.StandardError.ReadToEndAsync();
                 process.WaitForExit();
+                _ = outputTask.GetAwaiter().GetResult();
+                _ = errorTask.GetAwaiter().GetResult();
                 return process.ExitCode == 0;
             }
             catch
@@ -174,12 +182,12 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
             // Need to get CRM version for filename
             var crmVersion = await GetCrmVersionFromInstanceAsync();
             XrmHelper.COUNT_ExecuteAsync++;
-            var response = (ExportSolutionResponse)await ServiceClient.ExecuteAsync(request);
+            var response = (ExportSolutionResponse)await OrgServiceAsync.ExecuteAsync(request);
 
             var fileName = FormatSolutionVersionString(Json.solution, System.Version.Parse(crmVersion), Json.solutiontype);
             var solutionFile = Path.Combine(CurrentDirectory, Json.folder, "Solutions-Extract", fileName);
             if (solutionType.ToLower() == "Managed".ToLower())
-                solutionFile = $"{Path.GetDirectoryName(solutionFile)}\\{Path.GetFileNameWithoutExtension(solutionFile)}_managed.zip";
+                solutionFile = Path.Combine(Path.GetDirectoryName(solutionFile) ?? string.Empty, $"{Path.GetFileNameWithoutExtension(solutionFile)}_managed.zip");
 
             var tempFile = await FileHelper.WriteTempFileAsync(fileName, response.ExportSolutionFile);
             var dir = Path.GetDirectoryName(solutionFile);
@@ -207,8 +215,8 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await ServiceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
-            if (rows.Entities.Count != 1) return "4.12.34.56";
+            var rows = await OrgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            if (rows.Entities.Count != 1) return "4.44.44.44";
             var solution = rows.Entities[0];
             return solution.GetAttributeValue<string>("version");
         }
@@ -224,7 +232,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                 version = version.Replace("<Version>", string.Empty).Replace("</Version>", string.Empty);
                 return version;
             }
-            return "4.12.34.56";
+            return "4.44.44.44";
         }
 
         private string FormatSolutionVersionString(string solutionName, Version version, string solutionType)
@@ -262,7 +270,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
                     if (Json.solutiontype.ToLower().Trim() == "Both".ToLower())
                     {
                         SpectreLog.ActionWithLevel1("[OUTPUT] ", ".." + solutionZipFile.Substring(CurrentDirectory.Length));
-                        var solutionZipFileManaged = $"{Path.GetDirectoryName(solutionZipFile)}\\{Path.GetFileNameWithoutExtension(solutionZipFile)}_managed.zip";
+                        var solutionZipFileManaged = Path.Combine(Path.GetDirectoryName(solutionZipFile) ?? string.Empty, $"{Path.GetFileNameWithoutExtension(solutionZipFile)}_managed.zip");
                         SpectreLog.ActionWithLevel1("[OUTPUT] ", ".." + solutionZipFileManaged.Substring(CurrentDirectory.Length));
                     }
                     else
@@ -299,7 +307,7 @@ namespace DynamicsCrm.DevKit.Cli.Tasks
 
             if (Json.mapfile != null)
             {
-                var map = $"{CurrentDirectory}\\{Json.mapfile}";
+                var map = Path.Combine(CurrentDirectory, Json.mapfile);
                 if (File.Exists(map))
                 {
                     args += $" --map \"{map}\"";

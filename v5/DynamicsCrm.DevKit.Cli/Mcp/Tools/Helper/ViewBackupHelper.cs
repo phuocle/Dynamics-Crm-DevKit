@@ -1,85 +1,110 @@
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Delete;
 using System;
 using System.IO;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Xrm.Sdk;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
     internal static class ViewBackupHelper
     {
+        private static readonly UTF8Encoding Utf8NoBom = new UTF8Encoding(false);
+
         public static (string FetchBackupPath, string LayoutBackupPath) SaveBackup(
-            string entityName, Guid viewId, string viewName, string currentFetchXml, string currentLayoutXml)
+            string entityName, Guid viewId, string viewName, string currentFetchXml, string currentLayoutXml,
+            string workspaceFolder = "", string envFolder = "default", string action = "update",
+            string environmentHost = null)
         {
-            var workingDir = Directory.GetCurrentDirectory();
-            var backupDir = Path.Combine(workingDir, ".devkit", "backups", "views");
-            Directory.CreateDirectory(backupDir);
+            var backupDir = GetBackupDirectory(workspaceFolder, envFolder, entityName);
+            var safeAction = string.IsNullOrWhiteSpace(action) ? "update" : action.Trim().ToLowerInvariant();
+            var normalizedHost = McpUndoPipeline.NormalizeHost(environmentHost);
+            var fetchBytes = BuildBackupBytes(viewName, entityName, viewId, currentFetchXml,
+                "<!-- (empty — no FetchXML on this view) -->", normalizedHost);
+            var layoutBytes = BuildBackupBytes(viewName, entityName, viewId, currentLayoutXml,
+                "<!-- (empty — no LayoutXML on this view) -->", normalizedHost);
 
-            var timestamp = DateTime.Now.ToString("yyyyMMddHHmmss");
-            var fetchFile = $"{entityName}_{viewId:N}_{timestamp}.fetchxml.bak";
-            var layoutFile = $"{entityName}_{viewId:N}_{timestamp}.layoutxml.bak";
-            var fetchBackupPath = Path.Combine(backupDir, fetchFile);
-            var layoutBackupPath = Path.Combine(backupDir, layoutFile);
-
-            // Write FetchXML backup
-            var sbFetch = new StringBuilder(currentFetchXml.Length + 256);
-            sbFetch.AppendLine($"<!-- Backup: {viewName} ({entityName}) -->");
-            sbFetch.AppendLine($"<!-- ViewId: {viewId} -->");
-            sbFetch.AppendLine($"<!-- Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss} -->");
-            sbFetch.AppendLine($"<!-- To restore: call manage_view with action='undo' and this file's path -->");
-            sbFetch.AppendLine();
-            if (!string.IsNullOrWhiteSpace(currentFetchXml))
-                sbFetch.Append(ViewXmlHelper.PrettyPrintXml(currentFetchXml));
-            else
-                sbFetch.Append("<!-- (empty — no FetchXML on this view) -->");
-            File.WriteAllText(fetchBackupPath, sbFetch.ToString(), Encoding.UTF8);
-
-            // Write LayoutXML backup
-            var sbLayout = new StringBuilder(currentLayoutXml.Length + 256);
-            sbLayout.AppendLine($"<!-- Backup: {viewName} ({entityName}) -->");
-            sbLayout.AppendLine($"<!-- ViewId: {viewId} -->");
-            sbLayout.AppendLine($"<!-- Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss} -->");
-            sbLayout.AppendLine($"<!-- To restore: call manage_view with action='undo' and this file's path -->");
-            sbLayout.AppendLine();
-            if (!string.IsNullOrWhiteSpace(currentLayoutXml))
-                sbLayout.Append(ViewXmlHelper.PrettyPrintXml(currentLayoutXml));
-            else
-                sbLayout.Append("<!-- (empty — no LayoutXML on this view) -->");
-            File.WriteAllText(layoutBackupPath, sbLayout.ToString(), Encoding.UTF8);
+            var (fetchBackupPath, layoutBackupPath) = DevKitWorkspaceHelper.CreateUniqueBackupPair(
+                backupDir,
+                viewId,
+                safeAction,
+                ".fetchxml.xml",
+                ".layoutxml.xml",
+                stream => stream.Write(fetchBytes, 0, fetchBytes.Length),
+                stream => stream.Write(layoutBytes, 0, layoutBytes.Length));
 
             return (fetchBackupPath, layoutBackupPath);
         }
 
-        public static StringBuilder BuildSuccessText(
-            string entityName, Guid viewId, string viewName,
-            string fetchBackupPath, string layoutBackupPath,
-            bool validated, bool fetchXmlUpdated, bool published)
+        public static string SaveDeleteBackup(string workspaceFolder, string entityName, Entity view, string envFolder = "default", string environmentHost = null)
         {
-            var sb = new StringBuilder(512);
-            sb.AppendLine($"[ViewUpdate] {entityName} — {viewName}");
-            sb.AppendLine($"ViewId: {viewId}");
-            sb.AppendLine($"Status: Updated successfully");
-            sb.AppendLine($"Validated: {(validated ? "yes (sync OK)" : "skipped")}");
-            sb.AppendLine($"Updated: {(fetchXmlUpdated ? "LayoutXML + FetchXML" : "LayoutXML only")}");
-            sb.AppendLine($"Backup:");
-            sb.AppendLine($"  {fetchBackupPath ?? "skipped"}");
-            sb.AppendLine($"  {layoutBackupPath ?? "skipped"}");
-            sb.AppendLine($"Published: {(published ? "yes" : "no")}");
-            return sb;
+            var timestampUtc = DateTimeOffset.UtcNow;
+            var viewName = view.GetAttributeValue<string>("name");
+            var snapshot = new
+            {
+                entity = entityName,
+                viewId = view.Id,
+                viewName,
+                timestamp = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                timestampUtc = timestampUtc.ToString("O"),
+                description = view.GetAttributeValue<string>("description"),
+                queryType = view.GetAttributeValue<int?>("querytype"),
+                stateCode = view.GetAttributeValue<OptionSetValue>("statecode")?.Value,
+                statusCode = view.GetAttributeValue<OptionSetValue>("statuscode")?.Value,
+                fetchXml = view.GetAttributeValue<string>("fetchxml"),
+                layoutXml = view.GetAttributeValue<string>("layoutxml"),
+                layoutJson = view.GetAttributeValue<string>("layoutjson"),
+                columnSetXml = view.GetAttributeValue<string>("columnsetxml"),
+                conditionalFormatting = view.GetAttributeValue<string>("conditionalformatting"),
+                roleDisplayConditionsXml = view.GetAttributeValue<string>("roledisplayconditionsxml"),
+                advancedGroupBy = view.GetAttributeValue<string>("advancedgroupby"),
+                offlineSqlQuery = view.GetAttributeValue<string>("offlinesqlquery"),
+                enableCrossPartition = view.GetAttributeValue<bool?>("enablecrosspartition"),
+                introducedVersion = view.GetAttributeValue<string>("introducedversion")
+            };
+            return McpUndoPipeline.SaveEnvelopeBackup(
+                workspaceFolder,
+                envFolder,
+                environmentHost,
+                tool: "manage_ui",
+                resource: "view",
+                action: "delete",
+                objectId: view.Id,
+                objectName: viewName,
+                undoSupported: true,
+                suffixWithExt: "delete.view.json",
+                data: snapshot,
+                subSegments: entityName);
         }
 
-        public static void AppendRollbackInfo(StringBuilder sb, string fetchBackupPath, string layoutBackupPath, Guid viewId)
+        public static string ExtractEnvironmentHostFromXmlComment(string content)
         {
-            sb.AppendLine("To rollback this change:");
-            if (fetchBackupPath != null && layoutBackupPath != null)
-            {
-                sb.AppendLine($"1. Read backup files from .devkit/backups/views/");
-                sb.AppendLine($"2. Remove the comment lines at the top (<!-- ... -->)");
-                sb.AppendLine($"3. Call manage_view with action='undo', the backup file paths as layoutxml + fetchxml");
-            }
+            if (string.IsNullOrWhiteSpace(content))
+                return null;
+            var match = Regex.Match(content, @"<!--\s*EnvironmentHost:\s*([^\s>]+)\s*-->", RegexOptions.IgnoreCase);
+            return match.Success ? McpUndoPipeline.NormalizeHost(match.Groups[1].Value) : null;
+        }
+
+        private static string GetBackupDirectory(string workspaceFolder, string envFolder, string entityName) =>
+            DevKitWorkspaceHelper.GetResourceDirectory(workspaceFolder, envFolder, "view", entityName);
+
+        private static byte[] BuildBackupBytes(string viewName, string entityName, Guid viewId,
+            string xml, string emptyPlaceholder, string normalizedHost)
+        {
+            var sb = new StringBuilder((xml?.Length ?? 0) + 380);
+            sb.AppendLine($"<!-- Backup: {viewName} ({entityName}) -->");
+            sb.AppendLine($"<!-- ViewId: {viewId} -->");
+            if (!string.IsNullOrWhiteSpace(normalizedHost))
+                sb.AppendLine($"<!-- EnvironmentHost: {normalizedHost} -->");
+            sb.AppendLine($"<!-- Timestamp: {DateTime.Now:yyyy-MM-dd HH:mm:ss} -->");
+            sb.AppendLine($"<!-- To undo: call manage_ui(resource='view', action='undo', payload={{\"backup_path\":\"<.fetchxml.xml>\",\"backup_path2\":\"<.layoutxml.xml>\"}}) -->");
+            sb.AppendLine();
+            if (!string.IsNullOrWhiteSpace(xml))
+                sb.Append(ViewXmlHelper.PrettyPrintXml(xml));
             else
-            {
-                sb.AppendLine($"1. Retrieve the previous XMLs (no backup was created)");
-                sb.AppendLine($"2. Call manage_view with action='update', view_id='{viewId}' and the original layoutxml + fetchxml");
-            }
+                sb.Append(emptyPlaceholder);
+            return Utf8NoBom.GetBytes(sb.ToString());
         }
     }
 }

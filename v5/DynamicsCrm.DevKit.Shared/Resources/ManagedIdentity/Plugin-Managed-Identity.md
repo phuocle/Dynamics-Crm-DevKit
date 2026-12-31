@@ -32,9 +32,10 @@ The script creates only the **minimum required** Azure resources for Managed Ide
 
 ### Prerequisites
 
-1. **Azure CLI**: Ensure `az` is installed and you are logged in (`az login`)
-2. **Power Platform**: Admin access to target Dataverse environment
-3. **Permissions**: Application Administrator or Cloud Application Administrator in Azure AD
+1. **Windows PowerShell**: `Plugin-Managed-Identity.ps1` uses Windows certificate cmdlets (`New-SelfSignedCertificate`, `Export-PfxCertificate`, `Export-Certificate`, `Cert:\CurrentUser\My`) and must be run on Windows
+2. **Azure CLI**: Ensure `az` is installed and you are logged in (`az login`)
+3. **Power Platform**: Admin access to target Dataverse environment
+4. **Permissions**: Application Administrator or Cloud Application Administrator in Azure AD
 
 ---
 
@@ -197,6 +198,8 @@ After the script completes, add the generated files to your plugin project:
 Add the `AssemblyInfo2.cs` file to your plugin project. This file contains the Managed Identity attribute:
 
 ```csharp
+using YourSharedNamespace;
+
 [assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(
     TenantId = "your-tenant-id",
     ApplicationIds = "your-app-id",
@@ -213,9 +216,7 @@ Add the `.pfx` file to your project with these settings:
 
 ### 3. Build Your Project
 
-Build your plugin project. The DevKit will automatically:
-- Detect the Managed Identity attribute
-- Include the certificate in the signed assembly
+Build your plugin project so the compiled assembly includes the `[assembly: DynamicsCrmDevKitPluginManagedIdentityAssembly(...)]` metadata attribute. DevKit reads this attribute and signs the assembly with the `.pfx` certificate at deploy time when you run `devkit server` in Step 5.
 
 ---
 
@@ -261,8 +262,11 @@ ALTER ROLE db_datareader ADD MEMBER [your-app-name];
 Use the DevKit CLI to deploy your plugin:
 
 ```powershell
-devkit server --profile "YourProfile"
+devkit server --json "DynamicsCrm.DevKit.Cli.json" --profile "YourProfile"
 ```
+
+> [!NOTE]
+> You can also inspect, create, update, or remove Dataverse Managed Identity bindings standalone using `devkit server --type managedidentity` (run `devkit server --help` for options).
 
 ### What DevKit CLI Does Automatically
 
@@ -329,6 +333,9 @@ If you cannot obtain the required Azure AD permissions, follow this workflow to 
 Plugin-Managed-Identity-Config.json
 AssemblyInfo2.cs
 ```
+
+> [!NOTE]
+> Because `AssemblyInfo2.cs` holds `CertificatePassword` in plaintext and is ignored from Git, provide it and the `.pfx` file securely to teammates and CI/CD pipelines (for example via Azure Key Vault / pipeline secure files or a generated build step) before building and deploying.
 
 ### Certificate Security Best Practices
 

@@ -22,12 +22,12 @@ namespace DynamicsCrm.DevKit.Cli
             { "workflows", "workflow" },
             { "dataproviders", "dataprovider" },
             { "servers", "server" },
-            { "downloadreports", "downloadreport" },
-            { "uploadreports", "uploadreport" },
+            { "downloadreports", "report" },
+            { "uploadreports", "report" },
             { "proxytypes", "proxytype" },
             { "solutionpackagers", "solution" },
-            { "downloadwebresources", "downloadwebresource" },
-            { "datasources", "datasource" }
+            { "downloadwebresources", "webresource" },
+            { "datasources", "server" }
         };
 
         /// <summary>
@@ -41,9 +41,23 @@ namespace DynamicsCrm.DevKit.Cli
             { "profile", "--profile" },
             { "version", "--version" },
             { "command", "--command" },
-            { "sdklogin", "--sdk-login" },
             { "url", "--url" },
             { "onlyupdateassembly", "--onlyupdateassembly" }
+        };
+
+        /// <summary>
+        /// Mapping from legacy /type: values to the --type value of the grouped
+        /// commands ('devkit report', 'devkit webresource', 'devkit server') —
+        /// the injected --type replaces the re-emitted legacy value so grouped
+        /// commands never receive a foreign type token.
+        /// </summary>
+        private static readonly Dictionary<string, string> GroupedTypeArg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "uploadreports", "upload" },
+            { "downloadreports", "download" },
+            { "webresources", "upload" },
+            { "downloadwebresources", "download" },
+            { "datasources", "datasources" }
         };
 
         /// <summary>
@@ -52,6 +66,46 @@ namespace DynamicsCrm.DevKit.Cli
         public static bool IsLegacyFormat(string[] args)
         {
             return args.Any(arg => arg.StartsWith("/") && arg.Contains(":"));
+        }
+
+        /// <summary>
+        /// Spectre.Console.Cli rejects multi-character short option names
+        /// ("Short option names can not be longer than one character"), so
+        /// 'devkit webresource -wid &lt;guid&gt;' (aP shorthand for
+        /// --webresourceid) is rewritten to the long form before parsing.
+        /// </summary>
+        public static string[] RewriteShorthandOptions(string[] args)
+        {
+            if (args == null || args.Length == 0) return args;
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (string.Equals(args[i], "-wid", StringComparison.OrdinalIgnoreCase))
+                {
+                    args[i] = "--webresourceid";
+                }
+                else if (string.Equals(args[i], "-rid", StringComparison.OrdinalIgnoreCase))
+                {
+                    args[i] = "--reportid";
+                }
+            }
+            return args;
+        }
+
+        /// <summary>
+        /// 'devkit server help' → 'devkit server --help' — users naturally type
+        /// the bare word after any command (aP: help = --help everywhere). Only
+        /// the FINAL token is rewritten, and never when it is the value of an
+        /// option (the preceding token is a flag, e.g. '--file help').
+        /// </summary>
+        public static string[] RewriteTrailingHelp(string[] args)
+        {
+            if (args == null || args.Length < 2) return args;
+            var last = args.Length - 1;
+            if (!string.Equals(args[last], "help", StringComparison.OrdinalIgnoreCase)) return args;
+            if (args[last - 1].StartsWith("-", StringComparison.Ordinal)) return args;
+            var result = (string[])args.Clone();
+            result[last] = "--help";
+            return result;
         }
 
         /// <summary>
@@ -72,6 +126,7 @@ namespace DynamicsCrm.DevKit.Cli
             
             // Determine command from /type arg
             var command = "generator"; // default if not found (or should we error?)
+            var groupedTypeArg = (string)null;
             foreach (var arg in args)
             {
                 if (arg.StartsWith("/type:", StringComparison.OrdinalIgnoreCase))
@@ -80,11 +135,22 @@ namespace DynamicsCrm.DevKit.Cli
                     if (TypeToCommand.TryGetValue(typeValue, out var cmd))
                     {
                         command = cmd;
+                        if (command == "report" || command == "webresource" || command == "server")
+                            GroupedTypeArg.TryGetValue(typeValue, out groupedTypeArg);
                     }
                     break;
                 }
             }
             result.Add(command);
+            if (groupedTypeArg != null)
+            {
+                // Grouped commands own --type — the legacy value is not valid
+                // for them ('uploadreports' for 'devkit report', and re-emitting
+                // 'webresources' for 'devkit webresource' would shadow its
+                // upload|download discriminator).
+                result.Add("--type");
+                result.Add(groupedTypeArg);
+            }
 
             foreach (var arg in args)
             {
@@ -95,30 +161,26 @@ namespace DynamicsCrm.DevKit.Cli
                     var colonIndex = arg.IndexOf(':');
                     var argName = arg.Substring(1, colonIndex - 1).Trim();
                     var argValue = arg.Substring(colonIndex + 1).Trim();
-                    
+
                     // Remove surrounding quotes if present
                     if (argValue.StartsWith("\"") && argValue.EndsWith("\""))
                     {
                         argValue = argValue.Substring(1, argValue.Length - 2);
                     }
 
-                    // Skip /type argument as it determines the command? 
-                    // Or keep it as --type for backward comaptibility inside command if needed?
-                    // RunCommand checked settings.Type. GeneratorCommand might not need it?
-                    // Let's keep it for now.
+                    // The injected --type above replaces the re-emitted legacy
+                    // value for the grouped commands — keep the legacy re-emit
+                    // for every other command (unchanged behavior).
+                    if (groupedTypeArg != null &&
+                        argName.Equals("type", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
 
                     // Map to new argument name
                     if (ArgMapping.TryGetValue(argName, out var newArgName))
                     {
-                        // Handle boolean flags (sdklogin:yes -> --sdk-login)
-                        if (newArgName == "--sdk-login")
-                        {
-                            if (argValue.Equals("yes", StringComparison.OrdinalIgnoreCase))
-                            {
-                                result.Add(newArgName);
-                            }
-                        }
-                        else if (newArgName == "--onlyupdateassembly")
+                        if (newArgName == "--onlyupdateassembly")
                         {
                             if (!string.IsNullOrEmpty(argValue) && !argValue.Equals("no", StringComparison.OrdinalIgnoreCase))
                             {

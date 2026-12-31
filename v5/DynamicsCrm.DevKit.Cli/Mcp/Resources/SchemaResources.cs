@@ -20,7 +20,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
             "Returns the XML schema defining the structure of Dataverse forms. " +
             "FormType is the root element. Structure: form > tabs > tab > columns > column > " +
             "sections > section > rows > row > cell > control. " +
-            "Read this schema before creating or modifying FormXML.")]
+            "Advanced/edge-case XSD reference: standard edits via manage_ui(resource='form') use JSON operations (see docs://instructions_for_formxml) and validate XSD server-side.")]
         public async Task<string> FormXmlSchema()
         {
             return await ReadEmbeddedResourceAsync("FormXml.xsd") ?? "Schema not found";
@@ -34,7 +34,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
         Description(
             "Returns the XML schema defining the column layout of Dataverse views. " +
             "Structure: grid > row > cell (with name and width attributes). " +
-            "Read this schema before creating or modifying view column layouts.")]
+            "Optional XSD reference when authoring custom payload.layoutxml on manage_ui(resource='view') create/update; omitted layoutxml is auto-generated from FetchXML.")]
         public async Task<string> LayoutXmlSchema()
         {
             return await ReadEmbeddedResourceAsync("LayoutXml.xsd") ?? "Schema not found";
@@ -48,52 +48,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Resources
         Description(
             "Returns the XML schema defining the FetchXML query language. " +
             "Structure: fetch > entity > attribute, filter, link-entity, order. " +
-            "Note: The execute_fetchxml tool description already provides a curated guide. " +
+            "Note: The query_data(mode='fetchxml') tool description and read_instruction(name='docs://data_operations_guide', section='fetchxml_query') provide a curated guide. " +
             "This schema is for advanced/edge cases.")]
         public async Task<string> FetchXmlSchema()
         {
             return await ReadEmbeddedResourceAsync("Fetch.xsd") ?? "Schema not found";
         }
 
-        [McpServerResource(
-            MimeType = "text/markdown",
-            Name = "sitemapxml_schema",
-            Title = "Dataverse SiteMap XML Schema and Instructions",
-            UriTemplate = "schema://sitemapxml"),
-        Description(
-            "Returns XML schemas and instructions for Dataverse sitemap (app navigation). " +
-            "Includes SiteMap.xsd, SiteMapType.xsd, and generation rules with examples.")]
-        public async Task<string> SiteMapXmlSchema()
-        {
-            var sb = new StringBuilder(4096);
-            sb.AppendLine("# Dataverse SiteMap Definition");
-            sb.AppendLine();
-            sb.AppendLine("## CRITICAL: Backup Before ANY Modification");
-            sb.AppendLine("- ALWAYS retrieve the current SiteMap XML BEFORE making changes");
-            sb.AppendLine("- Save to: {appmodule}_{yyyyMMddHHmmss}.sitemap.bak");
-            sb.AppendLine("- Backup location: {working_directory}/.devkit/backups/sitemaps/");
-            sb.AppendLine("- A broken SiteMap makes the entire app UNNAVIGABLE");
-            sb.AppendLine();
-            sb.AppendLine("## Rules");
-            sb.AppendLine("- Each Area, Group, SubArea MUST have a unique Id");
-            sb.AppendLine("- Area Ids: start with 'area_'");
-            sb.AppendLine("- Group Ids: start with 'group_'");
-            sb.AppendLine("- SubArea Ids: start with 'sa_'");
-            sb.AppendLine();
-            sb.AppendLine("## Schema 1 - SiteMap.xsd");
-            sb.AppendLine(await ReadEmbeddedResourceAsync("SiteMap.xsd") ?? "Not found");
-            sb.AppendLine();
-            sb.AppendLine("## Schema 2 - SiteMapType.xsd");
-            sb.AppendLine(await ReadEmbeddedResourceAsync("SiteMapType.xsd") ?? "Not found");
-            sb.AppendLine();
-            sb.AppendLine("## SubArea Types");
-            sb.AppendLine("1. Entity: `Entity=\"account\"`");
-            sb.AppendLine("2. WebResource: `Url=\"$webresource:name.html\"`");
-            sb.AppendLine("3. Url: `Url=\"https://example.com\"`");
-            sb.AppendLine("4. Dashboard: `Url=\"/workplace/home_dashboards.aspx\" DefaultDashboard=\"guid\"`");
-            sb.AppendLine("5. Page: `Page=\"pagename\"`");
-            return sb.ToString();
-        }
+        [McpServerResource(MimeType = "application/xml", Name = "dialogxml_schema",
+            Title = "Native dialog structural schema", UriTemplate = "schema://dialogxml"),
+         Description("Structural profile for inner systemform type 8 XML. Use manage_ui dialog validate for semantic checks.")]
+        public async Task<string> DialogXmlSchema() =>
+            await ReadEmbeddedResourceAsync("DialogType8.xsd") ?? throw new InvalidDataException("Dialog schema missing.");
 
         internal static async Task<string> ReadEmbeddedResourceAsync(string fileName)
         {

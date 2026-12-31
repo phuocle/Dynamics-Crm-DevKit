@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -32,14 +32,17 @@ This is a foundational shared project that other templates depend on.
 * **EntityBase.cs** - Base class for entity operations
 * **DevKitJson.cs** - Lightweight JSON serialization/deserialization
 * **Date.cs** - Date utility functions
-* **generator.bat** - Code generation script for entities
+* **PluginExecutionContext7Wrapper.cs** - Wrapper helper for `IPluginExecutionContext7`
+* **DocumentMethodAttribute.cs** - Attribute for server-side code documentation (`devkit tool doc-code`)
+* **Entities/generator.bat (Windows) / Entities/generator.sh (Linux/macOS)** - Code generation script for entities
 
 ## Usage
 
 Add this shared project to your solution and reference it from:
-* Server Projects (Plugins, Workflows, Custom Actions, Custom Apis)
+* Server Projects (Plugins, Workflows, Custom Actions, Custom APIs, Data Providers)
+* Package Projects (Dependent Assembly Plugins)
 * Console Projects
-* Test Projects
+* Test Projects (FakeXrmEasy and DataverseTest)
 
 ## References
 

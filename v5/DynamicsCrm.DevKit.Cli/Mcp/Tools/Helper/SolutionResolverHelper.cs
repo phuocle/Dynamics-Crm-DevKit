@@ -2,6 +2,7 @@ using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using System;
+using System.Collections.Generic;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 {
@@ -12,9 +13,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
     /// </summary>
     internal static class SolutionResolverHelper
     {
-        internal static SolutionResolveResult Resolve(ServiceClient serviceClient, string solutionInput)
+        internal static SolutionResolveResult Resolve(IOrganizationService orgService, string solutionInput, bool requireUnmanaged = false,
+            bool rejectSystemSolutions = false)
         {
-            if (serviceClient == null)
+            if (orgService == null)
                 return SolutionResolveResult.Fail("IOrganizationService is null.");
             if (string.IsNullOrWhiteSpace(solutionInput))
                 return SolutionResolveResult.Fail("Solution name cannot be empty.");
@@ -24,11 +26,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             try
             {
                 var resolved = DisplayNameFirstResolver.ResolveDataverseRecord(
-                    serviceClient,
+                    orgService,
                     solutionInput,
                     entityName: "solution",
                     idColumn: "solutionid",
-                    columns: new ColumnSet("solutionid", "publisherid", "uniquename", "friendlyname"),
+                    columns: new ColumnSet("solutionid", "publisherid", "uniquename", "friendlyname", "ismanaged"),
                     displayColumn: "friendlyname",
                     logicalColumn: null,
                     uniqueColumn: "uniquename",
@@ -36,13 +38,22 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     kind: "solution",
                     ambiguousTag: "[AmbiguousSolution]",
                     notFoundTag: "[NotFoundSolution]",
-                    notFoundTip: "Tip: Use get_solution_components to list available solutions.",
+                    notFoundTip: "Hint: Use inspect_metadata(resource='solution_components') to list available solutions.",
                     retryParameterName: "solution_name");
 
                 if (!resolved.IsSuccess)
-                    return SolutionResolveResult.Fail(resolved.Error);
+                    return SolutionResolveResult.Fail(resolved.Error, resolved.Status, resolved.Candidates);
 
-                return BuildResult(serviceClient, resolved.Value, solutionInput);
+                if (requireUnmanaged && resolved.Value.GetAttributeValue<bool>("ismanaged"))
+                    return SolutionResolveResult.Fail($"Solution '{solutionInput}' is managed. Pass an unmanaged solution in solution_name.");
+                var uniqueName = resolved.Value.GetAttributeValue<string>("uniquename");
+                if (requireUnmanaged && string.IsNullOrWhiteSpace(uniqueName))
+                    return SolutionResolveResult.Fail($"Solution '{solutionInput}' has no unique name.");
+                if (rejectSystemSolutions && (string.Equals(uniqueName, "Default", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(uniqueName, "Active", StringComparison.OrdinalIgnoreCase)))
+                    return SolutionResolveResult.Fail($"Solution '{uniqueName}' is a system solution. Pass a custom unmanaged solution in solution_name.");
+
+                return BuildResult(orgService, resolved.Value, solutionInput);
             }
             catch (Exception ex)
             {
@@ -50,7 +61,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             }
         }
 
-        private static SolutionResolveResult BuildResult(ServiceClient serviceClient, Entity sol, string solutionInput)
+        private static SolutionResolveResult BuildResult(IOrganizationService orgService, Entity sol, string solutionInput)
         {
             var publisherRef = sol.GetAttributeValue<EntityReference>("publisherid");
             if (publisherRef == null)
@@ -58,7 +69,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
             try
             {
-                var publisher = serviceClient.Retrieve("publisher", publisherRef.Id,
+                var publisher = orgService.Retrieve("publisher", publisherRef.Id,
                     new ColumnSet("customizationprefix", "customizationoptionvalueprefix"));
                 var prefix = publisher.GetAttributeValue<string>("customizationprefix");
                 var optionValuePrefix = publisher.GetAttributeValue<int>("customizationoptionvalueprefix");
@@ -70,7 +81,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     optionValuePrefix,
                     publisherRef.Id,
                     sol.GetAttributeValue<string>("uniquename"),
-                    sol.GetAttributeValue<string>("friendlyname"));
+                    sol.GetAttributeValue<string>("friendlyname"),
+                    sol.Id);
             }
             catch (Exception ex)
             {
@@ -90,6 +102,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// <summary>Publisher record id for components that require publisherid.</summary>
         public Guid PublisherId { get; private set; }
 
+        /// <summary>Solution record id.</summary>
+        public Guid SolutionId { get; private set; }
+
         /// <summary>Solution unique name (logical name).</summary>
         public string UniqueName { get; private set; }
 
@@ -102,17 +117,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         /// <summary>True if resolution succeeded.</summary>
         public bool IsSuccess => Error == null;
 
-        internal static SolutionResolveResult Ok(string prefix, int optionValuePrefix, Guid publisherId, string uniqueName, string friendlyName) =>
+        /// <summary>Resolver status when resolution failed (Ambiguous/NotFound/Error); null on success.</summary>
+        public ResolveStatus? Status { get; private set; }
+
+        /// <summary>Resolver candidates when the failure was ambiguous; null otherwise.</summary>
+        public List<ResolveCandidate> Candidates { get; private set; }
+
+        internal static SolutionResolveResult Ok(string prefix, int optionValuePrefix, Guid publisherId, string uniqueName, string friendlyName, Guid solutionId = default) =>
             new()
             {
                 Prefix = prefix,
                 OptionValuePrefix = optionValuePrefix,
                 PublisherId = publisherId,
                 UniqueName = uniqueName,
-                FriendlyName = friendlyName
+                FriendlyName = friendlyName,
+                SolutionId = solutionId
             };
 
-        internal static SolutionResolveResult Fail(string error) =>
-            new() { Error = error };
+        internal static SolutionResolveResult Fail(string error, ResolveStatus? status = null, List<ResolveCandidate> candidates = null) =>
+            new() { Error = error, Status = status, Candidates = candidates };
     }
 }

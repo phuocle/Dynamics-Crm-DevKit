@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -16,11 +16,10 @@ Accelerates Dataverse UI automation testing with the EasyRepro framework, enabli
 
 * Pre-configured with EasyRepro framework
 * MSTest integration for test execution
-* TestSettings class for configuration
-* UiTest.runsettings for test configuration
-* App.cs structure for organized test code
+* TestSettings class for browser options configuration
+* `<ProjectName>.runsettings` for MSTest execution settings (serial by default: `MaxCpuCount=1`)
+* App.cs connection helper (`App.config` and project `.env` fallback)
 * Browser automation support (Chrome, Edge, Firefox)
-* Support for parallel test execution
 
 ## Requirements
 
@@ -32,9 +31,10 @@ Before creating this project, ensure you have:
 
 ## Package Dependencies
 
-* Microsoft.Dynamics365.UIAutomation.Api
-* Microsoft.Dynamics365.UIAutomation.Browser
+* Dynamics365.UIAutomation.Api
+* Microsoft.PowerPlatform.Dataverse.Client
 * Selenium.WebDriver
+* Selenium.WebDriver.ChromeDriver
 * Selenium.Support
 * MSTest.TestAdapter
 * MSTest.TestFramework
@@ -42,10 +42,10 @@ Before creating this project, ensure you have:
 
 ## Key Components
 
-* **App.cs** - Main test logic and test methods
-* **TestSettings.cs** - Configuration for browser, credentials, and environment
-* **UiTest.runsettings** - Test execution settings
-* **App.config** - Application configuration
+* **App.cs** - Static `ServiceClient` connection helper (reads `App.config` and falls back to project `.env`; EasyRepro requires `OAuth` user credentials)
+* **TestSettings.cs** - `BrowserOptions` configuration (browser type, headless mode, remote hub, timeouts)
+* **&lt;ProjectName&gt;.runsettings** - MSTest execution settings (`MaxCpuCount=1`)
+* **App.config** - Application configuration (URL and credentials)
 
 ## References
 

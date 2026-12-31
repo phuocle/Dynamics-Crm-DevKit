@@ -47,6 +47,7 @@ function loadField(formContext: any, field: any, attribute: any, control: any): 
     getter(field, 'IsDirty', () => attribute?.getIsDirty());
     getter(field, 'IsPartyList', () => attribute?.getIsPartyList());
     getter(field, 'IsValid', () => attribute?.isValid());
+    getter(field, 'LiveValue', () => control?.getValue?.());
     getter(field, 'Max', () => attribute?.getMax());
     getter(field, 'MaxLength', () => attribute?.getMaxLength());
     getter(field, 'Min', () => attribute?.getMin());
@@ -87,6 +88,7 @@ function loadField(formContext: any, field: any, attribute: any, control: any): 
         return control?.addNotification(notification);
     };
     field.AddOnChange = (callback: any) => attribute?.addOnChange(callback);
+    field.AddEventHandler = (name: string, callback: (executionContext: any) => void) => control?.addEventHandler(name, callback);
     field.AddOnOutputChange = (callback: any) => control?.addOnOutputChange(callback);
     field.AddOption = (text: string, value: number, index?: number) => control?.addOption({ text: text, value: value }, index);
     field.AddPostSearch = (callback: any) => control?.addOnPostSearch(callback);
@@ -344,7 +346,7 @@ function loadGrids(formContext: any, gridItems: string[]): any {
             const gridInstance = typeof formContext?.getControl === 'function' ? formContext.getControl(grid)?.getGrid() : null;
             return createCollectionObject(
                 () => gridInstance?.getSelectedRows(),
-                (row: any) => loadGridRow(row?.getData())
+                loadGridRow
             );
         });
         getter(obj[grid], 'TotalRecordCount', () => gridControl?.getGrid()?.getTotalRecordCount());
@@ -377,6 +379,7 @@ function loadGrids(formContext: any, gridItems: string[]): any {
 function loadExecutionContext(executionContext: any): DevKit.IExecutionContext {
     const obj: any = {} as DevKit.IExecutionContext;
     getter(obj, 'Depth', () => executionContext?.getDepth());
+    getter(obj, 'Direction', () => executionContext?.getEventArgs?.()?.getDirection?.());
     getter(obj, 'EntityReference', () => executionContext?.getEventArgs()?.getEntityReference());
     getter(obj, 'EventArgs', () => executionContext?.getEventArgs());
     getter(obj, 'EventSource', () => executionContext?.getEventSource());
@@ -384,6 +387,8 @@ function loadExecutionContext(executionContext: any): DevKit.IExecutionContext {
     getter(obj, 'IsSaveSuccess', () => executionContext?.getEventArgs()?.getIsSaveSuccess());
     getter(obj, 'SaveErrorInfo', () => executionContext?.getEventArgs()?.getSaveErrorInfo());
     getter(obj, 'SaveMode', () => executionContext?.getEventArgs()?.getSaveMode());
+    getter(obj, 'Stage', () => executionContext?.getEventArgs?.()?.getStage?.());
+    getter(obj, 'TagValue', () => executionContext?.getEventArgs?.()?.getTagValue?.());
     obj.DisableAsyncTimeout = () => executionContext?.getEventArgs()?.disableAsyncTimeout();
     obj.GetSharedVariable = (key: string) => executionContext?.getSharedVariable(key);
     obj.IsDefaultPrevented = () => executionContext?.getEventArgs()?.isDefaultPrevented();
@@ -589,7 +594,8 @@ function loadWebApi(): DevKit.IWebApi {
     });
     getter(obj, 'Offline', () => {
         const offline: any = {};
-        offline.IsAvailable = (entityLogicalName: string) => (getOffline as any)?.isAvailable(entityLogicalName);
+        offline.IsAvailable = (entityLogicalName: string) => (getOffline as any)?.isAvailableOffline(entityLogicalName);
+        offline.IsAvailableOffline = (entityLogicalName: string) => (getOffline as any)?.isAvailableOffline(entityLogicalName);
         return offline;
     });
     return obj;
@@ -598,6 +604,16 @@ function loadCopilot(): DevKit.ICopilot {
     const obj: any = {} as DevKit.ICopilot;
     const xrm = getXrm();
     const getCopilot = (xrm as any)?.Copilot;
+    obj.AddActionHandler = function (actionId: string, actionHandler: Function, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.addActionHandler(actionId, actionHandler);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.AddDefaultActionHandlers = function (actionId: string, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.addDefaultActionHandlers(actionId);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
     obj.ExecuteEvent = function (eventName: string, eventParameters: any, successCallback?: any, errorCallback?: any) {
         const promise = getCopilot?.executeEvent(eventName, eventParameters);
         if (successCallback) {
@@ -613,6 +629,41 @@ function loadCopilot(): DevKit.ICopilot {
         } else {
             return promise;
         }
+    };
+    obj.GetCurrentAgent = function (successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.getCurrentAgent();
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.IsM365CopilotEnabled = function (successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.isM365CopilotEnabled();
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.OpenM365CopilotPanel = function (successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.openM365CopilotPanel();
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.RemoveActionHandler = function (actionId: string, actionHandler: Function, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.removeActionHandler(actionId, actionHandler);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.RemoveDefaultActionHandlers = function (actionId: string, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.removeDefaultActionHandlers(actionId);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.SendPromptToM365Copilot = function (promptText: string, options?: DevKit.SendPromptToM365CopilotOptions, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.sendPromptToM365Copilot(promptText, options);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
+    };
+    obj.UpdateContext = function (context: DevKit.PowerAppsContent, successCallback?: any, errorCallback?: any) {
+        const promise = getCopilot?.updateContext(context);
+        if (successCallback) promise?.then(successCallback, errorCallback);
+        else return promise;
     };
     return obj;
 }
@@ -809,6 +860,15 @@ function loadUtility(defaultWebResourceName?: string): DevKit.IUtility {
         getter(obj, 'TransactionCurrencyId', () => userSettings?.transactionCurrencyId);
         getter(obj, 'UserId', () => userSettings?.userId);
         getter(obj, 'UserName', () => userSettings?.userName);
+        obj.GetSecurityRolePrivilegesInfo = function (successCallback?: (rolePrivileges: any) => void, errorCallback?: (error: any) => void) {
+            let promise = (userSettings as any)?.getSecurityRolePrivilegesInfo?.();
+            if (!promise) {
+                if (successCallback && !errorCallback) return;
+                promise = Promise.reject(new Error('getSecurityRolePrivilegesInfo is not available in this client'));
+            }
+            if (successCallback) promise.then(successCallback, errorCallback);
+            else return promise;
+        };
         return obj;
     });
     getter(obj, 'Version', () => getGlobalContext?.getVersion());

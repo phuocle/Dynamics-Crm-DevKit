@@ -23,6 +23,7 @@ namespace DynamicsCrm.DevKit.Shared
         workflows,
         dataproviders,
         uploadreports,
+        reportdatasets,
         //earlybound,
     }
     public enum GeneratorType
@@ -78,7 +79,8 @@ namespace DynamicsCrm.DevKit.Shared
         SharedTest,
         Report,
         Package,
-        WebResourceTs
+        WebResourceTs,
+        DataverseTest
     }
 
     public enum ItemType
@@ -101,7 +103,9 @@ namespace DynamicsCrm.DevKit.Shared
         DownloadReports,
         BatFile,
         TsDialog,
-        JsDialog
+        JsDialog,
+        Report,
+        DataverseTest
     }
 
     public enum DeployFileType

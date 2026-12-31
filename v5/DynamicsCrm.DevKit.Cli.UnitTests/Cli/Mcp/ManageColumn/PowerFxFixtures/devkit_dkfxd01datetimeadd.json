@@ -1,0 +1,20 @@
+{
+    "logicalName":  "devkit_dkfxd01datetimeadd",
+    "schemaName":  "devkit_DKFXD01DateTimeAdd",
+    "displayName":  "DKFX-D01 DateTime Add",
+    "type":  "DateTime",
+    "sourceType":  "PowerFx",
+    "formulaText":  "DateAdd(v4_datetime, 7, TimeUnit.Days)",
+    "formulaDependencies":  {
+                                "byTable":  [
+                                                {
+                                                    "table":  "account",
+                                                    "columns":  [
+                                                                    "v4_datetime"
+                                                                ]
+                                                }
+                                            ],
+                                "timeDependent":  false,
+                                "hasCrossTableDependencies":  false
+                            }
+}

@@ -9,192 +9,128 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
-    public class GetBusinessRulesTool
+    public class GetBusinessRulesTool : McpToolBase
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationService _orgService;
 
-        public GetBusinessRulesTool(ServiceClient serviceClient)
+        private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+
+        public GetBusinessRulesTool(IOrganizationService orgService) : this(orgService, null) { }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public GetBusinessRulesTool(IOrganizationService orgService, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
-            _serviceClient = serviceClient;
+            _connections = connections;
+            _orgService = orgService;
         }
 
-        [McpServerTool(Name = "get_business_rules", Title = "List business rules for an entity",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(GetBusinessRulesResult)),
-        Description(
-            "Business rules (client-side logic) for a Dataverse entity. rule_id empty = list (name, scope, status). Set = detail (conditions + actions parsed from XAML). Rules run BEFORE JavaScript form events. Scope 'Entity' = runs on ALL forms.\n\n" +
-
+        
+        [Description(
+            "Business rules (client-side logic) for an entity. rule_id empty = list; set = detail (DSL steps decompiled from XAML). " +
+            "Rules run BEFORE form JS. Scope 'Entity' = all forms.\n\n" +
             "WHEN TO USE:\n" +
-            "- Debug form behavior (fields hide/show unexpectedly)\n" +
-            "- Audit client-side logic before adding JavaScript")]
+            "- Inspect a business rule's conditions and actions before refactoring or disabling it\n" +
+            "- Find business rules bound to an entity (entity_name filter)\n" +
+            "- Check if a field is referenced in any client-side rule logic\n\n" +
+            "For business-rule and related server-logic inspection modes, read docs://server_logic_guide.\n\n" +
+            "RELATED TOOLS:\n" +
+            "- inspect_automation(resource='workflows') → classic workflow definitions (background async + realtime sync)\n" +
+            "- inspect_automation(resource='messages') → legacy workflow Custom Actions (category=3) + SDK messages\n" +
+            "- manage_logic(resource='custom_api') → modern Custom API definitions\n" +
+            "- inspect_automation(resource='bpfs') → BPF definitions + stages\n" +
+            "- manage_logic(resource='business_rule') → author, validate, update, or toggle business rules from JSON")]
+        public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
+            [Description("Entity display name, logical name, or schema name.")] string entity_name = "",
+            [Description("GUID. Empty = list mode; set with entity_name = detail mode.")] string rule_id = "",
+            [Description("Lifecycle filter: active, draft, inactivedraft, or canceled. Empty = all.")] string status = "",
+            [Description("Default 50. <=0 falls back to 50. Ignored in detail mode.")] int max_records = 50,
+            [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
+            System.Threading.CancellationToken cancellationToken = default)
+        {
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, conn =>
+            {
+                var worker = new GetBusinessRulesTool(conn.OrgService);
+                return System.Threading.Tasks.Task.FromResult(worker.get_business_rules(entity_name, rule_id, status, max_records));
+            }, cancellationToken);
+        }
+
         public CallToolResult get_business_rules(
-            [Description(
-                "Entity Display Name or logical name."
-            )] string entity_name,
-            [Description(
-                "GUID → detail. Empty = list."
-            )] string rule_id = "",
-            [Description(
-                "'active' or 'draft'. Empty = all."
-            )] string status = "",
-            [Description(
-                "Max 200."
-            )] int max_records = 50)
-        {
-            if (string.IsNullOrWhiteSpace(entity_name))
-                return ErrorResult("Error: entity_name is required.\n" +
-                       "Provide the entity logical name (e.g., 'account', 'contact'). Use get_tables to discover names.");
-
-            if (!string.IsNullOrWhiteSpace(status))
-            {
-                var s = status.Trim().ToLowerInvariant();
-                if (s != "active" && s != "draft")
-                    return ErrorResult($"Error: Invalid status value '{status.Trim()}'. Use 'active' or 'draft'.");
-            }
-
-            if (!string.IsNullOrWhiteSpace(rule_id))
-            {
-                if (!Guid.TryParse(rule_id.Trim(), out _))
-                    return ErrorResult($"Error: '{rule_id}' is not a valid GUID.");
-            }
-
-            var entityResult = DisplayNameFirstResolver.ResolveEntity(_serviceClient, entity_name.Trim(), "get_business_rules");
-            if (!entityResult.IsSuccess)
-                return ErrorResult($"Error: entity_name '{entity_name.Trim()}': {entityResult.Error}");
-            entity_name = entityResult.Value.LogicalName;
-
-            if (max_records <= 0) max_records = 50;
-            if (max_records > 200) max_records = 200;
-
-            // Detail mode
-            if (!string.IsNullOrWhiteSpace(rule_id))
-            {
-                Guid.TryParse(rule_id.Trim(), out var id);
-                return GetRuleDetail(entity_name, id);
-            }
-
-            // List mode
-            return GetRuleList(entity_name, status, max_records);
-        }
-
-        private CallToolResult GetRuleList(string entityName, string status, int maxRecords)
+            [Description("Entity display name, logical name, or schema name.")] string entity_name = "",
+            [Description("GUID. Empty = list mode; set with entity_name = detail mode.")] string rule_id = "",
+            [Description("Lifecycle filter: active, draft, inactivedraft, or canceled. Empty = all.")] string status = "",
+            [Description("Default 50. <=0 falls back to 50. Ignored in detail mode.")] int max_records = 50)
         {
             try
             {
-                var objectTypeCode = GetObjectTypeCode(entityName);
-                if (objectTypeCode == null)
-                    return ErrorResult($"Error: Entity '{entityName}' not found.\n" +
-                           $"Use get_tables to find valid entity logical names.");
+                var normalizedStatus = (status ?? "").Trim().ToLowerInvariant();
+                if (normalizedStatus == "all")
+                    normalizedStatus = "";
+                if (normalizedStatus != "" && normalizedStatus != "active" && normalizedStatus != "draft"
+                    && normalizedStatus != "inactivedraft" && normalizedStatus != "canceled")
+                    return Error($"Invalid status '{status.Trim()}'.",
+                        "Use 'all', 'active', 'draft', 'inactivedraft', or 'canceled'. Omit status to return all.");
 
-                var fetchXml = BuildListFetchXml(objectTypeCode.Value, status, maxRecords);
-                var result = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                var rules = result.Entities.Select(e => new BusinessRuleSummaryEntry
-                {
-                    RuleId = e.Id.ToString(),
-                    Name = e.GetAttributeValue<string>("name") ?? "",
-                    Scope = e.FormattedValues.TryGetValue("scope", out var scopeText) ? scopeText : "",
-                    Status = e.FormattedValues.TryGetValue("statuscode", out var statusText) ? statusText : "",
-                    ModifiedOn = e.GetAttributeValue<DateTime?>("modifiedon")?.ToString("yyyy-MM-dd") ?? ""
-                }).ToList();
+                if (!string.IsNullOrWhiteSpace(rule_id) && !Guid.TryParse(rule_id.Trim(), out _))
+                    return Error($"'{rule_id.Trim()}' is not a valid GUID.",
+                        "GUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.");
 
-                return StructuredResult(FormatRuleList(entityName, rules), new GetBusinessRulesResult
+                if (max_records <= 0) max_records = 50;
+
+                if (string.IsNullOrWhiteSpace(entity_name))
+                    return Error("entity_name is required for list and detail modes.",
+                        "Use inspect_metadata(resource='tables') to discover names.");
+
+                var entityResult = DisplayNameFirstResolver.ResolveEntity(_orgService, entity_name.Trim(), "inspect_automation(resource='business_rules')");
+                if (!entityResult.IsSuccess)
+                    return Error(
+                        entityResult.Error.Split("\r\n")[0],
+                        "Use inspect_metadata(resource='tables') to list entities before calling inspect_automation(resource='business_rules').");
+                var logicalEntityName = entityResult.Value.LogicalName;
+
+                if (!string.IsNullOrWhiteSpace(rule_id))
                 {
-                    Mode = "list",
-                    EntityName = entityName,
-                    Count = rules.Count,
-                    Rules = rules
-                });
+                    Guid.TryParse(rule_id.Trim(), out var id);
+                    return BuildDetail(logicalEntityName, id);
+                }
+
+                return BuildList(logicalEntityName, normalizedStatus, max_records);
             }
             catch (Exception ex)
             {
-                return ErrorResult($"Error: Failed to retrieve business rules: {ex.Message}");
+                return ThrowExceptionFriendly(ex);
             }
         }
 
-        private CallToolResult GetRuleDetail(string entityName, Guid ruleId)
+        private CallToolResult BuildList(string entityName, string status, int maxRecords)
         {
-            try
-            {
-                var entity = _serviceClient.Retrieve("workflow", ruleId,
-                    new ColumnSet("name", "primaryentity", "scope", "statecode", "statuscode",
-                        "xaml", "modifiedon", "modifiedby", "createdon", "createdby",
-                        "description", "category"));
+            var objectTypeCode = GetObjectTypeCode(entityName);
 
-                var category = entity.GetAttributeValue<OptionSetValue>("category")?.Value;
-                if (category != 2)
-                    return ErrorResult($"Error: Record {ruleId} is not a business rule (category={category}, expected 2).");
-
-                var primary = entity.GetAttributeValue<string>("primaryentity") ?? "";
-                if (!string.IsNullOrEmpty(entityName) && !primary.Equals(entityName, StringComparison.OrdinalIgnoreCase))
-                    return ErrorResult($"Error: Business rule {ruleId} belongs to entity '{primary}', not '{entityName}'.");
-
-                var name = entity.GetAttributeValue<string>("name") ?? "";
-                var scope = entity.FormattedValues.TryGetValue("scope", out var scopeText) ? scopeText : "";
-                var status = entity.FormattedValues.TryGetValue("statuscode", out var statusText) ? statusText : "";
-                var description = SanitizeDescription(entity.GetAttributeValue<string>("description"));
-                var createdOn = entity.GetAttributeValue<DateTime?>("createdon");
-                var createdBy = entity.GetAttributeValue<EntityReference>("createdby");
-                var modifiedOn = entity.GetAttributeValue<DateTime?>("modifiedon");
-                var modifiedBy = entity.GetAttributeValue<EntityReference>("modifiedby");
-
-                var xaml = entity.GetAttributeValue<string>("xaml");
-                var parsedXaml = !string.IsNullOrEmpty(xaml)
-                    ? ParseXaml(xaml)
-                    : new XamlParseResult { ParseStatus = "no xaml" };
-
-                var detail = new BusinessRuleDetailEntry
-                {
-                    RuleId = ruleId.ToString(),
-                    Name = name,
-                    EntityName = primary,
-                    Scope = scope,
-                    Status = status,
-                    Description = string.IsNullOrEmpty(description) ? null : description,
-                    CreatedOn = createdOn?.ToString("yyyy-MM-dd HH:mm:ss"),
-                    CreatedBy = createdBy?.Name ?? createdBy?.Id.ToString(),
-                    ModifiedOn = modifiedOn?.ToString("yyyy-MM-dd HH:mm:ss"),
-                    ModifiedBy = modifiedBy?.Name ?? modifiedBy?.Id.ToString(),
-                    Conditions = parsedXaml.Conditions,
-                    Actions = parsedXaml.Actions,
-                    XamlParseStatus = parsedXaml.ParseStatus
-                };
-
-                return StructuredResult(FormatRuleDetail(detail), new GetBusinessRulesResult
-                {
-                    Mode = "detail",
-                    EntityName = primary,
-                    Count = 1,
-                    Rule = detail
-                });
-            }
-            catch (Exception ex)
-            {
-                return ErrorResult($"Error: Failed to retrieve business rule detail: {ex.Message}");
-            }
-        }
-
-        private static string BuildListFetchXml(int objectTypeCode, string status, int maxRecords)
-        {
             var filterStatus = "";
-            if (!string.IsNullOrWhiteSpace(status))
+            switch (status)
             {
-                var s = status.Trim().ToLowerInvariant();
-                if (s == "active")
+                case "active":
                     filterStatus = "<condition attribute='statecode' operator='eq' value='1' />";
-                else if (s == "draft")
-                    filterStatus = "<condition attribute='statecode' operator='eq' value='0' />";
+                    break;
+                case "draft":
+                    filterStatus = "<condition attribute='statecode' operator='eq' value='0' />" +
+                                   "<condition attribute='statuscode' operator='ne' value='1' />";
+                    break;
+                case "inactivedraft":
+                    filterStatus = "<condition attribute='statecode' operator='eq' value='0' />" +
+                                   "<condition attribute='statuscode' operator='eq' value='1' />";
+                    break;
+                case "canceled":
+                    filterStatus = "<condition attribute='statecode' operator='eq' value='2' />";
+                    break;
             }
 
-            return $@"<fetch top='{maxRecords}'>
+            var fetchXml = $@"<fetch top='{maxRecords}'>
   <entity name='workflow'>
     <attribute name='workflowid' />
     <attribute name='name' />
@@ -211,233 +147,144 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
     <order attribute='name' />
   </entity>
 </fetch>";
+
+            var result = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            var rules = result.Entities.Select(e => new BusinessRuleSummaryEntry
+            {
+                RuleId = e.Id.ToString(),
+                Name = e.GetAttributeValue<string>("name") ?? "",
+                Scope = e.FormattedValues.TryGetValue("scope", out var scopeText) ? scopeText : null,
+                Status = e.FormattedValues.TryGetValue("statuscode", out var statusText) ? statusText : null,
+                ModifiedOn = e.GetAttributeValue<DateTime?>("modifiedon")?.ToString("yyyy-MM-dd")
+            }).ToList();
+
+            var statusLabel = status == "" ? "" : $" {status}";
+            return Success(
+                $"{statusLabel} business rules for '{entityName}': {rules.Count} found.",
+                new GetBusinessRulesResult
+                {
+                    Mode = "list",
+                    EntityName = entityName,
+                    Count = rules.Count,
+                    Rules = rules.Count > 0 ? rules : null
+                });
+        }
+
+        private CallToolResult BuildDetail(string entityName, Guid ruleId)
+        {
+            var query = new QueryExpression("workflow")
+            {
+                TopCount = 1,
+                ColumnSet = new ColumnSet("name", "primaryentity", "scope", "processtriggerscope", "processtriggerformid", "statecode", "statuscode",
+                    "xaml", "modifiedon", "modifiedby", "createdon", "createdby",
+                    "description", "category")
+            };
+            query.Criteria.AddCondition("workflowid", ConditionOperator.Equal, ruleId);
+            var result = _orgService.RetrieveMultiple(query);
+            if (result.Entities.Count == 0)
+                return Error($"Business rule '{ruleId}' not found.",
+                    "Use inspect_automation(resource='business_rules') in list mode to find a valid ruleId.");
+            var entity = result.Entities[0];
+
+            var category = entity.GetAttributeValue<OptionSetValue>("category")?.Value;
+            if (category != 2)
+                return Error($"Record {ruleId} is not a business rule (category={category}, expected 2).",
+                    "Use inspect_automation(resource='workflows') to inspect classic workflows (category=0).");
+
+            var primary = entity.GetAttributeValue<string>("primaryentity") ?? "";
+            if (!string.IsNullOrEmpty(entityName) && !primary.Equals(entityName, StringComparison.OrdinalIgnoreCase))
+                return Error($"Business rule {ruleId} belongs to entity '{primary}', not '{entityName}'.",
+                    $"Pass entity_name '{primary}' - this rule's primary entity.");
+
+            var xaml = entity.GetAttributeValue<string>("xaml");
+            var triggerScopeValue = entity.GetAttributeValue<OptionSetValue>("processtriggerscope")?.Value;
+            var triggerScope = triggerScopeValue switch
+            {
+                1 => "form",
+                2 => "all_forms",
+                3 => "entity",
+                _ => null
+            };
+            var formId = entity.GetAttributeValue<Guid?>("processtriggerformid");
+            if (formId.HasValue && formId.Value == Guid.Empty) formId = null;
+            string formName = null;
+            if (formId.HasValue)
+            {
+                try
+                {
+                    var form = _orgService.Retrieve("systemform", formId.Value, new ColumnSet("name"));
+                    formName = form?.GetAttributeValue<string>("name");
+                }
+                catch
+                {
+                    // Best-effort lookup; keep formId even if systemform is inaccessible or mocked.
+                }
+            }
+            var detail = new BusinessRuleDetailEntry
+            {
+                RuleId = ruleId.ToString(),
+                Name = entity.GetAttributeValue<string>("name") ?? "",
+                EntityName = primary,
+                Scope = entity.FormattedValues.TryGetValue("scope", out var scopeText) ? scopeText : null,
+                TriggerScope = triggerScope,
+                FormId = formId,
+                FormName = formName,
+                Status = entity.FormattedValues.TryGetValue("statuscode", out var statusText) ? statusText : null,
+                Description = SanitizeDescription(entity.GetAttributeValue<string>("description")),
+                CreatedOn = entity.GetAttributeValue<DateTime?>("createdon")?.ToString("yyyy-MM-dd HH:mm:ss"),
+                CreatedBy = entity.GetAttributeValue<EntityReference>("createdby")?.Name,
+                ModifiedOn = entity.GetAttributeValue<DateTime?>("modifiedon")?.ToString("yyyy-MM-dd HH:mm:ss"),
+                ModifiedBy = entity.GetAttributeValue<EntityReference>("modifiedby")?.Name
+            };
+            BusinessRuleXamlDecompiler.Decompile(xaml, detail, _orgService);
+            detail.RuleText = BusinessRuleTextRenderer.Render(detail.Steps);
+
+            var stepCount = CountSteps(detail.Steps);
+            var detailMsg = $"Business rule '{detail.Name}': {stepCount} steps [xamlParseStatus={detail.XamlParseStatus}].";
+
+            return Success(
+                detailMsg,
+                new GetBusinessRulesResult
+                {
+                    Mode = "detail",
+                    EntityName = primary,
+                    Count = 1,
+                    Rule = detail
+                });
         }
 
         private int? GetObjectTypeCode(string entityName)
         {
-            try
+            var request = new RetrieveEntityRequest
             {
-                var request = new RetrieveEntityRequest
-                {
-                    LogicalName = entityName,
-                    EntityFilters = EntityFilters.Entity
-                };
-                var response = (RetrieveEntityResponse)_serviceClient.Execute(request);
-                return response.EntityMetadata.ObjectTypeCode;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static XamlParseResult ParseXaml(string xaml)
-        {
-            try
-            {
-                var conditions = new List<string>();
-                var actions = new List<string>();
-
-                // Extract conditions: GetEntityProperty shows which fields are evaluated
-                var fieldMatches = Regex.Matches(xaml,
-                    @"GetEntityProperty\s+Attribute=""(?<attr>[^""]+)""\s+Entity=""\[InputEntities\(\&quot;(?<ref>[^\&]+)\&",
-                    RegexOptions.Singleline);
-                var evaluatedFields = new List<string>();
-                foreach (Match m in fieldMatches)
-                    evaluatedFields.Add(m.Groups["attr"].Value);
-
-                // Extract condition operators
-                var opMatches = Regex.Matches(xaml,
-                    @"ConditionOperator""\>(?<op>[^<]+)\<",
-                    RegexOptions.Singleline);
-                var operators = new List<string>();
-                foreach (Match m in opMatches)
-                    operators.Add(m.Groups["op"].Value);
-
-                // Extract constant values used in comparisons
-                var constMatches = Regex.Matches(xaml,
-                    @"WorkflowPropertyType\.(?<type>\w+),\s*""(?<val>[^""]*)""\s*,\s*""(?<typename>[^""]*)""",
-                    RegexOptions.Singleline);
-                var constants = new List<string>();
-                foreach (Match m in constMatches)
-                    constants.Add($"{m.Groups["val"].Value} ({m.Groups["typename"].Value})");
-
-                // Extract condition branch descriptions
-                var descMatches = Regex.Matches(xaml,
-                    @"x:Key=""Description""\>(?<desc>[^<]+)\<",
-                    RegexOptions.Singleline);
-
-                // Build natural language conditions
-                for (var i = 0; i < evaluatedFields.Count; i++)
-                {
-                    var field = evaluatedFields[i];
-                    var op = i < operators.Count ? operators[i] : "?";
-                    var val = i < constants.Count ? constants[i] : "";
-                    if (!string.IsNullOrEmpty(val))
-                        conditions.Add($"IF {field} {op} \"{val}\"");
-                    else
-                        conditions.Add($"IF {field} {op}");
-                }
-
-                // Extract SetVisibility actions
-                var visMatches = Regex.Matches(xaml,
-                    @"SetVisibility\s+ControlId=""(?<ctrl>[^""]+)""[^/]*IsVisible=""(?<vis>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in visMatches)
-                    actions.Add($"SetVisibility: {m.Groups["ctrl"].Value} = {m.Groups["vis"].Value}");
-
-                // Extract SetRequired actions
-                var reqMatches = Regex.Matches(xaml,
-                    @"SetRequired\s+ControlId=""(?<ctrl>[^""]+)""[^/]*Required=""(?<req>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in reqMatches)
-                    actions.Add($"SetRequired: {m.Groups["ctrl"].Value} = {m.Groups["req"].Value}");
-
-                // Extract SetAttributeValue actions
-                var setValMatches = Regex.Matches(xaml,
-                    @"SetAttributeValue\s+Attribute=""(?<attr>[^""]+)""[^>]*EntityName=""(?<ent>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in setValMatches)
-                    actions.Add($"SetValue: {m.Groups["ent"].Value}.{m.Groups["attr"].Value}");
-
-                // Extract ShowError actions
-                var errorMatches = Regex.Matches(xaml,
-                    @"ShowError\s+[^>]*Message=""(?<msg>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in errorMatches)
-                    actions.Add($"ShowError: {m.Groups["msg"].Value}");
-
-                // Extract LockField actions
-                var lockMatches = Regex.Matches(xaml,
-                    @"LockField\s+ControlId=""(?<ctrl>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in lockMatches)
-                    actions.Add($"LockField: {m.Groups["ctrl"].Value}");
-
-                // Extract UnlockField actions
-                var unlockMatches = Regex.Matches(xaml,
-                    @"UnlockField\s+ControlId=""(?<ctrl>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in unlockMatches)
-                    actions.Add($"UnlockField: {m.Groups["ctrl"].Value}");
-
-                // Extract SetDefaultValue actions
-                var defValMatches = Regex.Matches(xaml,
-                    @"SetDefaultValue\s+Attribute=""(?<attr>[^""]+)""",
-                    RegexOptions.Singleline);
-                foreach (Match m in defValMatches)
-                    actions.Add($"SetDefaultValue: {m.Groups["attr"].Value}");
-
-                return new XamlParseResult
-                {
-                    Conditions = conditions,
-                    Actions = actions,
-                    ParseStatus = conditions.Count == 0 && actions.Count == 0
-                        ? "no conditions or actions extracted"
-                        : "parsed"
-                };
-            }
-            catch
-            {
-                return new XamlParseResult { ParseStatus = "unable to parse" };
-            }
+                LogicalName = entityName,
+                EntityFilters = EntityFilters.Entity
+            };
+            var response = (RetrieveEntityResponse)_orgService.Execute(request);
+            return response.EntityMetadata.ObjectTypeCode;
         }
 
         private static string SanitizeDescription(string description)
         {
-            if (string.IsNullOrWhiteSpace(description)) return string.Empty;
+            if (string.IsNullOrWhiteSpace(description)) return null;
             var trimmed = description.Trim();
             if (trimmed.Equals("Click to add description", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.Equals("Click to add description.", StringComparison.OrdinalIgnoreCase))
-                return string.Empty;
+                return null;
             return trimmed;
         }
 
-        private static string EscapeTab(string value) =>
-            value.Replace("\t", " ").Replace("\n", " ").Replace("\r", "");
-
-        private static string FormatRuleList(string entityName, List<BusinessRuleSummaryEntry> rules)
+        private static int CountSteps(List<WorkflowStepNode> steps)
         {
-            if (rules.Count == 0)
-                return $"0 business rules found for '{entityName}'.";
-
-            var sb = new StringBuilder(rules.Count * 120 + 128);
-            var countLabel = rules.Count == 1 ? "rule" : "rules";
-            sb.AppendLine($"[BusinessRules] {entityName} ({rules.Count} {countLabel})");
-            sb.AppendLine();
-            sb.AppendLine("ruleId\tname\tscope\tstatus\tmodifiedOn");
-
-            foreach (var rule in rules)
-                sb.AppendLine($"{rule.RuleId}\t{EscapeTab(rule.Name)}\t{rule.Scope}\t{rule.Status}\t{rule.ModifiedOn}");
-
-            return sb.ToString();
-        }
-
-        private static string FormatRuleDetail(BusinessRuleDetailEntry rule)
-        {
-            var sb = new StringBuilder(1024);
-            sb.AppendLine($"[BusinessRule] {rule.Name}");
-            sb.AppendLine($"RuleId: {rule.RuleId}");
-            sb.AppendLine($"Entity: {rule.EntityName}");
-            sb.AppendLine($"Scope: {rule.Scope}");
-            sb.AppendLine($"Status: {rule.Status}");
-
-            if (!string.IsNullOrEmpty(rule.Description))
-                sb.AppendLine($"Description: {rule.Description}");
-            if (!string.IsNullOrEmpty(rule.CreatedOn))
-                sb.AppendLine($"CreatedOn: {rule.CreatedOn}");
-            if (!string.IsNullOrEmpty(rule.CreatedBy))
-                sb.AppendLine($"CreatedBy: {rule.CreatedBy}");
-            if (!string.IsNullOrEmpty(rule.ModifiedOn))
-                sb.AppendLine($"ModifiedOn: {rule.ModifiedOn}");
-            if (!string.IsNullOrEmpty(rule.ModifiedBy))
-                sb.AppendLine($"ModifiedBy: {rule.ModifiedBy}");
-
-            sb.AppendLine();
-            if (rule.Conditions.Count > 0)
+            var count = 0;
+            foreach (var step in steps ?? new List<WorkflowStepNode>())
             {
-                sb.AppendLine($"[Conditions] {rule.Conditions.Count} total");
-                foreach (var c in rule.Conditions)
-                    sb.AppendLine(c);
-                sb.AppendLine();
+                count++;
+                count += CountSteps(step.Steps);
+                count += (step.Branches ?? new List<WorkflowConditionBranch>()).Sum(b => CountSteps(b.Steps));
             }
-
-            if (rule.Actions.Count > 0)
-            {
-                sb.AppendLine($"[Actions] {rule.Actions.Count} total");
-                foreach (var a in rule.Actions)
-                    sb.AppendLine(a);
-                sb.AppendLine();
-            }
-
-            if (rule.Conditions.Count == 0 && rule.Actions.Count == 0)
-            {
-                var message = rule.XamlParseStatus == "unable to parse"
-                    ? "unable to parse"
-                    : "no conditions or actions extracted";
-                sb.AppendLine($"[XAML] ({message} - use manage_record(action='read') with columns 'xaml' to inspect raw)");
-            }
-
-            return sb.ToString();
-        }
-
-        private static CallToolResult StructuredResult(string text, GetBusinessRulesResult structured) => new()
-        {
-            Content = [new TextContentBlock { Text = text }],
-            StructuredContent = JsonSerializer.SerializeToElement(structured)
-        };
-
-        private static CallToolResult ErrorResult(string message) => new()
-        {
-            Content = [new TextContentBlock { Text = message }],
-            IsError = true
-        };
-
-        private sealed class XamlParseResult
-        {
-            public List<string> Conditions { get; set; } = [];
-            public List<string> Actions { get; set; } = [];
-            public string ParseStatus { get; set; }
+            return count;
         }
     }
 }
+

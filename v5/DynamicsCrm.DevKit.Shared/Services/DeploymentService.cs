@@ -3,6 +3,7 @@ using Microsoft.Crm.Sdk.Messages;
 using Microsoft.PowerPlatform.Dataverse.Client;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
@@ -14,11 +15,11 @@ namespace DynamicsCrm.DevKit.Shared.Services
 {
     public class DeploymentService
     {
-        private readonly ServiceClient _serviceClient;
+        private readonly IOrganizationServiceAsync2 _orgServiceAsync;
 
-        public DeploymentService(ServiceClient serviceClient)
+        public DeploymentService(IOrganizationServiceAsync2 orgServiceAsync)
         {
-            _serviceClient = serviceClient;
+            _orgServiceAsync = orgServiceAsync;
         }
 
         public async Task<List<Entity>> RetrieveAllRecordsByFetchXmlAsync(string fetchXml)
@@ -33,7 +34,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 var pagedFetchXml = CreatePagedFetchXml(fetchXml, pageNumber, pagingCookie);
 
                 XrmHelper.COUNT_RetrieveMultipleAsync++;
-                var response = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(pagedFetchXml));
+                var response = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(pagedFetchXml));
 
                 allRecords.AddRange(response.Entities);
 
@@ -85,12 +86,44 @@ namespace DynamicsCrm.DevKit.Shared.Services
 </fetch>";
 
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             if (rows.Entities.Count != 1) return (false, Guid.Empty, string.Empty);
             var entity = rows.Entities[0];
             var solutionId = entity.Id;
             var prefix = $"{entity.GetAttributeValue<AliasedValue>("p.customizationprefix").Value}_";
             return (true, solutionId, prefix);
+        }
+
+        public async Task<(bool Exists, Guid SolutionId, string UniqueName, bool IsManaged)> GetSolutionAsync(string solutionName)
+        {
+            if (string.IsNullOrWhiteSpace(solutionName))
+                return (false, Guid.Empty, string.Empty, false);
+            var escaped = System.Security.SecurityElement.Escape(solutionName.Trim());
+            var fetchXml = $@"
+<fetch top='2'>
+  <entity name='solution'>
+    <attribute name='solutionid' />
+    <attribute name='uniquename' />
+    <attribute name='ismanaged' />
+    <filter type='or'>
+      <condition attribute='uniquename' operator='eq' value='{escaped}'/>
+      <condition attribute='friendlyname' operator='eq' value='{escaped}'/>
+    </filter>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            if (rows.Entities.Count == 0)
+                return (false, Guid.Empty, string.Empty, false);
+            var exact = rows.Entities.FirstOrDefault(e =>
+                string.Equals(e.GetAttributeValue<string>("uniquename"), solutionName.Trim(), StringComparison.OrdinalIgnoreCase))
+                ?? rows.Entities[0];
+            return (
+                true,
+                exact.Id,
+                exact.GetAttributeValue<string>("uniquename") ?? solutionName.Trim(),
+                exact.GetAttributeValue<bool>("ismanaged")
+            );
         }
 
         public async Task<List<DownloadFile>> GetReportsBySolutionAsync(string solution)
@@ -124,7 +157,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
 </fetch>";
 
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             var list = new List<DownloadFile>();
             foreach (var entity in rows.Entities)
             {
@@ -144,7 +177,172 @@ namespace DynamicsCrm.DevKit.Shared.Services
             var update = new Entity("report", reportId);
             update["bodytext"] = await FileHelper.ReadAllTextAsync(fullFileName);
             XrmHelper.COUNT_UpdateAsync++;
-            await _serviceClient.UpdateAsync(update);
+            await _orgServiceAsync.UpdateAsync(update);
+        }
+
+        public async Task<Guid> CreateReportAsync(string name, string fileName, string bodyText, int languageCode, string solutionUniqueName = null, Guid? parentReportId = null)
+        {
+            var entity = new Entity("report")
+            {
+                ["name"] = name,
+                ["filename"] = fileName,
+                ["bodytext"] = bodyText,
+                ["reporttypecode"] = new OptionSetValue(1),
+                ["languagecode"] = languageCode,
+                ["ispersonal"] = false
+            };
+            if (parentReportId.HasValue && parentReportId.Value != Guid.Empty)
+                entity["parentreportid"] = new EntityReference("report", parentReportId.Value);
+            if (!string.IsNullOrWhiteSpace(solutionUniqueName))
+            {
+                var request = new CreateRequest { Target = entity };
+                request.Parameters["SolutionUniqueName"] = solutionUniqueName;
+                XrmHelper.COUNT_CreateAsync++;
+                var response = await _orgServiceAsync.ExecuteAsync(request);
+                if (response is CreateResponse createResponse && createResponse.id != Guid.Empty)
+                    return createResponse.id;
+                if (response?.Results != null && response.Results.TryGetValue("id", out var rawId) && rawId is Guid id && id != Guid.Empty)
+                    return id;
+                throw new InvalidOperationException("Dataverse CreateRequest for report did not return a report ID.");
+            }
+            XrmHelper.COUNT_CreateAsync++;
+            return await _orgServiceAsync.CreateAsync(entity);
+        }
+
+        public async Task UpdateReportParentAsync(Guid reportId, Guid? parentReportId)
+        {
+            var update = new Entity("report", reportId)
+            {
+                ["parentreportid"] = parentReportId.HasValue && parentReportId.Value != Guid.Empty
+                    ? new EntityReference("report", parentReportId.Value)
+                    : null
+            };
+            XrmHelper.COUNT_UpdateAsync++;
+            await _orgServiceAsync.UpdateAsync(update);
+        }
+
+        public async Task SetReportOrganizationOwnedAsync(Guid reportId)
+        {
+            var update = new Entity("report", reportId)
+            {
+                ["ispersonal"] = false
+            };
+            XrmHelper.COUNT_UpdateAsync++;
+            await _orgServiceAsync.UpdateAsync(update);
+        }
+
+        public async Task AddReportToSolutionAsync(Guid reportId, string solutionUniqueName)
+        {
+            var request = new AddSolutionComponentRequest
+            {
+                AddRequiredComponents = false,
+                DoNotIncludeSubcomponents = false,
+                ComponentType = 31,
+                ComponentId = reportId,
+                SolutionUniqueName = solutionUniqueName
+            };
+            XrmHelper.COUNT_ExecuteAsync++;
+            await _orgServiceAsync.ExecuteAsync(request);
+        }
+
+        public async Task<bool> IsReportInSolutionAsync(Guid reportId, string solutionUniqueName)
+        {
+            var escaped = System.Security.SecurityElement.Escape(solutionUniqueName);
+            var fetchXml = $@"
+<fetch top='1'>
+  <entity name='solutioncomponent'>
+    <attribute name='solutioncomponentid' />
+    <filter type='and'>
+      <condition attribute='objectid' operator='eq' value='{reportId}'/>
+      <condition attribute='componenttype' operator='eq' value='31'/>
+    </filter>
+    <link-entity name='solution' from='solutionid' to='solutionid' link-type='inner' alias='s'>
+      <filter type='and'>
+        <condition attribute='uniquename' operator='eq' value='{escaped}'/>
+      </filter>
+    </link-entity>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            return rows.Entities.Count > 0;
+        }
+
+        public async Task<int?> GetLanguageCodeAsync(string language)
+        {
+            if (string.IsNullOrWhiteSpace(language)) return 1033;
+            if (int.TryParse(language, out var lcid)) return lcid;
+            var fetchData = new
+            {
+                language = System.Security.SecurityElement.Escape(language)
+            };
+            var fetchXml = $@"
+<fetch>
+  <entity name='languagelocale'>
+    <attribute name='localeid' />
+    <filter type='and'>
+      <condition attribute='language' operator='eq' value='{fetchData.language}'/>
+    </filter>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            if (rows.Entities.Count == 0) return null;
+            return rows.Entities[0].GetAttributeValue<int>("localeid");
+        }
+
+        public async Task<List<DeployReport>> GetReportsAsync(string identifier, int? languageCode)
+        {
+            string condition;
+            if (Guid.TryParse(identifier, out var reportId))
+            {
+                condition = $"<condition attribute='reportid' operator='eq' value='{reportId}'/>";
+            }
+            else
+            {
+                var escaped = System.Security.SecurityElement.Escape(identifier);
+                var fileName = escaped.EndsWith(".rdl", StringComparison.OrdinalIgnoreCase) ? escaped : escaped + ".rdl";
+                condition = "<filter type='or'>" +
+                    $"<condition attribute='name' operator='eq' value='{escaped}'/>" +
+                    $"<condition attribute='filename' operator='eq' value='{escaped}'/>" +
+                    $"<condition attribute='filename' operator='eq' value='{fileName}'/>" +
+                    "</filter>";
+            }
+            var languageCondition = languageCode.HasValue
+                ? $"<condition attribute='languagecode' operator='eq' value='{languageCode.Value}'/>"
+                : string.Empty;
+            var fetchXml = $@"
+<fetch>
+  <entity name='report'>
+    <attribute name='name' />
+    <attribute name='filename' />
+    <attribute name='languagecode' />
+    <attribute name='ismanaged' />
+    <filter type='and'>
+      {condition}
+      {languageCondition}
+    </filter>
+    <link-entity name='languagelocale' from='localeid' to='languagecode' link-type='inner' alias='l'>
+      <attribute name='language' />
+    </link-entity>
+  </entity>
+</fetch>";
+            XrmHelper.COUNT_RetrieveMultipleAsync++;
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var list = new List<DeployReport>();
+            foreach (var entity in rows.Entities)
+            {
+                list.Add(new DeployReport
+                {
+                    ReportId = entity.Id,
+                    ReportName = entity.GetAttributeValue<string>("name"),
+                    ReportFileName = entity.GetAttributeValue<string>("filename"),
+                    LanguageCode = entity.GetAttributeValue<int>("languagecode"),
+                    Language = entity.GetAttributeValue<AliasedValue>("l.language")?.Value?.ToString() ?? "English",
+                    IsManaged = entity.GetAttributeValue<bool>("ismanaged")
+                });
+            }
+            return list;
         }
 
         public async Task<List<DeployWebResource>> GetWebResourcesAsync(string fullFileName)
@@ -175,7 +373,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             var webResources = new List<DeployWebResource>();
             foreach (var entity in rows.Entities)
             {
@@ -197,7 +395,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 webResource["content"] = Convert.ToBase64String(File.ReadAllBytes(fullFileName));
                 var request = new UpdateRequest { Target = webResource };
                 XrmHelper.COUNT_ExecuteAsync++;
-                var response = await _serviceClient.ExecuteAsync(request);
+                var response = await _orgServiceAsync.ExecuteAsync(request);
                 return (true, string.Empty);
             }
             catch (Exception e)
@@ -270,7 +468,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                     {
                         var req = new RetrieveProvisionedLanguagesRequest();
                         XrmHelper.COUNT_ExecuteAsync++;
-                        var res = (RetrieveProvisionedLanguagesResponse)await _serviceClient.ExecuteAsync(req);
+                        var res = (RetrieveProvisionedLanguagesResponse)await _orgServiceAsync.ExecuteAsync(req);
                         if (res.RetrieveProvisionedLanguages.Contains(languagecode))
                         {
                             webResource["languagecode"] = languagecode;
@@ -282,7 +480,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                     }
                 }
                 XrmHelper.COUNT_CreateAsync++;
-                var webResourceId = await _serviceClient.CreateAsync(webResource);
+                var webResourceId = await _orgServiceAsync.CreateAsync(webResource);
                 return (webResourceId, string.Empty);
             }
             catch (Exception e)
@@ -298,7 +496,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 var publishXml = $"<importexportxml><webresources><webresource>{webResourceId}</webresource></webresources></importexportxml>";
                 var request = new PublishXmlRequest { ParameterXml = publishXml };
                 XrmHelper.COUNT_ExecuteAsync++;
-                var response = await _serviceClient.ExecuteAsync(request);
+                var response = await _orgServiceAsync.ExecuteAsync(request);
                 return (true, string.Empty);
             }
             catch (Exception e)
@@ -337,7 +535,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             var list = new List<NameValueGuidExtend>();
             foreach (var entity in rows.Entities)
             {
@@ -375,7 +573,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
             var list = new List<DownloadFile>();
             foreach (var entity in rows.Entities)
             {
@@ -406,7 +604,7 @@ namespace DynamicsCrm.DevKit.Shared.Services
                 SolutionUniqueName = solutionUniqueName
             };
             XrmHelper.COUNT_ExecuteAsync++;
-            await _serviceClient.ExecuteAsync(request);
+            await _orgServiceAsync.ExecuteAsync(request);
         }
 
         public static async Task<ServiceClient> IsConnectedAsync(string connectionString)
@@ -444,37 +642,58 @@ namespace DynamicsCrm.DevKit.Shared.Services
             return (T)aliased.Value;
         }
 
+        private IReadOnlyDictionary<string, AttributeMetadata> _dataProviderColumns;
+
+        internal async Task<IReadOnlyDictionary<string, AttributeMetadata>> GetDataProviderColumnsAsync()
+        {
+            if (_dataProviderColumns != null) return _dataProviderColumns;
+
+            var request = new RetrieveEntityRequest
+            {
+                LogicalName = "entitydataprovider",
+                EntityFilters = EntityFilters.Attributes
+            };
+            XrmHelper.COUNT_ExecuteAsync++;
+            var response = (RetrieveEntityResponse)await _orgServiceAsync.ExecuteAsync(request);
+            var attributes = response.EntityMetadata.Attributes
+                .Where(a => a.AttributeType == AttributeTypeCode.Uniqueidentifier && a.IsValidForRead == true)
+                .ToDictionary(a => a.LogicalName, StringComparer.OrdinalIgnoreCase);
+            var columns = new Dictionary<string, AttributeMetadata>(StringComparer.OrdinalIgnoreCase);
+            foreach (var message in DataProviderMessages.All)
+            {
+                if (attributes.TryGetValue(message + "plugin", out var column))
+                    columns.Add(message, column);
+            }
+            _dataProviderColumns = columns;
+            return columns;
+        }
+
         public async Task<Entity> GetEntityDataProviderIdAsync(string dataSource)
         {
-            var fetchData = new
-            {
-                datasourcelogicalname = dataSource
-            };
+            var columns = await GetDataProviderColumnsAsync();
+            var fields = string.Join("", columns.Values.Select(column => $"<attribute name='{column.LogicalName}' />"));
             var fetchXml = $@"
 <fetch>
   <entity name='entitydataprovider'>
     <attribute name='entitydataproviderid' />
-    <attribute name='retrievemultipleplugin' />
-    <attribute name='createplugin' />
-    <attribute name='deleteplugin' />
-    <attribute name='updateplugin' />
-    <attribute name='retrieveplugin' />
+    {fields}
     <filter>
-      <condition attribute='datasourcelogicalname' operator='eq' value='{fetchData.datasourcelogicalname}'/>
+      <condition attribute='datasourcelogicalname' operator='eq' value='{System.Security.SecurityElement.Escape(dataSource)}'/>
     </filter>
   </entity>
 </fetch>";
             XrmHelper.COUNT_RetrieveMultipleAsync++;
-            var rows = await _serviceClient.RetrieveMultipleAsync(new FetchExpression(fetchXml));
-            if (rows.Entities.Count != 1) return null;
-            return rows.Entities[0];
+            var rows = await _orgServiceAsync.RetrieveMultipleAsync(new FetchExpression(fetchXml));
+            if (rows.Entities.Count > 1)
+                throw new InvalidOperationException($"Multiple data providers found for data source '{dataSource}'.");
+            return rows.Entities.FirstOrDefault();
         }
 
         public async Task<bool> IsVirtualTableSupportCRUDAsync()
         {
             var request = new RetrieveVersionRequest();
             XrmHelper.COUNT_ExecuteAsync++;
-            var response = (RetrieveVersionResponse)await _serviceClient.ExecuteAsync(request);
+            var response = (RetrieveVersionResponse)await _orgServiceAsync.ExecuteAsync(request);
             return new Version(response.Version) >= new Version("9.1.0.18950");
         }
     }

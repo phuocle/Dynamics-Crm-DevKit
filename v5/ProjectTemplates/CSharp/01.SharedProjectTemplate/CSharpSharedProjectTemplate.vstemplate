@@ -26,12 +26,13 @@
 			<ProjectItem ReplaceParameters="true" TargetFileName="Lib\Extension.cs">Extension.cs</ProjectItem>
 			<ProjectItem ReplaceParameters="true" TargetFileName="Lib\EntityBase.cs">EntityBase.cs</ProjectItem>
 			<ProjectItem ReplaceParameters="true" TargetFileName="Lib\DevKitJson.cs">DevKitJson.cs</ProjectItem>
+			<ProjectItem ReplaceParameters="false" TargetFileName="Lib\PluginExecutionContext7Wrapper.cs">PluginExecutionContext7Wrapper.cs</ProjectItem>
 			<ProjectItem ReplaceParameters="true" TargetFileName="Lib\DocumentMethodAttribute.cs">DocumentMethodAttribute.cs</ProjectItem>
 			<ProjectItem ReplaceParameters="true" TargetFileName="Entities\generator.bat">generator.bat</ProjectItem>
 		</Project>
 	</TemplateContent>
 	<WizardExtension>
-		<Assembly>DynamicsCrm.DevKit, Version=4.12.34.56, Culture=Neutral, PublicKeyToken=null</Assembly>
+		<Assembly>DynamicsCrm.DevKit, Version=4.44.44.44, Culture=Neutral, PublicKeyToken=null</Assembly>
 		<FullClassName>DynamicsCrm.DevKit.Wizard.ProjectTemplates.Shared</FullClassName>
 	</WizardExtension>
 </VSTemplate>

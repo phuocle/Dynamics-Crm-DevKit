@@ -1,0 +1,34 @@
+﻿{
+    "WebResources": [
+        {
+            "File": "\\Pll.LiveMcpTest.WebResource\\entities\\pll_family_event.form.js",
+            "WebResource": "pll_/entities/pll_family_event.form.js",
+            "WebResourceId": "00d09aac-7402-f211-b017-7c1e524d134c",
+            "IsManaged": false,
+            "DisplayWebResourceName": "pll_/entities/pll_family_event.form.js",
+            "SolutionUniqueName": "live_mcp_test"
+        },
+        {
+            "File": "\\Pll.LiveMcpTest.WebResource\\entities\\pll_family_event.js",
+            "WebResource": "pll_/entities/pll_family_event.js",
+            "WebResourceId": "05d09aac-7402-f211-b017-7c1e524d134c",
+            "IsManaged": false,
+            "DisplayWebResourceName": "pll_/entities/pll_family_event.js",
+            "SolutionUniqueName": "live_mcp_test"
+        },
+        {
+            "File": "\\Pll.LiveMcpTest.WebResource\\lib\\devkit.js",
+            "WebResource": "pll_/lib/devkit.js",
+            "WebResourceId": "fdcf9aac-7402-f211-b017-7c1e524d134c",
+            "IsManaged": false,
+            "DisplayWebResourceName": "pll_/lib/devkit.js",
+            "SolutionUniqueName": "live_mcp_test"
+        }
+    ],
+    "Reports": [
+        
+    ],
+    "CustomTemplates": [
+        
+    ]
+}

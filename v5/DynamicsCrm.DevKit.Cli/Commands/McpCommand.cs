@@ -1,27 +1,47 @@
 using DynamicsCrm.DevKit.Shared;
 using DynamicsCrm.DevKit.Shared.ConnectionBuilder;
 using DynamicsCrm.DevKit.Shared.Models;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
+using DynamicsCrm.DevKit.Cli.Services.Ai;
 using Microsoft.PowerPlatform.Dataverse.Client;
-using ModelContextProtocol.Server;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using Spectre.Console.Cli;
 using System;
-using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.Commands
 {
+    [Description(Mcp.McpStartupConfiguration.Description)]
     public class McpCommand : AsyncCommand<McpCommandArgs>
     {
         private static TextWriter Stderr => Console.Error;
+        private static string RedactConnectionError(string message, McpCommandArgs settings)
+        {
+            var text = message ?? "";
+            foreach (var secret in new[] { settings.ClientSecret, settings.AccessToken, settings.Password, settings.CertPassword, settings.Connection })
+                if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
+            return System.Text.RegularExpressions.Regex.Replace(text,
+                @"(?i)(clientsecret|client_secret|certificatepassword|cert_password|password|access_token|accesstoken|refresh_token)\s*=\s*[^;\r\n]+", "$1=[redacted]");
+        }
+
+        public Task<int> ExecuteAsyncForTesting(CommandContext context, McpCommandArgs settings, CancellationToken cancellationToken)
+            => ExecuteAsync(context, settings, cancellationToken);
 
         public override async Task<int> ExecuteAsync(CommandContext context, McpCommandArgs settings, CancellationToken cancellationToken)
         {
             try
             {
+                if (settings.Env != null && !Mcp.McpConnectionSnapshot.IsSelector(settings.Env))
+                {
+                    LogError($"Invalid --env value '{settings.Env}'. Expected a positive integer group ID without leading zeros, an alias, or default (for example: 1, 2, org-b, default).");
+                    return 2;
+                }
+
                 if (settings.SetupGuide)
                 {
                     PrintSetupGuide();
@@ -34,123 +54,98 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                     return 0;
                 }
 
-                settings.ResolveMachineEnvironmentDefaults();
-                LogConnectionInfo(settings);
-                var serviceClient = await ConnectAsync(settings);
-                if (serviceClient == null) return 2;
+                if (settings.ListPrompts)
+                {
+                    PrintPrompts();
+                    return 0;
+                }
 
-                LogInfo($"Org: {serviceClient.ConnectedOrgFriendlyName} ({serviceClient.ConnectedOrgUniqueName})");
-                LogInfo($"Version: {serviceClient.ConnectedOrgVersion}");
+                if (settings.ExportSkillsDir != null)
+                {
+                    return ExportSkills(settings.ExportSkillsDir);
+                }
+
+                var dryRunFlag = settings.DryRun;
+                var bypassElicitationFlag = settings.BypassElicitation;
+                var bypassUnsupportedElicitationFlag = settings.BypassUnsupportedElicitation;
+                var legacyAsUser = !string.IsNullOrWhiteSpace(settings.AsUser);
+                var snapshot = Mcp.McpStartupConfiguration.Resolve(settings, context?.Arguments, context?.Data is true);
+
+                LogConnectionInfo(settings);
+                if (!await Mcp.McpConnectionFactory.ValidateStartupOfflineAsync(settings)) return 2;
+
+                settings.IgnoreInvalidAsUser = legacyAsUser;
                 if (settings.DryRun)
                     LogInfo("DRY-RUN MODE: Mutating operations will NOT execute.");
                 if (!string.IsNullOrEmpty(settings.Name))
                     LogInfo($"Instance: {settings.Name}");
+                LogInfo("Lazy connect enabled: Dataverse connection will be established on first live tool call.");
                 LogInfo($"Starting MCP server v{Shared.Const.Version}...");
 
-                var host = new Mcp.McpServerHost(serviceClient);
-                await host.RunAsync(settings.Category, settings.DryRun, settings.Name);
+                await using var connections = new Mcp.McpConnectionRegistry(
+                    snapshot,
+                    settings,
+                    dryRunFlag,
+                    startup: null,
+                    bypassElicitationFlag: bypassElicitationFlag,
+                    bypassUnsupportedElicitationFlag: bypassUnsupportedElicitationFlag);
+                var host = new Mcp.McpServerHost(connections);
+                await host.RunAsync(
+                    settings.DryRun,
+                    settings.Name,
+                    impersonatedUserId: null,
+                    impersonatedUserDisplay: null,
+                    envGroup: settings.Env,
+                    connectionSource: settings.ResolvedConnectionSource,
+                    usedFallback: settings.UsedEnvironmentFallback);
 
                 return 0;
             }
+            catch (Mcp.McpConnectionConfigurationException ex)
+            {
+                LogError(RedactConnectionError(ex.Message, settings));
+                return 2;
+            }
             catch (Exception ex)
             {
-                LogError(ex.Message);
+                LogError(RedactConnectionError(ex.Message, settings));
                 if (ex.InnerException != null)
-                    LogError($"Inner: {ex.InnerException.Message}");
+                    LogError($"Inner: {RedactConnectionError(ex.InnerException.Message, settings)}");
                 return 1;
             }
         }
 
-        private async Task<ServiceClient> ConnectAsync(McpCommandArgs settings)
-        {
-            if (string.IsNullOrEmpty(settings.AuthType) && string.IsNullOrEmpty(settings.Connection))
-            {
-                LogError("--auth or --conn is required for MCP server.");
-                return null;
-            }
-
-            LogInfo("Connecting to Dynamics 365...");
-
-            ServiceClient serviceClient;
-
-            if (!string.IsNullOrEmpty(settings.AuthType))
-            {
-                serviceClient = await ConnectModernAsync(settings);
-            }
-            else
-            {
-                var legacyBuilder = new LegacyConnectionBuilder();
-                var crmConn = legacyBuilder.ParseConnectionString(settings.Connection);
-                if (crmConn == null)
-                {
-                    LogError("Invalid connection string.");
-                    return null;
-                }
-
-                var builder = ConnectionBuilderFactory.GetBuilder(crmConn.Type);
-                serviceClient = await builder.CreateServiceClientAsync(crmConn);
-            }
-
-            if (serviceClient?.IsReady != true)
-            {
-                LogError($"Connection failed: {serviceClient?.LastError}");
-                return null;
-            }
-
-            ServiceClient.MaxConnectionTimeout = new TimeSpan(1, 0, 0);
-            LogInfo($"Connected: {serviceClient.ConnectedOrgUriActual}");
-
-            return serviceClient;
-        }
-
-        private static async Task<ServiceClient> ConnectModernAsync(McpCommandArgs settings)
-        {
-            if (string.IsNullOrEmpty(settings.Url) && !settings.AuthType.Equals("FromPac", StringComparison.OrdinalIgnoreCase))
-                throw new Exception("--url is required for modern authentication (except FromPac).");
-
-            if (!ConnectionBuilderFactory.IsSupported(settings.AuthType))
-                throw new Exception($"Authentication type '{settings.AuthType}' is not supported. Use: Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD.");
-
-            var builder = ConnectionBuilderFactory.GetBuilder(settings.AuthType);
-
-            var clientSecret = settings.ClientSecret;
-            if (!string.IsNullOrEmpty(clientSecret))
-                clientSecret = Helper.DecryptString(clientSecret);
-
-            var connection = new CrmConnection
-            {
-                Name = "mcp",
-                Url = settings.Url,
-                UserName = GetConnectionUserName(settings),
-                Password = settings.Password,
-                ClientId = settings.ClientId,
-                ClientSecret = clientSecret,
-                Type = settings.AuthType,
-                PacProfile = settings.PacProfile
-            };
-
-            var (isValid, error) = await builder.ValidateAsync(connection);
-            if (!isValid)
-                throw new Exception($"Validation failed: {error}");
-
-            if (builder is DeviceCodeConnectionBuilder deviceCodeBuilder)
-            {
-                deviceCodeBuilder.DeviceCodeCallback = message =>
-                {
-                    LogInfo($"[DeviceCode] {message}");
-                };
-            }
-
-            return await builder.CreateServiceClientAsync(connection);
-        }
+        private Task<ServiceClient> ConnectAsync(McpCommandArgs settings) => Mcp.McpConnectionFactory.ConnectAsync(settings);
+        private static Task<ServiceClient> ConnectModernAsync(McpCommandArgs settings) => Mcp.McpConnectionFactory.ConnectModernAsync(settings);
+        private static void ValidateGroupRequiredFields(string authType, CrmConnection connection, string groupId) => Mcp.McpConnectionFactory.ValidateGroupRequiredFields(authType, connection, groupId);
 
         private static void LogConnectionInfo(McpCommandArgs settings)
         {
             LogInfo($"Auth: {(string.IsNullOrEmpty(settings.AuthType) ? "(legacy --conn)" : settings.AuthType)}");
+            if (!string.IsNullOrEmpty(settings.Env))
+            {
+                LogInfo(settings.UsedEnvironmentGroupFallback
+                    ? $"Fallback group: {settings.Env} (DEVKIT_{settings.Env}_*)"
+                    : $"Fallback group: {settings.Env} (DEVKIT_{settings.Env}_*; not used)");
+            }
+            if (!string.IsNullOrEmpty(settings.ResolvedConnectionSource))
+                LogInfo($"Connection source: {settings.ResolvedConnectionSource}");
             if (!settings.AuthType.Equals("FromPac", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(settings.Url))
                 LogInfo($"URL: {settings.Url}");
             if (ShouldLogClientId(settings.AuthType) && !string.IsNullOrEmpty(settings.ClientId))
                 LogInfo($"Client ID: {settings.ClientId}");
+            if (!string.IsNullOrEmpty(settings.TenantId))
+                LogInfo($"Tenant ID: {settings.TenantId}");
+            if (settings.AuthType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                settings.AuthType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!string.IsNullOrEmpty(settings.CertThumbprint))
+                    LogInfo($"Cert Thumbprint: {settings.CertThumbprint}");
+                if (!string.IsNullOrEmpty(settings.CertPath))
+                    LogInfo($"Cert Path: {settings.CertPath}");
+                if (!string.IsNullOrEmpty(settings.CertStore))
+                    LogInfo($"Cert Store: {settings.CertStore}");
+            }
             if (ShouldLogUsername(settings.AuthType) && !string.IsNullOrEmpty(settings.Username))
                 LogInfo($"Username: {settings.Username}");
             if (settings.AuthType.Equals("AD", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(settings.Domain))
@@ -162,6 +157,11 @@ namespace DynamicsCrm.DevKit.Cli.Commands
         private static bool ShouldLogClientId(string authType)
         {
             return authType.Equals("ClientSecret", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("Certificate", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ClientCertificate", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("DefaultAzure", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("ManagedIdentity", StringComparison.OrdinalIgnoreCase) ||
+                   authType.Equals("WorkloadIdentity", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("Interactive", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("DeviceCode", StringComparison.OrdinalIgnoreCase) ||
                    authType.Equals("OAuth", StringComparison.OrdinalIgnoreCase);
@@ -173,18 +173,7 @@ namespace DynamicsCrm.DevKit.Cli.Commands
                    authType.Equals("AD", StringComparison.OrdinalIgnoreCase);
         }
 
-        private static string GetConnectionUserName(McpCommandArgs settings)
-        {
-            if (!settings.AuthType.Equals("AD", StringComparison.OrdinalIgnoreCase) ||
-                string.IsNullOrEmpty(settings.Domain) ||
-                string.IsNullOrEmpty(settings.Username) ||
-                settings.Username.Contains("\\"))
-            {
-                return settings.Username;
-            }
-
-            return $"{settings.Domain}\\{settings.Username}";
-        }
+        private static string GetConnectionUserName(McpCommandArgs settings) => Mcp.McpConnectionFactory.GetConnectionUserName(settings);
 
         private static void LogInfo(string message)
         {
@@ -198,215 +187,372 @@ namespace DynamicsCrm.DevKit.Cli.Commands
             Stderr.Flush();
         }
 
+        // ── Impersonation helpers ──────────────────────────────────────────────
+
+        /// <summary>
+        /// Resolve <c>--as-user</c> to a <c>systemuserid</c> GUID and validate the
+        /// target user. Returns <c>null</c> if the user cannot be resolved, does not
+        /// exist, or is disabled. Never throws — the caller checks for <c>null</c>.
+        /// Privilege check is done separately via <see cref="RoleGateHelper.IsSystemAdministrator"/>
+        /// before calling this method.
+        /// </summary>
+        internal static Guid? ResolveAsUser(ServiceClient serviceClient, string asUser, out string display)
+        {
+            display = null;
+
+            // Step 1: Resolve the target user (GUID or email).
+            Guid? targetUserId;
+            if (Guid.TryParse(asUser.Trim(), out var parsedGuid))
+            {
+                targetUserId = parsedGuid;
+            }
+            else
+            {
+                // Treat as email — resolve to systemuserid.
+                targetUserId = ResolveUserByEmail(serviceClient, asUser.Trim(), out var emailFullName);
+                if (!targetUserId.HasValue)
+                {
+                    LogInfo($"No systemuser found with email '{asUser}'. Check the email address or use a systemuserid GUID.");
+                    return null;
+                }
+            }
+
+            // Step 2: Validate the target user exists and is active.
+            if (!ValidateTargetUser(serviceClient, targetUserId.Value, out var fullName, out var email, out var isDisabled))
+            {
+                LogInfo($"Impersonation target user '{targetUserId.Value}' not found or not accessible.");
+                return null;
+            }
+
+            display = !string.IsNullOrEmpty(fullName)
+                ? $"{fullName} ({email ?? asUser})"
+                : (email ?? asUser);
+
+            if (isDisabled)
+            {
+                LogInfo($"Impersonation target user '{display}' is disabled. Cannot impersonate a disabled user.");
+                return null;
+            }
+
+            return targetUserId;
+        }
+
+        /// <summary>
+        /// Resolve an email address to a <c>systemuserid</c> GUID.
+        /// Returns <c>null</c> if no user or multiple users found. Never throws.
+        /// </summary>
+        private static Guid? ResolveUserByEmail(ServiceClient serviceClient, string email, out string fullName)
+        {
+            fullName = null;
+            try
+            {
+                var query = new QueryExpression("systemuser")
+                {
+                    ColumnSet = new ColumnSet("systemuserid", "fullname"),
+                    TopCount = 2
+                };
+                query.Criteria.AddCondition("internalemailaddress", ConditionOperator.Equal, email);
+
+                var result = serviceClient.RetrieveMultiple(query);
+                if (result.Entities.Count == 0)
+                    return null;
+
+                if (result.Entities.Count > 1)
+                {
+                    LogInfo($"Multiple systemusers found with email '{email}'. Use a systemuserid GUID instead to disambiguate.");
+                    return null;
+                }
+
+                fullName = result.Entities[0].GetAttributeValue<string>("fullname");
+                return result.Entities[0].Id;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Validate that the target user exists and is active.
+        /// Uses <c>RetrieveMultiple</c> (not <c>Retrieve</c>) so a missing user
+        /// returns an empty collection instead of throwing. Never throws.
+        /// </summary>
+        private static bool ValidateTargetUser(ServiceClient serviceClient, Guid userId, out string fullName, out string email, out bool isDisabled)
+        {
+            fullName = null;
+            email = null;
+            isDisabled = false;
+
+            var query = new QueryExpression("systemuser")
+            {
+                ColumnSet = new ColumnSet("fullname", "internalemailaddress", "isdisabled"),
+                TopCount = 1
+            };
+            query.Criteria.AddCondition("systemuserid", ConditionOperator.Equal, userId);
+
+            var result = serviceClient.RetrieveMultiple(query);
+            if (result?.Entities == null || result.Entities.Count == 0)
+                return false;
+
+            var user = result.Entities[0];
+            fullName = user.GetAttributeValue<string>("fullname");
+            email = user.GetAttributeValue<string>("internalemailaddress");
+            isDisabled = user.GetAttributeValue<bool?>("isdisabled") ?? false;
+            return true;
+        }
+
+        private static void WriteGuideHeading(string text)
+        {
+            if (SpectreLog.IsPlain || Console.IsOutputRedirected)
+            {
+                Console.WriteLine(text);
+                return;
+            }
+
+            var previousColor = Console.ForegroundColor;
+            try
+            {
+                Console.ForegroundColor = ConsoleColor.Cyan;
+                Console.WriteLine(text);
+            }
+            finally
+            {
+                Console.ForegroundColor = previousColor;
+            }
+        }
+        private static string IndentLines(string text, string indent) =>
+            string.Join(Environment.NewLine, text.Replace("\r\n", "\n").Split('\n').Select(line => string.IsNullOrEmpty(line) ? "" : indent + line));
+
         private void PrintSetupGuide()
         {
-            var tools = GetMcpToolInfos();
-            Console.WriteLine("=========================================================================");
-            Console.WriteLine(" DevKit MCP Setup Guide");
-            Console.WriteLine("=========================================================================");
+            WriteGuideHeading("DevKit MCP Setup Guide");
+            Console.WriteLine("One MCP server can serve multiple environments. Choose the group on each Dataverse tool call.");
             Console.WriteLine();
-            Console.WriteLine("1. INSTALLATION");
-            Console.WriteLine("-------------------------------------------------------------------------");
-            Console.WriteLine("   dotnet tool install -g DynamicsCrm.DevKit.Cli");
+
+            WriteGuideHeading("1. Define your groups in the project .env");
+            Console.WriteLine("""
+                Choose the authentication method independently for each group. This sample uses
+                FromPac for org-a and ClientSecret for org-b. Replace the PAC profile, Dataverse URL,
+                application (client) ID and client secret with your values. Keep .env out of Git.
+                For one environment, keep just the default group and configure its authentication.
+                """);
             Console.WriteLine();
-            Console.WriteLine("2. ENVIRONMENT VARIABLES");
-            Console.WriteLine("-------------------------------------------------------------------------");
-            Console.WriteLine("   Required:");
-            Console.WriteLine("   DEVKIT_AUTH_TYPE     : Interactive, DeviceCode, ClientSecret, FromPac, OAuth, AD");
-            Console.WriteLine("   DEVKIT_URL           : https://org.crm.dynamics.com (except FromPac)");
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildEnvExampleSample(), "  "));
             Console.WriteLine();
-            Console.WriteLine("   Optional (auto-detected for Interactive/DeviceCode):");
-            Console.WriteLine("   DEVKIT_CLIENT_ID     : Azure AD Application (Client) ID");
-            Console.WriteLine("   DEVKIT_CLIENT_SECRET : Azure AD Client Secret (required for ClientSecret)");
-            Console.WriteLine("   DEVKIT_PAC_PROFILE   : PAC CLI profile name (required for FromPac)");
-            Console.WriteLine("   DEVKIT_USERNAME      : Username");
-            Console.WriteLine("   DEVKIT_PASSWORD      : Password");
-            Console.WriteLine("   DEVKIT_DOMAIN        : Domain");
+
+            WriteGuideHeading("2. Add one entry to your MCP client");
+            Console.WriteLine("""
+                For Codex, merge this stdio server entry into .codex/config.toml. For other clients,
+                see the matching example below. Launch the server from the project directory.
+                """);
             Console.WriteLine();
-            Console.WriteLine($"3. AVAILABLE TOOLS ({tools.Count} Tools)");
-            Console.WriteLine("-------------------------------------------------------------------------");
-            var basicCount = Mcp.McpServerHost.GetToolCount(Mcp.McpServerHost.CategoryLevel["basic"]);
-            var standardCount = Mcp.McpServerHost.GetToolCount(Mcp.McpServerHost.CategoryLevel["standard"]);
-            var advancedCount = Mcp.McpServerHost.GetToolCount(Mcp.McpServerHost.CategoryLevel["advanced"]);
-            Console.WriteLine($"   Filter tools with --category: basic ({basicCount}), standard ({standardCount}), advanced ({advancedCount})");
-            Console.WriteLine("   Default: all (loads everything)");
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildCodexTomlSection(), "  "));
             Console.WriteLine();
-            foreach (var tool in tools)
-            {
-                Console.WriteLine($"   - {tool.Name,-30}: {tool.Title}");
-            }
+            Console.WriteLine("These args start the server in group default and make group 1 available on demand.");
             Console.WriteLine();
-            Console.WriteLine("4. MCP CONFIGURATION EXAMPLES");
-            Console.WriteLine("-------------------------------------------------------------------------");
+
+            WriteGuideHeading("3. Reload the client and verify the groups");
+            Console.WriteLine("""
+                Invoke these MCP tools from your client. The middle column is the JSON argument object.
+
+                  Tool          JSON arguments                               Expected with this .env
+                  get_context   {"action":"connections"}                     default (org-a, startup), 1 (org-b, dry-run)
+                  get_context   {"action":"whoami"}                          env=default, dryRun=false
+                  get_context   {"action":"whoami","env":"org-b"}            env=1, dryRun=true
+
+                Check that get_context(action='whoami') returns the intended organization for each group.
+                With just one group configured, skip the org-b check.
+
+                Pass env on any Dataverse tool call to select a group. "org-b" and "1" select
+                the same group on this server. Omit env to use the startup group.
+                """);
             Console.WriteLine();
-            Console.WriteLine("   Use client-specific process aliases so Task Manager, logs, and");
-            Console.WriteLine("   MCP diagnostics can identify which AI client started devkit mcp:");
+
+            WriteGuideHeading("Change the startup group");
+            Console.WriteLine("""
+                To make calls without env use org-b, change args in the same server entry and reload.
+
+                  args = ["mcp", "devkit-codex", "--env", "org-b"]
+
+                After the change, get_context(action='whoami') returns env=1. Use {"action":"whoami","env":"default"}
+                to call the unnumbered DEVKIT_* group when it is configured. --env accepts an ID, alias or default.
+                """);
             Console.WriteLine();
-            Console.WriteLine("     Claude      : devkit mcp devkit-claude");
-            Console.WriteLine("     Codex       : devkit mcp devkit-codex");
-            Console.WriteLine("     Copilot     : devkit mcp devkit-copilot");
-            Console.WriteLine("     Antigravity : devkit mcp devkit-antigravity");
+
+            WriteGuideHeading("Other MCP clients");
+            var claudeJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildClaudeConfigDocument());
+            var copilotJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildCopilotConfigDocument());
+            var antigravityJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildAntigravityConfigDocument());
+            var zcodeJson = McpClientConfigBuilder.SerializeCompact(McpClientConfigBuilder.BuildZCodeConfigDocument());
+            Console.WriteLine($"""
+                Use one of these entries in step 2. Merge it into the client config. Keep credentials in .env.
+
+                Claude Code (.mcp.json)
+                {claudeJson}
+
+                VS Code Copilot (.vscode/mcp.json)
+                {copilotJson}
+
+                Antigravity (.agents/mcp_config.json, .agents/plugins/<name>/mcp_config.json, or ~/.gemini/config/mcp_config.json)
+                {antigravityJson}
+                (Keep get_context eager so the agent sees built-in playbooks immediately; keep the other 13 tools lazy-loaded to save tokens.)
+
+                ZCode (.zcode/config.json or ~/.zcode/cli/config.json)
+                {zcodeJson}
+                """);
             Console.WriteLine();
-            Console.WriteLine("   [Claude - .mcp.json.example -> .mcp.json]");
-            Console.WriteLine("   {");
-            Console.WriteLine("     \"mcpServers\": {");
-            Console.WriteLine("       \"dynamicscrm-devkit\": {");
-            Console.WriteLine("         \"command\": \"devkit\",");
-            Console.WriteLine("         \"args\": [\"mcp\", \"devkit-claude\"],");
-            Console.WriteLine("         \"env\": {");
-            Console.WriteLine("           \"DEVKIT_AUTH_TYPE\": \"FromPac\",");
-            Console.WriteLine("           \"DEVKIT_PAC_PROFILE\": \"default\"");
-            Console.WriteLine("         }");
-            Console.WriteLine("       }");
-            Console.WriteLine("     }");
-            Console.WriteLine("   }");
+
+            WriteGuideHeading("Antigravity plugin UX (optional)");
+            var promptsBlock = string.Join(",\n", McpClientConfigBuilder.AntigravitySuggestedPrompts.Select(p => $"       \"{p}\""));
+            Console.WriteLine($$"""
+                When packaging DevKit inside an Antigravity plugin (.agents/plugins/<name>/):
+                1. Eager-load only get_context in mcp_config.json (see above).
+                2. Add up to 3 starter prompts in plugin.json so new users see one-click entry points:
+                   {
+                     "suggestedPrompts": [
+                {{promptsBlock}}
+                     ]
+                   }
+                3. Add a concise always-on rules/AGENTS.md (5-8 lines):
+                   - Call get_context(action='connections') before targeting a non-default env.
+                   - Call get_context(action='prompts') when onboarding or when a task matches a built-in DevKit workflow (impact analysis, ERD, plugin debug, pre-release audit, security troubleshoot, ribbon flyout, dialog, MDA module, solution REA).
+                   - Retrieve any playbook offline via get_context(action='prompts', input='<name>', arguments={...}).
+                4. Optionally export static slash-command skills from the built-in prompt registry:
+                   devkit mcp --export-skills .agents/plugins/<name>/skills
+                """);
             Console.WriteLine();
-            Console.WriteLine("   [Codex - .codex/config.toml.example -> .codex/config.toml]");
-            Console.WriteLine("   [mcp_servers.dynamicscrm-devkit]");
-            Console.WriteLine("   command = \"devkit\"");
-            Console.WriteLine("   args = [\"mcp\", \"devkit-codex\"]");
-            Console.WriteLine("   env_vars = [");
-            Console.WriteLine("     \"DEVKIT_AUTH_TYPE\",");
-            Console.WriteLine("     \"DEVKIT_URL\",");
-            Console.WriteLine("     \"DEVKIT_CLIENT_ID\",");
-            Console.WriteLine("     \"DEVKIT_CLIENT_SECRET\",");
-            Console.WriteLine("     \"DEVKIT_PAC_PROFILE\",");
-            Console.WriteLine("     \"DEVKIT_USERNAME\",");
-            Console.WriteLine("     \"DEVKIT_PASSWORD\",");
-            Console.WriteLine("     \"DEVKIT_DOMAIN\"");
-            Console.WriteLine("   ]");
-            Console.WriteLine("   startup_timeout_sec = 20");
-            Console.WriteLine("   tool_timeout_sec = 120");
+
+            WriteGuideHeading("Group rules");
+            Console.WriteLine("""
+                - MCP reads the nearest .env found by searching upward from the launch directory.
+                  Each group uses its own connection settings and may use a different auth type.
+                  A missing or incomplete startup group stops the server. All groups (including the
+                  startup group) connect lazily on their first live Dataverse tool call.
+                  get_context(action='connections') and get_context(action='prompts') run offline without connecting.
+                - Use positive numeric IDs without leading zeros (1, 2, 100). Aliases must be unique
+                  ignoring case, start with an ASCII letter, and use only ASCII letters, digits, _ or -.
+                  The alias default is reserved.
+                - Dry-run blocks Dataverse mutations. MCP uses the group's DRY_RUN value if set,
+                  otherwise DEVKIT_DRY_RUN, otherwise false. Aliases, DRY_RUN, BYPASS_ELICITATION
+                  and BYPASS_UNSUPPORTED_ELICITATION (true/false) are validated at startup.
+                  AS_USER applies to its own group and is checked when that group connects.
+                  A failed impersonation stops that group's connection.
+                - BYPASS_ELICITATION (default false) bypasses MCP Elicitation prompts for ALL clients
+                  (whether or not the client supports Elicitation.Form) — no prompt is shown.
+                - BYPASS_UNSUPPORTED_ELICITATION (default false) bypasses MCP Elicitation ONLY when
+                  the client does not support Elicitation.Form; if the client supports Elicitation
+                  and BYPASS_ELICITATION is false, the confirmation form is still shown.
+                  Neither flag is exposed as an AI tool parameter.
+                - Restart the server after editing .env. get_context(action='connections'), get_context(action='prompts'),
+                  read_instruction and resources have no env parameter. Use devkit mcp --tools for the tool list. Use devkit mcp --prompts
+                  for built-in prompt playbooks, or --export-skills <dir> to generate SKILL.md files.
+
+                Authentication settings per group
+                Set AUTH_TYPE and the matching fields with prefix DEVKIT_ or DEVKIT_<id>_.
+                - FromPac uses PAC_PROFILE when specified. Omit it to use the active profile.
+                - ClientSecret uses URL, CLIENT_ID and CLIENT_SECRET (optional TENANT_ID).
+                - Certificate uses URL, CLIENT_ID and either CERT_THUMBPRINT (optional CERT_STORE) or CERT_PATH (optional CERT_PASSWORD, TENANT_ID).
+                - DefaultAzure uses URL (optional TENANT_ID, CLIENT_ID) via Azure.Identity DefaultAzureCredential (az login, VS, Managed Identity).
+                - ManagedIdentity uses URL (optional CLIENT_ID for User-Assigned MI; omit for System-Assigned MI).
+                - WorkloadIdentity uses URL (optional TENANT_ID, CLIENT_ID) for secretless OIDC in GitHub Actions / Azure DevOps.
+                - AccessToken uses URL and ACCESS_TOKEN (pre-acquired Dataverse bearer token).
+                - Interactive and DeviceCode use URL (optional TENANT_ID).
+                - OAuth (legacy) and AD (on-premises) use URL, USERNAME and PASSWORD.
+                  AD also accepts an optional DOMAIN.
+                """);
             Console.WriteLine();
-            Console.WriteLine("   [VS Code Copilot - .vscode/mcp.json.example -> .vscode/mcp.json]");
-            Console.WriteLine("   {");
-            Console.WriteLine("     \"servers\": {");
-            Console.WriteLine("       \"dynamicscrm-devkit\": {");
-            Console.WriteLine("         \"type\": \"stdio\",");
-            Console.WriteLine("         \"command\": \"devkit\",");
-            Console.WriteLine("         \"args\": [\"mcp\", \"devkit-copilot\"],");
-            Console.WriteLine("         \"env\": {");
-            Console.WriteLine("           \"DEVKIT_AUTH_TYPE\": \"${input:devkitAuthType}\",");
-            Console.WriteLine("           \"DEVKIT_URL\": \"${input:devkitUrl}\",");
-            Console.WriteLine("           \"DEVKIT_PAC_PROFILE\": \"${input:devkitPacProfile}\"");
-            Console.WriteLine("         }");
-            Console.WriteLine("       }");
-            Console.WriteLine("     }");
-            Console.WriteLine("   }");
+
+            WriteGuideHeading("Args-only mode (one organization)");
+            Console.WriteLine("""
+                Only the instance name and optional --env select .env mode. Other configuration
+                options, including --dry-run, --bypass-elicitation, --bypass-unsupported-elicitation,
+                --as-user and --plain, require a complete args-only connection.
+                Use --auth with its required options or use --conn.
+                Args-only mode skips .env and cannot be combined with --env.
+
+                  devkit mcp devkit-codex --auth FromPac --pacprofile PAC_PROFILE_NAME --dry-run
+
+                See devkit mcp --help for connection options.
+                """);
             Console.WriteLine();
-            Console.WriteLine("   [Antigravity CLI workspace - .agents/mcp_config.json.example -> .agents/mcp_config.json]");
-            Console.WriteLine("   {");
-            Console.WriteLine("     \"mcpServers\": {");
-            Console.WriteLine("       \"dynamicscrm-devkit\": {");
-            Console.WriteLine("         \"command\": \"devkit\",");
-            Console.WriteLine("         \"args\": [\"mcp\", \"devkit-antigravity\"],");
-            Console.WriteLine("         \"env\": {");
-            Console.WriteLine("           \"DEVKIT_AUTH_TYPE\": \"FromPac\",");
-            Console.WriteLine("           \"DEVKIT_PAC_PROFILE\": \"default\"");
-            Console.WriteLine("         }");
-            Console.WriteLine("       }");
-            Console.WriteLine("     }");
-            Console.WriteLine("   }");
+
+            WriteGuideHeading("Optional second MCP server");
+            Console.WriteLine("""
+                Add a second entry only if you want a separate process with a different startup group.
+                Use a unique client key and instance name. For example, add this entry in Codex.
+                """);
             Console.WriteLine();
-            Console.WriteLine("   Tracked examples in this repo:");
-            Console.WriteLine("     .mcp.json.example");
-            Console.WriteLine("     .codex/config.toml.example");
-            Console.WriteLine("     .vscode/mcp.json.example");
-            Console.WriteLine("     .agents/mcp_config.json.example");
+            Console.WriteLine(IndentLines(McpClientConfigBuilder.BuildCodexTomlSection(envAlias: "1", serverKey: $"{McpClientConfigBuilder.ServerKey}-2", instanceName: $"{McpClientConfigBuilder.CodexInstanceName}-2"), "  "));
             Console.WriteLine();
-            Console.WriteLine("   Copy an example to the real local config file and keep secrets local.");
-            Console.WriteLine("   Antigravity Editor custom MCP config: ~/.gemini/config/mcp_config.json");
-            Console.WriteLine("   Antigravity CLI global MCP config: ~/.gemini/antigravity-cli/mcp_config.json");
-            Console.WriteLine("=========================================================================");
+            Console.WriteLine("""
+                Both servers still serve the configured groups. After reloading the client, call
+                get_context(action='whoami') on each server to verify its startup group and process ID.
+                """);
         }
 
         private static void PrintTools()
         {
-            var tools = GetMcpToolInfos();
-            var categories = new (string Name, string Description)[]
-            {
-                ("Basic", "Query data, manage records, and explore metadata"),
-                ("Standard", "Forms, views, security, automation, and debugging"),
-                ("Advanced", "Schema changes and low-level Web API access")
-            };
+            var tools = Mcp.McpServerHost.GetToolCatalog();
 
             Console.WriteLine();
             Console.WriteLine($"DevKit MCP Tools ({tools.Count})");
             Console.WriteLine("=========================================================================");
 
-            var index = 1;
-            foreach (var (name, description) in categories)
+            for (var index = 0; index < tools.Count; index++)
             {
-                var categoryTools = tools.Where(t => t.Category == name).ToList();
-                if (categoryTools.Count == 0) continue;
-
-                Console.WriteLine();
-                Console.WriteLine($"  {name} ({categoryTools.Count} tools) - {description}");
-                Console.WriteLine("  -------------------------------------------------------------------------");
-                foreach (var tool in categoryTools)
-                {
-                    Console.WriteLine($"  {index,3}. {tool.Name,-30} {tool.Title}");
-                    index++;
-                }
+                var tool = tools[index];
+                Console.WriteLine($"  {index + 1,3}. {tool.Name,-30} {tool.Title}");
             }
 
             Console.WriteLine();
             Console.WriteLine("=========================================================================");
-            Console.WriteLine("Filter with: devkit mcp --category basic|standard|advanced");
-            Console.WriteLine("Run 'devkit mcp --setup-guide' for full configuration guide.");
+            Console.WriteLine("Run 'devkit mcp --prompts' for prompt playbooks or '--setup-guide' for setup instructions.");
         }
 
-        private static List<McpToolInfo> GetMcpToolInfos()
+        private static void PrintPrompts()
         {
-            var results = new List<McpToolInfo>();
-            var assembly = Assembly.GetExecutingAssembly();
-            var toolTypes = assembly.GetTypes()
-                .Where(t => t.GetCustomAttribute<McpServerToolTypeAttribute>() != null
-                         && !Mcp.McpServerHost.DisabledToolSet.Contains(t.Name));
+            var prompts = Mcp.McpServerHost.GetPromptCatalog();
 
-            foreach (var type in toolTypes)
+            Console.WriteLine();
+            Console.WriteLine($"DevKit MCP Prompts ({prompts.Count})");
+            Console.WriteLine("=========================================================================");
+
+            for (var index = 0; index < prompts.Count; index++)
             {
-                foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
-                {
-                    var toolAttr = method.GetCustomAttribute<McpServerToolAttribute>();
-                    if (toolAttr == null) continue;
-
-                    var name = toolAttr.Name ?? method.Name;
-                    var title = toolAttr.Title ?? name;
-
-                    var category = GetCategory(type.Name);
-                    results.Add(new McpToolInfo(name, title, category));
-                }
+                var prompt = prompts[index];
+                Console.WriteLine($"  {index + 1,3}. {prompt.Name,-30} {prompt.Title}");
+                if (!string.IsNullOrWhiteSpace(prompt.Description))
+                    Console.WriteLine($"       {prompt.Description}");
             }
 
-            var categoryOrder = new Dictionary<string, int>
-            {
-                ["Basic"] = 0,
-                ["Standard"] = 1,
-                ["Advanced"] = 2
-            };
-
-            return results
-                .OrderBy(t => categoryOrder.TryGetValue(t.Category, out var order) ? order : 99)
-                .ThenBy(t => t.Name)
-                .ToList();
+            Console.WriteLine();
+            Console.WriteLine("=========================================================================");
+            Console.WriteLine("Run 'devkit mcp --tools' to list tools, '--export-skills <dir>' to export skills, or '--setup-guide' for setup instructions.");
         }
 
-        private static string GetCategory(string typeName)
+        private static int ExportSkills(string outputDir)
         {
-            if (Mcp.McpServerHost.ToolCategoryMap.TryGetValue(typeName, out var category))
+            if (string.IsNullOrWhiteSpace(outputDir))
             {
-                return category switch
-                {
-                    "basic" => "Basic",
-                    "standard" => "Standard",
-                    "advanced" => "Advanced",
-                    _ => "Advanced"
-                };
+                LogError("--export-skills requires a non-empty output directory path.");
+                return 2;
             }
-            return "Advanced";
-        }
 
-        private record McpToolInfo(string Name, string Title, string Category);
+            var rootDir = Path.GetFullPath(outputDir.Trim());
+            var exported = McpSkillExporter.Export(rootDir, overwriteExisting: true, dryRun: false);
+
+            Console.WriteLine();
+            Console.WriteLine($"Exporting DevKit MCP Prompts as Skills ({exported.Count}) -> {rootDir}");
+            Console.WriteLine("=========================================================================");
+
+            foreach (var item in exported)
+            {
+                Console.WriteLine($"  + {item.SkillKebabName}/SKILL.md  (prompt: {item.PromptName})");
+            }
+
+            Console.WriteLine("=========================================================================");
+            Console.WriteLine($"Exported {exported.Count} skill(s) to '{rootDir}'.");
+            return 0;
+        }
     }
 }

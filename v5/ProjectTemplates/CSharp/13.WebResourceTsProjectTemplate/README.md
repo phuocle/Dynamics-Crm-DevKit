@@ -4,7 +4,7 @@
  | | | | | | | '_ \ / _` | '_ ` _ \| |/ __/ __| |   | '__| '_ ` _ \  | | | |/ _ \ \ / / ' /| | __|| |   | | |
  | |_| | |_| | | | | (_| | | | | | | | (__\__ \ |___| |  | | | | | |_| |_| |  __/\ V /| . \| | |_ | |___| | |
  |____/ \__, |_| |_|\__,_|_| |_| |_|_|\___|___/\____|_|  |_| |_| |_(_)____/ \___| \_/ |_|\_\_|\__(_)____|_|_|
-        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.12.34.56 Build: xxxx.yy.zz HH.mm.ss
+        |___/            https://github.com/phuocle/Dynamics-Crm-DevKit 4.44.44.44 Build: xxxx.yy.zz HH.mm.ss
 
 ```
 
@@ -16,11 +16,11 @@ Modern web resource development template using TypeScript, esbuild bundler, and 
 
 * TypeScript for type-safe development
 * devkit.ts library with full TypeScript support
-* devkitts.d.ts TypeScript definitions
+* `lib/devkit.d.ts` TypeScript definitions
 * esbuild for fast bundling and minification
-* Form code generator (generator.form.bat)
-* Web API code generator (generator.webapi.bat)
-* Automated deployment script (deploy.debug.bat)
+* Form code generator (generator.form.bat (Windows) / generator.form.sh (Linux/macOS))
+* Web API code generator (generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS))
+* Automated deployment scripts (deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS), deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS))
 * Pre-configured folder structure (entities, lib, build, html, css, images, resources)
 * tsconfig.json for TypeScript compilation
 * package.json with build scripts
@@ -46,13 +46,15 @@ Before creating this project, ensure you have:
 
 ## Key Components
 
-* **devkit.ts** - Core TypeScript library for Dataverse form scripting
-* **devkitts.d.ts** - TypeScript definitions for IntelliSense and type checking
+* **lib/devkit.ts** - Core TypeScript library for Dataverse form scripting
+* **lib/devkit.d.ts** - TypeScript definitions for IntelliSense and type checking
 * **build.js** - esbuild configuration for bundling
 * **tsconfig.json** - TypeScript compiler configuration
-* **generator.form.bat** - Generate typed form code
-* **generator.webapi.bat** - Generate Web API client code
-* **deploy.debug.bat** - Deploy web resources to Dataverse
+* **.eslintrc.json** - ESLint configuration for TypeScript linting
+* **generator.form.bat (Windows) / generator.form.sh (Linux/macOS)** - Generate typed form code
+* **generator.webapi.bat (Windows) / generator.webapi.sh (Linux/macOS)** - Generate Web API client code
+* **deploy.debug.bat (Windows) / deploy.debug.sh (Linux/macOS)** - Deploy compiled `build/entities/*.js` and web resources using CLI profile `DEBUGTS` (run `npm run debug` first)
+* **deploy.release.bat (Windows) / deploy.release.sh (Linux/macOS)** - Deploy compiled `build/entities/*.js` and web resources using CLI profile `DEBUGTS` (run `npm run release` first to produce minified release bundles; or use single-file `devkit webresource --file entities/<Entity>.ts --build release --webresource <name>` to build and deploy in one step)
 
 ## Build Process
 
@@ -60,11 +62,14 @@ Before creating this project, ensure you have:
 # Install dependencies
 npm install
 
-# Build TypeScript files
-npm run build
+# Build TypeScript files (debug mode)
+npm run debug
 
-# Watch mode for development
-npm run watch
+# Build TypeScript files (release/minified mode)
+npm run release
+
+# Run TypeScript type checking
+npm run check
 ```
 
 ## References

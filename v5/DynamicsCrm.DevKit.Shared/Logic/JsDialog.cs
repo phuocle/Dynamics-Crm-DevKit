@@ -23,7 +23,7 @@ namespace DynamicsCrm.DevKit.Shared.Logic
 
         private const string DIALOG_NAMESPACE = "DevKitDialog";
 
-        public static async Task<(string code, string dts)> GetJsDialogCodeAsync(ServiceClient serviceClient, SystemForm dialogForm)
+        public static async Task<(string code, string dts)> GetJsDialogCodeAsync(IOrganizationServiceAsync2 orgServiceAsync, SystemForm dialogForm)
         {
             await Helper.DelayAsync(1);
             var dialogUniqueName = dialogForm.UniqueName;
@@ -117,8 +117,7 @@ namespace DynamicsCrm.DevKit.Shared.Logic
             // Parse body controls
             var bodyControls = from x in xdoc
                     .Descendants("tabs").Descendants("tab")
-                    .Descendants("columns").Descendants("column")
-                    .Descendants("sections").Descendants("section")
+                    .Elements().Where(node => node.Name == "tabheader" || node.Name == "columns" || node.Name == "tabfooter")
                     .Descendants("rows").Descendants("row")
                     .Descendants("cell")
                 select new

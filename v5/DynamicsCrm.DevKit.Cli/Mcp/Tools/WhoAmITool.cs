@@ -12,51 +12,84 @@ using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Models;
+using DynamicsCrm.DevKit.Cli.Mcp;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 {
-    [McpServerToolType]
-    public class WhoAmITool
+    public class WhoAmITool : McpToolBase
     {
-        private readonly ServiceClient _serviceClient;
+        internal string RoutingEnvId { get; set; } = "default";
+        internal string EnvFolderName { get; set; } = "default";
+        internal string _workspaceFolder { get; set; } = "";
+        private readonly IOrganizationService _orgService;
+        private readonly IMcpConnectionInfo _connectionInfo;
+        private readonly McpExecutionContext _context;
 
-        public WhoAmITool(ServiceClient serviceClient)
+        private readonly DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver _connections;
+
+        public WhoAmITool(IOrganizationService orgService, McpExecutionContext context, IMcpConnectionInfo connectionInfo) : this(orgService, context, connectionInfo, null) { }
+
+        [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+        public WhoAmITool(IOrganizationService orgService, McpExecutionContext context, IMcpConnectionInfo connectionInfo, DynamicsCrm.DevKit.Cli.Mcp.IMcpConnectionResolver connections)
         {
-            _serviceClient = serviceClient;
+            _connections = connections;
+            _orgService = orgService;
+            _connectionInfo = connectionInfo;
+            _context = context;
         }
 
-        [McpServerTool(Name = "whoami", Title = "Get current user and environment info",
-            Idempotent = true, Destructive = false, ReadOnly = true,
-            UseStructuredContent = true, OutputSchemaType = typeof(WhoAmIResult)),
-        Description(
-            "Current user + environment: user (ID, name, email, roles), org (URL, version, friendly/unique name), tenant/env IDs, language, currency, fiscal/audit settings.\n\n" +
-
+        
+        [Description(
+            "Return the connected Dataverse identity, organization, direct roles, and DevKit runtime evidence.\n\n" +
             "WHEN TO USE:\n" +
-            "- Confirm connected user/environment.\n" +
-            "- Troubleshoot security roles.\n" +
-            "- Get user ID for FetchXML owner filters.")]
-        public CallToolResult whoami(
-            [Description(
-                "Include OAuth access token (~400 tokens extra). For direct Web API calls only."
-            )] bool include_token = false)
+            "- Verify the active environment and user before reading or changing data\n" +
+            "- Verify MCP process version, build timestamp, assembly path, and SHA after reinstall\n\n" +
+            "RELATED TOOLS:\n" +
+            "- query_data(mode='fetchxml') → query records with the returned userId\n" +
+            "- manage_admin(resource='role') → inspect role definitions and assignments")]
+        public System.Threading.Tasks.Task<CallToolResult> InvokeAsync(
+            [Description(DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.EnvDescription)] string env = null,
+            System.Threading.CancellationToken cancellationToken = default,
+            McpServer server = null)
+        {
+            return DynamicsCrm.DevKit.Cli.Mcp.McpToolInvocation.InvokeAsync(_connections, env, async conn =>
+            {
+                var workspaceFolder = await WorkspaceFolderHelper.GetAsync(server, cancellationToken).ConfigureAwait(false);
+                var worker = new WhoAmITool(conn.OrgService, conn.Context, conn.ConnectionInfo)
+                {
+                    RoutingEnvId = conn.EnvId,
+                    EnvFolderName = conn.EnvFolderName,
+                    _workspaceFolder = workspaceFolder
+                };
+                return worker.whoami();
+            }, cancellationToken);
+        }
+
+        public CallToolResult whoami()
         {
             try
             {
-                var response = (WhoAmIResponse)_serviceClient.Execute(new WhoAmIRequest());
+                var response = (WhoAmIResponse)_orgService.Execute(new WhoAmIRequest());
+                // ConnectedOrgVersion can still contain the SDK's 9.0.0.0 placeholder
+                // on a freshly opened lazy connection. Ask the selected organization
+                // directly so even the first response contains its actual version.
+                var version = (RetrieveVersionResponse)_orgService.Execute(new RetrieveVersionRequest());
 
                 var structured = new WhoAmIResult
                 {
+                    Env = RoutingEnvId,
+                    DryRun = _context?.MutationsBlocked ?? false,
                     UserId = response.UserId.ToString(),
                     BusinessUnitId = response.BusinessUnitId.ToString(),
                     OrganizationId = response.OrganizationId.ToString(),
-                    EnvironmentUrl = GetBaseUrl(_serviceClient.ConnectedOrgUriActual),
-                    Version = _serviceClient.ConnectedOrgVersion?.ToString(),
-                    OrgFriendlyName = _serviceClient.ConnectedOrgFriendlyName,
-                    OrgUniqueName = _serviceClient.ConnectedOrgUniqueName,
-                    TenantId = _serviceClient.TenantId.ToString(),
-                    EnvironmentId = _serviceClient.EnvironmentId.ToString(),
+                    EnvironmentUrl = GetBaseUrl(_connectionInfo.ConnectedOrgUri),
+                    Version = version.Version,
+                    OrgFriendlyName = _connectionInfo.ConnectedOrgFriendlyName,
+                    OrgUniqueName = _connectionInfo.ConnectedOrgUniqueName,
+                    TenantId = _connectionInfo.TenantId.ToString(),
+                    EnvironmentId = _connectionInfo.EnvironmentId.ToString(),
                     DevKit = BuildDevKitRuntimeInfo()
                 };
 
@@ -66,184 +99,135 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                 // Organization details
                 PopulateOrgDetails(structured);
 
-                // Access token
-                if (include_token)
-                {
-                    try { structured.AccessToken = _serviceClient.CurrentAccessToken; }
-                    catch (Exception ex)
-                    {
-                        structured.Warnings ??= [];
-                        structured.Warnings.Add($"Failed to retrieve access token: {ex.Message}");
-                    }
-                }
-
                 // Security roles
                 PopulateRoles(structured, response.UserId);
+
+                // Impersonation info (from session policy, not from AI)
+                if (_context?.ImpersonatedUser != null)
+                    structured.ImpersonatedUser = _context.ImpersonatedUser;
+
+                // Empty lists carry no meaning here; serialize as absent, not [].
+                if (structured.Roles?.Count == 0) structured.Roles = null;
+                if (structured.Warnings?.Count == 0) structured.Warnings = null;
+
+                var envFolder = !string.IsNullOrWhiteSpace(EnvFolderName) ? EnvFolderName : RoutingEnvId;
+                DevKitWorkspaceHelper.EnsureEnvironmentReadme(
+                    _workspaceFolder,
+                    envFolder,
+                    structured.EnvironmentUrl,
+                    structured.OrgFriendlyName,
+                    structured.OrgUniqueName,
+                    structured.Version,
+                    structured.FullName ?? structured.DomainName ?? structured.Email,
+                    structured.UserId,
+                    structured.EnvironmentId,
+                    structured.TenantId);
 
                 // Build compact text
                 var text = BuildCompactText(structured);
 
-                return new CallToolResult
-                {
-                    Content = [new TextContentBlock { Text = text }],
-                    StructuredContent = JsonSerializer.SerializeToElement(structured)
-                };
+                return Success(text, structured);
             }
             catch (Exception ex)
             {
-                return new CallToolResult
-                {
-                    Content = [new TextContentBlock { Text = $"Error: Failed to execute WhoAmI: {ex.Message}" }],
-                    IsError = true
-                };
+                return ThrowExceptionFriendly(ex);
             }
         }
 
         private void PopulateUserDetails(WhoAmIResult result, Guid userId)
         {
-            try
-            {
-                var user = _serviceClient.Retrieve("systemuser", userId,
-                    new ColumnSet("fullname", "domainname", "internalemailaddress"));
-                result.FullName = user.GetAttributeValue<string>("fullname") ?? "";
-                result.DomainName = user.GetAttributeValue<string>("domainname") ?? "";
-                result.Email = user.GetAttributeValue<string>("internalemailaddress") ?? "";
-            }
-            catch (Exception ex)
-            {
-                result.Warnings ??= [];
-                result.Warnings.Add($"Failed to retrieve user details: {ex.Message}");
-            }
+            var user = _orgService.Retrieve("systemuser", userId,
+                new ColumnSet("fullname", "domainname", "internalemailaddress"));
+            result.FullName = NullIfEmpty(user.GetAttributeValue<string>("fullname"));
+            result.DomainName = NullIfEmpty(user.GetAttributeValue<string>("domainname"));
+            result.Email = NullIfEmpty(user.GetAttributeValue<string>("internalemailaddress"));
         }
 
         private void PopulateOrgDetails(WhoAmIResult result)
         {
-            try
+            var query = new QueryExpression("organization")
             {
-                var query = new QueryExpression("organization")
-                {
-                    ColumnSet = new ColumnSet(
-                        "name", "languagecode", "basecurrencyid",
-                        "fiscalcalendarstart", "isauditenabled"),
-                    TopCount = 1
-                };
+                ColumnSet = new ColumnSet(
+                    "name", "languagecode", "basecurrencyid",
+                    "fiscalcalendarstart", "isauditenabled"),
+                TopCount = 1
+            };
 
-                var qResult = _serviceClient.RetrieveMultiple(query);
-                if (qResult.Entities.Count == 0) return;
+            var qResult = _orgService.RetrieveMultiple(query);
+            if (qResult.Entities.Count == 0) return;
 
-                var org = qResult.Entities[0];
+            var org = qResult.Entities[0];
 
-                var languageCode = org.GetAttributeValue<int?>("languagecode");
-                if (languageCode.HasValue)
-                    result.Language = $"{languageCode} ({GetLanguageName(languageCode.Value)})";
+            var languageCode = org.GetAttributeValue<int?>("languagecode");
+            if (languageCode.HasValue)
+                result.Language = $"{languageCode} ({GetLanguageName(languageCode.Value)})";
 
-                var currency = org.GetAttributeValue<EntityReference>("basecurrencyid");
-                if (currency != null)
-                    result.Currency = currency.Name ?? currency.Id.ToString();
+            var currency = org.GetAttributeValue<EntityReference>("basecurrencyid");
+            if (currency != null)
+                result.Currency = currency.Name ?? currency.Id.ToString();
 
-                var fiscalStart = org.GetAttributeValue<DateTime?>("fiscalcalendarstart");
-                if (fiscalStart.HasValue)
-                    result.FiscalStart = fiscalStart.Value.ToString("yyyy-MM-dd");
+            var fiscalStart = org.GetAttributeValue<DateTime?>("fiscalcalendarstart");
+            if (fiscalStart.HasValue)
+                result.FiscalStart = fiscalStart.Value.ToString("yyyy-MM-dd");
 
-                result.AuditEnabled = org.GetAttributeValue<bool?>("isauditenabled");
-            }
-            catch (Exception ex)
-            {
-                result.Warnings ??= [];
-                result.Warnings.Add($"Failed to retrieve organization details: {ex.Message}");
-            }
+            result.AuditEnabled = org.GetAttributeValue<bool?>("isauditenabled");
         }
 
         private void PopulateRoles(WhoAmIResult result, Guid userId)
         {
-            try
-            {
-                var fetchXml = $@"
-                    <fetch>
-                        <entity name='role'>
-                            <attribute name='name'/>
-                            <attribute name='roleid'/>
-                            <link-entity name='systemuserroles' from='roleid' to='roleid'>
-                                <filter>
-                                    <condition attribute='systemuserid' operator='eq' value='{userId}'/>
-                                </filter>
-                            </link-entity>
-                            <order attribute='name'/>
-                        </entity>
-                    </fetch>";
+            var fetchXml = $@"
+                <fetch>
+                    <entity name='role'>
+                        <attribute name='name'/>
+                        <attribute name='roleid'/>
+                        <link-entity name='systemuserroles' from='roleid' to='roleid'>
+                            <filter>
+                                <condition attribute='systemuserid' operator='eq' value='{userId}'/>
+                            </filter>
+                        </link-entity>
+                        <order attribute='name'/>
+                    </entity>
+                </fetch>";
 
-                var qResult = _serviceClient.RetrieveMultiple(new FetchExpression(fetchXml));
-                foreach (var role in qResult.Entities)
-                {
-                    var name = role.GetAttributeValue<string>("name") ?? "";
-                    var roleId = role.GetAttributeValue<Guid>("roleid");
-                    if (!string.IsNullOrEmpty(name))
-                        result.Roles.Add(new Models.RoleInfo { Name = name, RoleId = roleId.ToString() });
-                }
-            }
-            catch (Exception ex)
+            var qResult = _orgService.RetrieveMultiple(new FetchExpression(fetchXml));
+            if (qResult.Entities.Count == 0) return;
+
+            var roles = new List<Models.RoleInfo>(qResult.Entities.Count);
+            foreach (var role in qResult.Entities)
             {
-                result.Warnings ??= [];
-                result.Warnings.Add($"Failed to retrieve security roles: {ex.Message}");
+                var name = role.GetAttributeValue<string>("name") ?? "";
+                var roleId = role.GetAttributeValue<Guid>("roleid");
+                if (!string.IsNullOrEmpty(name))
+                    roles.Add(new Models.RoleInfo { Name = name, RoleId = roleId.ToString() });
             }
+            result.Roles = roles;
         }
 
         private static string BuildCompactText(WhoAmIResult r)
         {
-            var sb = new StringBuilder(1024);
+            var identity = !string.IsNullOrEmpty(r.FullName)
+                ? r.FullName
+                : (!string.IsNullOrEmpty(r.DomainName) ? r.DomainName : r.UserId);
 
-            sb.AppendLine("[User]");
-            sb.AppendLine($"UserId: {r.UserId}");
-            sb.AppendLine($"BusinessUnitId: {r.BusinessUnitId}");
-            sb.AppendLine($"OrganizationId: {r.OrganizationId}");
-            if (!string.IsNullOrEmpty(r.FullName)) sb.AppendLine($"FullName: {r.FullName}");
-            if (!string.IsNullOrEmpty(r.DomainName)) sb.AppendLine($"DomainName: {r.DomainName}");
-            if (!string.IsNullOrEmpty(r.Email)) sb.AppendLine($"Email: {r.Email}");
-            sb.AppendLine();
+            var org = !string.IsNullOrEmpty(r.OrgFriendlyName)
+                ? r.OrgFriendlyName
+                : (!string.IsNullOrEmpty(r.OrgUniqueName) ? r.OrgUniqueName : "Dataverse");
 
-            sb.AppendLine("[Environment]");
-            if (!string.IsNullOrEmpty(r.EnvironmentUrl)) sb.AppendLine($"Url: {r.EnvironmentUrl}");
-            if (!string.IsNullOrEmpty(r.Version)) sb.AppendLine($"Version: {r.Version}");
-            sb.AppendLine($"OrgName: {r.OrgFriendlyName} ({r.OrgUniqueName})");
-            sb.AppendLine($"TenantId: {r.TenantId}");
-            sb.AppendLine($"EnvironmentId: {r.EnvironmentId}");
-            if (!string.IsNullOrEmpty(r.AccessToken)) sb.AppendLine($"AccessToken: {r.AccessToken}");
-            if (!string.IsNullOrEmpty(r.Language)) sb.AppendLine($"Language: {r.Language}");
-            if (!string.IsNullOrEmpty(r.Currency)) sb.AppendLine($"Currency: {r.Currency}");
-            if (!string.IsNullOrEmpty(r.FiscalStart)) sb.AppendLine($"FiscalStart: {r.FiscalStart}");
-            if (r.AuditEnabled.HasValue) sb.AppendLine($"AuditEnabled: {(r.AuditEnabled.Value ? "Yes" : "No")}");
-            sb.AppendLine();
-
-            if (r.DevKit != null)
-            {
-                sb.AppendLine("[DevKit Runtime]");
-                if (!string.IsNullOrEmpty(r.DevKit.Version)) sb.AppendLine($"Version: {r.DevKit.Version}");
-                if (!string.IsNullOrEmpty(r.DevKit.Build)) sb.AppendLine($"Build: {r.DevKit.Build}");
-                if (!string.IsNullOrEmpty(r.DevKit.AssemblyVersion)) sb.AppendLine($"AssemblyVersion: {r.DevKit.AssemblyVersion}");
-                if (!string.IsNullOrEmpty(r.DevKit.FileVersion)) sb.AppendLine($"FileVersion: {r.DevKit.FileVersion}");
-                if (!string.IsNullOrEmpty(r.DevKit.InformationalVersion)) sb.AppendLine($"InformationalVersion: {r.DevKit.InformationalVersion}");
-                sb.AppendLine($"ProcessId: {r.DevKit.ProcessId}");
-                if (!string.IsNullOrEmpty(r.DevKit.ProcessStartTime)) sb.AppendLine($"ProcessStartTime: {r.DevKit.ProcessStartTime}");
-                if (!string.IsNullOrEmpty(r.DevKit.AssemblyPath)) sb.AppendLine($"AssemblyPath: {r.DevKit.AssemblyPath}");
-                if (!string.IsNullOrEmpty(r.DevKit.AssemblySha256)) sb.AppendLine($"AssemblySha256: {r.DevKit.AssemblySha256}");
-                sb.AppendLine();
-            }
-
-            if (r.Roles.Count > 0)
-            {
-                sb.AppendLine($"[Roles] {r.Roles.Count} total");
-                foreach (var role in r.Roles)
-                    sb.AppendLine($"- {role.Name} ({role.RoleId})");
-            }
-
+            var sb = new StringBuilder(256);
+            sb.Append("Connected to ");
+            sb.Append(org);
+            if (!string.IsNullOrEmpty(r.EnvironmentUrl))
+                sb.Append(" (").Append(r.EnvironmentUrl).Append(')');
+            sb.Append(" as ").Append(identity);
+            if (!string.IsNullOrEmpty(r.Version))
+                sb.Append(". Dataverse ").Append(r.Version);
+            if (r.Roles is { Count: > 0 })
+                sb.Append(". ").Append(r.Roles.Count).Append(" security role(s)");
             if (r.Warnings is { Count: > 0 })
-            {
-                sb.AppendLine();
-                sb.AppendLine($"[Warnings] {r.Warnings.Count} total");
-                foreach (var warning in r.Warnings)
-                    sb.AppendLine($"- {warning}");
-            }
-
+                sb.Append(". ").Append(r.Warnings.Count).Append(" warning(s)");
+            if (!string.IsNullOrEmpty(r.ImpersonatedUser))
+                sb.Append(". Impersonating: ").Append(r.ImpersonatedUser);
+            sb.Append('.');
             return sb.ToString();
         }
 
@@ -285,6 +269,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             if (uri == null) return null;
             return $"{uri.Scheme}://{uri.Host}";
         }
+
+        private static string NullIfEmpty(string value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
         private static string GetLanguageName(int lcid) => lcid switch
         {

@@ -45,70 +45,6 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             return sb.ToString();
         }
 
-        public static string FormatOptionSetList(IEnumerable<OptionSetMetadataBase> optionSets)
-        {
-            var list = optionSets.ToList();
-            var sb = new StringBuilder(list.Count * 60 + 128);
-            sb.AppendLine($"[Global Option Sets] {list.Count} total");
-            sb.AppendLine();
-            sb.AppendLine("Name\tDisplayName\tType\tIsGlobal");
-            foreach (var os in list)
-            {
-                var display = os.DisplayName?.UserLocalizedLabel?.Label ?? "";
-                var type = os.OptionSetType?.ToString() ?? "";
-                var isGlobal = os.IsGlobal == true ? "Yes" : "No";
-                sb.AppendLine($"{os.Name}\t{display}\t{type}\t{isGlobal}");
-            }
-            return sb.ToString();
-        }
-
-        public static string FormatOptionSetDetail(OptionSetMetadataBase optionSet)
-        {
-            var sb = new StringBuilder(512);
-            var display = optionSet.DisplayName?.UserLocalizedLabel?.Label ?? optionSet.Name;
-
-            sb.AppendLine($"[{optionSet.Name}] {display}");
-            sb.AppendLine($"Type: {optionSet.OptionSetType}");
-            sb.AppendLine($"IsGlobal: {optionSet.IsGlobal}");
-
-            var description = optionSet.Description?.UserLocalizedLabel?.Label;
-            if (!string.IsNullOrEmpty(description))
-                sb.AppendLine($"Description: {description}");
-
-            sb.AppendLine();
-
-            if (optionSet is BooleanOptionSetMetadata boolOs)
-            {
-                sb.AppendLine("[Options] 2 total");
-                sb.AppendLine();
-                sb.AppendLine("Value\tLabel");
-                sb.AppendLine($"{boolOs.TrueOption?.Value}\t{boolOs.TrueOption?.Label?.UserLocalizedLabel?.Label}");
-                sb.AppendLine($"{boolOs.FalseOption?.Value}\t{boolOs.FalseOption?.Label?.UserLocalizedLabel?.Label}");
-            }
-            else if (optionSet is OptionSetMetadata osm)
-            {
-                if (osm.Options?.Count > 0)
-                {
-                    sb.AppendLine($"[Options] {osm.Options.Count} total");
-                    sb.AppendLine();
-                    sb.AppendLine("Value\tLabel\tDescription\tColor");
-                    foreach (var o in osm.Options.OrderBy(x => x.Value))
-                    {
-                        var label = o.Label?.UserLocalizedLabel?.Label ?? "";
-                        var desc = o.Description?.UserLocalizedLabel?.Label ?? "";
-                        var color = o.Color ?? "";
-                        sb.AppendLine($"{o.Value}\t{label}\t{desc}\t{color}");
-                    }
-                }
-                else
-                {
-                    sb.AppendLine("[Options] 0 total");
-                }
-            }
-
-            return sb.ToString();
-        }
-
         public static string FormatMessages(
             string scope,
             IEnumerable<string> sdkMessages,
@@ -237,10 +173,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             sb.AppendLine($"[Attributes] {attrs.Length}" +
                 (hasPrefix ? $" (filtered: {prefix}*)" : " total"));
             sb.AppendLine();
-            sb.AppendLine("LogicalName\tType\tRequired\tCreate\tUpdate\tConstraints\tDisplayName");
+            sb.AppendLine("LogicalName\tSchemaName\tType\tRequired\tCreate\tUpdate\tConstraints\tDisplayName");
 
             foreach (var a in attrs)
             {
+                var schemaName = a.SchemaName ?? "";
                 var type = FormatAttributeType(a);
                 var required = a.RequiredLevel?.Value switch
                 {
@@ -261,7 +198,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 var constraints = FormatConstraints(a);
                 var display = a.DisplayName?.UserLocalizedLabel?.Label ?? "";
 
-                sb.AppendLine($"{a.LogicalName}\t{type}\t{required}\t{createCol}\t{updateCol}\t{constraints}\t{display}");
+                sb.AppendLine($"{a.LogicalName}\t{schemaName}\t{type}\t{required}\t{createCol}\t{updateCol}\t{constraints}\t{display}");
             }
 
             sb.AppendLine();
@@ -269,8 +206,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static string FormatAttributeType(AttributeMetadata attr) => attr switch
         {
-            LookupAttributeMetadata lk =>
-                $"Lookup -> {string.Join(", ", lk.Targets ?? [])}",
+            LookupAttributeMetadata lk => FormatLookupType(lk),
             PicklistAttributeMetadata { OptionSet.Options: not null } pk =>
                 $"Picklist ({FormatOptionsWithLimit(pk.OptionSet.Options)})",
             StatusAttributeMetadata { OptionSet.Options: not null } st =>
@@ -283,6 +219,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
             FileAttributeMetadata => "File",
             _ => attr.AttributeType?.ToString() ?? "Unknown"
         };
+
+        // Distinguish single Lookup vs Customer vs Polymorphic so the type string
+        // matches manage_column's `attribute_type` enum and AI can clone the column
+        // back without guessing. Targets detail is exposed via TableAttributeEntry.LookupTargets.
+        private static string FormatLookupType(LookupAttributeMetadata lk)
+        {
+            var typeName = lk.AttributeTypeName?.Value;
+            if (string.Equals(typeName, "CustomerType", StringComparison.OrdinalIgnoreCase))
+                return "Customer";
+            var targets = lk.Targets ?? [];
+            if (targets.Length > 1)
+                return "Polymorphic";
+            return "Lookup";
+        }
 
         private const int MaxInlineOptions = 10;
 
@@ -297,9 +247,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         private static string FormatConstraints(AttributeMetadata attr) => attr switch
         {
-            StringAttributeMetadata s => s.FormatName?.Value is not null and not "Text"
-                ? $"MaxLen={s.MaxLength} {s.FormatName.Value}"
-                : $"MaxLen={s.MaxLength}",
+            StringAttributeMetadata s => string.IsNullOrEmpty(s.AutoNumberFormat)
+                ? (s.FormatName?.Value is not null and not "Text"
+                    ? $"MaxLen={s.MaxLength} {s.FormatName.Value}"
+                    : $"MaxLen={s.MaxLength}")
+                : $"MaxLen={s.MaxLength} AutoNumber={s.AutoNumberFormat}",
             MemoAttributeMetadata m => m.FormatName?.Value is not null and not "Text"
                 ? $"MaxLen={m.MaxLength} {m.FormatName.Value}"
                 : $"MaxLen={m.MaxLength}",

@@ -118,9 +118,18 @@ namespace DynamicsCrm.DevKit.Shared
             return data;
         }
 
+        public static string ReadEmbeddedResource(string path)
+        {
+            var assembly = typeof(Helper).Assembly;
+            using var resourceStream = assembly.GetManifestResourceStream(path);
+            if (resourceStream == null) return null;
+            using var reader = new StreamReader(resourceStream, Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+
         public static string GetSchemaNameFromFile(string file, string endsWith)
         {
-            var fileName = Path.GetFileName(file);
+            var fileName = Path.GetFileName((file ?? string.Empty).Replace('\\', '/'));
             if (fileName.EndsWith(endsWith)) return fileName.Substring(0, fileName.Length - endsWith.Length);
             return fileName;
         }
@@ -561,9 +570,20 @@ namespace DynamicsCrm.DevKit.Shared
             return Const.WEB_RESOURCE_EXTENSIONS.Contains(extension);
         }
 
+        /// <summary>
+        /// Scales every Helper.DelayAsync wait. Production default 100 (real
+        /// waits). Unit tests set 0 through the same pattern as
+        /// MetadataOperationWaitHelper.WaitScalePercent: the code-generation
+        /// helpers sleep for no functional reason, so the second is pure
+        /// test time against the in-memory fake service.
+        /// </summary>
+        public static int DelayScalePercent { get; set; } = 100;
+
         public static async Task DelayAsync(int delayInSeconds)
         {
-            await Task.Delay(delayInSeconds * 1000);
+            var milliseconds = (int)Math.Round(delayInSeconds * 1000 * (DelayScalePercent / 100.0), MidpointRounding.AwayFromZero);
+            if (milliseconds > 0)
+                await Task.Delay(milliseconds);
         }
 
         public static bool IsOptionSet(AttributeMetadata attribute)

@@ -1,5 +1,6 @@
 using Spectre.Console.Cli;
 using Microsoft.PowerPlatform.Dataverse.Client;
+using System;
 using System.IO;
 using System.ComponentModel;
 
@@ -19,8 +20,8 @@ namespace DynamicsCrm.DevKit.Shared.Models
 
         [CommandOption("--version")]
         [Description("Version number")]
-        [DefaultValue("4.12.34.56")]
-        public string Version { get; set; } = "4.12.34.56";
+        [DefaultValue("4.44.44.44")]
+        public string Version { get; set; } = "4.44.44.44";
 
         [CommandOption("--command")]
         [Description("Others command")]
@@ -34,8 +35,54 @@ namespace DynamicsCrm.DevKit.Shared.Models
         [Description("Single web resource file to deploy")]
         public string File { get; set; }
 
+        public string Build { get; set; }
+
         [CommandOption("--webresource|-w")]
         [Description("Unique name of the web resource in Dataverse")]
         public string WebResource { get; set; }
+
+        public string Report { get; set; }
+
+        public string Language { get; set; }
+
+        /// <summary>
+        /// Runtime carrier (not a command option here) — 'devkit webresource
+        /// --webresourceid' deploys --file straight to this web resource id
+        /// without the Config.json mapping / name lookup.
+        /// </summary>
+        public Guid? WebResourceId { get; set; }
+
+        /// <summary>
+        /// Runtime carrier (not a command option here) — 'devkit report
+        /// --type upload --reportid' deploys --file straight to this report
+        /// id without the Config.json mapping / name / language lookup.
+        /// </summary>
+        public Guid? ReportId { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — 'devkit report --type upload --create' creates a
+        /// new unmanaged SSRS report from --file instead of updating an existing one.
+        /// </summary>
+        public bool CreateReport { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — target unmanaged solution for 'devkit report --type upload --create'.
+        /// </summary>
+        public string Solution { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — comma-separated report visibility values for 'devkit report --type upload'.
+        /// </summary>
+        public string Visibility { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — comma-separated related entity logical names for 'devkit report --type upload'.
+        /// </summary>
+        public string Entities { get; set; }
+
+        /// <summary>
+        /// Runtime carrier — parent report GUID, name, filename, or 'none' to clear for 'devkit report --type upload'.
+        /// </summary>
+        public string ParentReport { get; set; }
     }
 }

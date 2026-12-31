@@ -73,7 +73,35 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         public static (List<string> Errors, List<string> Warnings) ValidateLayoutXml(string layoutXml)
         {
-            return ValidateXml(layoutXml, GetLayoutSchemaSet(), "LayoutXML");
+            var xmlToValidate = StripControlDescriptionsForXsd(layoutXml);
+            return ValidateXml(xmlToValidate, GetLayoutSchemaSet(), "LayoutXML");
+        }
+
+        private static string StripControlDescriptionsForXsd(string layoutXml)
+        {
+            if (string.IsNullOrWhiteSpace(layoutXml) ||
+                layoutXml.IndexOf("controlDescriptions", StringComparison.OrdinalIgnoreCase) < 0)
+                return layoutXml;
+            try
+            {
+                var doc = XDocument.Parse(layoutXml);
+                var root = doc.Root;
+                if (root == null || !string.Equals(root.Name.LocalName, "grid", StringComparison.OrdinalIgnoreCase))
+                    return layoutXml;
+                var removed = false;
+                foreach (var el in root.Elements()
+                    .Where(e => string.Equals(e.Name.LocalName, "controlDescriptions", StringComparison.OrdinalIgnoreCase))
+                    .ToList())
+                {
+                    el.Remove();
+                    removed = true;
+                }
+                return removed ? doc.ToString(SaveOptions.DisableFormatting) : layoutXml;
+            }
+            catch
+            {
+                return layoutXml;
+            }
         }
 
         public static (List<string> Errors, List<string> Warnings) ValidateFetchXml(string fetchXml)
@@ -144,9 +172,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
 
         // ── Sync Validation ───────────────────────────────────────────────
 
-        public static List<string> ValidateSync(string fetchXml, string layoutXml)
+        public static List<string> ValidateSync(string fetchXml, string layoutXml) =>
+            ValidateSyncWithWarnings(fetchXml, layoutXml, queryType: null).Errors;
+
+        public static (List<string> Errors, List<string> Warnings) ValidateSyncWithWarnings(
+            string fetchXml, string layoutXml, int? queryType = null)
         {
             var errors = new List<string>();
+            var warnings = new List<string>();
 
             try
             {
@@ -177,22 +210,41 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                     .Select(r => r.Attribute("id")?.Value)
                     .FirstOrDefault();
 
+                var allowQueryOnlyColumns = SupportsQueryOnlyFetchColumns(queryType, rowId, fetchAttributes);
+
                 foreach (var attr in fetchAttributes)
                 {
                     if (string.Equals(attr, rowId, StringComparison.OrdinalIgnoreCase))
                         continue;
                     if (!layoutCells.Contains(attr))
-                        errors.Add($"Sync: '{attr}' in FetchXML has no matching <cell> in LayoutXML — column will be fetched but not displayed");
+                    {
+                        if (allowQueryOnlyColumns)
+                            warnings.Add($"Sync: '{attr}' in FetchXML is a query-only column (no matching <cell> in LayoutXML) — allowed for this view type.");
+                        else
+                            errors.Add($"Sync: '{attr}' in FetchXML has no matching <cell> in LayoutXML — column will be fetched but not displayed");
+                    }
                 }
 
-                var linkAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var linkAliases = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
                 if (mainEntity != null)
                 {
                     foreach (var link in mainEntity.Descendants("link-entity"))
                     {
                         var alias = link.Attribute("alias")?.Value;
                         if (alias != null)
-                            linkAliases.Add(alias);
+                        {
+                            if (!linkAliases.TryGetValue(alias, out var attrs))
+                            {
+                                attrs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                linkAliases[alias] = attrs;
+                            }
+                            foreach (var attr in link.Elements("attribute"))
+                            {
+                                var attrName = attr.Attribute("name")?.Value;
+                                if (!string.IsNullOrWhiteSpace(attrName))
+                                    attrs.Add(attrName);
+                            }
+                        }
                     }
                 }
 
@@ -202,9 +254,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         continue;
                     if (cell.Contains("."))
                     {
-                        var alias = cell.Substring(0, cell.IndexOf('.'));
-                        if (!linkAliases.Contains(alias))
+                        var dotIndex = cell.IndexOf('.');
+                        var alias = cell.Substring(0, dotIndex);
+                        var linkedField = cell.Substring(dotIndex + 1);
+                        if (!linkAliases.TryGetValue(alias, out var linkedAttrs))
                             errors.Add($"Sync: '{cell}' in LayoutXML references alias '{alias}' but no <link-entity alias=\"{alias}\"> exists in FetchXML");
+                        else if (linkedAttrs.Count > 0 && !string.IsNullOrWhiteSpace(linkedField) && !linkedAttrs.Contains(linkedField))
+                            errors.Add($"Sync: '{cell}' in LayoutXML references attribute '{linkedField}' on alias '{alias}', which is missing from <link-entity alias=\"{alias}\"> in FetchXML");
                         continue;
                     }
                     if (!fetchAttributes.Contains(cell))
@@ -219,7 +275,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                         if (orderAttr != null && !layoutCells.Contains(orderAttr) &&
                             !string.Equals(orderAttr, rowId, StringComparison.OrdinalIgnoreCase))
                         {
-                            errors.Add($"Sync: <order attribute=\"{orderAttr}\"> in FetchXML but '{orderAttr}' has no <cell> in LayoutXML — sort column must be visible");
+                            if (allowQueryOnlyColumns && fetchAttributes.Contains(orderAttr))
+                                warnings.Add($"Sync: <order attribute=\"{orderAttr}\"> sorts on a query-only FetchXML column without a visible <cell> — allowed for this view type.");
+                            else
+                                errors.Add($"Sync: <order attribute=\"{orderAttr}\"> in FetchXML but '{orderAttr}' has no <cell> in LayoutXML — sort column must be visible");
                         }
                     }
                 }
@@ -229,7 +288,39 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 errors.Add($"Sync: Failed to parse XMLs for sync check — {ex.Message}");
             }
 
-            return errors;
+            return (errors, warnings);
+        }
+
+        internal static bool SupportsQueryOnlyFetchColumns(
+            int? queryType,
+            string rowId,
+            HashSet<string> fetchAttributes)
+        {
+            // Lookup (64), Associated (2), QuickFind (4), and AdvancedFind (1) views routinely
+            // select query-only columns (e.g. parentpositionid in Position Lookup View) without
+            // rendering a <cell> in LayoutXML.
+            if (queryType is 64 or 4 or 2 or 1)
+                return true;
+
+            // Business Process Flow backing-entity views (including querytype=0 Public views)
+            // use businessprocessflowinstanceid as primary key and routinely fetch BPF runtime
+            // columns (activestageid, traversedpath, processid, bpf_*id) without visible cells.
+            if (string.Equals(rowId, "businessprocessflowinstanceid", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (fetchAttributes != null)
+            {
+                if (fetchAttributes.Contains("businessprocessflowinstanceid"))
+                    return true;
+
+                if (fetchAttributes.Contains("activestageid") &&
+                    (fetchAttributes.Contains("processid") ||
+                     fetchAttributes.Contains("traversedpath") ||
+                     fetchAttributes.Any(a => a.StartsWith("bpf_", StringComparison.OrdinalIgnoreCase))))
+                    return true;
+            }
+
+            return false;
         }
 
         // ── Quick Find Validation ─────────────────────────────────────────
@@ -323,6 +414,142 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
         }
 
         // ── Schema Loading ────────────────────────────────────────────────
+
+        private static readonly HashSet<string> NotableCustomCellAttrs = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ishidden",
+            "imageproviderwebresource",
+            "imageproviderfunctionname",
+            "disableSorting",
+            "cellpreview",
+            "cellType",
+            "disableMetaDataBinding",
+            "label",
+            "desc"
+        };
+
+        /// <summary>
+        /// Carry over all cell attributes (except name — the match key), custom &lt;grid&gt;/&lt;row&gt;
+        /// attributes, and grid-level child elements such as &lt;controlDescriptions&gt; from the current
+        /// LayoutXML onto a regenerated LayoutXML, matching cells by name (case-insensitive, incl. alias.field).
+        /// </summary>
+        public static string MergeCellAttributes(string regeneratedLayoutXml, string currentLayoutXml)
+            => MergeLayoutCustomizations(regeneratedLayoutXml, currentLayoutXml).Xml;
+
+        /// <summary>
+        /// Carry over user-set &lt;cell&gt; attributes (width, ishidden, imageproviderwebresource, ...),
+        /// custom &lt;grid&gt;/&lt;row&gt; attributes, and grid-level child elements (&lt;controlDescriptions&gt;)
+        /// from <paramref name="currentLayoutXml"/> onto <paramref name="regeneratedLayoutXml"/>.
+        /// Returns warnings when a removed or renamed cell carried notable custom attributes.
+        /// </summary>
+        public static (string Xml, List<string> DroppedAttributeWarnings) MergeLayoutCustomizations(
+            string regeneratedLayoutXml,
+            string currentLayoutXml)
+        {
+            var droppedWarnings = new List<string>();
+            if (string.IsNullOrWhiteSpace(regeneratedLayoutXml) || string.IsNullOrWhiteSpace(currentLayoutXml))
+                return (regeneratedLayoutXml, droppedWarnings);
+            try
+            {
+                var regenDoc = XDocument.Parse(regeneratedLayoutXml);
+                var currentDoc = XDocument.Parse(currentLayoutXml);
+                var regenRoot = regenDoc.Root;
+                var currentRoot = currentDoc.Root;
+                if (regenRoot == null || currentRoot == null)
+                    return (regeneratedLayoutXml, droppedWarnings);
+
+                var modified = false;
+
+                // 1. Preserve custom <grid> attributes (keep regen's non-zero object type code if current omitted it)
+                foreach (var attr in currentRoot.Attributes())
+                {
+                    if (string.Equals(attr.Name.LocalName, "object", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var regenObj = regenRoot.Attribute("object")?.Value;
+                        if (!string.IsNullOrWhiteSpace(regenObj) && regenObj != "0" &&
+                            (string.IsNullOrWhiteSpace(attr.Value) || attr.Value == "0"))
+                            continue;
+                    }
+                    regenRoot.SetAttributeValue(attr.Name.LocalName, attr.Value);
+                    modified = true;
+                }
+
+                // 2. Preserve custom <row> attributes (e.g., multiobjectidfield)
+                var regenRow = regenRoot.Elements().FirstOrDefault(e =>
+                    string.Equals(e.Name.LocalName, "row", StringComparison.OrdinalIgnoreCase));
+                var currentRow = currentRoot.Elements().FirstOrDefault(e =>
+                    string.Equals(e.Name.LocalName, "row", StringComparison.OrdinalIgnoreCase));
+                if (regenRow != null && currentRow != null)
+                {
+                    foreach (var attr in currentRow.Attributes())
+                    {
+                        regenRow.SetAttributeValue(attr.Name.LocalName, attr.Value);
+                        modified = true;
+                    }
+                }
+
+                // 3. Preserve <cell> attributes on matching cells & track dropped custom cell attributes
+                var oldCells = currentDoc.Descendants("cell")
+                    .Where(c => !string.IsNullOrWhiteSpace(c.Attribute("name")?.Value))
+                    .GroupBy(c => c.Attribute("name").Value, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                var regenCellNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var cell in regenDoc.Descendants("cell"))
+                {
+                    var name = cell.Attribute("name")?.Value;
+                    if (string.IsNullOrWhiteSpace(name))
+                        continue;
+                    regenCellNames.Add(name);
+                    if (!oldCells.TryGetValue(name, out var oldCell))
+                        continue;
+                    foreach (var attr in oldCell.Attributes())
+                    {
+                        if (string.Equals(attr.Name.LocalName, "name", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        cell.SetAttributeValue(attr.Name.LocalName, attr.Value);
+                        modified = true;
+                    }
+                }
+
+                foreach (var kv in oldCells)
+                {
+                    if (regenCellNames.Contains(kv.Key))
+                        continue;
+                    var droppedAttrs = kv.Value.Attributes()
+                        .Where(a => NotableCustomCellAttrs.Contains(a.Name.LocalName) &&
+                            (!string.Equals(a.Name.LocalName, "ishidden", StringComparison.OrdinalIgnoreCase) || a.Value == "1"))
+                        .Select(a => a.Name.LocalName)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (droppedAttrs.Count > 0)
+                    {
+                        droppedWarnings.Add(
+                            $"Cell '{kv.Key}' was removed or renamed by the new FetchXML; custom attribute(s) [{string.Join(", ", droppedAttrs)}] were not carried over. Pass payload.layoutxml or cell_updates_json if you need to re-apply them.");
+                    }
+                }
+
+                // 4. Preserve non-<row> grid child elements (e.g., <controlDescriptions> for PCF/Grid controls)
+                foreach (var child in currentRoot.Elements())
+                {
+                    if (string.Equals(child.Name.LocalName, "row", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var existsInRegen = regenRoot.Elements().Any(e =>
+                        string.Equals(e.Name.LocalName, child.Name.LocalName, StringComparison.OrdinalIgnoreCase));
+                    if (!existsInRegen)
+                    {
+                        regenRoot.Add(new XElement(child));
+                        modified = true;
+                    }
+                }
+
+                return (modified ? regenDoc.ToString(SaveOptions.DisableFormatting) : regeneratedLayoutXml, droppedWarnings);
+            }
+            catch
+            {
+                return (regeneratedLayoutXml, droppedWarnings);
+            }
+        }
 
         private static XmlSchemaSet GetLayoutSchemaSet()
         {
