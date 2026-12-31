@@ -1,15 +1,17 @@
 # View (SavedQuery) Manipulation Rules
 
-## `auto_backup` — CRITICAL: Auto Backup
+## `structure` — View Structure, Lifecycle, Sharing, Backup & Rollback
+
+### CRITICAL: Auto Backup
 - update/rename/undo auto-back-up the current FetchXML AND LayoutXML (one pair, same timestamp) to {workspace}/.devkit/{envId}/view/{entity}/ BEFORE overwrite (workspace auto-resolved from MCP roots or server cwd — no parameter needed)
 - A broken FetchXML hides ALL data from users. A broken LayoutXML crashes the grid — without backup you may need to restore the entire environment.
 
-## `rollback` — Rollback (If View Breaks)
+### Rollback (If View Breaks)
 1. Call `manage_ui(resource='view', action='undo', id=...)` with `payload.backup_path` (`fetchXmlBackupPath`) and `payload.backup_path2` (`layoutXmlBackupPath`) for update rollback, OR `payload.backup_path` (`.view.json` / `.personal-view.json`) for delete undo. Cross-environment backups are hard-blocked.
 2. The tool reads both backups, validates them, restores both fields, and publishes. It saves a new backup pair before restoring. The FetchXML validator accepts Dataverse's `savedqueryid` on `<fetch>` and validates `distinct` as a boolean.
 3. To revert a description change, call `update` with the previous description. The XML backups cover FetchXML and LayoutXML.
 
-## `view_names` — System View Names
+### System View Names
 
 ```json
 {"resource":"view","action":"create","entity_name":"account","name":"Account Directory",
@@ -23,7 +25,7 @@
 - For column names and widths only, use payload.include_view_definition=false on list/detail. This omits FetchXML, LayoutXML, layout JSON and conditional formatting from detail results. Do not combine it with include_layoutjson=true.
 - For `rename`, pass the view GUID as `id` and the new display name as `name`. For `set_default`, pass a public system view's `id` or unique `name`.
 
-## `set_state` — Activate or deactivate a Public View or Personal View
+### Activate or deactivate a Public View or Personal View
 
 Use `set_state` with the table in `entity_name`, the view GUID in `id`, and `payload.state` set to `active` or `inactive`. Optionally pass an unmanaged `solution_name` to apply the change in that solution.
 
@@ -36,7 +38,7 @@ For system views (`savedquery`), only Public Views (`querytype=0`) support `crea
 
 Server dry-run previews the change without updating or publishing. The result shows `isActive` for the current state and `requestedState` for the target. A state change publishes the table. If the result is `state_changed_publish_failed`, retry publishing the table with `manage_admin(resource='publish', target=...)`.
 
-## `delete_view` — Delete a Public View
+### Delete a Public View
 
 Live deletion follows the MCP Elicitation confirmation policy.
 
@@ -50,7 +52,7 @@ Deletion requires a successful Envelope v2 `.view.json` (or `.personal-view.json
 
 For Personal Views (`payload.is_personal_view=true`), `delete` checks sharing (`principalobjectaccess`) to warn if shared with other users/teams, requires MCP Elicitation confirmation, saves a fail-closed JSON backup (FetchXML + LayoutXML, `backupPath`), and emits MCP progress notifications.
 
-## `share_personal_view` — Share or unshare a Personal View
+### Share or unshare a Personal View
 
 ```json
 {"resource":"view","action":"share","id":"11111111-1111-1111-1111-111111111111","payload":{"user_id":"22222222-2222-2222-2222-222222222222"}}
@@ -68,7 +70,7 @@ For bulk sharing and inspecting direct shares on a Personal View (`userquery`):
 - `action='list_shares'` (read-only, 0 writes): returns direct shares per `systemuser` and `team` with paging (`payload.max_records`, `payload.page`), separating direct vs effective access.
 - `action='share_batch'`: accepts `payload.recipients` (`[{user_id|team_id, access_rights?, replace?}]`) or `user_ids`/`team_ids` + `access_rights`, deduplicates repeated principal IDs, reports per-principal outcomes/errors, and supports dry-run.
 
-## `description_solution` — System View Description and Solution Membership
+### System View Description and Solution Membership
 
 - Pass `payload.description` on `create` or `update` to write the system view's description. Omitting it or passing `null` on `update` keeps the current description. Pass an empty string to remove the description.
 - For a description-only edit, call `update` with `entity_name`, `id` (or a unique `name`), and `payload.description`. You can also include it with a FetchXML rebuild or a cell patch.
@@ -76,13 +78,13 @@ For bulk sharing and inspecting direct shares on a Personal View (`userquery`):
 - To add an existing view to a solution, call `update` with the view identifier and `solution_name`. Add it to a model-driven app separately with `manage_ui(resource='app', action='add_components')`.
 - Check `isAddToSolution` for the result and `addToSolutionMethod` for the method used. If the add request fails, `addToSolutionWarning` describes the failure and any changes to the view have already been saved. A dry run previews the request and reports `isAddToSolution: false`.
 
-## `verify_fields` — CRITICAL: Verify Field Names Before Modifying Views
+### CRITICAL: Verify Field Names Before Modifying Views
 - Before adding ANY field to a view (FetchXML attributes/conditions, Quick Find columns), you MUST call `inspect_metadata(resource='tables')` first to verify the field's logical name exists on the entity.
 - Do NOT guess or assume field names. User-provided names like "fpt site" may not match the actual logical name (e.g., it could be "ftpsiteurl", "websiteurl", or a custom field with a publisher prefix).
 - After calling `inspect_metadata(resource='tables')`, search the attributes list for the field by display name or logical name to find the exact match.
 - If the field does not exist, inform the user and list similar fields as suggestions.
 
-## `structure` — Structure
+### Two-Part XML Structure
 A view has TWO XML parts:
 
 1. **FetchXML** -- WHICH records/columns to retrieve (you supply this)
@@ -107,7 +109,7 @@ A view has TWO XML parts:
 ## `layoutxml` — LayoutXML (auto-generated when omitted, or custom override)
 When `payload.layoutxml` is omitted on `create`/`update`, the tool builds LayoutXML from FetchXML: one `<cell>` per `<attribute>` (same order), `row id` = primary key, `jump` = primary name column, `object` = entity type code (auto-populated), with widths in pixels by data type (100 narrow .. 300 extra wide). On `update` with `fetchxml`, regenerating LayoutXML preserves existing `<cell>` attributes (`width`, `ishidden`, `imageproviderwebresource`, `imageproviderfunctionname`, etc.), custom `<grid>`/`<row>` attributes, and `<controlDescriptions>` (PCF/grid controls) — and emits `validationWarnings` if a removed/renamed column dropped custom attributes. Pass `payload.layoutxml` explicitly on `create` or `update` when you need full custom layout control (validated against XSD and FetchXML sync), or use `cell_updates_json` for targeted cell patches.
 
-## `quick_find` — Quick Find Views (querytype=4) -- Find Columns
+### Quick Find Views (querytype=4) -- Find Columns
 
 Quick Find views have THREE types of columns:
 1. **View columns** -- `<attribute>` elements in FetchXML -> shown in grid results
@@ -208,7 +210,7 @@ Rules:
 
 Source: https://learn.microsoft.com/en-us/power-apps/maker/data-platform/display-custom-icons-instead
 
-## `after_changes` — After Making Changes
+### After Making Changes
 - manage_ui(resource='view') auto-handles: backup > validate > sync-check > update > publish
 - If something breaks: action='undo' with `payload.backup_path` + `payload.backup_path2` (update pair) or `payload.backup_path` (`.view.json` / `.personal-view.json` delete backup) from the response
 - Verify the view loads correctly in the browser

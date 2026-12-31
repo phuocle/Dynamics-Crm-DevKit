@@ -37,19 +37,18 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Inspect Dataverse metadata. For entities/attributes use resource='tables', never execute_webapi EntityDefinitions.\n" +
-            "- 'tables' (default): list or detail by top-level name, filter, detail_level (compact|standard|full), max_records. Table detail includes published capabilities, draftCapabilities and pendingPublish for one-way flags. Full includes formulas. Virtual detail includes table.virtual_events when configured. Pass options.action='get_auto_number_seed' with name and options.attribute_name to read an autonumber column's environment seed, or options.action='get_labels' (with optional attribute_name, option_value, lcids) to read localized labels per LCID.\n" +
-            "- 'solution_components': filter by options.component_type, check ActiveLayer\n" +
-            "- 'component_layers': layer order and unmanaged Active layer (opt-in options.include_changes / include_component_json / max_json_chars)\n" +
-            "- 'virtual_providers': read-only entitydataprovider, entitydatasource, and virtual table catalog (list_providers | list_sources | detail; never exposes connection secrets)\n" +
-            "- 'custom_controls': field/dataset PCF\n" +
-            "- 'dependencies': component dependencies\n" +
-            "- 'pages': Custom/Generative Pages and Canvas Apps\n" +
-            "- 'impact': table (name) or column (name + filter) references\n" +
-            "- 'env_diff': compare two .env orgs via options.compare_env and scope\n" +
+            "Inspect Dataverse metadata (use resource='tables', never execute_webapi EntityDefinitions).\n" +
+            "- tables (default): list/detail by name, filter, detail_level (compact|standard|full), max_records; options.action='get_auto_number_seed' or 'get_labels'\n" +
+            "- solution_components: filter by options.component_type, ActiveLayer & layer delta\n" +
+            "- component_layers: layer order & Active layer (options.include_changes / include_component_json)\n" +
+            "- virtual_providers: read-only entitydataprovider, entitydatasource & virtual tables (list_providers | list_sources | detail)\n" +
+            "- custom_controls: field/dataset PCF (options.action='bundle_info')\n" +
+            "- dependencies: component dependencies (for_delete | dependent | required)\n" +
+            "- pages: Custom/Generative Pages & Canvas Apps\n" +
+            "- impact: table (name) or column (name + filter) where-used references\n" +
+            "- env_diff: compare two .env orgs via options.compare_env & scope\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://schema_tools_guide | sections: dependencies, component_layers; table; column\n" +
-            "Choices/keys: manage_schema. Solutions: manage_admin.")]
+            "- docs://schema_tools_guide | sections: dependencies, component_layers; table; column")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = "tables",
             [Description("Table/solution/PCF/role")] string? name = null,

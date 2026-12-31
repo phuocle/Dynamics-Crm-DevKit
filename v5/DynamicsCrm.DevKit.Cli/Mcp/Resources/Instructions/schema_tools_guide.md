@@ -512,7 +512,7 @@ The tool writes an Envelope v2 `.chart.json` backup before deleting and returns 
 Charts are **not** bound to a View. FetchXML (`datadescription`) is built from the resolved entity logical name. No `view_name` parameter.
 
 ### Supported OOB Chart Types
-Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar.
+Column, Bar, Line, Pie, Doughnut (Donut), Funnel, Area, Bubble, Radar, StackedColumn, StackedColumn100, StackedBar, StackedBar100, StackedArea, StackedArea100.
 
 ### Defaults
 - `chart_type` omitted → **Pie**
@@ -526,7 +526,8 @@ Required from user (error if missing):
 
 Optional:
 - `chart_type` (default Pie; defaults to **Column** when `measures` has 2+ entries and `chart_type` is omitted)
-- `group_by_column` / category (default statecode)
+- `group_by_column` / category (default statecode), optional `secondary_group_by_column`, and optional `date_grouping` (`day` | `week` | `month` | `quarter` | `year`)
+- `top_count` / `bottom_count` (positive integer `>= 1` for Top-X / Bottom-X rules) and `series_colors` (array or CSV of `#RRGGBB` hex colors)
 - `aggregate_column` / legend (default importsequencenumber)
 - `aggregate_type` (default count)
 - `measures` (multi-series: `column:aggregate_type[:label]; ...`, e.g. `estimatedvalue:sum:Revenue; importsequencenumber:count`. Mutually exclusive with `aggregate_column`/`aggregate_type`. Optional label becomes the series legend name. Pie/Doughnut/Funnel reject 2+ measures.)
@@ -676,5 +677,5 @@ Live `delete` targets unmanaged custom global option sets only (`IsGlobal=true`,
 ## `attribute_map` — manage_schema(resource='attribute_map')
 
 Manages `entitymap` / `attributemap` column mappings (`list`, `detail`, `create`, `delete`):
-- Resolves exact `source_entity` → `target_entity` direction (rejects reversed direction), validates compatible data types and lengths (`target.MaxLength >= source.MaxLength`), blocks system/managed columns, is idempotent for identical duplicate pairs, and `delete` removes only the `attributemap` (never deletes the shared parent `entitymap`).
-- **Access Team Templates (`resource='team_template'`)**: supports `list` (default), `detail`, `create`, `update`, and `delete` for `teamtemplate` records (`entity_name`, `name`, `payload.access_rights`, `payload.description`).
+- Resolves exact `source_entity` → `target_entity` direction (rejects reversed direction), validates compatible data types and lengths (`target.MaxLength >= source.MaxLength`), blocks system/managed columns, is idempotent for identical duplicate pairs, and `delete` removes only the `attributemap` (never deletes the shared parent `entitymap`). Payload keys: `source_entity`, `target_entity`, `source_attribute`, `target_attribute`, `entity_map_id`, `attribute_map_id`, `include_system` (bool, default `false` on `list`), `max_records` (int, default `100` on `list`).
+- **Access Team Templates (`resource='team_template'`)**: supports `list` (default), `detail`, `create`, `update`, and `delete` for `teamtemplate` records (`entity_name`, `name`, `payload.team_template_id`, `payload.access_rights` string[], `payload.default_access_rights_mask` int, `payload.description`).

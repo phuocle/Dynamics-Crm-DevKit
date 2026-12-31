@@ -60,17 +60,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse records, associations, sharing, bulk operations, files/images, Recycle Bin and demo data. Queries: query_data.\n" +
-            "- 'record': create | read | read_by_key | update | delete (supports payload.partition_id on create/read/delete and ttlinseconds on create for Elastic Tables; blocks partitionid update) | set_state | assign | merge | qualify_lead | win_opportunity | close_incident | send_email | calculate_rollup | add_to_queue | pick_from_queue (pick) | release_to_queue (release) | route_to_queue (route) | add_to_access_team | associate | disassociate | add_to_solution | remove_from_solution | list_solutions | add_solution_component | share | set_share | unshare | remove_from_access_team | remove_from_queue\n" +
-            "- 'connection': list (default) | detail | create | update | delete (Dataverse connection records; distinct from connection_ref)\n" +
-            "- 'import': list_maps | detail_map | create_map | update_map | delete_map | replace_mappings | validate | submit | status | list_dataflows | detail_dataflow (blocks private dataflow mutations)\n" +
-            "- 'bulk': upsert (default, GUID/alternate key, max 5000) | update_only | set_state | assign | associate | disassociate | delete (max 100 GUIDs, row-version checked or elastic DeleteMultiple) | delete_job/async_delete | delete_job_status | count | schedule_delete | list_schedules | cancel_schedule | transaction (bounded atomic, excludes Elastic/Virtual/protected).\n" +
-            "- 'file': info | upload | download | delete | undo. Delete backs up file/full image locally. Restore same record and host.\n" +
-            "- 'deleted': list (default), detail, undo, status, turn, set_retention (ON), empty (org-wide, SysAdmin + 2FA)\n" +
-            "- 'duplicates': retrieve (single record RetrieveDuplicates) | bulk_detect (BulkDetectDuplicates job) | results (paged duplicaterecord pairs; never merges/deletes source records)\n" +
-            "- 'demo': generate (default)\n" +
+            "Dataverse records, associations, sharing, imports, bulk ops, files/images, Recycle Bin & demo data.\n" +
+            "- 'record': create | read | read_by_key | update | delete | set_state | assign | merge | qualify_lead | win_opportunity | close_incident | send_email | calculate_rollup | *_queue | *_access_team | associate | disassociate | *_solution* | share | set_share | unshare\n" +
+            "- 'connection': list | detail | create | update | delete\n" +
+            "- 'import': *_map | replace_mappings | validate | submit | status | *_dataflow\n" +
+            "- 'bulk': upsert | update_only | set_state | assign | associate | disassociate | delete | delete_job | async_delete | delete_job_status | count | *_schedule* | transaction\n" +
+            "- 'file': info | upload | download | delete | undo\n" +
+            "- 'deleted': list | detail | undo | status | turn | set_retention | empty (SysAdmin + 2FA)\n" +
+            "- 'duplicates': retrieve | bulk_detect | results; 'demo': generate\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://data_operations_guide | sections: record_share; record_extended; field_formats; bulk_upsert; bulk_batch; bulk_delete; bulk_delete_job; bulk_schedule_transaction; duplicates; file delete and undo=file_backup")]
+            "- docs://data_operations_guide | sections: record_share; record_extended; field_formats; bulk_upsert; bulk_batch; bulk_delete; bulk_delete_job; bulk_schedule_transaction; duplicates; file_backup")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -78,7 +77,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Display/logical name. delete_job/async_delete: exact logical name. Omit for remove_from_queue or add_solution_component.")] string? entity_name = null,
             [Description("Record/file/deleted GUID. remove_from_queue: queueitem. add_solution_component: component. delete_job_status: job. File undo: from backup.")] string? record_id = null,
             [Description("record: unmanaged display/unique name")] string? solution_name = null,
-            [Description("Share: user_id or team_id. File undo: backup_path.")] JsonObject? payload = null,
+            [Description("Share: user_id or team_id. File undo: backup_path. Call read_instruction first for import, connection, or transaction.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

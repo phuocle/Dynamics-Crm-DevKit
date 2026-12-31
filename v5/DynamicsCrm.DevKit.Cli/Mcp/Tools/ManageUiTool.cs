@@ -119,26 +119,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage model-driven app UI artifacts.\n" +
-            "| Resource | Actions | Key params |\n" +
-            "| --- | --- | --- |\n" +
-            "| form | list, detail, navigation_list, create, update, rename, copy, get_roles, set_roles, set_order, set_state, delete, undo | entity_name; id/name |\n" +
-            "| dialog | list, detail, validate, create, publish, update, copy, delete, undo | type 8 global only (set_state & entity-bound blocked); omit entity_name; name+solution_name+spec |\n" +
-            "| dashboard | list (default), detail, create, update, rename, set_default, delete, undo, get_roles, set_roles | id/name; omit entity_name for global; payload.scope='system'|'personal' |\n" +
-            "| theme | list (default), detail, create_classic, get_modern, reset_modern, apply_modern, clone, update, publish, delete, undo | id/name or webresource_name |\n" +
-            "| view | list, detail, create, update, rename, copy, set_default, set_state, share, unshare, list_shares, share_batch, bind_control, update_control, unbind_control, delete, undo | entity_name; id/name |\n" +
-            "| table_grid | detail (default), bind_control, update_control, unbind_control, undo | entity_name |\n" +
-            "| chart | list, detail, create, update, rename, set_default, delete, undo | entity_name; id/name; payload.scope='system'|'personal', datadescription |\n" +
-            "| app | list, detail (default), create, update, update_navigation, add_components, remove_components, get_roles, set_roles, get_settings, set_setting, set_settings, reset_setting, validate, delete, undo | id/name; create: solution_name+display_name |\n" +
-            "| sitemap | list (default), detail, update, delete | id/name; update supports operations/sitemap_xml (blocks managed & unconfirmed default); delete unmanaged unreferenced non-default |\n" +
-            "| offline_profile | list (default), detail, create, update_profile, add_entity, update_item_filter, remove_entity, assign, unassign, add_association, remove_association, publish, delete, undo | id/name; entity_name for item/association edits |\n" +
+            "MDA UI (schema://dialogxml):\n" +
+            "| form | CRUD, navigation_list, *_roles, set_order/state (dashboard, chart: +set_default)\n" +
+            "| dialog | list, detail, validate, create, publish, update, copy, delete, undo\n" +
+            "| view | CRUD, share*, bind_control; table_grid: detail, *_control, undo\n" +
+            "| app | CRUD, update_navigation, *_components/roles/setting*, sitemap\n" +
+            "| theme | CRUD, create_classic, apply_modern, clone, publish\n" +
+            "| offline_profile | CRUD, add_entity, update_*, assign, publish\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_dialogxml | sections: intent, list_detail; spec, controls, parameters, events; lookup, wizard, pcf; validate, create, publish, update_undo; diagnostics, limitations, client_example\n" +
-            "- docs://instructions_for_formxml | sections: create_form; read_roles, set_roles; set_order; set_state; delete_form; update=operation_contract, tabs_sections, tab_section_positioning; manage_fields, manage_subgrid; controls=form_webresource, form_pcf, related_navigation; libraries_events, specialized_controls; safety=backup, rollback; checks=verify_fields, before_changes, after_changes; naming_conventions, placement_rules; structure_reference, control_classids; dashboards\n" +
-            "- docs://instructions_for_views | sections: fetchxml_query; quick_find; custom_icons; view_pcf; set_state; delete_view; share_personal_view; view_names; description_solution; structure, layoutxml, hidden_columns; safety=auto_backup, rollback, verify_fields, after_changes\n" +
-            "- docs://instructions_for_manage_app | sections: create_app; update_app; nav_positions, nav_examples; app_roles; app_settings; app_components, pages_bpf_wiring; golden_rules, read_before_write; in_app_notifications; theme, offline_profile\n" +
-            "- docs://schema_tools_guide | sections: chart\n" +
-            "XML schemas: schema://dialogxml, schema://formxml, schema://layoutxml. Command bars: manage_commanding; Custom Pages/PCF: inspect_metadata.")]
+            "- docs://instructions_for_formxml | sections: create_form; operation_contract; manage_fields; form_pcf; structure_reference, dashboards\n" +
+            "- docs://instructions_for_views | sections: fetchxml_query, structure, layoutxml; hidden_columns, custom_icons; view_pcf\n" +
+            "- docs://instructions_for_manage_app | sections: create_app; read_before_write; nav_examples; app_settings; theme, offline_profile\n" +
+            "- docs://schema_tools_guide | sections: chart")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -147,7 +140,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Artifact GUID")] string? id = null,
             [Description("Display/unique name, filter or new name")] string? name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("Use only keys for this action")] JsonObject? payload = null,
+            [Description("Action keys only. Call read_instruction first for operations, spec, or tiles.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

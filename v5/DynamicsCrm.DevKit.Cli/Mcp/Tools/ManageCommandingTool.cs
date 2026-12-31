@@ -43,12 +43,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse command bar. DEFAULT to resource='ribbon' (classic RibbonDiffXml) for buttons, Ribbon Workbench and JS. Use resource='command' ONLY for explicit modern appaction, Power Fx command or Command Designer requests.\n" +
-            "Before wiring JS, inspect the web resource and match handler and enable parameters exactly. Map parameters/enable_parameters/javascript_parameters explicitly. Pass [] for zero arguments.\n" +
-            "- 'ribbon': list | buttons | detail | update | undo | rebuild_cache (entity ribbons & global ApplicationRibbon via entity_name='applicationribbon'; buttons, flyouts, tabs/groups/scaling, TabDisplayRules, Url actions, rules)\n" +
-            "- 'command': list | detail | create | update | delete | revert | undo | hide | show | add_flyout | update_flyout | add_flyout_item | remove_flyout_item | add_split_button | update_split_button | set_visibility | list_rules | associate_rule | create_rule | update_rule | delete_rule | create_group | update_group | reorder_group | delete_group\n" +
+            "Dataverse command bar. DEFAULT to resource='ribbon' (classic RibbonDiffXml) for buttons, Ribbon Workbench & JS. Use resource='command' ONLY for explicit modern appaction, Power Fx or Command Designer requests. Inspect JS web resources first to match parameters ([] for 0 args).\n" +
+            "- ribbon: list | buttons | detail | update | undo | rebuild_cache (entity or entity_name='applicationribbon')\n" +
+            "- command: list | detail | create | update | delete | revert | undo | hide | show | add/update_flyout | add/remove_flyout_item | add/update_split_button | set_visibility | list/associate/create/update/delete_rule | create/update/reorder/delete_group\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://instructions_for_manage_ribbon | sections: update=operation_contract, ribbon_js; ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
+            "- docs://instructions_for_manage_ribbon | sections: operation_contract, ribbon_js; ribbon_rules, ribbon_dependencies; dynamic_flyout\n" +
             "- docs://instructions_for_manage_command | sections: create, update, revert, delete; dependencies_publishing, visibility, flyout_split")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
@@ -57,7 +56,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Display/logical name. Global ribbon: applicationribbon (alias global)")] string? entity_name = null,
             [Description("command: appaction GUID")] string? id = null,
             [Description("command: unmanaged display/unique name; ribbon list: solution filter")] string? solution_name = null,
-            JsonObject? payload = null,
+            [Description("Action-specific keys. Call read_instruction first for ribbon operations or dynamic_flyout.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

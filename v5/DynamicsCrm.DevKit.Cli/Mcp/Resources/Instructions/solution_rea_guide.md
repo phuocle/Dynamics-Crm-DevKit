@@ -42,6 +42,7 @@ Enforce these 4 rules on every REA run to prevent O(N²) context bloat and token
 
 4. **Compact Progress Reporting:**
    - After writing plan or report files (`REA-*-PLAN.md`, `99-diff-and-gap-report.md`), do NOT repeat the full file contents in chat; report only concise counts, key findings, and file paths.
+   - **`rea_*` payload keys (`manage_admin(resource='solution')`)**: `source_env`, `target_env`, `source_solution`, `target_solution`, `checkpoint_dir`, `allow_reuse_unmanaged`, `inline_detail` (bool, default `false`), `mode` (`extract`|`deploy`|`reverse`), `object_id`, `component_type`, `include_changes`, `include_component_json`, `canvas_app`, `output_dir`, `id_map_path`, `source_environment_id`, `target_environment_id`, `source_instance_url`, `target_instance_url`, `connection_reference_map`, `publisher_unique_name`, `publisher_display_name`, `publisher_prefix`, `control_name`, `assembly_id` (for `rea_plugin`), `solution_path`, `include_unsecure_config`, `directory`, `rewrite`, `extensions` (`rea_scan_guids`), `tables`, `seed_tables`, `record_ids`, `activate_parents` (`rea_replay_config`).
 
 ## `replay_order`
 

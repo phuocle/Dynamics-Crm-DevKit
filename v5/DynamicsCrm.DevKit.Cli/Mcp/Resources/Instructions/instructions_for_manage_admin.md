@@ -196,7 +196,7 @@ Role mutations require System Administrator. Live role deletion fast-fails on ma
 
 - `list_members`: lists both `users` and `teams` holding a role (`target` or `payload.role_id`/`role_name`, optional `payload.business_unit_id`, `payload.scope` = `'exact'` [default] or `'role_family'`, `payload.include_disabled` default `false`, `payload.page` & `payload.page_size`). Preserves `assignmentSource` (`direct` | `team` | `both`), `directRoles`, `teamRoles`, and `isInherited` (`0` = Team privileges only, `1` = Direct User (Basic) + Team) without merging away sources; reports ambiguity when the same role name exists across multiple BUs.
 - `list_bu_roles`: lists inherited child BU roles grouped by `parentrootroleid` (`payload.scope` = `'role_family'` [default] or `'exact'`), returning both flat `roles` and a `tree` hierarchy while isolating same-name roles in different families.
-- `get_misc_privileges` / `set_misc_privileges`: allowlist-scoped non-entity privileges (`prvExportToExcel`, `prvBulkDelete`, `prvPublishCustomization`). `prvPublishCustomization` is deprecated — readable and revocable, but granting it is blocked by default. Validates caller privileges via `RetrieveUserPrivilegesRequest` (never escalates above caller depth), uses targeted `AddPrivilegesRoleRequest` / `RemovePrivilegeRoleRequest` (never replaces the whole role), and honors dry-run and MCP Elicitation confirmation.
+- `get_misc_privileges` / `set_misc_privileges`: allowlist-scoped non-entity privileges (`prvExportToExcel`, `prvBulkDelete`, `prvPublishCustomization`) via `payload.privilege_names` (read filter) and `payload.misc_privileges` (`[{name, operation: 'grant'|'revoke', depth}]`). `prvPublishCustomization` is deprecated — readable and revocable, but granting it is blocked by default. Validates caller privileges via `RetrieveUserPrivilegesRequest` (never escalates above caller depth), uses targeted `AddPrivilegesRoleRequest` / `RemovePrivilegeRoleRequest` (never replaces the whole role), and honors dry-run and MCP Elicitation confirmation.
 
 ## `env_var` — Environment variable
 
@@ -460,7 +460,7 @@ Microsoft documents [AutoSave behavior](https://learn.microsoft.com/en-us/power-
 ## `publisher` — Publisher
 
 Use `resource='publisher'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'delete'`, or `'undo'`. Supports optional website (`website_url`) and contact fields (`email`, `phone`, `address_line1`, `address_line2`, `city`, `state_or_province`, `postal_code`, `country`); omitted keys remain untouched, while `null`/`""` clears explicitly without altering `prefix`.
-For hierarchy security (distinct from table metadata hierarchy), use `resource='hierarchy'` with `list_positions`, `detail_position`, `create_position`, `update_position` (blocks cycles), `delete_position` (blocks when users/child positions exist), `assign_position` (never alters manager), `inspect_model`, and `configure_model` (preserves `max_depth` when omitted, previews org-wide impact).
+For hierarchy security (distinct from table metadata hierarchy), use `resource='hierarchy'` with `list_positions` (`max_records`), `detail_position` (`target`/`position_id`), `create_position` (`name`, `parent_position_id`, `description`), `update_position` (`position_id`, `name`, `parent_position_id`, `description`; blocks cycles), `delete_position` (blocks when users/child positions exist), `assign_position` (`user_id`, `position_id`; never alters manager), `inspect_model`, and `configure_model` (`enabled`, `model`, `use_position_hierarchy`, `max_depth`; preserves `max_depth` when omitted, previews org-wide impact).
 
 ```json
 {"resource":"publisher","action":"create",
@@ -473,7 +473,7 @@ For hierarchy security (distinct from table metadata hierarchy), use `resource='
 
 ## `connection_ref` — Connection References
 
-Use `resource='connection_ref'` with `action='list'` (default), `'detail'`, `'create'`, `'update'`, `'bind'`, `'unbind'`, `'delete'`, or `'undo'`.
+Use `resource='connection_ref'` with `action='list'` (default; optional `solution_name`, `payload.unbound_only`, `payload.max_records`), `'detail'`, `'create'`, `'update'`, `'bind'`, `'unbind'`, `'delete'`, or `'undo'`.
 - `create`: requires `target` (or `payload.logical_name`) and `payload.connector_id`, optional `display_name`, `description`, `connection_id`, and unmanaged `solution_name`. Blocks duplicate logical names.
 - `update`: updates `display_name`, `description`, `connector_id`, or `connection_id` on unmanaged references (`connectionreferencelogicalname` is immutable; metadata fields are blocked on managed references).
 - `bind`: sets `connection_id` and rejects connector mismatches when `payload.connector_id` is supplied.
@@ -512,9 +512,9 @@ Use `resource='solution'` with `action='list'` (default), `'detail'`, `'create'`
   - `stage_and_upgrade`: executes `StageAndUpgradeAsyncRequest` (`payload.async=true`, default) or `StageAndUpgradeRequest` from `payload.file_path` (never chains `DeleteAndPromote`).
   - `uninstall`: executes `UninstallSolutionAsyncRequest` for managed solutions only (never falls back to unmanaged `delete`), after dependency check and 2FA confirmation.
 - Solution history, import logs, deployment settings, export flags, and translations:
-  - `history` / `import_log`: reads `msdyn_solutionhistory` (paged/filtered) and `importjob` XML errors (with separate `asyncoperation` status and fallback ID marking); also available via `inspect_diagnostics(resource='solution_history')`.
-  - `validate_settings`: validates `settings_file` / `settings_json` (`EnvironmentVariables`, `ConnectionReferences`) with secret redaction and zero writes. `import` validates optional settings before `ImportSolutionRequest` (`ComponentParameters`). `export` accepts optional `export_settings` for all 11 `Export*` flags without setting `false` for omitted keys.
-  - `export_translation` / `validate_translation` / `import_translation` / `update_labels`: exports/validates/imports solution translation ZIPs (`ExportTranslationRequest` / `ImportTranslationRequest`) and patches localized labels per LCID (`UpdateEntityRequest` / `UpdateAttributeRequest` / `UpdateOptionValueRequest`) while preserving untouched LCIDs, validating provisioned languages, never touching RESX, and never auto-publishing (`published=false`). Read localized labels via `inspect_metadata(resource='tables', options={action:'get_labels'})`.
+  - `history` / `import_log`: reads `msdyn_solutionhistory` (paged/filtered via `from_date`, `to_date`, `status`, `page`, `cursor`, `max_records`) and `importjob` XML errors (`import_job_id`, `async_operation_id`; with separate `asyncoperation` status and fallback ID marking); also available via `inspect_diagnostics(resource='solution_history')`.
+  - `validate_settings`: validates `settings_file` / `settings_json` (`EnvironmentVariables`, `ConnectionReferences`) with secret redaction and zero writes. `import` (`file_path`, optional `overwrite_unmanaged_customizations` default `true`, `publish_workflows` default `true`, `holding_solution` default `false`, `async` default `false`) validates optional settings before `ImportSolutionRequest` (`ComponentParameters`). `export` (`managed`, `output_path`) accepts optional `export_settings` for all 11 `Export*` flags without setting `false` for omitted keys. `clone_patch` / `clone_solution` accept `display_name` and `target_version` (and `postpone_until` where applicable).
+  - `export_translation` (`output_path`) / `validate_translation` (`file_path`) / `import_translation` (`file_path`) / `update_labels` (`entity_name`, `attribute_name`, `option_value`, `labels` LCID->text map, `lcids`): exports/validates/imports solution translation ZIPs (`ExportTranslationRequest` / `ImportTranslationRequest`) and patches localized labels per LCID (`UpdateEntityRequest` / `UpdateAttributeRequest` / `UpdateOptionValueRequest`) while preserving untouched LCIDs, validating provisioned languages, never touching RESX, and never auto-publishing (`published=false`). Read localized labels via `inspect_metadata(resource='tables', options={action:'get_labels'})`.
 - Live `import`, `clone_patch`, `clone_solution`, and `delete` require System Administrator and follow the MCP Elicitation confirmation policy. `delete` targets unmanaged custom solutions only, fast-fails if child patches exist (`parentsolutionid`), requires two-factor confirmation (`confirmDeleteSolution` + typing `unique_name` into `confirmSolutionName`), saves a fail-closed `.solution-manifest.json` backup (`backupPath`), and emits MCP progress notifications. Server-level dry-run previews without writing.
 
 ## `remove_active_layer` — Remove an unmanaged Active layer
@@ -557,11 +557,11 @@ Actions: `cleanup` (default), `cancel_job`, `pause_job`, `resume_job`, `retry_jo
 
 Actions: `list`, `detail`, `list_members`, `create`, `update`, `delete`, `add_members`, `remove_members` (default when action omitted).
 - `list` / `detail` / `list_members`: read-only paginated inspection of teams and direct `teammembership` users (including disabled users).
-- `create`: creates Owner (0), Access (1), AAD Security Group (2), or AAD Office Group (3) teams (`payload.name`, `payload.business_unit_id`; Entra types 2/3 require `payload.aad_object_id` and accept `payload.membership_type`).
+- `create`: creates Owner (`owner`), Access (`access`), AAD Security Group (`aad_security_group`), or AAD Office Group (`aad_office_group`) teams (`payload.name`, `payload.description`, `payload.business_unit_id`, optional `payload.administrator_id`, `payload.team_type`; Entra types require `payload.aad_object_id` and accept `payload.membership_type`: `members_and_guests`|`members`|`owners`|`guests`). `list` accepts `payload.name_filter`, `business_unit_id`, `team_type`, `max_records`.
 - `update` / `delete`: protects default Business Unit teams (`isdefault=true`) and system-managed record Access Teams; blocks mutating create-only `team_type`, `aad_object_id`, and `membership_type`.
 - `add_members`: adds users via `AddMembersTeamRequest` (deduplicates input, skips existing members, blocks default/Access/Entra-managed group teams).
 - `remove_members`: removes one or more users from an Owner or AAD team via `RemoveMembersTeamRequest` (`target` or `payload.team_id`, plus `payload.user_id` or `payload.user_ids`). Fast-fails on missing teams (404), default Business Unit teams (`isdefault=true`), and Access Teams (`teamtype=1`, use `manage_data(resource='record', action='remove_from_access_team')` instead). Follows MCP Elicitation confirmation and emits progress notifications.
-- Related collaboration resources: `resource='queue'` (`list`, `detail`, `create`, `update`, `delete`, `list_members`, `add_member`, `remove_member`) manages public/private queues and queue memberships; `resource='connection_role'` (`list`, `detail`, `create`, `update`, `delete`, `associate_roles`, `disassociate_roles`) manages connection roles and reciprocal role associations.
+- Related collaboration resources: `resource='queue'` (`list`, `detail`, `create`, `update`, `delete`, `list_members`, `add_member`, `remove_member`; payload keys: `name`, `description`, `email_address`, `queue_view_type`, `owner_id`, `queue_id`, `principal_id`, `principal_type`, `user_id`, `max_records`) manages public/private queues and queue memberships; `resource='connection_role'` (`list`, `detail`, `create`, `update`, `delete`, `associate_roles`, `disassociate_roles`; payload keys: `name`, `description`, `category`, `object_types`, `associated_role_id`, `associated_role_ids`, `solution_name`, `max_records`) manages connection roles and reciprocal role associations.
 
 ## `search_index` — Dataverse Search & Quick Find Columns (`resource='search_index'`)
 
@@ -577,16 +577,16 @@ Actions: `status` (default), `search_status`, `reindex`, `set_org`, `set_table`,
 
 Actions: `list` (default), `detail`, `provision_app_user`, `enable`, `disable`, `move`, `reassign`. Omit `entity_name` and `solution_name`.
 - `list` / `detail`: read-only inspection of `systemuser` records (optional `payload.business_unit_id`, `payload.include_disabled`, `payload.application_users_only`, `payload.name_filter`, `payload.max_records`).
-- `provision_app_user`: checks for duplicate `payload.application_id` and enabled `payload.business_unit_id` before creating an Application User (`Entity("systemuser")`). Does not auto-assign roles or manage Entra/Power Platform tenant state (use `pac admin assign-user --application-user` when appropriate).
+- `provision_app_user`: checks for duplicate `payload.application_id` and enabled `payload.business_unit_id` (plus `first_name`, `last_name`, `email`) before creating an Application User (`Entity("systemuser")`). Does not auto-assign roles or manage Entra/Power Platform tenant state (use `pac admin assign-user --application-user` when appropriate).
 - `enable` / `disable`: single-user `isdisabled` update separated from Entra/license management. Blocks self-disable (`WhoAmIRequest`) and disabling the last active System Administrator. Supports `payload.preview`, server dry-run, and MCP Elicitation confirmation.
-- `move`: previews BU change and direct role impact, then runs `SetBusinessSystemUserRequest` (`UserId`, `BusinessId`, `ReassignPrincipal`, `DoNotMoveAllRecords`). Never automatically invokes `ReassignObjectsSystemUserRequest`.
+- `move`: previews BU change and direct role impact, then runs `SetBusinessSystemUserRequest` (`business_unit_id`, optional `reassign_principal_id`, `reassign_principal_type`: `systemuser`|`team`, `do_not_move_all_records`). Never automatically invokes `ReassignObjectsSystemUserRequest`.
 - `reassign`: separate operation calling `ReassignObjectsSystemUserRequest` for all applicable records (unfiltered) to `payload.target_owner_id` (`payload.target_owner_type`: `systemuser` | `team`). Surfaces mid-flight faults explicitly.
 
 ## `business_unit` — Business Units (`resource='business_unit'`)
 
 Actions: `list` (default), `detail`, `create`, `update`, `set_parent`, `enable`, `disable`, `delete`. Omit `entity_name` and `solution_name`.
 - Root BU (`parentbusinessunitid == null`) is hard-protected: `set_parent`, `disable`, and `delete` are always blocked.
-- `create` / `update`: validates parent BU and redirects parent changes to `set_parent` so cycle checks cannot be bypassed.
+- `create` / `update`: validates parent BU (`payload.parent_id`, `name`, `description`, `division_name`, `cost_center`, `website_url`, `email`, `phone`, `address_line1`, `address_line2`, `city`, `state_or_province`, `postal_code`, `country`) and redirects parent changes to `set_parent` (`payload.parent_id`) so cycle checks cannot be bypassed.
 - `set_parent`: loads the full BU hierarchy, rejects self-cycles, descendant cycles (e.g., `B1 -> B2 -> B1`), and disabled parents before calling `SetParentBusinessUnitRequest`.
 - `disable`: separate from `delete`; blocks when active child BUs or active users still depend on the BU.
 - `delete`: requires the BU to be disabled first (`isdisabled == true`) and free of child BUs, users, and non-default teams.
@@ -597,7 +597,7 @@ Actions: `list` (default), `detail`, `validate`, `create`, `update`, `suspend`, 
 - Strictly scoped to `retentionconfig` (`Type=0` Archival) and `retentionoperation` + `asyncoperation` monitoring; separated from Recycle Bin and Bulk Delete (`DEVKIT-DELETE-001`).
 - Requires `IsRetentionEnabled=true` on target table metadata, non-empty FetchXML `payload.criteria` with at least one `<condition>`, UTC-normalized `payload.start_time` (with optional `payload.timezone`), and `payload.recurrence`. Blocks duplicate names and conflicting active schedules.
 - `validate`: runs local checks plus `ValidateRetentionConfig` with zero writes.
-- `suspend` / `resume`: idempotent (`alreadySuspended` / `alreadyActive` with zero writes); `resume` updates the existing policy with a valid future schedule and never creates a duplicate policy. `suspend` notes that in-flight runs are not guaranteed to stop.
+- `suspend` / `resume`: idempotent (`alreadySuspended` / `alreadyActive` with zero writes); `resume` updates the existing policy with a valid future schedule and never creates a duplicate policy. `suspend` notes that in-flight runs are not guaranteed to stop. `list` / `detail` / `status` accept optional `payload.state` (`active`|`inactive`|`suspended`), `payload.include_operations`, `payload.max_records`.
 - `delete`: removes only the `retentionconfig` record (`recordsDeleted=false`); never submits record deletions or promises restoration of previously archived/deleted data.
 
 ## `currency` — Transaction Currencies & Exchange Rates (`resource='currency'`)
@@ -605,18 +605,18 @@ Actions: `list` (default), `detail`, `validate`, `create`, `update`, `suspend`, 
 Actions: `list` (default), `detail`, `create`, `update`, `set_rate`. Omit `entity_name` and `solution_name`; pass currency GUID or 3-letter ISO code in `target`.
 - Manages Dataverse `transactioncurrency` and identifies the organization's `basecurrencyid`. Never fetches external rates or alters user personal currency defaults (`usersettings`).
 - `create`: requires 3-letter ASCII `iso_code`, `name`, `symbol`, integer `precision` (`0..4`), and positive decimal `exchange_rate` (`> 0`). Blocks duplicate ISO codes.
-- `update` / `set_rate`: validates positive decimal `exchange_rate` and blocks changing the exchange rate of the organization's base currency. Supports dry-run, System Administrator check, and confirmation.
+- `update` / `set_rate`: validates positive decimal `exchange_rate` (`name`, `symbol`, `precision`, `exchange_rate`; `list` accepts `include_inactive`, `max_records`) and blocks changing the exchange rate of the organization's base currency. Supports dry-run, System Administrator check, and confirmation.
 
 ## `service_endpoint` — Service Endpoints & Webhooks (`resource='service_endpoint'`)
 
 Actions: `list` (default), `detail`, `check_steps`, `register`, `update`, `unregister`. Omit `entity_name` and `solution_name`; pass endpoint GUID or name in `target`.
 - Keeps `serviceendpoint` protected from generic CRUD. Supports only `Queue` (`2`/`6`), `Topic` (`5`), `EventHub` (`7`), and `Webhook` (`8`); rejects unsupported contracts (e.g., `10` Managed Data Lake).
-- Validates HTTPS `url` + webhook `auth_type`/`auth_value` for Webhook, and `namespace_address` + `path` + `auth_type` + credentials for Service Bus / Event Hub. Never calls `TriggerServiceEndpointCheck` or sends live test events.
+- Validates HTTPS `url` + webhook `auth_type`/`auth_value` for Webhook, and `namespace_address` + `path` + `auth_type` + credentials (`sas_key_name`, `sas_key`, `contract`, `message_format` `1|2|3`, `namespace_format` `1|2`, `user_claim` `1|2|3`, `description`) for Service Bus / Event Hub. Never calls `TriggerServiceEndpointCheck` or sends live test events.
 - Secrets (`auth_value`, `sas_key`, tokens) are redacted (`[REDACTED]`) in all responses, previews, and errors.
 - `unregister`: checks dependent `sdkmessageprocessingstep` rows and blocks with step IDs unless `payload.remove_steps=true` is passed and explicitly confirmed.
 
 ## `sharepoint` — SharePoint Sites & Document Locations (`resource='sharepoint_site' | 'document_location'`)
 
 Actions: `list` (default), `detail`, `validate`, `create`, `update`, `delete`. Omit `entity_name` and `solution_name`; pass record GUID or name in `target`.
-- Validates `https://` `absolute_url` (same tenant host as `allowed_tenant_host` or existing default `sharepointsite`), rejects path traversal (`..`, `%2e%2e`, backslashes, root-relative paths) in `relative_url`, checks parent chain cycles, and verifies `regarding_entity`/`regarding_id` (and document management enabled when metadata is available).
+- Validates `https://` `absolute_url` (same tenant host as `allowed_tenant_host` or existing default `sharepointsite`), rejects path traversal (`..`, `%2e%2e`, backslashes, root-relative paths) in `relative_url`, checks parent chain cycles (`parent_id`, `parent_type`: `sharepointsite`|`sharepointdocumentlocation`), and verifies `regarding_entity`/`regarding_id` (plus optional `name`, `description`, `is_default`, `site_type`, `location_type`, `service_type`, `max_records`).
 - `delete`: blocks if child `sharepointsite` or `sharepointdocumentlocation` records exist; deleting a leaf removes ONLY the Dataverse metadata record and never deletes files or folders in SharePoint.

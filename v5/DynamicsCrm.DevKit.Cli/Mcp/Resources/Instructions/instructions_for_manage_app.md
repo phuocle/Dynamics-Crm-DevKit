@@ -2,7 +2,9 @@
 
 Use `manage_ui(resource='app')` for model-driven app metadata, navigation, security roles, settings, and table, system view, form, chart, and dashboard membership.
 
-## `app_roles` — App Security Roles
+## `app_settings` — App Security Roles & App Settings
+
+### App Security Roles
 
 ```json
 {"resource":"app","action":"get_roles","id":"11111111-1111-1111-1111-111111111111"}
@@ -18,7 +20,7 @@ Results include `roles` (current assignments), `requestedRoles`, `rolesAdded`, `
 
 User and Team role assignments use `manage_admin(resource='role', action='assign'|'unassign', target=<role GUID or name>, payload={user_id or team_id})`. App role associations govern App access alongside Dataverse's other access rules. [Microsoft app role documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/create-manage-model-driven-apps-using-code), [system role templates](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/security-roles).
 
-## `app_settings` — App Settings
+### App Settings
 
 ```json
 {"resource":"app","action":"get_settings","id":"11111111-1111-1111-1111-111111111111","payload":{"filter":"Notification","overridable_only":true,"overridden_only":false,"include_hidden":true,"max_records":100}}
@@ -66,7 +68,9 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 
 [Microsoft setting precedence and API documentation](https://learn.microsoft.com/en-us/power-apps/developer/model-driven-apps/clientapi/get-update-setting-value-using-code), [SaveSettingValue](https://learn.microsoft.com/en-us/power-apps/developer/data-platform/webapi/reference/savesettingvalue?view=dataverse-latest).
 
-## `golden_rules` — Golden Rules
+## `read_before_write` — Golden Rules, App Components & Read-Before-Write Workflow
+
+### Golden Rules
 
 - Read the app with `manage_ui(resource='app', action='detail', name='...')` before changing metadata, navigation, or components.
 - Create requires `solution_name` and `payload.display_name`.
@@ -84,7 +88,7 @@ Server dry-run returns `status="not_executed"`, `previousValue`, `previousAppVal
 - Combine related changes into one `payload.operations` array. By default `update_navigation` publishes the app and its SiteMap by ID in one request. With `payload.publish=false`, later edits use the current draft. Repeating a no-op does not publish it. To finish via `manage_admin(resource='publish')`, supply `payload.appmodules` and `payload.include_sitemap=true` in the same env only if the broader SiteMap scope is intended (no SiteMap ID). Omitting all targets starts org-wide PublishAll. If publish fails after saving, follow `nextStep` to publish the app from Power Apps App Designer.
 - All move/order positions are 1-based when numeric. Visual order is left-to-right, then top-to-bottom.
 
-## `app_components` — App component membership
+### App component membership
 
 Use `add_components` or `remove_components` with the app's display name, unique name, or GUID. Pass one or more of `view_ids`, `form_ids`, `chart_ids`, and `dashboard_ids` as JSON arrays of GUID strings or exact names. View, form, and chart selectors require `entity_name`, which accepts the table's display or logical name. Chart selectors resolve system charts (`savedqueryvisualization`, component type `59`) for that table. Use `manage_ui(resource='chart', action='list', entity_name=...)` to discover them. Dashboard-only calls can omit `entity_name`. When supplied, dashboard lookup includes dashboards for that table and global dashboards.
 
@@ -102,7 +106,7 @@ When a table in the app displays all its system charts by default, `remove_compo
 
 The mutation reports `addedAppComponents`, `removedAppComponents`, and `published` as applicable. Pass the returned `backupPath` in `payload.backup_path` with `action='undo'` to restore component memberships, navigation sitemap, or recreate a deleted model-driven app (including SiteMap, components, roles, and settings; cross-environment backups are hard-blocked).
 
-## `read_before_write` — Read Before Write Workflow
+### Read Before Write Workflow
 
 For `list`, use optional `name` (top-level) as a contains filter and `payload.max_records` as an integer cap. For `detail` and `validate`, supply `id` (GUID) or `name` (display or unique name).
 
@@ -123,7 +127,7 @@ For `list`, use optional `name` (top-level) as a contains filter and `payload.ma
  "payload":{"display_name":"Sales App","unique_name":"SalesApp","description":"Sales workspace","welcome_page_webresource":"prefix_/html/welcome.html"}}
 ```
 
-## `update_app` — Update App Metadata
+### Update App Metadata
 
 ```json
 {"resource":"app","action":"update","name":"Sales App",
@@ -132,11 +136,13 @@ For `list`, use optional `name` (top-level) as a contains filter and `payload.ma
 
 Pass `welcome_page_webresource: ""` or `"none"` on `update` to clear the app welcome page. `welcome_page_webresource` must resolve to an HTML web resource (`webresourcetype = 1`). Pass `description: ""` to clear description, and `icon_webresource: "default"` to reset to the default app icon. `detail` returns `iconWebResourceId`, `iconWebResourceName`, `navigationType`, `welcomePageId`, `welcomePageName`, and `navigationOptions`.
 
-## `nav_positions` — Navigation Position Values
+## `nav_examples` — Navigation Positions, SiteMap Operations, Pages/BPF Wiring & Notifications
+
+### Navigation Position Values
 
 `position` supports `first`, `last`, `before:<target>`, `after:<target>`, `index:<n>`, or a plain 1-based number.
 
-## `nav_examples` — Navigation Examples
+### Navigation Examples
 
 For `action='update_navigation'`, pass a non-empty array in `payload.operations`.
 
@@ -242,14 +248,14 @@ Undo:
 ```
 
 
-## `pages_bpf_wiring` — Custom Pages, Generative Pages & BPF App Wiring
+### Custom Pages, Generative Pages & BPF App Wiring
 - Discover available pages via `inspect_metadata(resource='pages', options={"kind": "custom_page|generative_page|canvas_app|all"})`.
 - Add a page to SiteMap navigation using `update_navigation` with `{"action": "add_item", "area": "...", "group": "...", "page": "<canvasapp.name>", "label": "...", "icon": "<optional_svg>"}` (automatically adds the `canvasapp` component type `300` to the app).
 - Add or remove pages and Business Process Flows on an app via `add_components` / `remove_components` with `payload.page_ids` (GUID or name, component type `300`) and `payload.bpf_ids` (GUID or name, component type `29`). Direct Web Resource (`component_type=61` / `webresource_ids`) addition via `add_components` is blocked (0 writes) — use `update_navigation` to add a Web Resource SubArea instead.
 - `update_navigation` (and `manage_ui(resource='sitemap', action='update')`) also supports `<Privilege>` rules (`add_privilege` / `remove_privilege` with `subarea_id`, `entity`, `privilege` in `Read|Write|Create|Delete|Append|AppendTo|Share|Assign|All`) and localized Area/Group edits (`rename_area`/`update_area`, `rename_group`/`update_group` by ID with `title`, optional `lcid`, preserving other LCIDs, Groups, and SubAreas).
-- Standalone/org SiteMaps: `manage_ui(resource='sitemap')` supports `list` (default), `detail`, `update` (blocks managed and suspected org-default SiteMaps unless explicitly confirmed, preserves extension XML, supports `dry_run`), and `delete` (unmanaged, unreferenced, non-default only).
+- Standalone/org SiteMaps: `manage_ui(resource='sitemap')` supports `list` (default, optional `payload.is_app_aware` boolean filter and `payload.max_records`), `detail` (optional `payload.include_xml`, default `true`), `update` (`payload.operations` or raw `payload.sitemap_xml` [DTD/XXE blocked], blocks managed and suspected org-default SiteMaps unless `payload.confirm_default_sitemap=true`, preserves extension XML, supports `payload.dry_run=true` and `payload.publish`), and `delete` (unmanaged, unreferenced, non-default only; optional `payload.publish`).
 
-## `in_app_notifications` — In-App Notifications Setting
+### In-App Notifications Setting
 To enable or disable In-App Notifications for a Model-Driven App, call `manage_ui(resource='app', action='set_setting', id='<app_id>', payload={"setting_name": "AllowNotificationsEarlyAccess", "value": true})`.
 
 ## `theme` — Classic & Modern Themes (`manage_ui(resource='theme')`)

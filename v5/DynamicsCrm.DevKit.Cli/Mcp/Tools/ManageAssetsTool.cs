@@ -36,16 +36,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Dataverse web resources, SSRS reports (including local RDL datasets), and Word/Excel document templates.\n" +
-            "- 'webresource': list | detail | create | update | delete | undo\n" +
-            "- 'report': list | detail | create (local .rdl file only) | download | update | delete | undo | list_datasets | validate_dataset | add_dataset | update_dataset | delete_dataset (dataset actions are local .rdl only)\n" +
-            "- 'document_template': list | detail | download | inspect | generate | validate | create (live) | update | delete | undo | activate | deactivate | share | unshare (requires payload.scope='organization'|'personal'; share/unshare are personal-only; solution_name is blocked)\n" +
-            "Note: report create and dataset actions operate on local .rdl files only; creating a live report in Dataverse requires CLI 'devkit report --type upload --create'.\n" +
+            "Manage Dataverse web resources, SSRS reports & Word/Excel document templates.\n" +
+            "- webresource: list | detail | create | update | delete | undo\n" +
+            "- report: list | detail | create (local .rdl) | download | update | delete | undo | list_datasets | validate_dataset | add_dataset | update_dataset | delete_dataset (live report create: CLI 'devkit report --type upload --create')\n" +
+            "- document_template: list | detail | download | inspect | generate | validate | create | update | delete | undo | activate | deactivate | share | unshare (requires payload.scope='organization'|'personal')\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_webresource | sections: list_detail; create, update, delete\n" +
             "- docs://instructions_for_manage_report | sections: actions; local_files, update_language, local_datasets\n" +
             "- docs://instructions_for_manage_document_template | sections: actions, local_files, word, excel\n" +
-            "- docs://instructions_for_views | sections: add_dataset=fetchxml_query")]
+            "- docs://instructions_for_views | sections: fetchxml_query")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,

@@ -94,17 +94,16 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse tables, columns (lookup, choice, autonumber, Power Fx/calculated/rollup), relationships, attribute_map, alternate keys and global choices.\n" +
-            "- table: upsert (default) | create | update | delete (two-factor MCP Elicitation) | enable_capabilities (one-way) | virtual_events\n" +
-            "- column: upsert (default) | create | update | delete | undo | reorder | update_external_values | update_state_labels | validate_formula | check_rollup_limits | inspect_prompt\n" +
+            "Dataverse tables, columns, relationships, attribute_map, alternate keys, global choices & team templates.\n" +
+            "- table: upsert | create | update | delete (two-factor MCP Elicitation) | enable_capabilities | virtual_events\n" +
+            "- column: upsert | create | update | delete | undo | reorder | update_external_values | update_state_labels | validate_formula | check_rollup_limits | inspect_prompt\n" +
             "- relationship: create_1n | create_nn | update | delete | undo | add_target | remove_target\n" +
-            "- attribute_map: list (default) | detail | create | delete (entitymap/attributemap column mappings)\n" +
-            "- key: list (default) | detail | create | delete | undo | reactivate (optional lcid and wait_for_index)\n" +
+            "- attribute_map: list | detail | create | delete\n" +
+            "- key: list | detail | create | delete | undo | reactivate\n" +
             "- choice: list | detail | create | update | delete | undo | reorder | update_external_values | update_option_descriptions\n" +
-            "- team_template: list (default) | detail | create | update | delete (access team templates by entity)\n" +
+            "- team_template: list | detail | create | update | delete\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://schema_tools_guide | sections: table, table_options; table_virtual_events, table_delete; column; column_formula; column_status; column_autonumber; relationship, attribute_map, key, choice\n" +
-            "Inspect: inspect_metadata(resource='tables'). Publish: manage_admin(resource='publish').")]
+            "- docs://schema_tools_guide | sections: table, table_options; table_virtual_events, table_delete; column; column_formula; column_status; column_autonumber; relationship, attribute_map, key, choice")]
         public async Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -112,7 +111,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Display/logical name for column, key, virtual_events (or name for events)")] string? entity_name = null,
             [Description("Target logical name, relationship name or global optionset_name")] string? name = null,
             [Description("Unmanaged display/unique name for creates and label-only choice adds")] string? solution_name = null,
-            JsonObject? payload = null,
+            [Description("Call read_instruction first for calculated_definition, rollup_definition, or status_transitions.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

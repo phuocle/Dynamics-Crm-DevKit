@@ -107,34 +107,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Dataverse security, env vars/settings, user settings, solutions, audit, search index and publishing.\n" +
-            "- role: list | detail | user | effective_privileges | compare | list_members | list_bu_roles | get_misc_privileges | set_misc_privileges | assign | unassign | create | update | delete | copy | undo\n" +
-            "- user: list (default) | detail | provision_app_user | enable | disable | move | reassign\n" +
-            "- business_unit: list (default) | detail | create | update | set_parent | enable | disable | delete\n" +
-            "- retention_policy: list (default) | detail | validate | create | update | suspend | resume | delete | status\n" +
-            "- field_security: list (default) | detail | create | update | copy | set_permissions | remove_permissions | assign | unassign | effective_permissions | delete | undo\n" +
-            "- masking_rule: list (default) | detail | create | update | delete | test | bind | unbind | list_bindings | undo\n" +
-            "- env_var: list | detail | create | update | delete | clear | undo | export_batch | validate_batch | apply_batch\n" +
-            "- env_setting: list (default) | detail | set | reset_override | list_definitions | undo\n" +
-            "- currency: list (default) | detail | create | update | set_rate\n" +
-            "- service_endpoint: list (default) | detail | check_steps | register | update | unregister\n" +
-            "- sharepoint_site, document_location: list (default) | detail | validate | create | update | delete\n" +
-            "- user_setting: detail (default), set, copy, compare, list_timezones/currencies/languages/locales, bulk_set/copy/compare, export/import, list/apply/save/delete_preset, reset_regional, preview, list_targets, validate, prepare/apply/resume_batch, batch_status/detail, history, undo (use prepare_batch for all_users or over 100 users)\n" +
-            "- publisher: list (default) | detail | create | update | delete | undo\n" +
-            "- solution: list (default) | detail | create | update | add_component | remove_component | export | import | validate_settings | history | import_log | export_translation | validate_translation | import_translation | update_labels | clone_patch | clone_solution | preflight_upgrade | apply_upgrade | stage_and_upgrade | uninstall | delete | undo | remove_active_layer | rea_preflight | rea_layer_delta | rea_canvas_app | rea_pcf | rea_plugin | rea_webresource | rea_report | rea_ui | rea_scan_guids | rea_connector | rea_replay_config\n" +
-            "- connection_ref: list (default) | detail | create | update | bind | unbind | delete | undo\n" +
-            "- audit: status (default) | set_org | set_table | set_column | set_retention | list_partitions | delete_record_history | purge_logs\n" +
-            "- diagnostics: cleanup (preview by default) | cancel_job | pause_job | resume_job | retry_job | list_schedules | create_schedule | cancel_schedule\n" +
-            "- team: list | detail | list_members | create | update | delete | add_members | remove_members\n" +
-            "- queue: list (default) | detail | create | update | delete | list_members | add_member | remove_member\n" +
-            "- connection_role: list (default) | detail | create | update | delete | associate_roles | disassociate_roles\n" +
-            "- hierarchy: list_positions (default) | detail_position | create_position | update_position | delete_position | assign_position | inspect_model | configure_model\n" +
-            "- search_index: status (default) | search_status | reindex (read-only guard; no public API) | set_org | set_table | set_find_columns\n" +
-            "- publish: publish (default; PublishXml or PublishAll if no targets)\n" +
+            "Dataverse security, settings, solutions, audit, search & publish:\n" +
+            "- role, field_security, masking_rule (assign, set_permissions, bind)\n" +
+            "- user, team, queue, connection_role, business_unit, hierarchy\n" +
+            "- env_var, env_setting, currency, service_endpoint, sharepoint_site, document_location, retention_policy\n" +
+            "- user_setting (prepare_batch for all_users or over 100 users)\n" +
+            "- publisher, connection_ref, solution (ALM, layers, translations, upgrades, rea_*), audit, diagnostics, search_index, publish\n" +
             "Optional read_instruction (name | sections):\n" +
             "- docs://instructions_for_manage_admin | sections: role, user, business_unit, retention_policy; field_security, masking_rule, env_var; env_settings, env_apps_teams_ai; env_orgdb, env_overrides, env_mcp_clients; currency, service_endpoint, sharepoint; user_setting, user_setting_regional, user_setting_bulk, user_setting_profiles; user_setting_batches; publisher, connection_ref; solution_lifecycle; remove_active_layer; audit, diagnostics; team, search_index, publish\n" +
-            "- docs://solution_rea_guide | sections: preflight_gate, checkpoint_layout, token_budget_and_batching, hard_limitations; replay_order, final_verification_gate\n" +
-            "Identity: get_context(action='whoami'). Async publish: inspect_diagnostics(resource='system_jobs').")]
+            "- docs://solution_rea_guide | sections: preflight_gate, checkpoint_layout, token_budget_and_batching, hard_limitations; replay_order; final_verification_gate")]
         public Task<CallToolResult> InvokeAsync(
             McpServer? server = null,
             string? resource = null,
@@ -142,7 +123,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             [Description("Target GUID/name/key (role, solution, publisher, profile, user, env_var, env_setting, table, or publish entity CSV)")] string? target = null,
             [Description("Table filter for role/audit/search_index or publish fallback")] string? entity_name = null,
             [Description("Unmanaged solution name")] string? solution_name = null,
-            JsonObject? payload = null,
+            [Description("Call read_instruction first for rea_*, user_setting batches, or service_endpoint.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             CancellationToken cancellationToken = default)
         {

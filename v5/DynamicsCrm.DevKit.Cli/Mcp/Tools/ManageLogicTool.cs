@@ -44,25 +44,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             UseStructuredContent = true,
             OutputSchemaType = typeof(JsonObject)),
         Description(
-            "Manage Custom API definitions, Classic Custom Actions, Dataverse Power Fx functions, duplicate detection rules, and automation lifecycle.\n" +
-            "- 'custom_api': list | detail | create | update | delete | undo | invoke\n" +
-            "- 'classic_action': list | detail | validate | create | update | activate | deactivate | delete (category=3; XAML authoring blocked with Designer/Solution guidance)\n" +
-            "- 'function': list | detail | validate | invoke | list_automated | capabilities (create/update/delete & automated authoring gated; invoke supports scalars + Entity/EntityReference/Money/Picklist)\n" +
-            "- 'business_rule': validate | create | update | activate | deactivate | delete | undo (flat IF/ELSE IF/ELSE only; blocks nested IF, BPF stage, and related-entity conditions)\n" +
-            "- 'workflow': validate | create | update | execute_workflow | activate | deactivate | delete | undo (Draft-only authoring from template/exported XAML; Active on-demand execute_workflow)\n" +
-            "- 'flow': validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo (Draft-state authoring; run/resubmit/cancel require Power Automate Management external channel)\n" +
-            "- 'bpf': validate | create_definition | update_definition | assign_roles | revoke_roles | activate | deactivate | delete (direct stage mutation & undo blocked)\n" +
-            "- 'duplicate_rule': list | detail | create | update | publish | unpublish | delete (requires unpublish before update/delete)\n" +
+            "Manage Custom APIs, Classic Actions, Power Fx functions, duplicate rules & automation lifecycle.\n" +
+            "- custom_api: list | detail | create | update | delete | undo | invoke\n" +
+            "- classic_action: list | detail | validate | create | update | activate | deactivate | delete\n" +
+            "- function: list | detail | validate | invoke | list_automated | capabilities\n" +
+            "- business_rule: validate | create | update | activate | deactivate | delete | undo\n" +
+            "- workflow: validate | create | update | execute_workflow | activate | deactivate | delete | undo\n" +
+            "- flow: validate_definition | create_definition | update_definition | run | resubmit | cancel | activate | deactivate | delete | undo\n" +
+            "- bpf: validate | create_definition | update_definition | assign_roles | revoke_roles | activate | deactivate | delete\n" +
+            "- duplicate_rule: list | detail | create | update | publish | unpublish | delete\n" +
             "Optional read_instruction (name | sections):\n" +
-            "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, duplicate_rule; activate/deactivate=set_state\n" +
-            "Inspection: inspect_automation.")]
+            "- docs://server_logic_guide | sections: custom_api, classic_action, function; business_rule_authoring, workflow_authoring, duplicate_rule; set_state")]
         public Task<CallToolResult> InvokeAsync(
             string? resource = null,
             string? action = null,
             [Description("API/function display/unique name or GUID; optional business_rule name override")] string? name = null,
             [Description("custom_api bound or business_rule target table display/logical name")] string? entity_name = null,
             [Description("Unmanaged solution Display or unique name.")] string? solution_name = null,
-            [Description("invoke: arguments_json, record_id if bound. function: definition_json. business_rule: definition, activate, expected_version.")] JsonObject? payload = null,
+            [Description("invoke: arguments_json, record_id if bound. Call read_instruction first for definition, definition_json, xaml, or clientdata.")] JsonObject? payload = null,
             [Description(McpToolInvocation.EnvDescription)] string? env = null,
             [Description("Automation definition GUID (activate/deactivate/delete and business_rule update).")] string? id = null,
             McpServer? server = null,

@@ -243,8 +243,8 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 `options.action='runs'` (and recent runs in detail mode) queries Dataverse's Elastic `flowrun` table (filtered by `workflow`, `starttime`, and `status`) and returns `sourceEntity: "flowrun"`, Power Automate `runId`, and `runHistoryNote`. An empty result does **not** prove a cloud flow never ran: check `flow_run_ttl_seconds` retention, `prvReadflowrun` read permissions, and sync delay. Desktop flows use `flowsession` and are not merged with cloud flow runs.
 
 ### Cloud Flow Authoring, Run Control & Action I/O
-- `manage_logic(resource='flow')` supports Draft-state `validate_definition` (read-only JSON + `connectionreference` verification, redacting secrets), `create_definition` (`category=5, type=1`, Draft, never auto-activates), and `update_definition` (`expected_version` optimistic concurrency, backup, redaction, read-back).
-- `run`, `resubmit`, and `cancel` operate over the external Power Automate Management API channel (without calling `CancelAllCloudFlowRuns` or private `callPowerAutomateAPI`): when no external management adapter is configured, they return `external_channel_required` with 0 writes; terminal runs cannot be cancelled, duplicate resubmits are guarded, and trigger URLs/tokens are redacted.
+- `manage_logic(resource='flow')` supports Draft-state `validate_definition` (read-only JSON + `connectionreference` verification via `payload.clientdata` and `payload.check_connection_references` [default `true`], redacting secrets), `create_definition` (`category=5, type=1`, `payload.clientdata`, Draft, never auto-activates), `update_definition` (`payload.clientdata`, `payload.expected_version` optimistic concurrency, backup, redaction, read-back), and `undo` (`payload.backup_path`).
+- `run`, `resubmit`, and `cancel` operate over the external Power Automate Management API channel (`payload.run_id`, `payload.trigger_name`, `payload.inputs_json`, `payload.idempotency_key`, `payload.environment_id`; without calling `CancelAllCloudFlowRuns` or private `callPowerAutomateAPI`): when no external management adapter is configured, they return `external_channel_required` with 0 writes; terminal runs cannot be cancelled, duplicate resubmits are guarded, and trigger URLs/tokens are redacted.
 - `inspect_automation(resource='flows', id='<flowId>', options={"action":"action_io","run_id":"<runId>","action_name":"<action>"})` inspects action metadata read-only and strictly redacts/blocks payloads whenever `secureInputs=true`, `secureOutputs=true`, or security status is unknown.
 
 ## `bpfs` — inspect_automation(resource='bpfs')
@@ -261,8 +261,8 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 ### Detail Includes
 - Ordered stage IDs, names, categories, primary entities, `nextStageId`, `steps` (`attributeName`, `displayName`, `isRequired`), and `branches` (`condition`, `targetStageId`, `targetStageName`)
 - `securityRoles` associated with the BPF (separate from stage list)
-- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes.
-- `create_definition` / `update_definition` author SDK-native BPF definitions (`name`, `entity_name`, `solution_name`, `payload.uniquename`, `payload.xaml`), returning `addedToSolution` and `solutionWarning`; `assign_roles` / `revoke_roles` bind or unbind security roles (`id`, `payload.role_ids`). Direct `clientdata` stage JSON mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
+- `manage_logic(resource='bpf', action='validate')` performs read-only graph validation (`payload.xaml`, `payload.check_active_instances` default `true`: unreachable stages, cycles, dangling branches, missing primary entity, active instance warnings) with 0 writes.
+- `create_definition` / `update_definition` author SDK-native BPF definitions (`name`, `entity_name`, `solution_name`, `payload.uniquename`, optional `payload.preserve_id`, `payload.xaml`, `payload.description`, `payload.expected_version`), returning `addedToSolution` and `solutionWarning`; `assign_roles` / `revoke_roles` bind or unbind security roles (`id`, optional `payload.backing_entity`, `payload.role_ids` / `payload.role_names`, `payload.depth` in `User|BusinessUnit|Parent:ChildBU|Organization`). Direct `clientdata` stage JSON mutation and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
 
 ## `business_rules` — inspect_automation(resource='business_rules')
 
@@ -335,8 +335,8 @@ Author, validate, and update Dataverse Business Rules from structured JSON defin
 ## `classic_action` — manage_logic(resource='classic_action')
 
 Manages Classic Custom Actions (`workflow` `category=3`, `type=1`) independently of `custom_api`:
-- **`list` / `detail`**: Reads unique name, `primaryentity`, `binding` (`global`/`bound`), state, version, and extracts input/output parameter signatures from XAML.
-- **`validate`**: Checks unique name conflicts, binding, parameter types, and Draft status.
+- **`list` / `detail`**: Reads unique name, `primaryentity`, `binding` (`global`/`bound`), state, version, and extracts input/output parameter signatures from XAML (`payload.status`, `payload.include_managed`, `payload.max_records`).
+- **`validate`**: Checks unique name conflicts (`payload.unique_name`), `display_name`, `description`, `binding` (`global`|`bound`), `input_parameters` / `output_parameters` (`[{name, type}]`), and Draft status.
 - **`create` / `update`**: Blocked with `unsupported_xaml_authoring` (or `active_process_blocked` when Active) and Power Apps Designer / Solution authoring guidance; never synthesizes XAML signatures or redirects to `custom_api` (0 writes).
 - **`activate` / `deactivate`**: Validated state transitions with row-version concurrency and read-back verification.
 - **`delete`**: Requires Draft (`statecode=0`), unmanaged, and checks `sdkmessageprocessingstep`, solution layers, and `RetrieveDependenciesForDeleteRequest` (ComponentType 29); preserves shared plugin assemblies; supports dry-run and confirmation.
@@ -350,6 +350,7 @@ Manages Classic Custom Actions (`workflow` `category=3`, `type=1`) independently
 ## `duplicate_rule` — manage_logic(resource='duplicate_rule')
 
 CRUD and publish lifecycle for `duplicaterule` and `duplicaterulecondition` (`list`, `detail`, `create`, `update`, `publish`, `unpublish`, `delete`):
+- Payload keys: `description`, `matching_entity_name` (defaults to `entity_name`), `exclude_inactive_records` (default `true`), `is_case_sensitive` (default `false`), `conditions` (`[{base_attribute, matching_attribute, operator, operator_param (1–450), ignore_blank_values}]`), `wait_for_completion` (default `true` on `publish`), `status`, `max_records`.
 - Validates column types and matching operators (`exact_match`, `same_first_characters`, `same_last_characters`, `same_date`, `same_date_and_time`, `exact_match_picklist_label`, `exact_match_picklist_value`, and `*_ignore_blank`).
 - Blocks `update` and `delete` while Published (`blocked_published`; call `unpublish` first).
 - `publish` (`PublishDuplicateRuleRequest`) polls the publish job and reports `publish_job_failed` on failure. `delete` removes conditions and verifies zero orphaned `duplicaterulecondition` rows remain.
