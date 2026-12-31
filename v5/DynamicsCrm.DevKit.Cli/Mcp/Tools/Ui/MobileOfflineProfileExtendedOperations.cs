@@ -588,6 +588,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             var existingAssociations = RetrieveItemAssociations(conn.OrgService, sourceItem.Id);
             var duplicate = existingAssociations.FirstOrDefault(a =>
                 a.GetAttributeValue<Guid?>("relationshipid") == relInfo.RelationshipId ||
+                string.Equals(a.GetAttributeValue<string>("relationshipdisplayname"), relInfo.SchemaName, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(a.GetAttributeValue<string>("relationshipname"), relInfo.SchemaName, StringComparison.OrdinalIgnoreCase));
             if (duplicate != null)
             {
@@ -622,13 +623,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             if (RoleGateHelper.EnsureSystemAdministrator(conn.OrgService) is { } gate)
                 return gate;
 
+            if (sourceItem.GetAttributeValue<bool?>("getrelatedentityrecords") == false)
+            {
+                DataverseMutationExecutor.Update(conn.Context, conn.OrgService, new Entity("mobileofflineprofileitem", sourceItem.Id)
+                {
+                    ["getrelatedentityrecords"] = true
+                });
+            }
+
+            // Do NOT set `selectedrelationshipsschema`: its global option set
+            // `selectedmobileofflineenabledentityrelationships` has no static options in metadata,
+            // so passing any integer triggers 0x8004431A; the Maker Portal omits it and Dataverse populates it.
+            // Do NOT set `relationshipname` (`isValidForCreate: false`, server-computed display label);
+            // set `relationshipdisplayname` to the relationship SchemaName, matching the Maker Portal payload.
             var associationEntity = new Entity("mobileofflineprofileitemassociation")
             {
                 ["name"] = finalAssocName,
                 ["mobileofflineprofileitemid"] = new EntityReference("mobileofflineprofileitem", sourceItem.Id),
                 ["relationshipid"] = relInfo.RelationshipId,
-                ["relationshipname"] = relInfo.SchemaName,
-                ["selectedrelationshipsschema"] = new OptionSetValue(1)
+                ["relationshipdisplayname"] = relInfo.SchemaName
             };
 
             var createResp = DataverseMutationExecutor.Execute(
@@ -698,7 +711,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
                 var q = new QueryExpression("mobileofflineprofileitemassociation")
                 {
-                    ColumnSet = new ColumnSet("mobileofflineprofileitemassociationid", "mobileofflineprofileitemid", "relationshipid", "relationshipname", "name", "ismanaged"),
+                    ColumnSet = new ColumnSet("mobileofflineprofileitemassociationid", "mobileofflineprofileitemid", "relationshipid", "relationshipname", "relationshipdisplayname", "name", "ismanaged"),
                     TopCount = 1
                 };
                 q.Criteria.AddCondition("mobileofflineprofileitemassociationid", ConditionOperator.Equal, assocGuid);
@@ -729,6 +742,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
                 var parsedRelGuid = Guid.TryParse(targetRel, out var rg) ? rg : (Guid?)null;
                 var associations = RetrieveItemAssociations(conn.OrgService, sourceItem.Id);
                 var matches = associations.Where(a =>
+                    string.Equals(a.GetAttributeValue<string>("relationshipdisplayname"), targetRel, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a.GetAttributeValue<string>("relationshipname"), targetRel, StringComparison.OrdinalIgnoreCase) ||
                     (parsedRelGuid.HasValue && a.GetAttributeValue<Guid?>("relationshipid") == parsedRelGuid.Value)).ToList();
 
@@ -748,7 +762,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
             var sourceItemId = association.GetAttributeValue<EntityReference>("mobileofflineprofileitemid")?.Id ?? Guid.Empty;
             var assocRelId = association.GetAttributeValue<Guid?>("relationshipid");
-            var assocRelName = association.GetAttributeValue<string>("relationshipname")
+            var assocRelName = association.GetAttributeValue<string>("relationshipdisplayname")
+                ?? association.GetAttributeValue<string>("relationshipname")
                 ?? association.GetAttributeValue<string>("name")
                 ?? association.Id.ToString("D");
 
@@ -1083,7 +1098,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
         {
             var query = new QueryExpression("mobileofflineprofileitemassociation")
             {
-                ColumnSet = new ColumnSet("mobileofflineprofileitemassociationid", "mobileofflineprofileitemid", "relationshipid", "relationshipname", "name", "ismanaged")
+                ColumnSet = new ColumnSet("mobileofflineprofileitemassociationid", "mobileofflineprofileitemid", "relationshipid", "relationshipname", "relationshipdisplayname", "name", "ismanaged")
             };
             query.Criteria.AddCondition("mobileofflineprofileitemid", ConditionOperator.Equal, sourceItemId);
             return orgService.RetrieveMultiple(query)?.Entities?.ToList() ?? [];

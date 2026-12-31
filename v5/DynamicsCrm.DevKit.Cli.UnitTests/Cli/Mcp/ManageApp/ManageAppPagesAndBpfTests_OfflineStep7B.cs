@@ -1,5 +1,6 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp;
+using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Routing;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui;
 using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
@@ -14,6 +15,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.ServiceModel;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -787,13 +789,176 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
             Assert.AreEqual("mobileofflineprofileitemassociation", capturedCreate!.Target.LogicalName);
             Assert.AreEqual(accountItemId, capturedCreate.Target.GetAttributeValue<EntityReference>("mobileofflineprofileitemid")?.Id);
             Assert.AreEqual(relId, capturedCreate.Target.GetAttributeValue<Guid>("relationshipid"));
-            Assert.AreEqual("contact_customer_accounts", capturedCreate.Target.GetAttributeValue<string>("relationshipname"));
-            Assert.IsNotNull(capturedCreate.Target.GetAttributeValue<OptionSetValue>("selectedrelationshipsschema"));
+            Assert.AreEqual("contact_customer_accounts", capturedCreate.Target.GetAttributeValue<string>("name"));
+            Assert.AreEqual("contact_customer_accounts", capturedCreate.Target.GetAttributeValue<string>("relationshipdisplayname"));
+            Assert.IsFalse(capturedCreate.Target.Contains("selectedrelationshipsschema"), "Must omit selectedrelationshipsschema (no static picklist options in Dataverse metadata; passing any integer triggers 0x8004431A).");
+            Assert.IsFalse(capturedCreate.Target.Contains("relationshipname"), "Must omit relationshipname (isValidForCreate=false; computed server-side by Dataverse).");
             Assert.AreEqual(0, publishCalls);
             Assert.AreEqual("created", res.StructuredContent!.Value.GetProperty("status").GetString());
             Assert.AreEqual(createdAssocId.ToString("D"), res.StructuredContent!.Value.GetProperty("associationId").GetGuid().ToString("D"));
             Assert.IsTrue(res.StructuredContent!.Value.GetProperty("pendingPublish").GetBoolean());
             Assert.IsFalse(res.StructuredContent!.Value.GetProperty("published").GetBoolean());
+        }
+
+        [TestMethod]
+        public async Task OfflineProfile_AddAssociation_EnablesGetRelatedEntityRecordsWhenFalse_AndOmitsInvalidCreateFields()
+        {
+            using var fake = new FakeSdkClient();
+            var profileId = Guid.NewGuid();
+            var docItemId = Guid.NewGuid();
+            var detailItemId = Guid.NewGuid();
+            var relId = Guid.NewGuid();
+            var createdAssocId = Guid.NewGuid();
+            var updatedItems = new List<Entity>();
+            CreateRequest? capturedCreate = null;
+
+            var rel = CreateOneToManyRelationship(
+                "abiz_document_detail_document_id_abiz_document",
+                relId,
+                referencedEntity: "abiz_document",
+                referencingEntity: "abiz_document_detail");
+            var docMeta = CreateEntityMetadata("abiz_document", "Document", objectTypeCode: 10500, oneToMany: [rel]);
+            var detailMeta = CreateEntityMetadata("abiz_document_detail", "Document Detail", objectTypeCode: 10501, manyToOne: [rel]);
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression fe && fe.Query.Contains("entity name='role'", StringComparison.OrdinalIgnoreCase))
+                    return AdminRoleCollection();
+                if (q is QueryExpression qe)
+                {
+                    return qe.EntityName switch
+                    {
+                        "mobileofflineprofile" => new EntityCollection([new Entity("mobileofflineprofile", profileId)
+                        {
+                            ["name"] = "Union Hub - Field Offline Profile",
+                            ["ismanaged"] = false
+                        }]),
+                        "mobileofflineprofileitem" => new EntityCollection([
+                            new Entity("mobileofflineprofileitem", docItemId)
+                            {
+                                ["name"] = "Document",
+                                ["selectedentitytypecode"] = 10500,
+                                ["recorddistributioncriteria"] = new OptionSetValue(1),
+                                ["getrelatedentityrecords"] = false,
+                                ["ismanaged"] = false
+                            },
+                            new Entity("mobileofflineprofileitem", detailItemId)
+                            {
+                                ["name"] = "Document Detail",
+                                ["selectedentitytypecode"] = 10501,
+                                ["recorddistributioncriteria"] = new OptionSetValue(0),
+                                ["ismanaged"] = false
+                            }
+                        ]),
+                        "mobileofflineprofileitemassociation" => new EntityCollection(),
+                        _ => new EntityCollection()
+                    };
+                }
+                return new EntityCollection();
+            };
+            fake.OnUpdate = e => updatedItems.Add(e);
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return AdminWhoAmI();
+                if (req is RetrieveAllEntitiesRequest) return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { docMeta, detailMeta } } };
+                if (req is RetrieveEntityRequest r && r.LogicalName == "abiz_document") return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = docMeta } };
+                if (req is RetrieveEntityRequest r2 && r2.LogicalName == "abiz_document_detail") return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = detailMeta } };
+                if (req is CreateRequest cr)
+                {
+                    capturedCreate = cr;
+                    return new CreateResponse { Results = { ["id"] = createdAssocId } };
+                }
+                return new OrganizationResponse();
+            };
+
+            var res = await MobileOfflineProfileOperations.RunAsync(
+                CreateBundle(fake),
+                action: "add_association",
+                entityName: "abiz_document",
+                id: profileId.ToString("D"),
+                name: null,
+                payload: McpPayload.From(new JsonObject
+                {
+                    ["relationship_name"] = "abiz_document_detail_document_id_abiz_document",
+                    ["target_entity"] = "abiz_document_detail"
+                }),
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsFalse(res.IsError == true, ExtractText(res));
+            Assert.AreEqual(1, updatedItems.Count, "Expected source item with getrelatedentityrecords=false to be updated to true.");
+            Assert.AreEqual("mobileofflineprofileitem", updatedItems[0].LogicalName);
+            Assert.AreEqual(docItemId, updatedItems[0].Id);
+            Assert.IsTrue(updatedItems[0].GetAttributeValue<bool>("getrelatedentityrecords"));
+
+            Assert.IsNotNull(capturedCreate);
+            Assert.AreEqual("mobileofflineprofileitemassociation", capturedCreate!.Target.LogicalName);
+            Assert.AreEqual(docItemId, capturedCreate.Target.GetAttributeValue<EntityReference>("mobileofflineprofileitemid")?.Id);
+            Assert.AreEqual(relId, capturedCreate.Target.GetAttributeValue<Guid>("relationshipid"));
+            Assert.AreEqual("abiz_document_detail_document_id_abiz_document", capturedCreate.Target.GetAttributeValue<string>("name"));
+            Assert.AreEqual("abiz_document_detail_document_id_abiz_document", capturedCreate.Target.GetAttributeValue<string>("relationshipdisplayname"));
+            Assert.IsFalse(capturedCreate.Target.Contains("selectedrelationshipsschema"));
+            Assert.IsFalse(capturedCreate.Target.Contains("relationshipname"));
+        }
+
+        [TestMethod]
+        public async Task OfflineProfile_AddAssociation_DuplicateMatchedByRelationshipDisplayName_BlockedZeroWrites()
+        {
+            using var fake = new FakeSdkClient();
+            var profileId = Guid.NewGuid();
+            var docItemId = Guid.NewGuid();
+            var detailItemId = Guid.NewGuid();
+            var relId = Guid.NewGuid();
+            var existingAssocId = Guid.NewGuid();
+            var writeCount = 0;
+
+            var rel = CreateOneToManyRelationship(
+                "abiz_document_detail_document_id_abiz_document",
+                relId,
+                referencedEntity: "abiz_document",
+                referencingEntity: "abiz_document_detail");
+            var docMeta = CreateEntityMetadata("abiz_document", "Document", objectTypeCode: 10500, oneToMany: [rel]);
+            var detailMeta = CreateEntityMetadata("abiz_document_detail", "Document Detail", objectTypeCode: 10501);
+
+            fake.OnRetrieveMultiple = q => q is QueryExpression qe
+                ? qe.EntityName switch
+                {
+                    "mobileofflineprofile" => new EntityCollection([new Entity("mobileofflineprofile", profileId) { ["name"] = "P1", ["ismanaged"] = false }]),
+                    "mobileofflineprofileitem" => new EntityCollection([
+                        new Entity("mobileofflineprofileitem", docItemId) { ["name"] = "Document", ["selectedentitytypecode"] = 10500, ["ismanaged"] = false },
+                        new Entity("mobileofflineprofileitem", detailItemId) { ["name"] = "Document Detail", ["selectedentitytypecode"] = 10501, ["ismanaged"] = false }
+                    ]),
+                    "mobileofflineprofileitemassociation" => new EntityCollection([
+                        new Entity("mobileofflineprofileitemassociation", existingAssocId)
+                        {
+                            ["mobileofflineprofileitemid"] = new EntityReference("mobileofflineprofileitem", docItemId),
+                            ["relationshipname"] = "Document (Document Detail)",
+                            ["relationshipdisplayname"] = "abiz_document_detail_document_id_abiz_document"
+                        }
+                    ]),
+                    _ => new EntityCollection()
+                }
+                : new EntityCollection();
+            fake.OnExecute = req =>
+            {
+                if (req is RetrieveAllEntitiesRequest) return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { docMeta, detailMeta } } };
+                if (req is RetrieveEntityRequest r && r.LogicalName == "abiz_document") return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = docMeta } };
+                if (req is RetrieveEntityRequest r2 && r2.LogicalName == "abiz_document_detail") return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = detailMeta } };
+                if (req is CreateRequest) { writeCount++; return new CreateResponse(); }
+                return new OrganizationResponse();
+            };
+
+            var res = await MobileOfflineProfileOperations.RunAsync(
+                CreateBundle(fake),
+                action: "add_association",
+                entityName: "abiz_document",
+                id: profileId.ToString("D"),
+                name: null,
+                payload: McpPayload.From(new JsonObject { ["relationship_name"] = "abiz_document_detail_document_id_abiz_document" }),
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsTrue(res.IsError == true);
+            Assert.AreEqual(0, writeCount);
+            StringAssert.Contains(ExtractText(res), "already exists");
         }
 
         [TestMethod]
@@ -1100,6 +1265,204 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageApp
 
             Assert.AreEqual(0, writeCount);
             Assert.AreEqual("confirmation_declined", cancelledRes.StructuredContent!.Value.GetProperty("status").GetString());
+        }
+
+        [TestMethod]
+        public async Task OfflineProfile_RemoveAssociation_MatchedByRelationshipDisplayName_DeletesAssociation()
+        {
+            using var fake = new FakeSdkClient();
+            var profileId = Guid.NewGuid();
+            var docItemId = Guid.NewGuid();
+            var assocId = Guid.NewGuid();
+            var deletedTargets = new List<EntityReference>();
+            var docMeta = CreateEntityMetadata("abiz_document", "Document", objectTypeCode: 10500);
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression fe && fe.Query.Contains("entity name='role'", StringComparison.OrdinalIgnoreCase))
+                    return AdminRoleCollection();
+                if (q is QueryExpression qe)
+                {
+                    return qe.EntityName switch
+                    {
+                        "mobileofflineprofile" => new EntityCollection([new Entity("mobileofflineprofile", profileId) { ["name"] = "P1", ["ismanaged"] = false }]),
+                        "mobileofflineprofileitem" => new EntityCollection([
+                            new Entity("mobileofflineprofileitem", docItemId) { ["name"] = "Document", ["selectedentitytypecode"] = 10500, ["ismanaged"] = false }
+                        ]),
+                        "mobileofflineprofileitemassociation" => new EntityCollection([
+                            new Entity("mobileofflineprofileitemassociation", assocId)
+                            {
+                                ["mobileofflineprofileitemid"] = new EntityReference("mobileofflineprofileitem", docItemId),
+                                ["relationshipname"] = "Document (Document Detail)",
+                                ["relationshipdisplayname"] = "abiz_document_detail_document_id_abiz_document",
+                                ["ismanaged"] = false
+                            }
+                        ]),
+                        _ => new EntityCollection()
+                    };
+                }
+                return new EntityCollection();
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return AdminWhoAmI();
+                if (req is RetrieveAllEntitiesRequest) return new RetrieveAllEntitiesResponse { Results = { ["EntityMetadata"] = new[] { docMeta } } };
+                if (req is RetrieveEntityRequest) return new RetrieveEntityResponse { Results = { ["EntityMetadata"] = docMeta } };
+                if (req is DeleteRequest dr)
+                {
+                    deletedTargets.Add(dr.Target);
+                    return new DeleteResponse();
+                }
+                return new OrganizationResponse();
+            };
+
+            var res = await MobileOfflineProfileOperations.RunAsync(
+                CreateBundle(fake, bypassElicitation: true),
+                action: "remove_association",
+                entityName: "abiz_document",
+                id: profileId.ToString("D"),
+                name: null,
+                payload: McpPayload.From(new JsonObject { ["relationship_name"] = "abiz_document_detail_document_id_abiz_document" }),
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsFalse(res.IsError == true, ExtractText(res));
+            Assert.AreEqual(1, deletedTargets.Count);
+            Assert.AreEqual(assocId, deletedTargets[0].Id);
+            Assert.AreEqual("abiz_document_detail_document_id_abiz_document", res.StructuredContent!.Value.GetProperty("relationshipName").GetString());
+        }
+
+        [TestMethod]
+        public async Task OfflineProfile_Publish_Error0x80071140_SurfacesHintPointingToAddAssociation()
+        {
+            using var fake = new FakeSdkClient();
+            var profileId = Guid.NewGuid();
+            const string faultMessage = "The profile 'Union Hub - Field Offline Profile' could not be published because it is configured to download related records only for table: 'abiz_document_detail', but no relationships are specified.";
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression fe && fe.Query.Contains("entity name='role'", StringComparison.OrdinalIgnoreCase))
+                    return AdminRoleCollection();
+                if (q is QueryExpression qe && qe.EntityName == "mobileofflineprofile")
+                {
+                    return new EntityCollection([new Entity("mobileofflineprofile", profileId)
+                    {
+                        ["name"] = "Union Hub - Field Offline Profile",
+                        ["ismanaged"] = false
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return AdminWhoAmI();
+                if (req is PublishXmlRequest)
+                {
+                    throw new FaultException<OrganizationServiceFault>(
+                        new OrganizationServiceFault
+                        {
+                            ErrorCode = unchecked((int)0x80071140),
+                            Message = faultMessage
+                        },
+                        new FaultReason(faultMessage));
+                }
+                return new OrganizationResponse();
+            };
+
+            var res = await MobileOfflineProfileOperations.RunAsync(
+                CreateBundle(fake),
+                action: "publish",
+                entityName: null,
+                id: profileId.ToString("D"),
+                name: null,
+                payload: McpPayload.From(null),
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsTrue(res.IsError == true);
+            var text = ExtractText(res);
+            StringAssert.Contains(text, "[Hint]");
+            StringAssert.Contains(text, "add_association");
+            StringAssert.Contains(text, profileId.ToString("D"));
+            StringAssert.Contains(text, "update_item_filter");
+            var structured = res.StructuredContent!.Value;
+            StringAssert.Contains(structured.GetProperty("hint").GetString()!, "add_association");
+            Assert.AreEqual("0x80071140", structured.GetProperty("details").GetProperty("errorCode").GetString());
+        }
+
+        [TestMethod]
+        public async Task OfflineProfile_Publish_InnerFault0x80071140_SurfacesHintPointingToAddAssociation()
+        {
+            using var fake = new FakeSdkClient();
+            var profileId = Guid.NewGuid();
+            const string innerMsg = "DownloadRelatedDataOnlyMustHaveRelationship";
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is FetchExpression fe && fe.Query.Contains("entity name='role'", StringComparison.OrdinalIgnoreCase))
+                    return AdminRoleCollection();
+                if (q is QueryExpression qe && qe.EntityName == "mobileofflineprofile")
+                {
+                    return new EntityCollection([new Entity("mobileofflineprofile", profileId)
+                    {
+                        ["name"] = "P1",
+                        ["ismanaged"] = false
+                    }]);
+                }
+                return new EntityCollection();
+            };
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest) return AdminWhoAmI();
+                if (req is PublishXmlRequest)
+                {
+                    throw new FaultException<OrganizationServiceFault>(
+                        new OrganizationServiceFault
+                        {
+                            ErrorCode = unchecked((int)0x80040216),
+                            Message = "An unexpected error occurred.",
+                            InnerFault = new OrganizationServiceFault
+                            {
+                                ErrorCode = unchecked((int)0x80071140),
+                                Message = innerMsg
+                            }
+                        },
+                        new FaultReason("An unexpected error occurred."));
+                }
+                return new OrganizationResponse();
+            };
+
+            var res = await MobileOfflineProfileOperations.RunAsync(
+                CreateBundle(fake),
+                action: "publish",
+                entityName: null,
+                id: profileId.ToString("D"),
+                name: null,
+                payload: McpPayload.From(null),
+                cancellationToken: CancellationToken.None);
+
+            Assert.IsTrue(res.IsError == true);
+            var text = ExtractText(res);
+            StringAssert.Contains(text, "[Hint]");
+            StringAssert.Contains(text, "add_association");
+        }
+
+        [TestMethod]
+        public void ThrowExceptionFriendly_Error0x80071140_SurfacesHintPointingToAddAssociation()
+        {
+            var fault = new FaultException<OrganizationServiceFault>(
+                new OrganizationServiceFault
+                {
+                    ErrorCode = unchecked((int)0x80071140),
+                    Message = "The profile could not be published because table 'abiz_document_detail' uses download related records only without relationships."
+                },
+                new FaultReason("The profile could not be published."));
+
+            var res = McpToolResults.ThrowExceptionFriendly(fault);
+
+            Assert.IsTrue(res.IsError == true);
+            var text = ExtractText(res);
+            StringAssert.Contains(text, "[Hint]");
+            StringAssert.Contains(text, "add_association");
+            StringAssert.Contains(res.StructuredContent!.Value.GetProperty("hint").GetString()!, "add_association");
         }
 
         // ── Helpers ───────────────────────────────────────────────────────

@@ -611,6 +611,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper
                 }
                 rewritten = recordSb.ToString();
             }
+            else if (lower.Contains("0x80071140"))
+            {
+                return FriendlyError(
+                    "Mobile Offline Profile publish failed: a table configured with criteria='related_only' has no relationship association.",
+                    "Call manage_ui(resource='offline_profile', action='add_association', id='<profile_id>', entity_name='<parent_table>', payload={\"relationship_name\":\"<relationship_schema_name>\"}) to add a relationship to the related-only table (or change its criteria with action='update_item_filter'), then retry action='publish'." + detailSuffix);
+            }
             else if (lower.Contains("0x80072522"))
             {
                 rewritten = $"{ErrorPrefix} [MimeTypeBlocked] Upload blocked: the file's MIME type is in the organization's blocked MIME type list. "

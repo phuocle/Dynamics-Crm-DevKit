@@ -11,6 +11,7 @@ using ModelContextProtocol.Protocol;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.ServiceModel;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -391,12 +392,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
 
             var reporter = McpProgressContext.Current;
             reporter.Report(1, 2, $"Publishing Mobile Offline Profile '{profileName}'...", force: true);
-            using (reporter.StartHeartbeat($"Publishing Mobile Offline Profile '{profileName}'", 1, 2))
+            try
             {
-                DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                using (reporter.StartHeartbeat($"Publishing Mobile Offline Profile '{profileName}'", 1, 2))
                 {
-                    ParameterXml = $"<importexportxml><mobileofflineprofiles><mobileofflineprofile>{profile.Id:B}</mobileofflineprofile></mobileofflineprofiles></importexportxml>"
-                });
+                    DataverseMutationExecutor.Execute(conn.Context, conn.OrgService, new PublishXmlRequest
+                    {
+                        ParameterXml = $"<importexportxml><mobileofflineprofiles><mobileofflineprofile>{profile.Id:B}</mobileofflineprofile></mobileofflineprofiles></importexportxml>"
+                    });
+                }
+            }
+            catch (FaultException<OrganizationServiceFault> fex) when (IsRelatedOnlyMissingRelationshipFault(fex))
+            {
+                return McpToolResults.Error(
+                    $"Failed to publish Mobile Offline Profile '{profileName}' ({profile.Id:D}): {fex.Message}",
+                    hint: $"A table in this profile uses criteria='related_only' without a relationship association. Call manage_ui(resource='offline_profile', action='add_association', id='{profile.Id:D}', entity_name='<parent_table>', payload={{\"relationship_name\":\"<relationship_schema_name>\"}}) to add a relationship to the related-only table (or change its criteria with action='update_item_filter'), then retry action='publish'.",
+                    details: new
+                    {
+                        action = "publish",
+                        profileId = profile.Id,
+                        name = profileName,
+                        errorCode = "0x80071140",
+                        message = fex.Message
+                    });
             }
             reporter.Report(2, 2, $"Published Mobile Offline Profile '{profileName}'.", force: true);
 
@@ -714,11 +732,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ui
             return (matches[0], null);
         }
 
+        private const int ErrorCodeDownloadRelatedDataOnlyMustHaveRelationship = unchecked((int)0x80071140);
+
+        private static bool IsRelatedOnlyMissingRelationshipFault(FaultException<OrganizationServiceFault> fex)
+        {
+            for (var fault = fex.Detail; fault != null; fault = fault.InnerFault)
+            {
+                if (fault.ErrorCode == ErrorCodeDownloadRelatedDataOnlyMustHaveRelationship)
+                    return true;
+                if (!string.IsNullOrEmpty(fault.Message) &&
+                    fault.Message.Contains("0x80071140", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return !string.IsNullOrEmpty(fex.Message) &&
+                   fex.Message.Contains("0x80071140", StringComparison.OrdinalIgnoreCase);
+        }
+
         internal static List<Entity> RetrieveProfileItems(IOrganizationService orgService, Guid profileId)
         {
             var query = new QueryExpression("mobileofflineprofileitem")
             {
-                ColumnSet = new ColumnSet("mobileofflineprofileitemid", "name", "selectedentitytypecode", "recorddistributioncriteria", "isvisibleingrid", "profileitementityfilter", "ismanaged")
+                ColumnSet = new ColumnSet("mobileofflineprofileitemid", "name", "selectedentitytypecode", "recorddistributioncriteria", "isvisibleingrid", "profileitementityfilter", "ismanaged", "getrelatedentityrecords")
             };
             query.Criteria.AddCondition("regardingobjectid", ConditionOperator.Equal, profileId);
             query.AddOrder("name", OrderType.Ascending);
