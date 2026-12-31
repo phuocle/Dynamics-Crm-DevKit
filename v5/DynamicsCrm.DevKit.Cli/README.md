@@ -19,6 +19,7 @@ DynamicsCrm.DevKit CLI is the `devkit` .NET global tool for Dataverse deployment
 - Modern Spectre.Console CLI with `devkit <command> --option value` syntax and compatibility with legacy `/option:value` arguments.
 - Connection support through `--conn` (raw SDK passthrough), explicit `--auth` options (including `Certificate`, `DefaultAzure`, `ManagedIdentity`, `WorkloadIdentity`, `AccessToken`, `FromPac`, `Interactive`, `DeviceCode`, `ClientSecret`, `OAuth`, `AD`), Sovereign Cloud auto-detection, cross-platform token caching, and project `.env`.
 - MCP server built into the CLI, exposing 14 consolidated tools, 4 XML schema resources, 15 embedded `docs://` instruction guides, and 9 built-in prompt playbooks for Dataverse data, metadata, customization, Solution REA, and administration.
+- One-command multi-client AI workspace setup via `devkit ai init` (generates/merges local MCP configs for Antigravity, Codex, Claude Code, ZCode, and GitHub Copilot, managed `AGENTS.md` + client pointers, and parameterized `devkit-*` skills).
 - Single-file web resource deployment using `--file` with `--webresource` or `--webresourceid` (`-wid`), including TypeScript `--build debug | release` output deployment when project build scripts are present.
 
 ## 📦 Install
@@ -52,6 +53,7 @@ dotnet tool update --global DynamicsCrm.DevKit.Cli
 | `datasource` | Compatibility | Redirects to `server --type datasources`. |
 | `auth` | Active | Authentication utilities (`devkit auth cert` to generate self-signed `.cer`/`.pfx` certificates for `Certificate` auth). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-auth) |
 | `tool` | Active | Utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`). [Command reference](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/Tools) |
+| `ai` | Active | Bootstrap an AI-ready Dataverse workspace (`devkit ai init`): local MCP configs for Antigravity, Codex, Claude Code, ZCode, and GitHub Copilot, managed `AGENTS.md` + thin client pointers, and parameterized `devkit-*` skills. |
 | `mcp` | Active | Start the MCP server for Dataverse-aware AI agents. |
 | `plugin` | Compatibility | Redirects to server deployment behavior for plugin profiles. |
 | `workflow` | Compatibility | Redirects to server deployment behavior for workflow profiles. |
@@ -153,12 +155,24 @@ When an AI agent reads this repository and needs to configure MCP, use this sequ
 4. Start the client. Call `get_context` with `{"action":"connections"}` to list configured groups, then with `{"action":"whoami"}` to verify the startup organization. Pass its ID or alias as `env` to check another group.
 5. Read the `schema://` XML schemas with MCP `resources/read`, and read `docs://` instruction sections with `read_instruction` (`name` and `section` are both listed in each tool's description) before editing Dataverse metadata.
 
+### AI workspace setup (`devkit ai init`)
+
+Bootstrap local MCP configs (Antigravity, Codex, Claude Code, ZCode, GitHub Copilot), a managed `AGENTS.md` + thin client pointers, and parameterized `devkit-*` skills in one command (safe JSON/TOML merging; never reads or modifies `.env`):
+
+```powershell
+devkit ai init --dry-run
+devkit ai init
+devkit ai init --clients antigravity,codex --env dev
+devkit ai init --update
+```
+
 Quick checks that do not connect to Dataverse:
 
 ```powershell
 devkit mcp --setup-guide
 devkit mcp --tools
 devkit mcp --prompts
+devkit mcp --export-skills ".agents/plugins/devkit/skills"
 ```
 
 ### 🔌 MCP Client Config
@@ -271,6 +285,7 @@ There is no full-guide, catalog, or table-of-contents mode. An unknown, invalid,
 | `--plain` | Plain output without ANSI formatting; when starting MCP, selects args-only mode (use `DEVKIT_NO_COLOR` in `.env` mode). |
 | `--tools` | Lists available MCP tools without connecting to Dataverse. |
 | `--prompts` | Lists built-in MCP prompt playbooks without connecting. |
+| `--export-skills <DIR>` | Exports built-in MCP prompt playbooks as `SKILL.md` files into `<DIR>` without connecting. |
 | `--help` | Shows MCP command options and examples without connecting to Dataverse. |
 | `--setup-guide` | Prints the runtime setup guide without connecting to Dataverse. |
 

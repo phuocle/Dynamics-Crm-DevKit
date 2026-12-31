@@ -14,13 +14,13 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 ## 📌 Current Release
 
 - Version: `4.44.44.44`
-- Build: `31.12.2026 23:59:59`
+- Build: `31.12.2026 23.59.59`
 
 ## ✨ Highlights
 
 - Visual Studio extension for Dataverse projects, with 14 project templates, 17 numbered item templates, and a separate DevKit Report item.
 - One-click deployment from Visual Studio for server assemblies, plugin packages, web resources, TypeScript web resources, and reports.
-- `devkit` CLI for project and item scaffolding, deployment, code generation, solution packaging, PCF lifecycle, report and web resource operations, utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`), certificate generation (`auth cert`), and MCP hosting.
+- `devkit` CLI for project and item scaffolding, deployment, code generation, solution packaging, PCF lifecycle, report and web resource operations, utility tools (`doc`, `doc-code`, `nuglify`, `coverage-to-xml`, `solution-layer`), certificate generation (`auth cert`), one-command multi-client AI workspace setup (`ai init`), and MCP hosting.
 - MCP server for AI-assisted Dataverse inspection, CRUD, metadata, forms, dialogs, views, ribbon, modern commands, apps, document templates, column visualizations, security, audit, plugins, workflows, Solution REA (Managed-to-Unmanaged conversion), and Web API scenarios.
 - Roslyn analyzer package with 21 diagnostics, `DEVKIT1001` through `DEVKIT1021`, focused on Dataverse plugin, workflow, data provider, and integration safety.
 - TypeScript and JavaScript client scaffolding for form scripts, Web API modules, dialog scripts, generated typings, and deployable web resources.
@@ -51,7 +51,7 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Visual Studio extension        | Project templates, item templates, wizards, context-menu commands, and editor commands for Dataverse development.                                                                                                    |
 | Visual Studio 2019 report VSIX | Lightweight `DynamicsCrm.DevKit.2019` extension for uploading SSRS reports from Visual Studio 2019.                                                                                                                 |
-| CLI                            | `generator`, `server`, `webresource`, `modelbuilder`, `solution`, `pcf`, `report`, `new-project`, `new-item`, `auth`, `tool`, `mcp`, and compatibility commands for older task names. |
+| CLI                            | `generator`, `server`, `webresource`, `modelbuilder`, `solution`, `pcf`, `report`, `new-project`, `new-item`, `auth`, `tool`, `ai`, `mcp`, and compatibility commands for older task names. |
 | MCP server                     | Stdio MCP host with 14 consolidated tools, 4 XML schema resources, 15 embedded instruction guides, 9 built-in prompt playbooks, multi-environment routing, and startup dry-run/elicitation policies. |
 | Code generation                | JavaScript/TypeScript forms, Web APIs, and dialogs, C# late-bound classes, and `ModelBuilderLib`-backed early-bound classes.                                                                                         |
 | Deployment                     | Server assemblies, plugin packages, managed identity metadata, web resources, compiled TypeScript web resources, PCF controls, reports, and solution pack/unpack automation.                                         |
@@ -157,6 +157,7 @@ devkit webresource --auth FromPac --pacprofile DEV --file ".\js\account.js" --we
 devkit generator --auth FromPac --pacprofile DEV --json "DynamicsCrm.DevKit.Cli.json" --profile Account
 devkit solution --auth FromPac --pacprofile DEV --json "DynamicsCrm.DevKit.Cli.json" --profile Extract-Both
 devkit tool doc --solutions "MySolution" --out ".\docs"
+devkit ai init --dry-run
 devkit new-project list
 devkit new-item list
 ```
@@ -168,9 +169,11 @@ The two catalogs list template IDs without a Dataverse connection. Create projec
 The CLI hosts 14 consolidated MCP tools, 4 XML schema resources, 15 embedded `docs://` instruction guides, and 9 built-in prompt playbooks for Dataverse. Start with an instance name and optional `--env` to load project `.env` connection groups, or pass complete connection arguments for one organization. Each Dataverse call can select a configured group with `env`. **[Full Human & AI Setup Guide (README.MCP.md)](README.MCP.md)** · [Setup and policy](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/cli-mcp) · [Tool catalog](https://github.com/phuocle/Dynamics-Crm-DevKit/wiki/MCP-Tools)
 
 ```powershell
+devkit ai init
 devkit mcp --setup-guide
 devkit mcp --tools
 devkit mcp --prompts
+devkit mcp --export-skills ".agents/plugins/devkit/skills"
 devkit mcp devkit-codex
 devkit mcp devkit-codex --auth FromPac --pacprofile DEV --dry-run
 ```

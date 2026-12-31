@@ -54,9 +54,10 @@ devkit mcp --prompts --plain
    - Ask the user **only** for missing values (environment URL, PAC profile, tenant/client ID, secret/cert path, or whether additional UAT/PROD groups should be marked `DRY_RUN=true`).
 4. **Add `DRY_RUN=true`** on any staging/production group (for example `DEVKIT_1_DRY_RUN=true`) so accidental mutations are blocked at the server boundary.
 
-### Step 4 — Merge one stdio MCP server entry into the user's client config
+### Step 4 — Generate or merge stdio MCP client configs (1 command with `devkit ai init`)
 
-- Use **only** the instance name (and optional `--env <id|alias|default>`) in `args` so `.env` mode is selected.
+- **Fastest path (recommended):** Run `devkit ai init` (preview first with `devkit ai init --dry-run`) to auto-detect your DevKit workspace and safely generate/merge local MCP configs for **all 5 supported clients** (Antigravity, Codex, Claude Code, ZCode, GitHub Copilot), a managed `AGENTS.md` + thin client pointers (`CLAUDE.md`, `.github/copilot-instructions.md`), parameterized `devkit-*` skills, and exported MCP prompt skills — without ever reading or modifying `.env`. Use `devkit ai init --update` later to refresh DevKit-managed blocks without touching custom user rules or other MCP servers.
+- **Manual path:** Use **only** the instance name (and optional `--env <id|alias|default>`) in `args` so `.env` mode is selected.
 - **Critical mutual-exclusivity rule:** Adding *any* other configuration flag (`--auth`, `--conn`, `--dry-run`, `--bypass-elicitation`, `--bypass-unsupported-elicitation`, `--as-user`, `--plain`) switches `devkit mcp` into **args-only mode** (single organization, skips `.env`, rejects `--env`).
 - Set the client tool timeout to **10 minutes** (`600` seconds / `600000` ms) to accommodate metadata publish, solution import, and bulk operations.
 - See exact per-client JSON/TOML snippets in [MCP Client Configurations](#-mcp-client-configurations).
@@ -126,9 +127,16 @@ DEVKIT_1_ALIAS=prod
 DEVKIT_1_DRY_RUN=true
 ```
 
-### 3. Add `devkit mcp` to your AI client and reload
+### 3. Bootstrap all AI clients in one command (or configure manually)
 
-Example (`.mcp.json` for Claude Code):
+Run `devkit ai init` in your repository root to generate/merge local MCP configs for Antigravity, Codex, Claude Code, ZCode, and GitHub Copilot plus managed `AGENTS.md` and `devkit-*` skills:
+
+```powershell
+devkit ai init --dry-run   # preview planned [CREATE]/[UPDATE]/[MERGE]/[SKIP] actions
+devkit ai init             # apply safely (preserves existing servers & never touches .env)
+```
+
+Or add `devkit mcp` manually to your AI client (example `.mcp.json` for Claude Code):
 
 ```json
 {
@@ -425,8 +433,19 @@ The 15 `docs://` guides are **intentionally excluded** from `resources/list` so 
 | `--plain` | Plain output; when starting MCP, selects args-only mode (use `DEVKIT_NO_COLOR` in `.env` mode). |
 | `--tools` | List all 14 enabled MCP tools offline. |
 | `--prompts` | List all 9 built-in MCP prompt playbooks offline. |
+| `--export-skills <dir>` | Export built-in MCP prompt playbooks as `SKILL.md` files into the target directory offline. |
 | `--setup-guide` | Print full multi-env & client setup guide offline. |
 | `--help` | Show MCP command syntax and connection options offline. |
+
+### One-Command Workspace Bootstrap (`devkit ai init`)
+
+```powershell
+devkit ai init
+devkit ai init --clients antigravity,codex --env dev --dry-run
+devkit ai init --update
+```
+
+Key options: `--dir <path>`, `--clients <all|antigravity,codex,claude,zcode,copilot>`, `--solution <unique_name>`, `--prefix <prefix>`, `--env <alias>`, `--skills <auto|all|minimal>`, `--include-mcp-prompts [bool]`, `--include-pcf [bool]`, `--include-sync [bool]`, `--include-commit`, `--update`, `--force`, `--dry-run`, `--plain`.
 
 ---
 

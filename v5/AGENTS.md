@@ -66,6 +66,7 @@ Paths are relative to this directory; abbreviated paths in later sections are re
 | `new-item` | `NewItemCommand` |
 | `auth` | `AuthCertCommand` |
 | `tool` | `ToolDocCommand`, `ToolDocCodeCommand`, `ToolNUglifyCommand`, `ToolCoverageToXmlCommand`, `ToolSolutionLayerCommand` |
+| `ai` | `AiInitCommand` (`devkit ai init`) |
 | `mcp` | `McpServerHost` |
 
 Deprecated: `plugin`, `workflow`, `dataprovider` → `server`; `datasource` → `server --type datasources`; `proxytype` → `modelbuilder`; `legacy-solution` → `solution`; `downloadwebresource` → `webresource --type download`; `downloadreport` → `report --type download`; `uploadreport` → `report --type upload`.
