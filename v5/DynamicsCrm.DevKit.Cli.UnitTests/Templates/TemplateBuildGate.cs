@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,17 +10,16 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 {
     /// <summary>
     /// Test-only throttle and local-cache runner for tests that shell out to
-    /// 'dotnet build' or 'dotnet test' on a scaffolded project. Using the
-    /// machine's local NuGet global-packages cache first (-p:RestoreSources)
-    /// avoids redundant nuget.org round-trips on every temp directory while
-    /// falling back to online restore if a package is not yet cached. Passing
-    /// -m:1 keeps each child build single-node so up to half the CPU cores can
-    /// build in parallel without oversubscribing MSBuild/Roslyn.
+    /// 'dotnet build', 'dotnet pack', or 'dotnet test' on a scaffolded project.
+    /// Uses MSBuild Server reuse plus RestoreFallbackFolders against the local
+    /// NuGet global-packages folder (with a tiny junctioned feed for floating
+    /// wildcard package versions such as 1.0.* and 2.*) so restore avoids both
+    /// nuget.org round-trips and full 400+ folder local-feed scans.
     /// </summary>
     internal static class TemplateBuildGate
     {
-        private static readonly SemaphoreSlim Gate = new SemaphoreSlim(Math.Max(2, Environment.ProcessorCount / 3));
-        private static readonly Lazy<string> LocalPackagesSource = new Lazy<string>(ResolveLocalPackagesSource, LazyThreadSafetyMode.ExecutionAndPublication);
+        private static readonly SemaphoreSlim Gate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 4, 2, 4));
+        private static readonly Lazy<LocalNuGetCache> LocalCache = new Lazy<LocalNuGetCache>(InitializeLocalCache, LazyThreadSafetyMode.ExecutionAndPublication);
 
         public static IDisposable Enter()
         {
@@ -26,14 +27,29 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             return new Releaser();
         }
 
-        public static (int ExitCode, string Output) DotnetBuild(string projectPath)
+        public static (int ExitCode, string Output) DotnetBuild(string projectPath, bool noRestore = false)
         {
             using var buildGate = Enter();
-            var localSource = LocalPackagesSource.Value;
-            if (!string.IsNullOrEmpty(localSource))
+            if (noRestore)
             {
-                var localResult = RunDotnet("build", projectPath, "--nologo", "--verbosity", "quiet",
-                    "-p:NuGetAudit=false", $"-p:RestoreSources={localSource}", "-p:RestoreFallbackFolders=", "-m:1");
+                return RunDotnet("build", projectPath, "--no-restore", "--nologo", "--verbosity", "quiet", "-p:NuGetAudit=false", "-m:1");
+            }
+
+            var cache = LocalCache.Value;
+            if (!string.IsNullOrEmpty(cache.GlobalPackagesPath))
+            {
+                var args = new List<string>
+                {
+                    "build",
+                    projectPath,
+                    "--nologo",
+                    "--verbosity",
+                    "quiet",
+                    "-p:NuGetAudit=false"
+                };
+                AddLocalRestoreArgs(args, cache);
+                args.Add("-m:1");
+                var localResult = RunDotnet(args.ToArray());
                 if (localResult.ExitCode == 0 || !NeedsOnlineRestore(localResult.Output))
                 {
                     return localResult;
@@ -43,16 +59,35 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             return RunDotnet("build", projectPath, "--nologo", "--verbosity", "quiet", "-p:NuGetAudit=false", "-m:1");
         }
 
+        public static (int ExitCode, string Output) DotnetPack(params string[] packArguments)
+        {
+            using var buildGate = Enter();
+            var args = new string[packArguments.Length + 2];
+            args[0] = "pack";
+            Array.Copy(packArguments, 0, args, 1, packArguments.Length);
+            args[args.Length - 1] = "-m:1";
+            return RunDotnet(args);
+        }
+
         public static async Task<(int ExitCode, string Output)> DotnetTestAsync(string workingDirectory, string projectFile, string trxName, TimeSpan timeout)
         {
             using var buildGate = Enter();
-            var localSource = LocalPackagesSource.Value;
-            if (!string.IsNullOrEmpty(localSource))
+            var cache = LocalCache.Value;
+            if (!string.IsNullOrEmpty(cache.GlobalPackagesPath))
             {
-                var localResult = await RunDotnetAsync(
-                    workingDirectory,
-                    new[] { "test", projectFile, "--nologo", "-p:NuGetAudit=false", $"-p:RestoreSources={localSource}", "-p:RestoreFallbackFolders=", "-m:1", "--logger", $"trx;LogFileName={trxName}" },
-                    timeout).ConfigureAwait(false);
+                var args = new List<string>
+                {
+                    "test",
+                    projectFile,
+                    "--nologo",
+                    "-p:NuGetAudit=false"
+                };
+                AddLocalRestoreArgs(args, cache);
+                args.Add("-m:1");
+                args.Add("--logger");
+                args.Add($"trx;LogFileName={trxName}");
+
+                var localResult = await RunDotnetAsync(workingDirectory, args.ToArray(), timeout).ConfigureAwait(false);
                 if (localResult.ExitCode == 0 || !NeedsOnlineRestore(localResult.Output))
                 {
                     return localResult;
@@ -65,12 +100,33 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 timeout).ConfigureAwait(false);
         }
 
+        private static void AddLocalRestoreArgs(List<string> args, LocalNuGetCache cache)
+        {
+            if (!string.IsNullOrEmpty(cache.FloatingFeedPath))
+            {
+                args.Add($"-p:RestoreSources={cache.FloatingFeedPath}");
+                args.Add($"-p:RestoreFallbackFolders={cache.GlobalPackagesPath}");
+            }
+            else
+            {
+                args.Add($"-p:RestoreSources={cache.GlobalPackagesPath}");
+                args.Add("-p:RestoreFallbackFolders=");
+            }
+        }
+
         private static bool NeedsOnlineRestore(string output)
         {
             if (string.IsNullOrEmpty(output)) return false;
             return output.Contains("NU1101", StringComparison.OrdinalIgnoreCase)
                 || output.Contains("NU1102", StringComparison.OrdinalIgnoreCase)
                 || output.Contains("NU1103", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void ConfigureDotnetEnvironment(ProcessStartInfo startInfo)
+        {
+            startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+            startInfo.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
+            startInfo.Environment["DOTNET_NOLOGO"] = "1";
         }
 
         private static (int ExitCode, string Output) RunDotnet(params string[] arguments)
@@ -83,6 +139,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            ConfigureDotnetEnvironment(startInfo);
             // A trailing backslash in the global packages path can escape a manually quoted argument.
             foreach (var argument in arguments)
                 startInfo.ArgumentList.Add(argument);
@@ -104,6 +161,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            ConfigureDotnetEnvironment(start);
             foreach (var argument in arguments)
                 start.ArgumentList.Add(argument);
 
@@ -114,6 +172,92 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             try { await process.WaitForExitAsync(cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync().ConfigureAwait(false); throw; }
             return (process.ExitCode, (await stdout.ConfigureAwait(false)) + (await stderr.ConfigureAwait(false)));
+        }
+
+        private static LocalNuGetCache InitializeLocalCache()
+        {
+            var globalPackages = ResolveLocalPackagesSource();
+            if (string.IsNullOrEmpty(globalPackages) || !Directory.Exists(globalPackages))
+            {
+                return new LocalNuGetCache(null, null);
+            }
+
+            var floatingFeed = TryCreateFloatingPackageFeed(globalPackages);
+            return new LocalNuGetCache(globalPackages, floatingFeed);
+        }
+
+        private static string TryCreateFloatingPackageFeed(string globalPackages)
+        {
+            try
+            {
+                var candidates = new List<string>();
+                foreach (var dir in Directory.EnumerateDirectories(globalPackages))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (name.StartsWith("microsoft.netframework.referenceassemblies", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith("fakexrmeasy", StringComparison.OrdinalIgnoreCase))
+                    {
+                        candidates.Add(dir);
+                    }
+                }
+
+                if (candidates.Count == 0) return null;
+
+                var feedDir = Path.Combine(Path.GetTempPath(), $"devkit-ut-minifeed-{Environment.ProcessId}-{Guid.NewGuid():N}");
+                Directory.CreateDirectory(feedDir);
+                var links = new List<string>(candidates.Count);
+
+                if (OperatingSystem.IsWindows())
+                {
+                    var cmdBuilder = new StringBuilder();
+                    foreach (var target in candidates)
+                    {
+                        var link = Path.Combine(feedDir, Path.GetFileName(target));
+                        if (cmdBuilder.Length > 0) cmdBuilder.Append(" & ");
+                        cmdBuilder.Append($"mklink /J \"{link}\" \"{target}\" >nul");
+                        links.Add(link);
+                    }
+
+                    using var proc = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + cmdBuilder)
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true
+                    });
+                    proc?.WaitForExit(5000);
+                    if (proc == null || proc.ExitCode != 0)
+                    {
+                        SafeRemoveJunctionFeed(feedDir, links);
+                        return null;
+                    }
+                }
+                else
+                {
+                    foreach (var target in candidates)
+                    {
+                        var link = Path.Combine(feedDir, Path.GetFileName(target));
+                        Directory.CreateSymbolicLink(link, target);
+                        links.Add(link);
+                    }
+                }
+
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => SafeRemoveJunctionFeed(feedDir, links);
+                return feedDir;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void SafeRemoveJunctionFeed(string feedDir, List<string> links)
+        {
+            foreach (var link in links)
+            {
+                try { if (Directory.Exists(link)) Directory.Delete(link, recursive: false); } catch { }
+            }
+            try { if (Directory.Exists(feedDir)) Directory.Delete(feedDir, recursive: false); } catch { }
         }
 
         private static string ResolveLocalPackagesSource()
@@ -144,6 +288,18 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
             var fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
             return Directory.Exists(fallback) ? fallback : null;
+        }
+
+        private readonly struct LocalNuGetCache
+        {
+            public LocalNuGetCache(string globalPackagesPath, string floatingFeedPath)
+            {
+                GlobalPackagesPath = globalPackagesPath;
+                FloatingFeedPath = floatingFeedPath;
+            }
+
+            public string GlobalPackagesPath { get; }
+            public string FloatingFeedPath { get; }
         }
 
         private sealed class Releaser : IDisposable

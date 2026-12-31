@@ -484,20 +484,20 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.IsTrue(File.Exists(nupkgPath), $"Expected .nupkg at {nupkgPath}\n{build1Out}");
             AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
 
-            // 2nd consecutive dotnet build (no NU5118 duplicates)
-            var (build2Code, build2Out) = DotnetBuild(csprojPath);
+            // 2nd consecutive dotnet build (no NU5118 duplicates; restore already completed on build 1)
+            var (build2Code, build2Out) = TemplateBuildGate.DotnetBuild(csprojPath, noRestore: true);
             Assert.AreEqual(0, build2Code, build2Out);
             Assert.IsFalse(build2Out.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on 2nd build:\n{build2Out}");
             AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
 
             // dotnet pack (Debug)
-            var (packCode, packOut) = RunDotnet($"pack \"{csprojPath}\" -c Debug --no-restore --nologo -m:1");
+            var (packCode, packOut) = TemplateBuildGate.DotnetPack(csprojPath, "-c", "Debug", "--no-restore", "--nologo");
             Assert.AreEqual(0, packCode, packOut);
             Assert.IsFalse(packOut.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on dotnet pack:\n{packOut}");
             AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
 
             // dotnet pack --no-build (Debug)
-            var (packNoBuildCode, packNoBuildOut) = RunDotnet($"pack \"{csprojPath}\" -c Debug --no-build --no-restore --nologo -m:1");
+            var (packNoBuildCode, packNoBuildOut) = TemplateBuildGate.DotnetPack(csprojPath, "-c", "Debug", "--no-build", "--no-restore", "--nologo");
             Assert.AreEqual(0, packNoBuildCode, packNoBuildOut);
             Assert.IsFalse(packNoBuildOut.Contains("NU5118", StringComparison.OrdinalIgnoreCase), $"Unexpected NU5118 on dotnet pack --no-build:\n{packNoBuildOut}");
             AssertNupkgContainsLibEntries(nupkgPath, "lib/net462/Contoso.Package.dll", "lib/net462/SixLabors.ImageSharp.dll");
@@ -513,22 +513,6 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                     entries.Any(e => string.Equals(e, expected, StringComparison.OrdinalIgnoreCase)),
                     $"Expected '{expected}' in {nupkgPath}. Actual entries: {string.Join(", ", entries)}");
             }
-        }
-
-        private static (int ExitCode, string Output) RunDotnet(string arguments)
-        {
-            var psi = new ProcessStartInfo("dotnet", arguments)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using var proc = Process.Start(psi)!;
-            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-            var stderrTask = proc.StandardError.ReadToEndAsync();
-            proc.WaitForExit();
-            return (proc.ExitCode, stdoutTask.Result + "\n" + stderrTask.Result);
         }
 
         /// <summary>

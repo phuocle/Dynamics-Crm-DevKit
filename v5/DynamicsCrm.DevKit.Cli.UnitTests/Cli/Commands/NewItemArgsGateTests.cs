@@ -14,6 +14,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Commands;
 /// prompt (plain mode). Pure argument validation: no connection, no prompts.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public class NewItemArgsGateTests
 {
     private bool _originalPlain;

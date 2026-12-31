@@ -19,6 +19,7 @@ using System.Threading.Tasks;
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
 
 [TestClass]
+[DoNotParallelize]
 public class McpProgressReporterTests
 {
     [TestMethod]

@@ -85,9 +85,11 @@ public sealed class HelperGapCoverageTests
         Assert.AreEqual("ABIZ\\svc", converted.RunAs);
     }
 
-    private static CustomAttributeData GetFirstAttributeData(string source, string typeName)
+    private static readonly Lazy<MetadataReference[]> CachedPayloadReferences = new(BuildPayloadReferences);
+    private static readonly Lazy<MetadataReference[]> CachedNet48ExeReferences = new(BuildNet48ExeReferences);
+
+    private static MetadataReference[] BuildPayloadReferences()
     {
-        var syntaxTree = CSharpSyntaxTree.ParseText(source);
         var references = new List<MetadataReference> { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
         var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         foreach (var framework in new[] { "System.Runtime.dll", "netstandard.dll" })
@@ -95,10 +97,27 @@ public sealed class HelperGapCoverageTests
             var path = Path.Combine(runtimeDir, framework);
             if (File.Exists(path)) references.Add(MetadataReference.CreateFromFile(path));
         }
+        return references.ToArray();
+    }
+
+    private static MetadataReference[] BuildNet48ExeReferences()
+    {
+        const string frameworkRefs = @"C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8";
+        return new MetadataReference[]
+        {
+            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "mscorlib.dll")),
+            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "System.dll")),
+            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "System.Core.dll"))
+        };
+    }
+
+    private static CustomAttributeData GetFirstAttributeData(string source, string typeName)
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(source);
         var compilation = CSharpCompilation.Create(
             "GapPayload_" + Guid.NewGuid().ToString("N"),
             new[] { syntaxTree },
-            references,
+            CachedPayloadReferences.Value,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var ms = new MemoryStream();
         var result = compilation.Emit(ms);
@@ -265,17 +284,10 @@ public sealed class HelperGapCoverageTests
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
         // A real .NET Framework 4.8 executable runs natively via mscoree —
         // a Roslyn net10 emit would be an IL-only PE without an apphost.
-        var frameworkRefs = @"C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8";
-        var references = new List<MetadataReference>
-        {
-            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "mscorlib.dll")),
-            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "System.dll")),
-            MetadataReference.CreateFromFile(Path.Combine(frameworkRefs, "System.Core.dll"))
-        };
         var compilation = CSharpCompilation.Create(
             "FakeSignTool_" + Guid.NewGuid().ToString("N"),
             new[] { syntaxTree },
-            references,
+            CachedNet48ExeReferences.Value,
             new CSharpCompilationOptions(OutputKind.ConsoleApplication));
         var exePath = Path.Combine(_tempDir, $"FakeSignTool_{Guid.NewGuid():N}.exe");
         using (var fs = File.Create(exePath))
@@ -365,17 +377,10 @@ public sealed class HelperGapCoverageTests
     private static Assembly CompilePayload(string source, string assemblyName)
     {
         var syntaxTree = CSharpSyntaxTree.ParseText(source);
-        var references = new List<MetadataReference> { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
-        var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        foreach (var framework in new[] { "System.Runtime.dll", "netstandard.dll" })
-        {
-            var path = Path.Combine(runtimeDir, framework);
-            if (File.Exists(path)) references.Add(MetadataReference.CreateFromFile(path));
-        }
         var compilation = CSharpCompilation.Create(
             assemblyName + "_" + Guid.NewGuid().ToString("N"),
             new[] { syntaxTree },
-            references,
+            CachedPayloadReferences.Value,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var ms = new MemoryStream();
         var result = compilation.Emit(ms);

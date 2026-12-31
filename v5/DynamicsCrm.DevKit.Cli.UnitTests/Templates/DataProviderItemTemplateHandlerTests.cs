@@ -179,19 +179,31 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                     }
                 }
                 """;
-            var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location);
-            var references = new[] { typeof(object).Assembly.Location, typeof(IServiceProvider).Assembly.Location,
-                typeof(Microsoft.Xrm.Sdk.Entity).Assembly.Location,
-                Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "System.Collections.dll"),
-                Path.Combine(runtime, "netstandard.dll") };
             var compilation = CSharpCompilation.Create("Providers",
                 result.Files.Select(f => CSharpSyntaxTree.ParseText(File.ReadAllText(f.FilePath), path: f.FileName))
                     .Append(CSharpSyntaxTree.ParseText(shared)),
-                references.Select(path => MetadataReference.CreateFromFile(path)),
+                SdkCompileReferences.Value,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             var emit = compilation.Emit(Stream.Null);
             Assert.IsTrue(emit.Success, string.Join(Environment.NewLine, emit.Diagnostics));
         }
+
+        private static readonly Lazy<MetadataReference[]> SdkCompileReferences = new(() =>
+        {
+            var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            var paths = new[]
+            {
+                typeof(object).Assembly.Location,
+                typeof(IServiceProvider).Assembly.Location,
+                typeof(Microsoft.Xrm.Sdk.Entity).Assembly.Location,
+                Path.Combine(runtime, "System.Runtime.dll"),
+                Path.Combine(runtime, "System.Collections.dll"),
+                Path.Combine(runtime, "netstandard.dll")
+            };
+            return paths.Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .ToArray();
+        });
 
         [TestMethod]
         public async Task AllEvents_UpgradesFiveFilesWithoutOverwritingUserChanges()

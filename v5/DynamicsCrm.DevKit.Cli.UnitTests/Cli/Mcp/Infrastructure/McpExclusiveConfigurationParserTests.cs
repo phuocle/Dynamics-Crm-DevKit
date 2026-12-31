@@ -1,12 +1,13 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Spectre.Console;
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 
 [TestClass]
+[DoNotParallelize]
 public sealed class McpExclusiveConfigurationParserTests
 {
     private string _directory = null!;
@@ -23,16 +24,42 @@ public sealed class McpExclusiveConfigurationParserTests
 
     private async Task<(int ExitCode, string Output)> Run(params string[] args)
     {
-        var start = new ProcessStartInfo("dotnet")
-        { WorkingDirectory = _directory, RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        start.ArgumentList.Add("mcp"); start.ArgumentList.Add("devkit-codex");
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync(); var error = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
-        catch { process.Kill(entireProcessTree: true); throw; }
-        return (process.ExitCode, await output + await error);
+        var fullArgs = new string[args.Length + 2];
+        fullArgs[0] = "mcp";
+        fullArgs[1] = "devkit-codex";
+        Array.Copy(args, 0, fullArgs, 2, args.Length);
+
+        var prevCwd = Directory.GetCurrentDirectory();
+        var prevOut = Console.Out;
+        var prevErr = Console.Error;
+        var prevAnsi = AnsiConsole.Console;
+        var prevPlain = SpectreLog.IsPlain;
+        using var writer = new StringWriter();
+        var synced = TextWriter.Synchronized(writer);
+        try
+        {
+            Directory.SetCurrentDirectory(_directory);
+            SpectreLog.IsPlain = false;
+            Console.SetOut(synced);
+            Console.SetError(synced);
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Ansi = AnsiSupport.No,
+                Interactive = InteractionSupport.No,
+                Out = new AnsiConsoleOutput(synced)
+            });
+            var exitCode = await Program.Main(fullArgs);
+            synced.Flush();
+            return (exitCode, writer.ToString());
+        }
+        finally
+        {
+            SpectreLog.IsPlain = prevPlain;
+            AnsiConsole.Console = prevAnsi;
+            Console.SetOut(prevOut);
+            Console.SetError(prevErr);
+            Directory.SetCurrentDirectory(prevCwd);
+        }
     }
 
     [TestMethod]

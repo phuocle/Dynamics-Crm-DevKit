@@ -1,10 +1,11 @@
 using System;
-using System.Diagnostics;
+using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using DynamicsCrm.DevKit.Cli.Commands;
 using DynamicsCrm.DevKit.Shared.Models;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Spectre.Console;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Commands;
 
@@ -13,18 +14,39 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Commands;
 /// returns before the connect-first gate, so these run exit-1 offline.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public class GeneratorCommandValidationTests
 {
     private static async Task<(int ExitCode, string Output)> RunCliAsync(params string[] args)
     {
-        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return (process.ExitCode, await output + await error);
+        var prevOut = Console.Out;
+        var prevErr = Console.Error;
+        var prevAnsi = AnsiConsole.Console;
+        var prevPlain = SpectreLog.IsPlain;
+        using var writer = new StringWriter();
+        var synced = TextWriter.Synchronized(writer);
+        try
+        {
+            SpectreLog.IsPlain = false;
+            Console.SetOut(synced);
+            Console.SetError(synced);
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Ansi = AnsiSupport.No,
+                Interactive = InteractionSupport.No,
+                Out = new AnsiConsoleOutput(synced)
+            });
+            var exitCode = await Program.Main(args);
+            synced.Flush();
+            return (exitCode, writer.ToString());
+        }
+        finally
+        {
+            SpectreLog.IsPlain = prevPlain;
+            AnsiConsole.Console = prevAnsi;
+            Console.SetOut(prevOut);
+            Console.SetError(prevErr);
+        }
     }
 
     // ──────────────────────────────────────────────

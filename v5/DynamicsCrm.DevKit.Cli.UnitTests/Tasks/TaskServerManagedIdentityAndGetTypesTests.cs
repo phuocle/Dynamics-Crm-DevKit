@@ -144,10 +144,12 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
 
     // ── compilation helpers ─────────────────────────────────────────────
 
-    private static List<MetadataReference> BaseReferences()
+    private static readonly MetadataReference[] CachedBaseReferences = BuildBaseReferences();
+
+    private static MetadataReference[] BuildBaseReferences()
     {
         var runtimeDir = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        return new List<MetadataReference>
+        return new MetadataReference[]
         {
             MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
@@ -157,6 +159,8 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "netstandard.dll"))
         };
     }
+
+    private static List<MetadataReference> BaseReferences() => new(CachedBaseReferences);
 
     private string CompileDll(string source, string dllName, IEnumerable<MetadataReference>? extra = null)
     {
@@ -399,7 +403,24 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
         File.WriteAllBytes(Path.Combine(_workDir, "fake.pfx"), new byte[] { 0x01, 0x02, 0x03, 0x04 });
         SeedHappyPath();
 
-        await NewTask().RunAsync();
+        // Skip external 'dotnet tool install --global sign' probe so the invalid-PFX
+        // branch is exercised offline without network tool installation.
+        const BindingFlags StaticPrivate = BindingFlags.NonPublic | BindingFlags.Static;
+        var checkedField = typeof(DynamicsCrm.DevKit.Cli.CodeSigning.CodeSigner).GetField("_toolChecked", StaticPrivate)!;
+        var installedField = typeof(DynamicsCrm.DevKit.Cli.CodeSigning.CodeSigner).GetField("_toolInstalled", StaticPrivate)!;
+        var prevChecked = (bool)checkedField.GetValue(null)!;
+        var prevInstalled = (bool)installedField.GetValue(null)!;
+        checkedField.SetValue(null, true);
+        installedField.SetValue(null, true);
+        try
+        {
+            await NewTask().RunAsync();
+        }
+        finally
+        {
+            checkedField.SetValue(null, prevChecked);
+            installedField.SetValue(null, prevInstalled);
+        }
 
         Assert.IsFalse(_executes.OfType<CreateRequest>().Any(r => r.Target.LogicalName == "pluginassembly"),
             "the assembly was not deployed because signing failed.");

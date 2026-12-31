@@ -398,6 +398,13 @@ public sealed class CecilAssemblyInspectorTests
         ca.ConstructorArguments.Add(new CustomAttributeArgument(module.ImportReference(typeof(IsolationModeEnum)), (int)IsolationModeEnum.Sandbox));
         target.CustomAttributes.Add(ca);
     }
+    private static readonly MetadataReference[] ParityRefs = new MetadataReference[]
+    {
+        MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+        MetadataReference.CreateFromFile(typeof(CrmPluginRegistrationAttribute).Assembly.Location),
+        MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
+    };
+
     private string CompileParityFixtureDll()
     {
         var source = """
@@ -510,16 +517,10 @@ public sealed class CecilAssemblyInspectorTests
             """;
 
         var dllPath = Path.Combine(_tempDir, "ParityFixture.dll");
-        var refs = new List<MetadataReference>
-        {
-            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-            MetadataReference.CreateFromFile(typeof(CrmPluginRegistrationAttribute).Assembly.Location),
-            MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location)
-        };
         var compilation = CSharpCompilation.Create(
             "ParityFixture",
             new[] { CSharpSyntaxTree.ParseText(source) },
-            refs,
+            ParityRefs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var emitResult = compilation.Emit(dllPath);
         Assert.IsTrue(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
