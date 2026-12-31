@@ -5,6 +5,7 @@ using DynamicsCrm.DevKit.Cli.Models;
 using DynamicsCrm.DevKit.Cli.Services.Ai;
 using DynamicsCrm.DevKit.Shared;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -539,12 +540,23 @@ public sealed class AiInitCommandTests
     public async Task ProgramMain_AiInitHelp_RendersAllOptionsWithoutMarkupError()
     {
         var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        var originalAnsi = AnsiConsole.Console;
         var originalPlain = SpectreLog.IsPlain;
         using var sw = new StringWriter();
+        var synced = TextWriter.Synchronized(sw);
         try
         {
-            Console.SetOut(sw);
+            Console.SetOut(synced);
+            Console.SetError(synced);
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Ansi = AnsiSupport.No,
+                Interactive = InteractionSupport.No,
+                Out = new AnsiConsoleOutput(synced)
+            });
             var exit = await Program.Main(["ai", "init", "--help", "--plain"]);
+            synced.Flush();
             var output = sw.ToString();
 
             Assert.AreEqual(0, exit, output);
@@ -556,8 +568,10 @@ public sealed class AiInitCommandTests
         }
         finally
         {
-            Console.SetOut(originalOut);
             SpectreLog.IsPlain = originalPlain;
+            AnsiConsole.Console = originalAnsi;
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
         }
     }
 }

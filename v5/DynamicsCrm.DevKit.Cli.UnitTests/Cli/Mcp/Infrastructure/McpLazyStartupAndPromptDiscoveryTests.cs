@@ -163,8 +163,10 @@ public sealed class McpLazyStartupAndPromptDiscoveryTests
 
             sw.Stop();
 
-            Assert.IsTrue(sw.ElapsedMilliseconds < 500,
-                $"Expected initialize + prompts/list + tools/list + get_context(connections) in < 500ms, took {sw.ElapsedMilliseconds}ms.");
+            // Allow 2000ms headroom for Debug cold-JIT + Coverlet / parallel CPU contention;
+            // any real Dataverse connect attempt to *.example.invalid fails or blocks far longer.
+            Assert.IsTrue(sw.ElapsedMilliseconds < 2000,
+                $"Expected initialize + prompts/list + tools/list + get_context(connections) in < 2000ms, took {sw.ElapsedMilliseconds}ms.");
 
             // Verify initialize instructions are populated offline
             var instructions = initResp["result"]!["instructions"]!.GetValue<string>();
