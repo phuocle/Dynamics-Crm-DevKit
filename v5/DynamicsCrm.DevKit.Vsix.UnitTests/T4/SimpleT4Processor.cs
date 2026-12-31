@@ -13,6 +13,19 @@ namespace DynamicsCrm.DevKit.UnitTests.T4;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage]
 public static class SimpleT4Processor
 {
+    private static readonly Regex ExpressionRegex = new(@"<#=\s*Context\.(\w+)\s*#>", RegexOptions.Compiled);
+    private static readonly Regex ElseIfAtRegex = new(@"\G\s*else\s+if\(([^)]+)\)\{#>", RegexOptions.Compiled);
+    private static readonly Regex ElseAtRegex = new(@"\G\s*else\s*\{#>", RegexOptions.Compiled);
+    private static readonly Regex ElseIfNestedAtRegex = new(@"\G\s*else\s+if\([^)]+\)\{#>", RegexOptions.Compiled);
+    private static readonly Regex NeqRegex = new(@"Context\.(\w+)\s*!=\s*""([^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex EqRegex = new(@"Context\.(\w+)\s*==\s*""([^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex PropRegex = new(@"Context\.(\w+)", RegexOptions.Compiled);
+
+    private static readonly Dictionary<string, PropertyInfo> ContextProperties =
+        typeof(T4Context)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .ToDictionary(p => p.Name, StringComparer.Ordinal);
+
     public static string Process(string template, T4Context context)
     {
         var result = ProcessConditionals(template, context);
@@ -22,7 +35,7 @@ public static class SimpleT4Processor
 
     private static string ProcessExpressions(string template, T4Context context)
     {
-        return Regex.Replace(template, @"<#=\s*Context\.(\w+)\s*#>", match =>
+        return ExpressionRegex.Replace(template, match =>
         {
             var propName = match.Groups[1].Value;
             return ResolveProperty(context, propName);
@@ -92,9 +105,8 @@ public static class SimpleT4Processor
             if (!MatchAt(template, pos, "<#}")) break;
 
             var afterClose = pos + 3; // skip "<#}"
-            var restSnippet = template.Substring(afterClose);
 
-            var elseIfMatch = Regex.Match(restSnippet, @"^\s*else\s+if\(([^)]+)\)\{#>");
+            var elseIfMatch = ElseIfAtRegex.Match(template, afterClose);
             if (elseIfMatch.Success)
             {
                 condition = elseIfMatch.Groups[1].Value;
@@ -105,7 +117,7 @@ public static class SimpleT4Processor
                 continue;
             }
 
-            var elseMatch = Regex.Match(restSnippet, @"^\s*else\s*\{#>");
+            var elseMatch = ElseAtRegex.Match(template, afterClose);
             if (elseMatch.Success)
             {
                 pos = afterClose + elseMatch.Length;
@@ -145,7 +157,7 @@ public static class SimpleT4Processor
         {
             if (i + 1 < template.Length && template[i] == '<' && template[i + 1] == '#')
             {
-                if (i + 4 < template.Length && template.Substring(i, 5) == "<#if(")
+                if (MatchAt(template, i, "<#if("))
                 {
                     depth++;
                     i += 5;
@@ -158,13 +170,13 @@ public static class SimpleT4Processor
                         return (template.Substring(start, i - start), i);
 
                     var afterBrace = i + 3;
-                    var elseIfNested = Regex.Match(template.Substring(afterBrace), @"^\s*else\s+if\([^)]+\)\{#>");
+                    var elseIfNested = ElseIfNestedAtRegex.Match(template, afterBrace);
                     if (elseIfNested.Success)
                     {
                         i = afterBrace + elseIfNested.Length;
                         continue;
                     }
-                    var elseNested = Regex.Match(template.Substring(afterBrace), @"^\s*else\s*\{#>");
+                    var elseNested = ElseAtRegex.Match(template, afterBrace);
                     if (elseNested.Success)
                     {
                         i = afterBrace + elseNested.Length;
@@ -191,7 +203,7 @@ public static class SimpleT4Processor
     private static bool MatchAt(string text, int pos, string pattern)
     {
         if (pos + pattern.Length > text.Length) return false;
-        return text.Substring(pos, pattern.Length) == pattern;
+        return string.CompareOrdinal(text, pos, pattern, 0, pattern.Length) == 0;
     }
 
     private static bool EvaluateCondition(string condition, T4Context context)
@@ -213,29 +225,28 @@ public static class SimpleT4Processor
         if (condition.StartsWith("!"))
             return !EvaluateCondition(condition.Substring(1).Trim(), context);
 
-        var neqMatch = Regex.Match(condition, @"Context\.(\w+)\s*!=\s*""([^""]*)""");
+        var neqMatch = NeqRegex.Match(condition);
         if (neqMatch.Success)
         {
             var val = ResolveProperty(context, neqMatch.Groups[1].Value);
             return val != neqMatch.Groups[2].Value;
         }
 
-        var eqMatch = Regex.Match(condition, @"Context\.(\w+)\s*==\s*""([^""]*)""");
+        var eqMatch = EqRegex.Match(condition);
         if (eqMatch.Success)
         {
             var val = ResolveProperty(context, eqMatch.Groups[1].Value);
             return val == eqMatch.Groups[2].Value;
         }
 
-        var propMatch = Regex.Match(condition, @"Context\.(\w+)");
+        var propMatch = PropRegex.Match(condition);
         if (propMatch.Success)
         {
             var propName = propMatch.Groups[1].Value;
-            var prop = typeof(T4Context).GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
-            if (prop != null && prop.PropertyType == typeof(bool))
+            if (ContextProperties.TryGetValue(propName, out var prop) && prop.PropertyType == typeof(bool))
                 return (bool)prop.GetValue(context)!;
             var val = ResolveProperty(context, propName);
-            return !string.IsNullOrEmpty(val) && val != "0" && val.ToLower() != "false";
+            return !string.IsNullOrEmpty(val) && val != "0" && !string.Equals(val, "false", StringComparison.OrdinalIgnoreCase);
         }
 
         return false;
@@ -243,8 +254,8 @@ public static class SimpleT4Processor
 
     private static string ResolveProperty(T4Context context, string propertyName)
     {
-        var prop = typeof(T4Context).GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
-        if (prop == null) return $"{{UNKNOWN:{propertyName}}}";
+        if (!ContextProperties.TryGetValue(propertyName, out var prop))
+            return $"{{UNKNOWN:{propertyName}}}";
         var value = prop.GetValue(context);
         return value?.ToString() ?? string.Empty;
     }

@@ -3,6 +3,9 @@
   <RunConfiguration>
     <ResultsDirectory>TestResults</ResultsDirectory>
   </RunConfiguration>
+  <MSTest>
+    <DisableAppDomain>true</DisableAppDomain>
+  </MSTest>
   <DataCollectionRunSettings>
     <DataCollectors>
       <DataCollector friendlyName="XPlat Code Coverage">

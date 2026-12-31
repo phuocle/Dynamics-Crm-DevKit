@@ -32,8 +32,14 @@ public class T4ProcessorDiagnosticTests
         throw new DirectoryNotFoundException("Cannot find tt folder");
     }
 
+    private static readonly Lazy<string> CachedTtFolder = new(FindTtFolder);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> TemplateCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex ResidueRegex =
+        new(@"<#[^#]*#>", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     private static string LoadTemplate(string fileName) =>
-        File.ReadAllText(Path.Combine(FindTtFolder(), fileName));
+        TemplateCache.GetOrAdd(fileName, static name => File.ReadAllText(Path.Combine(CachedTtFolder.Value, name)));
 
     private static T4Context CreateContext(
         string message = "Update",
@@ -127,7 +133,7 @@ public class T4ProcessorDiagnosticTests
             if (output.Contains("{UNKNOWN:"))
                 errors.Add($"{templateName}: contains unknown property reference");
 
-            var residuePattern = System.Text.RegularExpressions.Regex.Match(output, @"<#[^#]*#>");
+            var residuePattern = ResidueRegex.Match(output);
             if (residuePattern.Success)
                 errors.Add($"{templateName}: contains T4 residue: '{residuePattern.Value}'");
         }

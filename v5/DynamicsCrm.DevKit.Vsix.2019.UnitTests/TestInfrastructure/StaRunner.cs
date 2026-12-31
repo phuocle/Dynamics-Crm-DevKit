@@ -1,5 +1,6 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Windows.Threading;
 
@@ -7,19 +8,64 @@ namespace DynamicsCrm.DevKit2019.UnitTests.TestInfrastructure
 {
     internal static class StaRunner
     {
-        public static void Run(Action action)
+        private sealed class WorkItem
         {
-            Exception caught = null;
-            var thread = new Thread(() =>
+            public Action Action;
+            public ManualResetEventSlim Done;
+            public ExceptionDispatchInfo Error;
+        }
+
+        private static readonly BlockingCollection<WorkItem> Queue = new BlockingCollection<WorkItem>();
+        private static readonly Thread WorkerThread = CreateWorkerThread();
+
+        private static Thread CreateWorkerThread()
+        {
+            var thread = new Thread(WorkerLoop)
             {
-                try { action(); }
-                catch (Exception ex) { caught = ex; }
-                finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
-            });
+                Name = "DevKit2019.StaRunner",
+                IsBackground = true
+            };
             thread.SetApartmentState(ApartmentState.STA);
             thread.Start();
-            thread.Join();
-            if (caught != null) throw caught;
+            return thread;
+        }
+
+        private static void WorkerLoop()
+        {
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            foreach (var item in Queue.GetConsumingEnumerable())
+            {
+                try
+                {
+                    item.Action();
+                    dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                }
+                catch (Exception ex)
+                {
+                    item.Error = ExceptionDispatchInfo.Capture(ex);
+                }
+                finally
+                {
+                    item.Done.Set();
+                }
+            }
+        }
+
+        public static void Run(Action action)
+        {
+            if (Thread.CurrentThread == WorkerThread)
+            {
+                action();
+                return;
+            }
+
+            using (var done = new ManualResetEventSlim(false))
+            {
+                var item = new WorkItem { Action = action, Done = done };
+                Queue.Add(item);
+                done.Wait();
+                item.Error?.Throw();
+            }
         }
     }
 }

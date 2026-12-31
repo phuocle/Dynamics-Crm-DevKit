@@ -448,9 +448,7 @@ namespace DynamicsCrm.DevKit.UnitTests.Lib
         [TestMethod]
         public void FullFormat_AllDataverseTypesJson_StillWorks()
         {
-            var basePath = AppDomain.CurrentDomain.BaseDirectory;
-            var path = Path.Combine(basePath, "Lib", "AllDataverseTypes.json");
-            var json = File.ReadAllText(path);
+            var json = ReadFullJsonFile();
 
             var ctx = DevKitJson.Deserialize<RemoteExecutionContext>(json);
             Assert.AreEqual("Update", ctx.MessageName);
@@ -715,19 +713,15 @@ namespace DynamicsCrm.DevKit.UnitTests.Lib
 
         #region Compact JSON File - AllDataverseTypes.compact.json
 
-        private static string ReadCompactJsonFile()
-        {
-            var basePath = AppDomain.CurrentDomain.BaseDirectory;
-            var path = Path.Combine(basePath, "Lib", "AllDataverseTypes.compact.json");
-            return File.ReadAllText(path);
-        }
+        private static readonly Lazy<string> CachedCompactJson = new Lazy<string>(
+            () => File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Lib", "AllDataverseTypes.compact.json")));
 
-        private static string ReadFullJsonFile()
-        {
-            var basePath = AppDomain.CurrentDomain.BaseDirectory;
-            var path = Path.Combine(basePath, "Lib", "AllDataverseTypes.json");
-            return File.ReadAllText(path);
-        }
+        private static readonly Lazy<string> CachedFullJson = new Lazy<string>(
+            () => File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Lib", "AllDataverseTypes.json")));
+
+        private static string ReadCompactJsonFile() => CachedCompactJson.Value;
+
+        private static string ReadFullJsonFile() => CachedFullJson.Value;
 
         [TestMethod]
         public void CompactFile_IsSmallerThanFullFile()

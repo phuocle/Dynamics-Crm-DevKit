@@ -637,7 +637,7 @@ public class TestPlugin : Microsoft.Xrm.Sdk.IPlugin
             var compilation = CSharpCompilation.Create(
                 "BranchCoverageTests",
                 new[] { syntaxTree },
-                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+                new[] { Verifier.SharedAnalyzerReferences.CorlibReference });
             return compilation.GetSemanticModel(syntaxTree);
         }
 

@@ -13,7 +13,7 @@ namespace DynamicsCrm.DevKit2019.UnitTests
     [TestClass]
     public class FormReportMappingTests
     {
-        private static readonly object IconCopyLock = new object();
+        private static readonly Lazy<string> IconTargetPath = new Lazy<string>(EnsureIconCopied);
         private string tempDir;
 
         [TestInitialize]
@@ -22,19 +22,21 @@ namespace DynamicsCrm.DevKit2019.UnitTests
             tempDir = Path.Combine(Path.GetTempPath(), "DevKit2019Tests", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
 
+            Assert.IsTrue(File.Exists(IconTargetPath.Value), "The window-icon fixture must be copied beside the product assembly.");
+        }
+
+        private static string EnsureIconCopied()
+        {
             // SetWindowIcon looks for icon32.png next to the DynamicsCrm.DevKit.2019 assembly.
             var assemblyDir = Path.GetDirectoryName(typeof(FormReportMapping).Assembly.Location);
             var iconTarget = Path.Combine(assemblyDir, "icon32.png");
-            var iconSource = FindRepoFile("DynamicsCrm.DevKit.Vsix.2019", "icon32.png");
-            Assert.IsNotNull(iconSource, "The window-icon fixture must be present in the renamed VSIX 2019 project.");
-            lock (IconCopyLock)
+            if (!File.Exists(iconTarget))
             {
-                if (!File.Exists(iconTarget))
-                {
-                    File.Copy(iconSource, iconTarget);
-                }
+                var iconSource = FindRepoFile("DynamicsCrm.DevKit.Vsix.2019", "icon32.png");
+                Assert.IsNotNull(iconSource, "The window-icon fixture must be present in the renamed VSIX 2019 project.");
+                File.Copy(iconSource, iconTarget, true);
             }
-            Assert.IsTrue(File.Exists(iconTarget), "The window-icon fixture must be copied beside the product assembly.");
+            return iconTarget;
         }
 
         private static string FindRepoFile(string projectDir, string fileName)
@@ -237,7 +239,8 @@ namespace DynamicsCrm.DevKit2019.UnitTests
                 var closed = new ManualResetEvent(false);
                 form.Closed += (s, e) => closed.Set();
                 form.Show();
-                Assert.IsFalse(closed.WaitOne(500));
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+                Assert.IsFalse(closed.WaitOne(25));
                 Assert.IsNull(form.SelectedReport);
                 form.Close();
             });

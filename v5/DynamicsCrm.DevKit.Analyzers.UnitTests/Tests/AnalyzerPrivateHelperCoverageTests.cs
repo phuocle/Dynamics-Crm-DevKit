@@ -173,7 +173,7 @@ namespace DynamicsCrm.DevKit.Analyzers.UnitTests.Tests
             var compilation = CSharpCompilation.Create(
                 "Test",
                 new[] { syntaxTree },
-                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+                new[] { Verifier.SharedAnalyzerReferences.CorlibReference });
             var semanticModel = compilation.GetSemanticModel(syntaxTree);
 
             Assert.IsNull(InvokeInstance(
@@ -441,7 +441,7 @@ public class TestPlugin : Microsoft.Xrm.Sdk.IPlugin
             var compilation = CSharpCompilation.Create(
                 "DataProviderStringValue",
                 new[] { syntaxTree },
-                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+                new[] { Verifier.SharedAnalyzerReferences.CorlibReference });
             var semanticModel = compilation.GetSemanticModel(syntaxTree);
 
             Assert.IsNull(InvokeInstance(
@@ -501,7 +501,7 @@ public class TestPlugin : Microsoft.Xrm.Sdk.IPlugin
             var compilation = CSharpCompilation.Create(
                 "GuardTests",
                 new[] { syntaxTree },
-                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+                new[] { Verifier.SharedAnalyzerReferences.CorlibReference });
             return compilation.GetSemanticModel(syntaxTree);
         }
 

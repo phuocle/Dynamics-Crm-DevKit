@@ -8,6 +8,7 @@
     <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <RunSettingsFilePath>$(MSBuildProjectDirectory)\test.runsettings</RunSettingsFilePath>
     <!-- Unit tests only use public packages; keep VS solution restore independent from the local release feed. -->
     <RestoreSources Condition="'$(RestoreSources)' == ''">https://api.nuget.org/v3/index.json</RestoreSources>
     <RestoreIgnoreFailedSources>true</RestoreIgnoreFailedSources>
@@ -56,6 +57,8 @@
     <Content Include="Lib\AllDataverseTypes.compact.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <None Include="App.config" />
+    <None Include="test.runsettings" />
     <None Include="coverlet.runsettings" CopyToOutputDirectory="Always" />
   </ItemGroup>
 </Project>

@@ -33,10 +33,13 @@ public class T4TemplateTests
         };
     }
 
+    private static readonly Lazy<string> CachedTtFolder = new(FindTtFolder);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> TemplateCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private static string LoadTemplate(string fileName)
     {
-        var ttFolder = FindTtFolder();
-        return File.ReadAllText(Path.Combine(ttFolder, fileName));
+        return TemplateCache.GetOrAdd(fileName, static name => File.ReadAllText(Path.Combine(CachedTtFolder.Value, name)));
     }
 
     private static string FindTtFolder()

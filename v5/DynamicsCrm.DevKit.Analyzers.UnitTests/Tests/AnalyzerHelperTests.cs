@@ -180,7 +180,7 @@ namespace System.Activities { public class CodeActivity { } }", "TestClass");
             var tree = CSharpSyntaxTree.ParseText(sourceCode);
             var compilation = CSharpCompilation.Create("TestAssembly")
                 .AddSyntaxTrees(tree)
-                .AddReferences(MetadataReference.CreateFromFile(typeof(object).Assembly.Location));
+                .AddReferences(Verifier.SharedAnalyzerReferences.CorlibReference);
             var classDecls = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>();
             var classDecl = className != null
                 ? classDecls.First(c => c.Identifier.Text == className)
@@ -193,7 +193,7 @@ namespace System.Activities { public class CodeActivity { } }", "TestClass");
         {
             return CSharpCompilation.Create("TestAssembly")
                 .AddSyntaxTrees(tree)
-                .AddReferences(MetadataReference.CreateFromFile(typeof(object).Assembly.Location));
+                .AddReferences(Verifier.SharedAnalyzerReferences.CorlibReference);
         }
 
         #endregion
