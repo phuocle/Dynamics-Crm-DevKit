@@ -75,7 +75,7 @@ function Ensure-DotnetTool {
 $allComponents = @(
     @{
         Key = "Cli"; Project = "DynamicsCrm.DevKit.Cli.UnitTests"; AdditionalProjects = @("DynamicsCrm.DevKit.Cli.UnitTests.Slow"); ReportDir = "DynamicsCrm.DevKit.Cli"
-        Mode = "coverlet-runsettings"; Filter = "+DynamicsCrm.DevKit.Cli"
+        Mode = "dotnet-coverage"; Filter = "+DynamicsCrm.DevKit.Cli"
     },
     @{
         Key = "Vsix"; Project = "DynamicsCrm.DevKit.Vsix.UnitTests"; ReportDir = "DynamicsCrm.DevKit.Vsix.UnitTests"
@@ -204,6 +204,7 @@ foreach ($c in $selected) {
         $csproj = Join-Path $projDir "$projName.csproj"
         $testResults = Join-Path $projDir "TestResults"
         if (Test-Path $testResults) { Remove-Item $testResults -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $testResults | Out-Null
         $outCobertura = Join-Path $testResults "coverage.cobertura.xml"
         $reportPatterns += "$testResults\**\coverage.cobertura.xml"
 

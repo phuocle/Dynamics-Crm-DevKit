@@ -177,12 +177,14 @@ public sealed class TaskServerPluginStepFakeSdkCoverageTests
         _sdkMessageRows.Entities.Add(new Entity("sdkmessage", messageId)
         {
             ["name"] = "Create",
-            ["sdkmessageid"] = messageId
+            ["sdkmessageid"] = messageId,
+            ["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
         });
         _sdkMessageFilterRows.Entities.Add(new Entity("sdkmessagefilter", Guid.NewGuid())
         {
-            ["primaryobjecttypecode"] = new OptionSetValue(1),
-            ["sdkmessageid"] = new EntityReference("sdkmessage", messageId)
+            ["primaryobjecttypecode"] = "account",
+            ["sdkmessageid"] = new EntityReference("sdkmessage", messageId),
+            ["s.name"] = new AliasedValue("sdkmessage", "name", "Create")
         });
     }
 

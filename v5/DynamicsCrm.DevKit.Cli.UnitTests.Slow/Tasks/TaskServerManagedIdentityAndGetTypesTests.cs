@@ -289,7 +289,8 @@ public sealed class TaskServerManagedIdentityAndGetTypesTests
         _sdkMessageRows.Entities.Add(new Entity("sdkmessage", messageId)
         {
             ["name"] = "Create",
-            ["sdkmessageid"] = messageId
+            ["sdkmessageid"] = messageId,
+            ["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
         });
     }
 

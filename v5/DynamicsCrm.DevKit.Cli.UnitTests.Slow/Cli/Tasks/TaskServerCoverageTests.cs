@@ -388,6 +388,18 @@ public sealed class TaskServerCoverageTests
             ["name"] = "TestPlugins",
             ["content"] = Convert.ToBase64String(File.ReadAllBytes(dll))
         });
+        _sdkMessageRows.Add(new Entity("sdkmessage", Guid.NewGuid())
+        {
+            ["sdkmessageid"] = Guid.NewGuid(),
+            ["name"] = "Create",
+            ["s.primaryobjecttypecode"] = new AliasedValue("sdkmessagefilter", "primaryobjecttypecode", "account")
+        });
+        _sdkMessageFilterRows.Add(new Entity("sdkmessagefilter", Guid.NewGuid())
+        {
+            ["sdkmessagefilterid"] = Guid.NewGuid(),
+            ["primaryobjecttypecode"] = "account",
+            ["s.name"] = new AliasedValue("sdkmessage", "name", "Create")
+        });
         var task = NewTask();
 
         await task.RunAsync();
@@ -528,12 +540,12 @@ public sealed class TaskServerCoverageTests
     public async Task RunAsync_CustomApiMessageNotFound_DeploymentStops()
     {
         CompilePluginAssembly("ApiTest2", CustomApiClass);
-        // no customapi rows → "Custom Api with message ... not found"
+        // no customapi rows → preflight stops before registering dependent plugin types/steps
         var task = NewTask();
 
         await task.RunAsync();
 
-        CollectionAssert.Contains(_created, "plugintype");
+        CollectionAssert.DoesNotContain(_created, "plugintype");
         Assert.IsFalse(_updatedViaUpdateAsync.Any(x => x.EntityName == "customapi"));
     }
 

@@ -165,7 +165,7 @@ public class McpToolResultsThrowCoverageTests
     [TestMethod]
     public void ThrowExceptionFriendly_EntityNameMissing()
     {
-        var r = McpToolResults.ThrowExceptionFriendly(new Exception("Missing entityName"));
+        var r = McpToolResults.ThrowExceptionFriendly(new Exception("entityName"));
         var text = Text(r);
         StringAssert.Contains(text, "missing the required");
     }

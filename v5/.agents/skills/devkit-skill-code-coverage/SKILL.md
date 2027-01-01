@@ -65,14 +65,16 @@ from each report's `Summary.xml`), and exits non-zero on any failure.
 
 ### Manual per-project commands
 
-net10.0 suites collect through the coverlet.collector. **Coverlet's "XPlat
-Code Coverage" silently produces no coverage on .NET Framework suites
-(net48/net472)** — it exits green but writes nothing — so those wrap
-`dotnet test` / `vstest.console` in `dotnet-coverage collect` instead:
+All four C# components collect via `dotnet-coverage collect` (which hooks the
+CLR profiler per process and merges safely across child processes — avoiding
+Coverlet's single-file hits overwrite when slow CLI tests spawn child
+`DynamicsCrm.DevKit.Cli.dll` subprocesses, and avoiding Coverlet's silent
+empty output on .NET Framework `net48`/`net472` suites):
 
 ```powershell
-# Cli (net10.0) — coverlet.runsettings includes [DynamicsCrm.DevKit.Cli]*
-dotnet test "DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj" --no-build --settings "DynamicsCrm.DevKit.Cli.UnitTests\coverlet.runsettings"
+# Cli (net10.0) — runs both Fast (Cli.UnitTests) and Slow (Cli.UnitTests.Slow), then merges both Cobertura files
+dotnet-coverage collect -f cobertura -o "DynamicsCrm.DevKit.Cli.UnitTests\TestResults\coverage.cobertura.xml" dotnet test "DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj" --no-build -v:q --nologo
+dotnet-coverage collect -f cobertura -o "DynamicsCrm.DevKit.Cli.UnitTests.Slow\TestResults\coverage.cobertura.xml" dotnet test "DynamicsCrm.DevKit.Cli.UnitTests.Slow\DynamicsCrm.DevKit.Cli.UnitTests.Slow.csproj" --no-build -v:q --nologo
 
 
 
