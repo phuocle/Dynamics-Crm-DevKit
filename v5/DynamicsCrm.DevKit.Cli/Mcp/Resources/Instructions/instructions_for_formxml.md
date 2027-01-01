@@ -681,10 +681,25 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 ## `timeline_custom_connector` — Timeline Custom Connector (`IRecordSource`) Guide
 
 ### Form Wiring (All via MCP)
-1. Deploy the JS WebResource (`<prefix>_/js/<name>.js`) to Dataverse via `manage_assets(resource='webresource', action='create'|'update')`.
-2. Add it to `<formLibraries>` via `manage_library(manage_action='add', library_name='<prefix>_/js/<name>.js')`.
+1. Deploy the generic JS connector WebResource (`<prefix>_/js/<connector>.js`) and per-table JSON config WebResource (`<prefix>_/js/<connector>_<entity>.config.js`) to Dataverse via `manage_assets(resource='webresource', action='create'|'update')`, and declare a WebResource dependency (`<connector>.js` → `<entity>.config.js`) so Dataverse tracks dependencies and prevents accidental deletion or missing files on solution export.
+2. Add the JS connector to `<formLibraries>` via `manage_library(manage_action='add', library_name='<prefix>_/js/<connector>.js')`.
 3. Configure `manage_timeline` (`add` or `update`) with:
-   - `record_sources: {"recordSources":[{"name":"<webresource_unique_name>","constructor":"<Namespace.ClassName>"}]}`
+   - `record_sources`:
+     ```json
+     {
+       "recordSources": [
+         {
+           "name": "<prefix>_/js/<connector>.js",
+           "constructor": "<Namespace.ClassName>",
+           "configurationPath": "/WebResources/<prefix>_/js/<connector>_<entity>.config.js"
+         }
+       ]
+     }
+     ```
+   - **Live-proven `configurationPath` rules**:
+     - Exact JSON key is `"configurationPath"` (optional). Using `"config"` or `"configPath"` is silently ignored by UCI and `init(context, config)` receives `undefined`.
+     - `"configurationPath"` **must start with `/WebResources/`** (unlike `"name"`, which omits `/WebResources/`). Dataverse fetches the file, runs `JSON.parse()`, and passes the parsed object as the 2nd parameter `config` to `init(context, config)`.
+     - **Best practice**: Keep the JS connector (`name`) 100% generic (no hardcoded entity/column names) and store per-table JSON configuration in its own WebResource referenced via `configurationPath`.
    - **Proven Custom-Connector-only pattern** (suppresses both `Enter a note...` and duplicate native Activity cards): set `show_activities: true` (`<UClientModules>Activities</UClientModules>`) and **`activities: "fax"`** (an unused OOB activity with 0 records).
    - **UCI fallback traps to avoid**:
      - Empty `<UClientModules></UClientModules>` (`show_activities=false, show_notes=false, show_posts=false`) causes UCI to fall back to default `Activities,Notes,Posts` (re-showing `Enter a note...`).
@@ -697,7 +712,7 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 - **Required methods**: `init(context, config)`, `getRecordSourceInfo()` (`return { name: "<ModuleName>" }`), `getFilterDetails(filter)`, `getRecordsData(request, filter)`, `getRecordUX(recordData, recordState)`, optional `getRecordCreate()`.
 - **Prevent ID collision / silent deduplication**: When querying a Dataverse Activity table that could also appear natively, prefix `id` (e.g., `"cc_" + row.activityid`); otherwise UCI deduplicates by GUID and hides the custom card.
 - **Paging & sorting**: Read `request.lastItem` (not `request.pageNumber`) and `request.isAscending`; return `{ requestId: request.requestId, records, filtersData }`.
-- **Parent record ID**: Read from `context.page?.entityId || context.parameters?.tableContext?.entityId || Xrm.Page?.data?.entity?.getId()` and strip `{}`.
+- **Parent record ID & display name**: Read ID from `context.page?.entityId || context.mode?.contextInfo?.entityId || context.parameters?.tableContext?.entityId` (strip `{}`), and read display name via `context.page?.entityRecordName` or `context.webAPI.retrieveRecord(...)`. Do not use deprecated `Xrm.Page`.
 - **Card UX (`getRecordUX`)**:
   - Return `{ id, moduleName, accessibleName, sortDateValue, icon: { type: 205, accessibleName }, bubbleIcon, header: { components }, body: { components }, footer: { components }, commands }`.
   - `context.factory.createElement` supports `"CONTAINER"`, `"Label"`, and `"IMG"`.

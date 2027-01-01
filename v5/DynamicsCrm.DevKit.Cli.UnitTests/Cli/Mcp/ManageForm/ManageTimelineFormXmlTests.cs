@@ -377,4 +377,67 @@ public sealed class ManageTimelineFormXmlTests
             runner.Hints.Any(h => h.Contains("Empty <UClientActivities>", System.StringComparison.Ordinal) && h.Contains("activities=\"fax\"", System.StringComparison.Ordinal)),
             "Expected empty <UClientActivities> UCI fallback hint recommending activities=\"fax\".");
     }
+
+    [TestMethod]
+    public void ManageTimeline_RecordSources_RejectsWrongConfigKey_AndHintsMissingWebResourcesPrefix()
+    {
+        using var fake = new FakeSdkClient();
+        var runner = new FormXmlOperationsRunner(fake.Client);
+
+        // Wrong key 'config' / 'configPath' must fail fast with actionable message
+        foreach (var badKey in new[] { "config", "configPath" })
+        {
+            var badOps = ParseOps($$"""
+            [
+              {
+                "action": "manage_timeline",
+                "manage_action": "add",
+                "tab": "tab_general",
+                "section": "sec_timeline",
+                "record_sources": { "recordSources": [{ "name": "dev_/js/timeline.js", "constructor": "Dev.TimelineSource", "{{badKey}}": "/WebResources/dev_/js/timeline_contact.config.js" }] }
+              }
+            ]
+            """);
+            var ex = Assert.ThrowsExactly<System.InvalidOperationException>(() => runner.Run(BaseFormXml, "contact", badOps));
+            StringAssert.Contains(ex.Message, "configurationPath");
+        }
+
+        // configurationPath without /WebResources/ emits [Hint]
+        var noPrefixOps = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "add",
+            "tab": "tab_general",
+            "section": "sec_timeline",
+            "show_activities": true,
+            "activities": "fax",
+            "record_sources": { "recordSources": [{ "name": "dev_/js/timeline.js", "constructor": "Dev.TimelineSource", "configurationPath": "dev_/js/timeline_contact.config.js" }] }
+          }
+        ]
+        """);
+        var (xmlNoPrefix, _, _) = runner.Run(BaseFormXml, "contact", noPrefixOps);
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(xmlNoPrefix).Errors.Count);
+        Assert.IsTrue(
+            runner.Hints.Any(h => h.Contains("configurationPath", System.StringComparison.Ordinal) && h.Contains("/WebResources/", System.StringComparison.Ordinal)),
+            "Expected /WebResources/ prefix hint when configurationPath omits it.");
+
+        // Valid configurationPath starting with /WebResources/ emits no prefix hint
+        var validOps = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "add",
+            "tab": "tab_general",
+            "section": "sec_timeline",
+            "show_activities": true,
+            "activities": "fax",
+            "record_sources": { "recordSources": [{ "name": "dev_/js/timeline.js", "constructor": "Dev.TimelineSource", "configurationPath": "/WebResources/dev_/js/timeline_contact.config.js" }] }
+          }
+        ]
+        """);
+        var (xmlValid, _, _) = runner.Run(BaseFormXml, "contact", validOps);
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(xmlValid).Errors.Count);
+        Assert.IsFalse(runner.Hints.Any(h => h.Contains("does not start with '/WebResources/'", System.StringComparison.Ordinal)));
+    }
 }

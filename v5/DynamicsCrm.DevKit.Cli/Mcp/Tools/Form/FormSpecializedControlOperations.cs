@@ -1054,6 +1054,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 }
                 else
                 {
+                    ValidateRecordSourcesJson(json);
                     SetChildElement(parameters, "UClientRecordSourcesJSON", json);
                     hasCustomConnectorConfig = true;
                 }
@@ -1104,6 +1105,89 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             if (!parameters.HasElements)
                 parameters.Remove();
+        }
+
+        private void ValidateRecordSourcesJson(string json)
+        {
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(json);
+            }
+            catch (JsonException)
+            {
+                return;
+            }
+
+            using (doc)
+            {
+                JsonElement items;
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    items = doc.RootElement;
+                }
+                else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    JsonElement found = default;
+                    var hasArray = false;
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (prop.Name.Equals("recordSources", StringComparison.OrdinalIgnoreCase) &&
+                            prop.Value.ValueKind == JsonValueKind.Array)
+                        {
+                            found = prop.Value;
+                            hasArray = true;
+                            break;
+                        }
+                    }
+                    if (!hasArray) return;
+                    items = found;
+                }
+                else
+                {
+                    return;
+                }
+
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+
+                    string? invalidKey = null;
+                    string? configPathValue = null;
+                    var hasConfigurationPath = false;
+
+                    foreach (var prop in item.EnumerateObject())
+                    {
+                        if (prop.Name.Equals("configurationPath", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasConfigurationPath = true;
+                            if (prop.Value.ValueKind == JsonValueKind.String)
+                                configPathValue = prop.Value.GetString()?.Trim();
+                        }
+                        else if (prop.Name.Equals("config", StringComparison.OrdinalIgnoreCase) ||
+                                 prop.Name.Equals("configPath", StringComparison.OrdinalIgnoreCase))
+                        {
+                            invalidKey = prop.Name;
+                        }
+                    }
+
+                    if (invalidKey != null && !hasConfigurationPath)
+                    {
+                        throw new InvalidOperationException(
+                            $"Invalid recordSources key '{invalidKey}'. Dataverse UCI silently ignores '{invalidKey}' and passes undefined to init(context, config). Use \"configurationPath\" (e.g., \"/WebResources/<prefix>_/js/<connector>_<entity>.config.js\").");
+                    }
+
+                    if (!string.IsNullOrEmpty(configPathValue) &&
+                        !configPathValue.StartsWith("/WebResources/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var prefixHint =
+                            $"recordSources.configurationPath ('{configPathValue}') does not start with '/WebResources/'. " +
+                            "Prefix configurationPath with '/WebResources/' (e.g., '/WebResources/<prefix>_/js/<connector>_<entity>.config.js') to avoid a 404 when Dataverse UCI fetches the config JSON.";
+                        if (!OperationHints.Contains(prefixHint))
+                            OperationHints.Add(prefixHint);
+                    }
+                }
+            }
         }
 
         private static string? ReadStringOrCsvArray(JsonElement elem, string key)
