@@ -168,8 +168,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         public string ApplyTimeline(XDocument formDoc, JsonElement op, string verb)
         {
             ValidateVerbAndKeys(verb, op, "manage_timeline",
-                addKeys: ["tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "position"],
-                updateKeys: ["control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes"],
+                addKeys: ["tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "activities", "record_sources", "custom_connectors", "position"],
+                updateKeys: ["control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "activities", "record_sources", "custom_connectors"],
                 removeKeys: ["control_id"],
                 moveKeys: ["control_id", "target_tab", "target_section", "position"]);
 
@@ -889,12 +889,153 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     throw new InvalidOperationException("default_tab must be 'Activities', 'Notes', or 'Posts'.");
                 SetChildElement(parameters, "DefaultTabId", normalized + "Tab");
             }
-            if (GetOptionalBool(op, "show_activities") is { } showAct)
-                SetChildElement(parameters, "ShowActivities", showAct ? "true" : "false");
-            if (GetOptionalBool(op, "show_notes") is { } showNotes)
-                SetChildElement(parameters, "ShowNotes", showNotes ? "true" : "false");
+
+            // Remove any legacy XSD-invalid ShowActivities / ShowNotes elements if present.
+            parameters.Element("ShowActivities")?.Remove();
+            parameters.Element("ShowNotes")?.Remove();
+
+            var showAct = GetOptionalBool(op, "show_activities");
+            var showNotes = GetOptionalBool(op, "show_notes");
+            var showPosts = GetOptionalBool(op, "show_posts");
+            if (showAct.HasValue || showNotes.HasValue || showPosts.HasValue)
+            {
+                var modules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var existingModules = parameters.Element("UClientModules")?.Value;
+                if (!string.IsNullOrWhiteSpace(existingModules))
+                {
+                    foreach (var m in existingModules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        modules.Add(m);
+                }
+                else
+                {
+                    var anyExplicitTrue = showAct == true || showNotes == true || showPosts == true;
+                    if (!anyExplicitTrue)
+                    {
+                        // Caller only passed false flags (e.g. show_posts: false) without an existing UClientModules;
+                        // start from all three default UCI Timeline modules and remove disabled ones.
+                        modules.Add("Activities");
+                        modules.Add("Notes");
+                        modules.Add("Posts");
+                    }
+                }
+
+                static void ApplyFlag(HashSet<string> set, string name, bool? flag)
+                {
+                    if (flag == true) set.Add(name);
+                    else if (flag == false) set.Remove(name);
+                }
+
+                ApplyFlag(modules, "Activities", showAct);
+                ApplyFlag(modules, "Notes", showNotes);
+                ApplyFlag(modules, "Posts", showPosts);
+
+                var ordered = new List<string>(3);
+                if (modules.Contains("Activities")) ordered.Add("Activities");
+                if (modules.Contains("Notes")) ordered.Add("Notes");
+                if (modules.Contains("Posts")) ordered.Add("Posts");
+                foreach (var extra in modules)
+                {
+                    if (!extra.Equals("Activities", StringComparison.OrdinalIgnoreCase) &&
+                        !extra.Equals("Notes", StringComparison.OrdinalIgnoreCase) &&
+                        !extra.Equals("Posts", StringComparison.OrdinalIgnoreCase))
+                        ordered.Add(extra);
+                }
+
+                SetChildElement(parameters, "UClientModules", string.Join(",", ordered));
+            }
+
+            if (op.TryGetProperty("activities", out var activitiesElem))
+            {
+                var csv = ReadStringOrCsvArray(activitiesElem, "activities");
+                if (string.IsNullOrWhiteSpace(csv))
+                    parameters.Element("UClientActivities")?.Remove();
+                else
+                    SetChildElement(parameters, "UClientActivities", csv);
+            }
+
+            if (op.TryGetProperty("record_sources", out var recordSourcesElem))
+            {
+                var json = ReadStringOrJsonPayload(recordSourcesElem, "record_sources");
+                if (string.IsNullOrWhiteSpace(json))
+                    parameters.Element("UClientRecordSourcesJSON")?.Remove();
+                else
+                    SetChildElement(parameters, "UClientRecordSourcesJSON", json);
+            }
+
+            if (op.TryGetProperty("custom_connectors", out var connectorsElem))
+            {
+                var value = ReadCustomConnectorsValue(connectorsElem);
+                if (string.IsNullOrWhiteSpace(value))
+                    parameters.Element("UClientCustomConnectors")?.Remove();
+                else
+                    SetChildElement(parameters, "UClientCustomConnectors", value);
+            }
+
             if (!parameters.HasElements)
                 parameters.Remove();
+        }
+
+        private static string? ReadStringOrCsvArray(JsonElement elem, string key)
+        {
+            switch (elem.ValueKind)
+            {
+                case JsonValueKind.Null:
+                    return null;
+                case JsonValueKind.String:
+                    var parts = (elem.GetString() ?? string.Empty)
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    return parts.Length == 0 ? null : string.Join(",", parts);
+                case JsonValueKind.Array:
+                    var list = new List<string>();
+                    foreach (var item in elem.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.String)
+                            throw new InvalidOperationException($"{key} array items must be strings.");
+                        var s = item.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(s)) list.Add(s);
+                    }
+                    return list.Count == 0 ? null : string.Join(",", list);
+                default:
+                    throw new InvalidOperationException($"{key} must be a comma-separated string, an array of strings, or null.");
+            }
+        }
+
+        private static string? ReadStringOrJsonPayload(JsonElement elem, string key)
+        {
+            return elem.ValueKind switch
+            {
+                JsonValueKind.Null => null,
+                JsonValueKind.String => string.IsNullOrWhiteSpace(elem.GetString()) ? null : elem.GetString()!.Trim(),
+                JsonValueKind.Object or JsonValueKind.Array => elem.GetRawText(),
+                _ => throw new InvalidOperationException($"{key} must be a JSON string, object, array, or null.")
+            };
+        }
+
+        private static string? ReadCustomConnectorsValue(JsonElement elem)
+        {
+            switch (elem.ValueKind)
+            {
+                case JsonValueKind.Null:
+                    return null;
+                case JsonValueKind.String:
+                    return string.IsNullOrWhiteSpace(elem.GetString()) ? null : elem.GetString()!.Trim();
+                case JsonValueKind.Object:
+                    return elem.GetRawText();
+                case JsonValueKind.Array:
+                    if (elem.GetArrayLength() == 0) return null;
+                    var allStrings = elem.EnumerateArray().All(i => i.ValueKind == JsonValueKind.String);
+                    if (allStrings)
+                    {
+                        var names = elem.EnumerateArray()
+                            .Select(i => i.GetString()?.Trim())
+                            .Where(s => !string.IsNullOrEmpty(s))
+                            .ToArray();
+                        return names.Length == 0 ? null : string.Join(",", names);
+                    }
+                    return elem.GetRawText();
+                default:
+                    throw new InvalidOperationException("custom_connectors must be a string, array, object, or null.");
+            }
         }
 
         private static int[] ReadFormFactors(JsonElement op)
