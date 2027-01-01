@@ -14,6 +14,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         private readonly IOrganizationService _orgService;
         private readonly EntityMetadata[] _entityCatalog;
 
+        public List<string> Hints { get; } = new();
+        public List<string> Warnings { get; } = new();
+
         public FormXmlOperationsRunner(IOrganizationService orgService) : this(orgService, null)
         {
         }
@@ -33,6 +36,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         public (string ModifiedFormXml, List<string> OperationSummaries, Dictionary<string, string> ClassIdMap)
             Run(string currentFormXml, string entityName, List<JsonElement> ops)
         {
+            Hints.Clear();
+            Warnings.Clear();
+
             // 0. Fail fast on deprecated model-driven form footer operations before any metadata read or mutation.
             foreach (var op in ops)
             {
@@ -242,6 +248,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 }
                 if (previousIds != null)
                     FormCustomControlOperations.RemoveDeletedBindings(formDoc, previousIds);
+            }
+
+            if (specialized != null)
+            {
+                if (specialized.OperationHints.Count > 0) Hints.AddRange(specialized.OperationHints);
+                if (specialized.OperationWarnings.Count > 0) Warnings.AddRange(specialized.OperationWarnings);
             }
 
             var modifiedFormXml = formDoc.ToString(SaveOptions.None);

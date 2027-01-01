@@ -1078,6 +1078,8 @@
 			<xs:element name="UClientEnableEmailConversations" type="xs:boolean" minOccurs="0" maxOccurs="1" />
 			<xs:element name="UClientEnableSearchBar" type="xs:boolean" minOccurs="0" maxOccurs="1" />
 			<xs:element name="UClientEnableWhatsNew" type="xs:boolean" minOccurs="0" maxOccurs="1" />
+			<xs:element name="UClientEnableWhatsNewFilter" type="xs:boolean" minOccurs="0" maxOccurs="1" />
+			<xs:element name="UClientShowPersona" type="xs:string" minOccurs="0" maxOccurs="1" />
 		</xs:choice>
 	</xs:group>
 	
