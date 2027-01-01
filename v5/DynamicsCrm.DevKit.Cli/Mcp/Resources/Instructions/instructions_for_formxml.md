@@ -658,7 +658,7 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 
 - **`manage_quick_view`** (`add` | `update` | `move` | `remove`): requires `tab`, `section`, `lookup_field`, `related_entity`, `quick_form_id` (Quick View Form GUID or exact name). Optional: `control_id`, `label`, `show_label`, `rowspan`, `colspan`, `visible`, `position`.
 - **`manage_form_component`** (`add` | `update` | `move` | `remove`): embeds an editable related Main Form (`MscrmControls.ModelForm.ModelFormControl`). Requires `tab`, `section`, `lookup_field`, and either `related_entity` + `related_form_id` (Main Form GUID or exact name) or `related_forms` (array of `{"entity":"...","form_id":"..."}` for polymorphic lookups). Optional: `control_id`, `label`, `form_factors` (default `[0,1,2]`), `rowspan`, `colspan`, `visible`, `position`. `move` accepts `control_id`, `target_tab`, `target_section`, `position`. Note: If the target Model-Driven App uses explicit form selection, also add the embedded related Main Form to the app via `manage_ui(resource='app', action='add_components')`; users also need read/write privileges on the related table to edit and save inline.
-- **`manage_timeline`** (`add` | `update` | `move` | `remove`): adds/configures the single `notescontrol` Timeline. Optional: `control_id` (default `notescontrol`), `label`, `rowspan` (default `15`), `default_tab` (`Activities`|`Notes`|`Posts`), `show_activities`, `show_notes`, `show_posts` (mapped to XSD-valid `<UClientModules>`), `activities` (CSV or string array → `<UClientActivities>`), `record_sources` (JSON string/object/array → `<UClientRecordSourcesJSON>`), `custom_connectors` (string/array/object → `<UClientCustomConnectors>`), `position`.
+- **`manage_timeline`** (`add` | `update` | `move` | `remove`): adds/configures the single `notescontrol` Timeline. Optional: `control_id` (default `notescontrol`), `label`, `rowspan` (default `15`), `default_tab` (`Activities`|`Notes`|`Posts`), `show_activities`, `show_notes`, `show_posts` (mapped to XSD-valid `<UClientModules>` — avoid setting all three to `false` because UCI falls back to `Activities,Notes,Posts`), `show_persona` (`default`|`show`|`hide` → `<UClientShowPersona>`), `activities` (CSV or string array → `<UClientActivities>`; note: empty `<UClientActivities>` falls back to ALL native activity tables in UCI, so for Custom-Connector-only Timelines use the proven pattern `show_activities: true` + `activities: "fax"`), `remove_activities` (CSV or string array removed from `<UClientActivities>` and `<UClientActivityCardMap>`), `record_sources` (JSON string/object/array → `<UClientRecordSourcesJSON>`), `custom_connectors` (string/array/object → `<UClientCustomConnectors>`), `position`.
 - **`manage_iframe`** (`add` | `update` | `move` | `remove`): requires `tab`, `section`, `url` (`http://` or `https://`). Auto-prefixes `IFRAME_` on `control_id`. Optional: `label`, `pass_parameters`, `security` (default `true`), `scrolling` (`auto`|`yes`|`no`), `border` (default `true`), `rowspan` (default `12`), `position`.
 - **`manage_lookup`** (`update`): configures Lookup control parameters on an existing lookup field (`field` or `control_id`). Optional: `default_view_id`, `available_view_ids` (array or CSV), `disable_view_picker` (bool), `disable_mru` (bool), `disable_quick_find` (bool), `filter_relationship_name`, `dependent_attribute_name`, `dependent_attribute_type`, `allow_filter_off` (bool), `clear_filter` (bool).
 - **`manage_form_properties`** (`update`): configures root `<form>` properties: `header_density` (`HighReadOnlyValues`|`HighWithControls`|`Low`; `HighReadOnly` alias maps to `HighReadOnlyValues`), `show_header_flyout` (bool — `false` → `HighReadOnlyValues`, `true` → `HighWithControls`), `show_image` (bool), `show_navigation_bar` (bool — sets root `<form shownavigationbar="true|false">` to show/hide the Related tab; alias: `show_navigation_items`), `max_width` (positive int in pixels, or `0`/`null` to clear).
@@ -677,3 +677,31 @@ Use these operation families in `payload.operations` to manage specialized MDA c
 - Use the dedicated manage_ui(resource='form') tool to apply changes
 - manage_ui(resource='form') auto-handles: backup > validate > update > publish
 - Verify the form loads correctly in the browser
+
+## `timeline_custom_connector` — Timeline Custom Connector (`IRecordSource`) Guide
+
+### Form Wiring (All via MCP)
+1. Deploy the JS WebResource (`<prefix>_/js/<name>.js`) to Dataverse via `manage_assets(resource='webresource', action='create'|'update')`.
+2. Add it to `<formLibraries>` via `manage_library(manage_action='add', library_name='<prefix>_/js/<name>.js')`.
+3. Configure `manage_timeline` (`add` or `update`) with:
+   - `record_sources: {"recordSources":[{"name":"<webresource_unique_name>","constructor":"<Namespace.ClassName>"}]}`
+   - **Proven Custom-Connector-only pattern** (suppresses both `Enter a note...` and duplicate native Activity cards): set `show_activities: true` (`<UClientModules>Activities</UClientModules>`) and **`activities: "fax"`** (an unused OOB activity with 0 records).
+   - **UCI fallback traps to avoid**:
+     - Empty `<UClientModules></UClientModules>` (`show_activities=false, show_notes=false, show_posts=false`) causes UCI to fall back to default `Activities,Notes,Posts` (re-showing `Enter a note...`).
+     - Empty `<UClientActivities></UClientActivities>` (e.g. `activities: []` / `activities: ""` or removing the last activity via `remove_activities`) causes UCI to fall back to **ALL** native activity tables enabled, re-showing native OOB cards and duplicating Custom Connector cards.
+   - Optional: `show_persona: "default" | "show" | "hide"` (`<UClientShowPersona>`).
+4. Enable `msdyn_TimelineModernization = true` ("Enable a modern Timeline control experience") on the target Model-Driven App:
+   `manage_ui(resource='app', action='set_setting', name='<app_unique_name>', payload={'setting_name':'msdyn_TimelineModernization','value':true})`
+
+### Exact JS `IRecordSource` Contract (Microsoft UCI / `SecondaryRecordSource`)
+- **Required methods**: `init(context, config)`, `getRecordSourceInfo()` (`return { name: "<ModuleName>" }`), `getFilterDetails(filter)`, `getRecordsData(request, filter)`, `getRecordUX(recordData, recordState)`, optional `getRecordCreate()`.
+- **Prevent ID collision / silent deduplication**: When querying a Dataverse Activity table that could also appear natively, prefix `id` (e.g., `"cc_" + row.activityid`); otherwise UCI deduplicates by GUID and hides the custom card.
+- **Paging & sorting**: Read `request.lastItem` (not `request.pageNumber`) and `request.isAscending`; return `{ requestId: request.requestId, records, filtersData }`.
+- **Parent record ID**: Read from `context.page?.entityId || context.parameters?.tableContext?.entityId || Xrm.Page?.data?.entity?.getId()` and strip `{}`.
+- **Card UX (`getRecordUX`)**:
+  - Return `{ id, moduleName, accessibleName, sortDateValue, icon: { type: 205, accessibleName }, bubbleIcon, header: { components }, body: { components }, footer: { components }, commands }`.
+  - `context.factory.createElement` supports `"CONTAINER"`, `"Label"`, and `"IMG"`.
+  - For bold key-value layouts: use `"CONTAINER"` (`display: "flex", flexWrap: "wrap"`) containing a bold `"Label"` (`fontWeight: "700"`) + value `"Label"`.
+  - For colored semantic icons and channel pill badges: use inline SVG data URIs (`data:image/svg+xml;utf8,...`) inside `"IMG"`; place a `20x20` icon in `header` too so it stays visible even when `UClientShowPersona = hide`.
+  - **`commands` schema**: `[{ iconType: 203 | 205, label, command, commandType: "HYPERLINK", href }]` — do NOT use `commandName`/`onClick` (invalid command objects cause cards to fail silently).
+

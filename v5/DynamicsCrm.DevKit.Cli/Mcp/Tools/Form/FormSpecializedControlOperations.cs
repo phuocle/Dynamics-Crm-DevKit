@@ -165,11 +165,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return $"manage_form_component: update '{controlIdTarget}'";
         }
 
+        public List<string> OperationHints { get; } = new();
+        public List<string> OperationWarnings { get; } = new();
+
         public string ApplyTimeline(XDocument formDoc, JsonElement op, string verb)
         {
             ValidateVerbAndKeys(verb, op, "manage_timeline",
-                addKeys: ["tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "activities", "record_sources", "custom_connectors", "position"],
-                updateKeys: ["control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "activities", "record_sources", "custom_connectors"],
+                addKeys: ["tab", "section", "control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "show_persona", "activities", "remove_activities", "record_sources", "custom_connectors", "position"],
+                updateKeys: ["control_id", "label", "show_label", "showlabel", "rowspan", "colspan", "visible", "default_tab", "show_activities", "show_notes", "show_posts", "show_persona", "activities", "remove_activities", "record_sources", "custom_connectors"],
                 removeKeys: ["control_id"],
                 moveKeys: ["control_id", "target_tab", "target_section", "position"]);
 
@@ -877,7 +880,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             descriptions.Add(desc);
         }
 
-        private static void ApplyTimelineParameters(XElement control, JsonElement op)
+        private void ApplyTimelineParameters(XElement control, JsonElement op)
         {
             var parameters = EnsureElement(control, "parameters");
             if (GetOptionalString(op, "default_tab") is { } tab)
@@ -888,6 +891,34 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                     !normalized.Equals("Posts", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("default_tab must be 'Activities', 'Notes', or 'Posts'.");
                 SetChildElement(parameters, "DefaultTabId", normalized + "Tab");
+            }
+
+            if (op.TryGetProperty("show_persona", out var personaElem))
+            {
+                if (personaElem.ValueKind == JsonValueKind.Null)
+                {
+                    parameters.Element("UClientShowPersona")?.Remove();
+                }
+                else if (personaElem.ValueKind == JsonValueKind.String)
+                {
+                    var normalizedPersona = (personaElem.GetString() ?? string.Empty).Trim().ToLowerInvariant();
+                    if (normalizedPersona.Length == 0)
+                    {
+                        parameters.Element("UClientShowPersona")?.Remove();
+                    }
+                    else if (normalizedPersona is "default" or "show" or "hide")
+                    {
+                        SetChildElement(parameters, "UClientShowPersona", normalizedPersona);
+                    }
+                    else
+                    {
+                        throw new InvalidOperationException("show_persona must be 'default', 'show', or 'hide'.");
+                    }
+                }
+                else
+                {
+                    throw new InvalidOperationException("show_persona must be 'default', 'show', 'hide', or null.");
+                }
             }
 
             // Remove any legacy XSD-invalid ShowActivities / ShowNotes elements if present.
@@ -941,34 +972,134 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         ordered.Add(extra);
                 }
 
-                SetChildElement(parameters, "UClientModules", string.Join(",", ordered));
+                var modulesValue = string.Join(",", ordered);
+                SetChildElement(parameters, "UClientModules", modulesValue);
+
+                if (ordered.Count == 0)
+                {
+                    OperationWarnings.Add(
+                        "Empty <UClientModules> detected (all Timeline modules disabled). Dataverse UCI treats empty <UClientModules> as unset and silently falls back to default 'Activities,Notes,Posts' (re-showing Notes). " +
+                        "Proven best practice to show ONLY a custom connector without Notes or duplicate native activities: keep show_activities=true (<UClientModules>Activities</UClientModules>) and set activities=\"fax\" (unused OOB activity with 0 records).");
+                }
             }
 
             if (op.TryGetProperty("activities", out var activitiesElem))
             {
-                var csv = ReadStringOrCsvArray(activitiesElem, "activities");
-                if (string.IsNullOrWhiteSpace(csv))
+                if (activitiesElem.ValueKind == JsonValueKind.Null)
+                {
                     parameters.Element("UClientActivities")?.Remove();
+                    parameters.Element("UClientActivityCardMap")?.Remove();
+                }
                 else
-                    SetChildElement(parameters, "UClientActivities", csv);
+                {
+                    var csv = ReadStringOrCsvArray(activitiesElem, "activities");
+                    if (string.IsNullOrWhiteSpace(csv))
+                    {
+                        SetChildElement(parameters, "UClientActivities", string.Empty);
+                        parameters.Element("UClientActivityCardMap")?.Remove();
+                    }
+                    else
+                    {
+                        SetChildElement(parameters, "UClientActivities", csv);
+                    }
+                }
             }
 
+            if (op.TryGetProperty("remove_activities", out var removeActivitiesElem))
+            {
+                var toRemoveCsv = ReadStringOrCsvArray(removeActivitiesElem, "remove_activities");
+                if (!string.IsNullOrWhiteSpace(toRemoveCsv))
+                {
+                    var removeSet = new HashSet<string>(
+                        toRemoveCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                        StringComparer.OrdinalIgnoreCase);
+
+                    var existingActivities = parameters.Element("UClientActivities")?.Value;
+                    if (!string.IsNullOrWhiteSpace(existingActivities))
+                    {
+                        var remaining = existingActivities
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                            .Where(a => !removeSet.Contains(a))
+                            .ToArray();
+                        SetChildElement(parameters, "UClientActivities", string.Join(",", remaining));
+                    }
+
+                    var cardMapElem = parameters.Element("UClientActivityCardMap");
+                    if (cardMapElem != null && !string.IsNullOrWhiteSpace(cardMapElem.Value))
+                    {
+                        var remainingCards = cardMapElem.Value
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                            .Where(entry =>
+                            {
+                                var colonIdx = entry.IndexOf(':');
+                                var entityName = colonIdx > 0 ? entry.Substring(0, colonIdx).Trim() : entry.Trim();
+                                return !removeSet.Contains(entityName);
+                            })
+                            .ToArray();
+                        if (remainingCards.Length == 0)
+                            cardMapElem.Remove();
+                        else
+                            cardMapElem.Value = string.Join(",", remainingCards);
+                    }
+                }
+            }
+
+            var hasCustomConnectorConfig = false;
             if (op.TryGetProperty("record_sources", out var recordSourcesElem))
             {
                 var json = ReadStringOrJsonPayload(recordSourcesElem, "record_sources");
                 if (string.IsNullOrWhiteSpace(json))
+                {
                     parameters.Element("UClientRecordSourcesJSON")?.Remove();
+                }
                 else
+                {
                     SetChildElement(parameters, "UClientRecordSourcesJSON", json);
+                    hasCustomConnectorConfig = true;
+                }
             }
 
             if (op.TryGetProperty("custom_connectors", out var connectorsElem))
             {
                 var value = ReadCustomConnectorsValue(connectorsElem);
                 if (string.IsNullOrWhiteSpace(value))
+                {
                     parameters.Element("UClientCustomConnectors")?.Remove();
+                }
                 else
+                {
                     SetChildElement(parameters, "UClientCustomConnectors", value);
+                    hasCustomConnectorConfig = true;
+                }
+            }
+
+            if (hasCustomConnectorConfig)
+            {
+                const string modernizationHint =
+                    "Verify/enable msdyn_TimelineModernization = true (\"Enable a modern Timeline control experience\") on the target Model-Driven App via " +
+                    "manage_ui(resource=\"app\", action=\"set_setting\", name=\"<app_unique_name>\", payload={\"setting_name\": \"msdyn_TimelineModernization\", \"value\": true}); " +
+                    "without this app setting enabled, modern Timeline / custom connectors may not render as expected.";
+                if (!OperationHints.Contains(modernizationHint))
+                    OperationHints.Add(modernizationHint);
+            }
+
+            var hasAnyCustomConnectorOnControl =
+                !string.IsNullOrWhiteSpace(parameters.Element("UClientRecordSourcesJSON")?.Value) ||
+                !string.IsNullOrWhiteSpace(parameters.Element("UClientCustomConnectors")?.Value);
+            var currentModules = parameters.Element("UClientModules")?.Value;
+            var activitiesModuleEnabled = string.IsNullOrWhiteSpace(currentModules) ||
+                currentModules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Any(m => m.Equals("Activities", StringComparison.OrdinalIgnoreCase));
+            var activitiesElemAfter = parameters.Element("UClientActivities");
+            var leftActivitiesEmpty = activitiesElemAfter != null && string.IsNullOrWhiteSpace(activitiesElemAfter.Value);
+
+            if (hasAnyCustomConnectorOnControl && activitiesModuleEnabled && leftActivitiesEmpty)
+            {
+                const string emptyActivitiesHint =
+                    "Empty <UClientActivities> causes Dataverse UCI Modern Timeline to fall back to ALL native activity tables enabled, re-showing native OOB cards and causing duplicate cards alongside Custom Connectors. " +
+                    "Proven best practice to show ONLY Custom Connector cards without Notes or duplicate native activities: keep show_activities=true (<UClientModules>Activities</UClientModules>) and set activities=\"fax\" (unused OOB activity with 0 records).";
+                if (!OperationHints.Contains(emptyActivitiesHint))
+                    OperationHints.Add(emptyActivitiesHint);
             }
 
             if (!parameters.HasElements)

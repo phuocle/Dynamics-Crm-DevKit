@@ -669,7 +669,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
 
             // 5. Validate XSD (always — no bypass)
             var (errors, warnings) = ValidateFormXml(modifiedFormXml);
+            if (runner.Warnings.Count > 0)
+                warnings.AddRange(runner.Warnings);
             List<string> validationWarnings = warnings.Count > 0 ? warnings : null;
+            var hintSuffix = runner.Hints.Count > 0
+                ? string.Concat(runner.Hints.Select(h => $"\n[Hint] {h}"))
+                : string.Empty;
             if (errors.Count > 0)
             {
                 var allIssues = new List<string>(errors);
@@ -696,7 +701,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var updateEntity = new Entity("systemform", id);
             updateEntity["formxml"] = modifiedFormXml;
             if (dryRun == true || _options.DryRun || _context.MutationsBlocked)
-                return DryRun($"Would UPDATE FormXML (operations) for form '{formName}' ({id}) on entity '{entityName}'.", new UpsertFormResult
+                return DryRun($"Would UPDATE FormXML (operations) for form '{formName}' ({id}) on entity '{entityName}'.{hintSuffix}", new UpsertFormResult
                 {
                     Action = "update",
                     Entity = entityName,
@@ -726,11 +731,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             result.Published = PublishHelper.PublishEntity(_context, _orgService, objectTypeCode);
             var publishSuppressed = PublishHelper.IsPublishSuppressed;
             result.Status = result.Published || publishSuppressed ? "updated" : "updated_publish_failed";
-            var summary = result.Published || publishSuppressed
+            var summary = (result.Published || publishSuppressed
                 ? $"Updated form '{formName}' ({id}) on '{entityName}' — {ops.Count} operation(s), validated, {(result.Published ? "published" : "publish skipped (publish=false)")}. Backup saved." +
                     (classIdMap.Count > 0 ? $" {classIdMap.Count} field(s) resolved." : "") +
                     (validationWarnings?.Count > 0 ? $" {validationWarnings.Count} validation warning(s) (see validationWarnings)." : "")
-                : $"Updated form '{formName}' ({id}) on '{entityName}' but publish failed — Dataverse rejected the publish.";
+                : $"Updated form '{formName}' ({id}) on '{entityName}' but publish failed — Dataverse rejected the publish.") + hintSuffix;
             return ReportFormMutation(summary, result);
         }
 

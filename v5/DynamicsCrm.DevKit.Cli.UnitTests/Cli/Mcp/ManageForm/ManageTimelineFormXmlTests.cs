@@ -224,6 +224,8 @@ public sealed class ManageTimelineFormXmlTests
                                     <UClientDefaultFilterJSON>{}</UClientDefaultFilterJSON>
                                     <UClientActivitiesConfigurationJSON>{}</UClientActivitiesConfigurationJSON>
                                     <UClientEnableSearchBar>true</UClientEnableSearchBar>
+                                    <UClientEnableWhatsNewFilter>true</UClientEnableWhatsNewFilter>
+                                    <UClientShowPersona>hide</UClientShowPersona>
                                   </parameters>
                                 </control>
                               </cell>
@@ -240,5 +242,139 @@ public sealed class ManageTimelineFormXmlTests
 
         var validation = ManageFormTool.ValidateFormXml(xml);
         Assert.AreEqual(0, validation.Errors.Count, "FormXML XSD validation errors: " + string.Join("; ", validation.Errors));
+    }
+
+    [TestMethod]
+    public void ManageTimeline_ShowPersona_ClearActivities_AndRemoveActivities_WithCardMapCleanup()
+    {
+        var existingTimelineForm = """
+            <form>
+              <tabs>
+                <tab name="tab_general" id="{11111111-1111-1111-1111-111111111111}" showlabel="true">
+                  <labels><label description="General" languagecode="1033" /></labels>
+                  <columns>
+                    <column width="100%">
+                      <sections>
+                        <section name="sec_timeline" id="{22222222-2222-2222-2222-222222222222}" showlabel="true" columns="1">
+                          <labels><label description="Timeline" languagecode="1033" /></labels>
+                          <rows>
+                            <row>
+                              <cell id="{33333333-3333-3333-3333-333333333333}" rowspan="15">
+                                <labels><label description="Timeline" languagecode="1033" /></labels>
+                                <control id="notescontrol" classid="{06375649-C143-495E-A496-C962E5B4488E}" disabled="false">
+                                  <parameters>
+                                    <UClientModules>Activities</UClientModules>
+                                    <UClientActivities>email,abiz_union_activity,phonecall</UClientActivities>
+                                    <UClientActivityCardMap>email:11111111-1111-1111-1111-111111111111,abiz_union_activity:22222222-2222-2222-2222-222222222222,phonecall:33333333-3333-3333-3333-333333333333</UClientActivityCardMap>
+                                    <UClientShowPersona>hide</UClientShowPersona>
+                                  </parameters>
+                                </control>
+                              </cell>
+                            </row>
+                          </rows>
+                        </section>
+                      </sections>
+                    </column>
+                  </columns>
+                </tab>
+              </tabs>
+            </form>
+            """;
+
+        using var fake = new FakeSdkClient();
+        var runner = new FormXmlOperationsRunner(fake.Client);
+
+        // 1. Remove a single activity + update show_persona
+        var removeOps = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "update",
+            "control_id": "notescontrol",
+            "show_persona": "show",
+            "remove_activities": ["abiz_union_activity"]
+          }
+        ]
+        """);
+        var (afterRemove, _, _) = runner.Run(existingTimelineForm, "contact", removeOps);
+        var p1 = XDocument.Parse(afterRemove).Descendants("control").Single(c => (string?)c.Attribute("id") == "notescontrol").Element("parameters")!;
+        Assert.AreEqual("show", p1.Element("UClientShowPersona")?.Value);
+        Assert.AreEqual("email,phonecall", p1.Element("UClientActivities")?.Value);
+        Assert.AreEqual("email:11111111-1111-1111-1111-111111111111,phonecall:33333333-3333-3333-3333-333333333333", p1.Element("UClientActivityCardMap")?.Value);
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(afterRemove).Errors.Count);
+
+        // 2. Clear all native activities via activities: []
+        var clearOps = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "update",
+            "control_id": "notescontrol",
+            "activities": []
+          }
+        ]
+        """);
+        var (afterClear, _, _) = runner.Run(afterRemove, "contact", clearOps);
+        var p2 = XDocument.Parse(afterClear).Descendants("control").Single(c => (string?)c.Attribute("id") == "notescontrol").Element("parameters")!;
+        Assert.IsNotNull(p2.Element("UClientActivities"));
+        Assert.AreEqual(string.Empty, p2.Element("UClientActivities")!.Value);
+        Assert.IsNull(p2.Element("UClientActivityCardMap"));
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(afterClear).Errors.Count);
+    }
+
+    [TestMethod]
+    public void ManageTimeline_EmitsModernizationHint_AndEmptyModulesWarning()
+    {
+        using var fake = new FakeSdkClient();
+        var runner = new FormXmlOperationsRunner(fake.Client);
+
+        var ops = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "add",
+            "tab": "tab_general",
+            "section": "sec_timeline",
+            "show_activities": false,
+            "show_notes": false,
+            "show_posts": false,
+            "record_sources": { "recordSources": [{ "name": "dev_/js/timeline.js", "constructor": "Dev.TimelineSource" }] }
+          }
+        ]
+        """);
+
+        var (modifiedXml, _, _) = runner.Run(BaseFormXml, "contact", ops);
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(modifiedXml).Errors.Count);
+        Assert.IsTrue(runner.Hints.Any(h => h.Contains("msdyn_TimelineModernization", System.StringComparison.Ordinal)),
+            "Expected msdyn_TimelineModernization hint when record_sources is configured.");
+        Assert.IsTrue(runner.Warnings.Any(w => w.Contains("Empty <UClientModules>", System.StringComparison.Ordinal)),
+            "Expected empty <UClientModules> fallback warning when all modules are disabled.");
+    }
+
+    [TestMethod]
+    public void ManageTimeline_EmptyActivitiesWithCustomConnector_EmitsFaxFallbackHint()
+    {
+        using var fake = new FakeSdkClient();
+        var runner = new FormXmlOperationsRunner(fake.Client);
+
+        var ops = ParseOps("""
+        [
+          {
+            "action": "manage_timeline",
+            "manage_action": "add",
+            "tab": "tab_general",
+            "section": "sec_timeline",
+            "show_activities": true,
+            "activities": [],
+            "record_sources": { "recordSources": [{ "name": "dev_/js/timeline.js", "constructor": "Dev.TimelineSource" }] }
+          }
+        ]
+        """);
+
+        var (modifiedXml, _, _) = runner.Run(BaseFormXml, "contact", ops);
+        Assert.AreEqual(0, ManageFormTool.ValidateFormXml(modifiedXml).Errors.Count);
+        Assert.IsTrue(
+            runner.Hints.Any(h => h.Contains("Empty <UClientActivities>", System.StringComparison.Ordinal) && h.Contains("activities=\"fax\"", System.StringComparison.Ordinal)),
+            "Expected empty <UClientActivities> UCI fallback hint recommending activities=\"fax\".");
     }
 }
