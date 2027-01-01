@@ -12,39 +12,6 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDialog;
 
-internal sealed class Sandbox
-{
-    internal Probe Probe = new();
-    internal Entity Solution = new("solution", Guid.NewGuid()) { ["uniquename"] = "all_in_one", ["ismanaged"] = false };
-    internal Entity Publisher = new("publisher", Guid.NewGuid()) { ["customizationprefix"] = "all" };
-    internal Entity? Asset = new("webresource", Guid.NewGuid()) { ["name"] = "all_/dialogs/reject.js", ["webresourcetype"] = new OptionSetValue(3) };
-    internal Entity? Published, Draft;
-    internal List<string> Requests = [];
-    internal Sandbox()
-    {
-        Solution["publisherid"] = Publisher.ToEntityReference();
-        Probe.Query = q => q.EntityName switch
-        {
-            "solution" => new([Solution]),
-            "publisher" => new([Publisher]),
-            "organization" => new([new Entity("organization") { ["languagecode"] = 1033 }]),
-            "systemform" => new(Published == null ? [] : [Published]),
-            "webresource" => new(Asset == null ? [] : [Asset]),
-            _ => throw new NotSupportedException(q.EntityName)
-        };
-        Probe.Message = request =>
-        {
-            Requests.Add(request.RequestName);
-            return request switch
-            {
-                WhoAmIRequest => new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } },
-                RetrieveUnpublishedMultipleRequest => new RetrieveUnpublishedMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection(Draft == null ? [] : [Draft]) } },
-                _ => throw new NotSupportedException(request.RequestName)
-            };
-        };
-    }
-}
-
 [TestClass]
 public sealed class DialogPreviewTests
 {

@@ -1,0 +1,10 @@
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.A;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Boost.B;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.CrossTool;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.GetBusinessRules;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Helper;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageColumn;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDialog;
+global using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Shared;

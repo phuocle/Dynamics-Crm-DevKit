@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <MSBuildAllProjects Condition="'$(MSBuildVersion)' == '' Or '$(MSBuildVersion)' &lt; '16.0'">$(MSBuildAllProjects);$(MSBuildThisFileFullPath)</MSBuildAllProjects>
+    <HasSharedItems>true</HasSharedItems>
+    <SharedGUID>7c8a9e2b-4f31-4a6d-9b52-1e8f3c7d4a90</SharedGUID>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <Import_RootNamespace>DynamicsCrm.DevKit.Tests.Shared</Import_RootNamespace>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\CliTestAssemblyInitializer.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Boost\A\AdminSupportBoostTests.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Boost\B\BoostEnvSupport.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Interactive\ScriptedConsole.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\CrossTool\DryRunTestHelpers.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\GetBusinessRules\TestAccountMetadataProvider.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Helper\TestBackupEnvelopeHelper.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Infrastructure\DraftFixture.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Infrastructure\FakeSdkClient.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Infrastructure\InteractiveConsoleUnlock.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Infrastructure\IsolatedMcpProject.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Infrastructure\TestMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\ManageColumn\CalculatedColumnTestFixtures.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\ManageColumn\FakeMetadataExecutors.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\ManageColumn\MetadataOrgService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\ManageDialog\DialogTestFixtures.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Cli\Mcp\Shared\CallToolResultExtensions.cs" />
+  </ItemGroup>
+</Project>

@@ -14,69 +14,6 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDialog;
 
-internal sealed class AuthoringFixture
-{
-    public Sandbox Org = new();
-    public Probe Service => Org.Probe;
-    public Guid Id = Guid.NewGuid();
-    public string Failure = "";
-    public bool Linked;
-    public int PublishedReads;
-    public Entity? Sent;
-    public AddSolutionComponentRequest? Association;
-    public string? Publication;
-    public AuthoringFixture()
-    {
-        var query = Service.Query;
-        Service.Query = q =>
-        {
-            if (q.EntityName == "solutioncomponent") return new(Linked ? [new Entity("solutioncomponent") { ["objectid"] = Id, ["solutionid"] = Org.Solution.Id }] : []);
-            if (q.EntityName == "systemform" && Org.Published != null)
-            {
-                PublishedReads++;
-                if (Failure == "stale" && PublishedReads == 1) return new();
-                if (Failure == "mismatch") return new([Probe.Row()]);
-            }
-            return query(q);
-        };
-        Service.CreateHandler = e =>
-        {
-            Sent = e;
-            var row = Probe.Row();
-            row.Id = Id;
-            foreach (var a in e.Attributes) row[a.Key] = a.Value;
-            row["iscustomizable"] = new BooleanManagedProperty(true);
-            Org.Draft = row;
-            if (Failure == "timeout") throw new TimeoutException();
-            return Failure == "empty" ? Guid.Empty : Id;
-        };
-        var message = Service.Message;
-        Service.Message = request =>
-        {
-            if (request is AddSolutionComponentRequest add)
-            {
-                Service.Writes.Add("link");
-                Association = add;
-                if (Failure == "link") throw new InvalidOperationException();
-                Linked = Failure != "membership";
-                return new AddSolutionComponentResponse();
-            }
-            if (request is PublishXmlRequest publish)
-            {
-                Service.Writes.Add("publish");
-                Publication = publish.ParameterXml;
-                if (Failure == "publish") throw new TimeoutException();
-                Org.Published = Org.Draft;
-                return new PublishXmlResponse();
-            }
-            return message(request);
-        };
-    }
-    public DialogWriter Writer => new(Service.Bundle, CancellationToken.None);
-    public CallToolResult Create(bool publish = true) => Writer.Create(DialogCompilerTests.Spec, "Lý do từ chối", "all_in_one", publish);
-    public static string Status(CallToolResult r) => r.StructuredContent!.Value.GetProperty("status").GetString()!;
-}
-
 [TestClass, DoNotParallelize]
 public sealed class DialogCreateTests
 {

@@ -10,56 +10,6 @@ using System.Xml.Linq;
 
 namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageDialog;
 
-internal sealed class Probe : IMcpConnectionResolver, IOrganizationService
-{
-    public string StartupEnvId => "default";
-    public int Resolutions;
-    public string? Selected;
-    public bool Dry;
-    public bool Admin = true;
-    public string? Impersonated;
-    public Func<Entity, Guid> CreateHandler = _ => Guid.NewGuid();
-    public List<string> Writes = [];
-    public List<QueryExpression> Reads = [];
-    public Func<QueryExpression, EntityCollection> Query = _ => new();
-    public Func<OrganizationRequest, OrganizationResponse> Message = request => throw new NotSupportedException(request.RequestName);
-    public static Entity Row(string name = "all_reason", int type = 8) => new("systemform", Guid.NewGuid())
-    {
-        ["name"] = "Reason",
-        ["uniquename"] = name,
-        ["type"] = new OptionSetValue(type),
-        ["objecttypecode"] = "none",
-        ["formactivationstate"] = new OptionSetValue(0),
-        ["ismanaged"] = false,
-        ["formxml"] = DialogFixtures.Gold.ToString(),
-        RowVersion = "17"
-    };
-    public ConnectionBundle Bundle => new(Selected ?? "default", null!, Dry, Impersonated!, this, null!, new DialogOrgInfo(), null!, null!);
-    public Task<ConnectionBundle> ResolveAsync(string? env, CancellationToken cancellationToken)
-    {
-        Resolutions++; Selected = env;
-        return Task.FromResult(Bundle);
-    }
-    public IReadOnlyList<ConnectionGroupInfo> ListGroups() => [];
-    public IDisposable BeginInvocation() => new MemoryStream();
-    public Task<CallToolResult> Run(string action, JsonObject? payload = null, string? id = null, string? name = null,
-        string? solution = null, string? env = null, CancellationToken ct = default) =>
-        new ManageUiTool(this).InvokeAsync(resource: "dialog", action: action, id: id, name: name, solution_name: solution, payload: payload, env: env, cancellationToken: ct);
-    public EntityCollection RetrieveMultiple(QueryBase query)
-    {
-        if (query is FetchExpression) return new(Admin ? [new Entity("role") { ["name"] = "System Administrator" }] : []);
-        Reads.Add((QueryExpression)query);
-        return Query((QueryExpression)query);
-    }
-    public OrganizationResponse Execute(OrganizationRequest request) => Message(request);
-    public Guid Create(Entity e) { Writes.Add("create"); return CreateHandler(e); }
-    public void Update(Entity e) => Writes.Add("update");
-    public void Delete(string n, Guid id) => Writes.Add("delete");
-    public void Associate(string n, Guid id, Relationship r, EntityReferenceCollection refs) => Writes.Add("associate");
-    public void Disassociate(string n, Guid id, Relationship r, EntityReferenceCollection refs) => Writes.Add("disassociate");
-    public Entity Retrieve(string n, Guid id, ColumnSet columns) => throw new NotSupportedException();
-}
-
 [TestClass]
 public sealed class DialogReadTests
 {

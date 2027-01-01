@@ -29,6 +29,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DynamicsCrm.DevKit.Cli\DynamicsCrm.DevKit.Cli.csproj" />
   </ItemGroup>
+  <Import Project="..\DynamicsCrm.DevKit.Tests.Shared\DynamicsCrm.DevKit.Tests.Shared.projitems" Label="Shared" />
 
   <ItemGroup>
     <EmbeddedResource Include="Cli\Mcp\ManageDialog\Fixtures\*" LogicalName="DialogFixtures.%(Filename)%(Extension)" WithCulture="false" />
