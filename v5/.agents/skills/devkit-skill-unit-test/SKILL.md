@@ -14,19 +14,22 @@ Four UnitTests projects, one per component. Each project is single-target:
 template/Shared sources the VSIX tests exercise are link-compiled into the
 test project.
 
-| Project | Component tested | Target framework |
-|---|---|---|
-| `DynamicsCrm.DevKit.Cli.UnitTests` | CLI | net10.0 |
-| `DynamicsCrm.DevKit.Vsix.UnitTests` | VSIX | net48 |
-| `DynamicsCrm.DevKit.Analyzers.UnitTests` | Analyzers | net48 |
-| `DynamicsCrm.DevKit.Vsix.2019.UnitTests` | VSIX 2019 | net472 |
+| Project | Component tested | Target framework | Default run |
+|---|---|---|---|
+| `DynamicsCrm.DevKit.Cli.UnitTests` | CLI (Fast suite) | net10.0 | Yes |
+| `DynamicsCrm.DevKit.Cli.UnitTests.Slow` | CLI (Slow / E2E / subprocess / Roslyn suite) | net10.0 | Only on explicit full/slow request (always included in `Run-Coverage.ps1` / release) |
+| `DynamicsCrm.DevKit.Vsix.UnitTests` | VSIX | net48 | Yes |
+| `DynamicsCrm.DevKit.Analyzers.UnitTests` | Analyzers | net48 | Yes |
+| `DynamicsCrm.DevKit.Vsix.2019.UnitTests` | VSIX 2019 | net472 | Yes |
 
-SDK projects — run with `dotnet test`:
+SDK projects — run with `dotnet test` (default skips `Cli.UnitTests.Slow` for fast verification; run `Test-CliFastGate.ps1` to also check the non-flaky TRX duration warning gate):
 
 ```powershell
 dotnet test "DynamicsCrm.DevKit.Cli.UnitTests\DynamicsCrm.DevKit.Cli.UnitTests.csproj"
 dotnet test "DynamicsCrm.DevKit.Vsix.UnitTests\DynamicsCrm.DevKit.Vsix.UnitTests.csproj"
 dotnet test "DynamicsCrm.DevKit.Analyzers.UnitTests\DynamicsCrm.DevKit.Analyzers.UnitTests.csproj"
+# Optional — run slow CLI tests only when explicitly requested:
+# dotnet test "DynamicsCrm.DevKit.Cli.UnitTests.Slow\DynamicsCrm.DevKit.Cli.UnitTests.Slow.csproj"
 ```
 
 `DynamicsCrm.DevKit.Vsix.2019.UnitTests` is a legacy non-SDK project;

@@ -74,7 +74,7 @@ function Ensure-DotnetTool {
 #   dotnet-coverage-vstest-> dotnet-coverage collect around vstest.console (net472, non-SDK)
 $allComponents = @(
     @{
-        Key = "Cli"; Project = "DynamicsCrm.DevKit.Cli.UnitTests"; ReportDir = "DynamicsCrm.DevKit.Cli"
+        Key = "Cli"; Project = "DynamicsCrm.DevKit.Cli.UnitTests"; AdditionalProjects = @("DynamicsCrm.DevKit.Cli.UnitTests.Slow"); ReportDir = "DynamicsCrm.DevKit.Cli"
         Mode = "coverlet-runsettings"; Filter = "+DynamicsCrm.DevKit.Cli"
     },
     @{
@@ -161,63 +161,78 @@ $results = @()
 
 foreach ($c in $selected) {
     $componentTimer = [System.Diagnostics.Stopwatch]::StartNew()
-    $projDir = Join-Path $root $c.Project
-    $csproj = Join-Path $projDir "$($c.Project).csproj"
-    $testResults = Join-Path $projDir "TestResults"
+    $projects = @($c.Project)
+    if ($c.AdditionalProjects) { $projects += $c.AdditionalProjects }
 
-    Write-Header "$($c.Key): $($c.Project)"
+    Write-Header "$($c.Key): $($projects -join ' + ')"
 
-    # Build
+    # Build all projects for this component
     $buildTimer = [System.Diagnostics.Stopwatch]::StartNew()
-    if ($c.Mode -eq "dotnet-coverage-vstest") {
-        Write-Host "Building with VS MSBuild..." -ForegroundColor $ColorWarning
-        & $VSMSBuild $csproj -restore -p:Configuration=Debug -v:q -nologo | Out-Null
-    }
-    else {
-        Write-Host "Building..." -ForegroundColor $ColorWarning
-        dotnet build $csproj -v:q -nologo | Out-Null
+    $buildFailed = $false
+    foreach ($projName in $projects) {
+        $projDir = Join-Path $root $projName
+        $csproj = Join-Path $projDir "$projName.csproj"
+        if ($c.Mode -eq "dotnet-coverage-vstest") {
+            Write-Host "Building $projName with VS MSBuild..." -ForegroundColor $ColorWarning
+            & $VSMSBuild $csproj -restore -p:Configuration=Debug -v:q -nologo | Out-Null
+        }
+        else {
+            Write-Host "Building $projName..." -ForegroundColor $ColorWarning
+            dotnet build $csproj -v:q -nologo | Out-Null
+        }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Build failed for $projName!" -ForegroundColor $ColorError
+            $buildFailed = $true
+            break
+        }
     }
     $buildTimer.Stop()
     Write-Host ("  Build elapsed: {0:N3} s" -f $buildTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Build failed for $($c.Project)!" -ForegroundColor $ColorError
+    if ($buildFailed) {
         $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
         $componentTimer.Stop()
         Write-Host ("  Component elapsed (build and test/report stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
     }
 
-    # Fresh coverage output
-    if (Test-Path $testResults) { Remove-Item $testResults -Recurse -Force }
-    $outCobertura = Join-Path $testResults "coverage.cobertura.xml"
-
-    # Run tests + collect
-    $testsPassed = $false
+    # Run tests + collect coverage across all projects for this component
+    $testsPassed = $true
+    $reportPatterns = @()
     $testTimer = [System.Diagnostics.Stopwatch]::StartNew()
-    switch ($c.Mode) {
-        "coverlet-runsettings" {
-            dotnet test $csproj --no-build --settings (Join-Path $projDir "coverlet.runsettings") -v:q --nologo
-            $testsPassed = ($LASTEXITCODE -eq 0)
-        }
-        "coverlet-collect" {
-            dotnet test $csproj --no-build --collect:"XPlat Code Coverage" -v:q --nologo
-            $testsPassed = ($LASTEXITCODE -eq 0)
-        }
-        "dotnet-coverage" {
-            dotnet-coverage collect -f cobertura -o $outCobertura dotnet test $csproj --no-build -v:q --nologo
-            $testsPassed = ($LASTEXITCODE -eq 0)
-        }
-        "dotnet-coverage-vstest" {
-            $dll = Join-Path $projDir "bin\Debug\net472\win\$($c.Project).dll"
-            dotnet-coverage collect -f cobertura -o $outCobertura $vstest $dll
-            $testsPassed = ($LASTEXITCODE -eq 0)
+    foreach ($projName in $projects) {
+        $projDir = Join-Path $root $projName
+        $csproj = Join-Path $projDir "$projName.csproj"
+        $testResults = Join-Path $projDir "TestResults"
+        if (Test-Path $testResults) { Remove-Item $testResults -Recurse -Force }
+        $outCobertura = Join-Path $testResults "coverage.cobertura.xml"
+        $reportPatterns += "$testResults\**\coverage.cobertura.xml"
+
+        Write-Host "Running tests for $projName..." -ForegroundColor $ColorInfo
+        switch ($c.Mode) {
+            "coverlet-runsettings" {
+                dotnet test $csproj --no-build --settings (Join-Path $projDir "coverlet.runsettings") -v:q --nologo
+                if ($LASTEXITCODE -ne 0) { $testsPassed = $false }
+            }
+            "coverlet-collect" {
+                dotnet test $csproj --no-build --collect:"XPlat Code Coverage" -v:q --nologo
+                if ($LASTEXITCODE -ne 0) { $testsPassed = $false }
+            }
+            "dotnet-coverage" {
+                dotnet-coverage collect -f cobertura -o $outCobertura dotnet test $csproj --no-build -v:q --nologo
+                if ($LASTEXITCODE -ne 0) { $testsPassed = $false }
+            }
+            "dotnet-coverage-vstest" {
+                $dll = Join-Path $projDir "bin\Debug\net472\win\$projName.dll"
+                dotnet-coverage collect -f cobertura -o $outCobertura $vstest $dll
+                if ($LASTEXITCODE -ne 0) { $testsPassed = $false }
+            }
         }
     }
     $testTimer.Stop()
     Write-Host ("  Test command + coverage collection elapsed: {0:N3} s" -f $testTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
 
     if (-not $testsPassed) {
-        Write-Host "Tests failed for $($c.Project)!" -ForegroundColor $ColorError
+        Write-Host "Tests failed for $($c.Key)!" -ForegroundColor $ColorError
         $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
         $componentTimer.Stop()
         Write-Host ("  Component elapsed (build and test stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
@@ -225,10 +240,11 @@ foreach ($c in $selected) {
     }
     Write-Host "Tests passed!" -ForegroundColor $ColorSuccess
 
-    # Report
+    # Report (ReportGenerator automatically merges multiple cobertura reports separated by ';')
     $reportTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $reportDir = Join-Path $root (Join-Path $c.ReportDir "CoverageReport")
-    reportgenerator -reports:"$testResults\**\coverage.cobertura.xml" `
+    $mergedReports = $reportPatterns -join ";"
+    reportgenerator -reports:$mergedReports `
         -targetdir:$reportDir `
         -reporttypes:"Html;HtmlSummary;Badges;XmlSummary" `
         -assemblyfilters:$c.Filter `

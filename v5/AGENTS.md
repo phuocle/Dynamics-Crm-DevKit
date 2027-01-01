@@ -106,14 +106,19 @@ For component-scoped changes, use the checks below; a full release still require
 
 When CLI changes require refreshing the installed `devkit`, use the devkit-skill-build-release-cli skill (`Release.DynamicsCrm.DevKit.Cli.ps1 -Configuration Release`). Release scripts restore date-replacement files in `finally`; still inspect the working tree afterward.
 
-All test projects use MSTest and are named `DynamicsCrm.DevKit.<Component>.UnitTests`:
+All test projects use MSTest and are named `DynamicsCrm.DevKit.<Component>.UnitTests` (plus `DynamicsCrm.DevKit.Cli.UnitTests.Slow` for slow CLI tests and `DynamicsCrm.DevKit.Tests.Shared` for cross-suite test helpers):
 
 | Component | Test framework target / runner |
 |---|---|
-| `Cli` | net10.0 |
+| `Cli` (Fast: `Cli.UnitTests`, Slow: `Cli.UnitTests.Slow`) | net10.0 |
 | `Vsix`, `Analyzers` | net48 |
 | `Vsix.2019` | net472, non-SDK; VS MSBuild + `vstest.console`, not `dotnet test` |
 
+- **CLI Fast vs Slow test placement**:
+  - Place fast, parallel-safe unit tests (`< 200ms` per method, `< 1s` per class) in `DynamicsCrm.DevKit.Cli.UnitTests`.
+  - Place slow tests (`>= 200ms` per method or `>= 1s` per class), subprocess/E2E/template-build tests, Roslyn `CSharpCompilation`, `Process.Start`, `Thread.Sleep`, `Task.Delay`, `TcpListener`, or new `[DoNotParallelize]` tests in `DynamicsCrm.DevKit.Cli.UnitTests.Slow` (namespace `DynamicsCrm.DevKit.Cli.UnitTests.Slow.*`).
+  - `FastSuitePolicyGateTests` in `DynamicsCrm.DevKit.Cli.UnitTests` enforces this statically; use `.agents/skills/devkit-skill-shared/scripts/Test-CliFastGate.ps1` for the optional TRX duration warning gate.
+  - Daily/dev runs target `DynamicsCrm.DevKit.Cli.UnitTests`; `Run-Coverage.ps1` and full releases run both `Cli.UnitTests` and `Cli.UnitTests.Slow` and merge their Cobertura reports into one CLI coverage report.
 - net10.0 suites run MethodLevel-parallel: mark shared-state classes `[DoNotParallelize]`. Preserve `WaitScalePercent` when adding slow metadata wait paths; tests set it to zero.
 - Coverage entry point: `.agents/skills/devkit-skill-shared/scripts/Run-Coverage.ps1` (all four suites, or a subset such as `-Components Cli,Vsix`); follow the devkit-skill-code-coverage skill.
 
