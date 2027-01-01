@@ -498,7 +498,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // DefaultVersions fallback of NuGetHelper; the EasyRepro
             // toolchain versions are hardcoded in the payload (VSIX parity,
             // bumped to aP's NuGet-latest set 2026-10-26).
-            StringAssert.Contains(csproj, "Include=\"DynamicsCrm.DevKit.Analyzers\" Version=\"4.44.44.44\"");
+            StringAssert.Contains(csproj, "Include=\"DynamicsCrm.DevKit.Analyzers\" Version=\"4.56.78.90\"");
             StringAssert.Contains(csproj, "Include=\"Microsoft.PowerPlatform.Dataverse.Client\" Version=\"1.2.27\"");
             StringAssert.Contains(csproj, "Include=\"Dynamics365.UIAutomation.Api\" Version=\"9.2.21084.148\"");
             StringAssert.Contains(csproj, "Include=\"MSTest.TestAdapter\" Version=\"4.5.2\"");

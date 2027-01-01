@@ -115,7 +115,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.IsTrue(File.Exists(fullPath));
 
             // Byte-faithful to the WIZARD OUTPUT, not the payload marker:
-            // the LoginTest.cs the current wizard (4.44.44.44) produced
+            // the LoginTest.cs the current wizard (4.56.78.90) produced
             // (TestAllInOne2/Dev.AllInOne.UiTest) starts with a UTF-8 BOM,
             // like the Test/ResourceString items.
             var bytes = File.ReadAllBytes(fullPath);

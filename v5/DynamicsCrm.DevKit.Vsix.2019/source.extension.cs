@@ -6,7 +6,7 @@ namespace DynamicsCrm.DevKit2019
         public const string Name = "DynamicsCrm.DevKit.2019";
         public const string Description = "DynamicsCrm.DevKit.2019 Lite VSIX for uploading Dynamics 365/Dataverse SSRS reports from Visual Studio 2019 (Build: 31.12.2026 23.59.59)";
         public const string Language = "en-US";
-        public const string Version = "4.44.44.44";
+        public const string Version = "4.56.78.90";
         public const string Author = "PhuocLe";
         public const string Tags = "Dynamics; Dynamics 365; Dynamics CRM; Tool; CDS; Dataverse; Report; SSRS; Visual Studio 2019";
     }

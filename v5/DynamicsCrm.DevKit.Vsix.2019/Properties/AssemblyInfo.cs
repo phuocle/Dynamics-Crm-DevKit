@@ -29,7 +29,7 @@ using System.Runtime.InteropServices;
 // You can specify all the values or you can default the Build and Revision Numbers 
 // by using the '*' as shown below:
 // [assembly: AssemblyVersion("1.0.*")]
-[assembly: AssemblyVersion("4.44.44.44")]
-[assembly: AssemblyFileVersion("4.44.44.44")]
+[assembly: AssemblyVersion("4.56.78.90")]
+[assembly: AssemblyFileVersion("4.56.78.90")]
 
 [assembly: InternalsVisibleTo("DynamicsCrm.DevKit.Vsix.2019.UnitTests")]

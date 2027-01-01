@@ -56,7 +56,21 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 }
             }
 
-            return RunDotnet("build", projectPath, "--nologo", "--verbosity", "quiet", "-p:NuGetAudit=false", "-m:1");
+            var onlineArgs = new List<string>
+            {
+                "build",
+                projectPath,
+                "--nologo",
+                "--verbosity",
+                "quiet",
+                "-p:NuGetAudit=false"
+            };
+            if (!string.IsNullOrEmpty(cache.LocalPublishedFeedPath))
+            {
+                onlineArgs.Add($"-p:RestoreSources={cache.LocalPublishedFeedPath};https://api.nuget.org/v3/index.json");
+            }
+            onlineArgs.Add("-m:1");
+            return RunDotnet(onlineArgs.ToArray());
         }
 
         public static (int ExitCode, string Output) DotnetPack(params string[] packArguments)
@@ -94,24 +108,36 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
                 }
             }
 
-            return await RunDotnetAsync(
-                workingDirectory,
-                new[] { "test", projectFile, "--nologo", "-p:NuGetAudit=false", "-m:1", "--logger", $"trx;LogFileName={trxName}" },
-                timeout).ConfigureAwait(false);
+            var onlineArgs = new List<string>
+            {
+                "test",
+                projectFile,
+                "--nologo",
+                "-p:NuGetAudit=false"
+            };
+            if (!string.IsNullOrEmpty(cache.LocalPublishedFeedPath))
+            {
+                onlineArgs.Add($"-p:RestoreSources={cache.LocalPublishedFeedPath};https://api.nuget.org/v3/index.json");
+            }
+            onlineArgs.Add("-m:1");
+            onlineArgs.Add("--logger");
+            onlineArgs.Add($"trx;LogFileName={trxName}");
+            return await RunDotnetAsync(workingDirectory, onlineArgs.ToArray(), timeout).ConfigureAwait(false);
         }
 
         private static void AddLocalRestoreArgs(List<string> args, LocalNuGetCache cache)
         {
-            if (!string.IsNullOrEmpty(cache.FloatingFeedPath))
-            {
-                args.Add($"-p:RestoreSources={cache.FloatingFeedPath}");
-                args.Add($"-p:RestoreFallbackFolders={cache.GlobalPackagesPath}");
-            }
-            else
-            {
-                args.Add($"-p:RestoreSources={cache.GlobalPackagesPath}");
-                args.Add("-p:RestoreFallbackFolders=");
-            }
+            var primarySource = !string.IsNullOrEmpty(cache.FloatingFeedPath)
+                ? cache.FloatingFeedPath
+                : cache.GlobalPackagesPath;
+            var sources = !string.IsNullOrEmpty(cache.LocalPublishedFeedPath)
+                ? $"{cache.LocalPublishedFeedPath};{primarySource}"
+                : primarySource;
+
+            args.Add($"-p:RestoreSources={sources}");
+            args.Add(!string.IsNullOrEmpty(cache.FloatingFeedPath)
+                ? $"-p:RestoreFallbackFolders={cache.GlobalPackagesPath}"
+                : "-p:RestoreFallbackFolders=");
         }
 
         private static bool NeedsOnlineRestore(string output)
@@ -176,14 +202,40 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
         private static LocalNuGetCache InitializeLocalCache()
         {
+            var localPublishedFeed = ResolveLocalPublishedFeed();
             var globalPackages = ResolveLocalPackagesSource();
             if (string.IsNullOrEmpty(globalPackages) || !Directory.Exists(globalPackages))
             {
-                return new LocalNuGetCache(null, null);
+                return new LocalNuGetCache(null, null, localPublishedFeed);
             }
 
             var floatingFeed = TryCreateFloatingPackageFeed(globalPackages);
-            return new LocalNuGetCache(globalPackages, floatingFeed);
+            return new LocalNuGetCache(globalPackages, floatingFeed, localPublishedFeed);
+        }
+
+        private static string ResolveLocalPublishedFeed()
+        {
+            try
+            {
+                var version = DynamicsCrm.DevKit.Shared.Const.Version;
+                if (string.IsNullOrWhiteSpace(version)) return null;
+
+                var dir = new DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null)
+                {
+                    var candidate = Path.Combine(dir.FullName, "Published", version);
+                    if (Directory.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                    dir = dir.Parent;
+                }
+            }
+            catch
+            {
+                // Optional local feed for unreleased DevKit package versions.
+            }
+            return null;
         }
 
         private static string TryCreateFloatingPackageFeed(string globalPackages)
@@ -292,14 +344,16 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
 
         private readonly struct LocalNuGetCache
         {
-            public LocalNuGetCache(string globalPackagesPath, string floatingFeedPath)
+            public LocalNuGetCache(string globalPackagesPath, string floatingFeedPath, string localPublishedFeedPath)
             {
                 GlobalPackagesPath = globalPackagesPath;
                 FloatingFeedPath = floatingFeedPath;
+                LocalPublishedFeedPath = localPublishedFeedPath;
             }
 
             public string GlobalPackagesPath { get; }
             public string FloatingFeedPath { get; }
+            public string LocalPublishedFeedPath { get; }
         }
 
         private sealed class Releaser : IDisposable

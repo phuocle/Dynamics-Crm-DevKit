@@ -7,7 +7,7 @@ description: Build and publish the Visual Studio 2019 VSIX (DynamicsCrm.DevKit.2
 
 Run this skill when the Visual Studio 2019 release must be built and published.
 
-1. Confirm source version remains `4.44.44.44` and the working tree is clean
+1. Confirm source version remains `4.56.78.90` and the working tree is clean
    or contains only the intended changes.
 2. Run from the repository root:
 
@@ -17,7 +17,7 @@ Run this skill when the Visual Studio 2019 release must be built and published.
 
 3. Wait for MSBuild to complete successfully using a Visual Studio 2019
    MSBuild installation.
-4. Verify `Published\4.44.44.44\DynamicsCrm.DevKit.Vsix.2019.4.44.44.44.vsix`
+4. Verify `Published\4.56.78.90\DynamicsCrm.DevKit.Vsix.2019.4.56.78.90.vsix`
    exists and is non-empty.
 5. Verify the VSIX source is
    `DynamicsCrm.DevKit.Vsix.2019\bin\Release\DynamicsCrm.DevKit.2019.vsix`.

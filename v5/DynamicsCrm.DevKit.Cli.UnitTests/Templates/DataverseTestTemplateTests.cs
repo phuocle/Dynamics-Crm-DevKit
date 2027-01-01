@@ -338,7 +338,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             StringAssert.Contains(testCsproj, "<Version>1.0.0.0</Version>");
             StringAssert.Contains(testCsproj, "<AssemblyVersion>1.0.0.0</AssemblyVersion>");
             StringAssert.Contains(testCsproj, "<FileVersion>1.0.0.0</FileVersion>");
-            Assert.IsFalse(testCsproj.Contains("<Version>4.44.44.44</Version>"));
+            Assert.IsFalse(testCsproj.Contains("<Version>4.56.78.90</Version>"));
         }
 
         private async Task CreateFixtureAsync(bool createTestProject = true)

@@ -191,7 +191,7 @@ public class UpdateCheckerCoverageTests
         Console.SetOut(writer);
         try
         {
-            UpdateChecker.ShowNotification(new UpdateCheckResult(true, "4.44.44.44", "9.9.9"));
+            UpdateChecker.ShowNotification(new UpdateCheckResult(true, "4.56.78.90", "9.9.9"));
         }
         finally
         {

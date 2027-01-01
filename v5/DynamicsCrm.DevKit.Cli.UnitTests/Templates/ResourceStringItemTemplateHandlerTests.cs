@@ -114,7 +114,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             Assert.IsTrue(File.Exists(fullPath));
 
             // Byte-faithful to the WIZARD OUTPUT: the Resource.1033.resx the
-            // current wizard (4.44.44.44) produced starts with a UTF-8 BOM
+            // current wizard (4.56.78.90) produced starts with a UTF-8 BOM
             // before "<?xml" (like the Test/UiTest items).
             var bytes = File.ReadAllBytes(fullPath);
             Assert.AreEqual(0xEF, bytes[0]);

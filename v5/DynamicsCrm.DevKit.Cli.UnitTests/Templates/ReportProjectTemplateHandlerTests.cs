@@ -433,7 +433,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             var readmePayload = await TemplatePayload.ReadContentAsync(prefix + "README.md");
             Assert.AreEqual(readmePayload.Content, readme);
             StringAssert.Contains(readme, "# DynamicsCrm.DevKit Report Project");
-            StringAssert.Contains(readme, "4.44.44.44");
+            StringAssert.Contains(readme, "4.56.78.90");
             Assert.IsFalse(TokenPattern.Match(readme).Success);
         }
 

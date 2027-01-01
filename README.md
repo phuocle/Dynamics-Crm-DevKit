@@ -13,7 +13,7 @@ DynamicsCrm.DevKit is an integrated development toolkit for Microsoft Dataverse,
 
 ## 📌 Current Release
 
-- Version: `4.44.44.44`
+- Version: `4.56.78.90`
 - Build: `31.12.2026 23.59.59`
 
 ## ✨ Highlights

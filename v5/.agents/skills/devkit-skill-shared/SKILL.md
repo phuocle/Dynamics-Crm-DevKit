@@ -13,7 +13,7 @@ Other devkit skills invoke these scripts by path — never copy them.
 ## Release config
 
 - `scripts/DevKit.ReleaseConfig.json` — single source of truth for the stable
-  version (`4.44.44.44`), the date placeholder (`xxxx.yy.zz HH.mm.ss`), every
+  version (`4.56.78.90`), the date placeholder (`xxxx.yy.zz HH.mm.ss`), every
   `files.dateReplacement` entry, and the annual release build date
   (31.12.2026 23.59.59). Read it to learn the version or the placeholder list;
   only `Change-Version.ps1` may change the version.
@@ -37,7 +37,7 @@ Other devkit skills invoke these scripts by path — never copy them.
 ## Utility scripts (no owning workflow)
 
 - `scripts/Change-Version.ps1` — replaces the version everywhere and updates
-  `DevKit.ReleaseConfig.json`; the only sanctioned way to change `4.44.44.44`.
+  `DevKit.ReleaseConfig.json`; the only sanctioned way to change `4.56.78.90`.
 - `scripts/Clean-Repository.ps1` — removes build output, packages and
   extracted artifacts while protecting the configured version's `Published`
   folder.

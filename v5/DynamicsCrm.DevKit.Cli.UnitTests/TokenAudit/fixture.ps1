@@ -137,7 +137,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     switch ($request.method) {
         'initialize' {
             $reply.result = @{protocolVersion=$request.params.protocolVersion; capabilities=@{tools=@{}};
-                serverInfo=@{name='devkit';version='4.44.44.44'}; instructions=$instructions}
+                serverInfo=@{name='devkit';version='4.56.78.90'}; instructions=$instructions}
         }
         'ping' { $reply.result = @{} }
         'tools/list' { $reply.result = @{tools=$tools} }

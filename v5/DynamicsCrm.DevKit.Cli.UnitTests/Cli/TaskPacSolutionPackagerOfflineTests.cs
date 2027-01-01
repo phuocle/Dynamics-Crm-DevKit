@@ -119,7 +119,7 @@ public sealed class TaskPacSolutionPackagerOfflineTests
         var method = typeof(TaskPacSolutionPackager).GetMethod("GetCrmVersionFromSolutionFolderAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         var missing = await (Task<string>)method.Invoke(task, Array.Empty<object?>())!;
-        Assert.AreEqual("4.44.44.44", missing, "no Solution.xml — the stable source version is the fallback.");
+        Assert.AreEqual("4.56.78.90", missing, "no Solution.xml — the stable source version is the fallback.");
 
         var solutionXml = Path.Combine(_root, "pack", "Unmanaged", "Other", "Solution.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(solutionXml)!);
@@ -130,6 +130,6 @@ public sealed class TaskPacSolutionPackagerOfflineTests
 
         await File.WriteAllTextAsync(solutionXml, "<ImportExportXml><SolutionManifest /></ImportExportXml>");
         var fallback = await (Task<string>)method.Invoke(task, Array.Empty<object?>())!;
-        Assert.AreEqual("4.44.44.44", fallback, "no <Version> element — the fallback applies again.");
+        Assert.AreEqual("4.56.78.90", fallback, "no <Version> element — the fallback applies again.");
     }
 }

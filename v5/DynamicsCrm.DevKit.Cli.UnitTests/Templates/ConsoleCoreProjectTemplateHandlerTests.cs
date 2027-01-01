@@ -524,7 +524,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Templates
             // NuGet versions resolve offline through the DefaultVersions
             // fallback of NuGetHelper.
             StringAssert.Contains(csproj, "Include=\"Azure.Identity\" Version=\"1.21.0\"");
-            StringAssert.Contains(csproj, "Include=\"DynamicsCrm.DevKit.Analyzers\" Version=\"4.44.44.44\"");
+            StringAssert.Contains(csproj, "Include=\"DynamicsCrm.DevKit.Analyzers\" Version=\"4.56.78.90\"");
             StringAssert.Contains(csproj, "Include=\"Microsoft.Extensions.Configuration\" Version=\"10.0.13\"");
             StringAssert.Contains(csproj, "Include=\"Microsoft.Extensions.Configuration.Json\" Version=\"10.0.13\"");
             StringAssert.Contains(csproj, "Include=\"Microsoft.Identity.Client.Extensions.Msal\" Version=\"4.91.1\"");

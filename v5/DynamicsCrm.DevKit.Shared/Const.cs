@@ -5,7 +5,7 @@ namespace DynamicsCrm.DevKit.Shared
 {
     public class Const
     {
-        public const string Version = "4.44.44.44";
+        public const string Version = "4.56.78.90";
         public const string Build = "xxxx.yy.zz HH.mm.ss";
         public const string CrmString = "Dataverse/CDS";
         public const string DynamicsCrmDevKit = "DynamicsCrm.DevKit";

@@ -9,7 +9,7 @@
     version in tracked text files, then updates DevKit.ReleaseConfig.json.
 
 .PARAMETER NewVersion
-    Required. Four-part version, for example 4.44.44.44.
+    Required. Four-part version, for example 4.56.78.90.
 
 .PARAMETER OldVersion
     Optional. Defaults to DevKit.ReleaseConfig.json -> version.
@@ -21,8 +21,8 @@
     Allows running when the git working tree is dirty.
 
 .EXAMPLE
-    .\Change-Version.ps1 -NewVersion 4.44.44.44 -DryRun
-    .\Change-Version.ps1 -NewVersion 4.44.44.44
+    .\Change-Version.ps1 -NewVersion 4.56.78.90 -DryRun
+    .\Change-Version.ps1 -NewVersion 4.56.78.90
 #>
 param (
     [Parameter(Mandatory = $true)]
@@ -44,7 +44,7 @@ function Assert-VersionFormat {
     param ($Version, $Name)
 
     if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-        throw "$Name must be a four-part numeric version, for example 4.44.44.44. Actual: $Version"
+        throw "$Name must be a four-part numeric version, for example 4.56.78.90. Actual: $Version"
     }
 }
 
@@ -95,6 +95,9 @@ $files = & git -C $ProjectRoot grep -Il --fixed-strings -- $OldVersion -- . `
     ':(exclude)**/obj/**' `
     ':(exclude)Published/**' `
     ':(exclude)Coverage/**' `
+    ':(exclude)DynamicsCrm.DevKit.Tests/**' `
+    ':(exclude)DynamicsCrm.DevKit.Docs/**' `
+    ':(exclude)DynamicsCrm.DevKit.TestMCP/**' `
     ':(exclude).agents/skills/devkit-skill-shared/scripts/DevKit.ReleaseConfig.json' 2>$null
 
 if ($LASTEXITCODE -eq 1) {
@@ -105,6 +108,19 @@ elseif ($LASTEXITCODE -ne 0) {
 }
 
 $files = @($files | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+
+# Also include repo-root README files (one level above v5/) if they contain OldVersion.
+$RepoRoot = Split-Path $ProjectRoot -Parent
+foreach ($rootDoc in @("README.md", "README.MCP.md")) {
+    $rootDocPath = Join-Path $RepoRoot $rootDoc
+    if (Test-Path $rootDocPath) {
+        $rootDocContent = [System.IO.File]::ReadAllText($rootDocPath, (Get-TextEncoding -Path $rootDocPath))
+        if ($rootDocContent.Contains($OldVersion)) {
+            $files += (Join-Path ".." $rootDoc)
+        }
+    }
+}
+
 $configRelativePath = $ConfigFile.Substring($ProjectRoot.Length).TrimStart([char[]]@('\', '/'))
 $filesToReport = @($files + $configRelativePath) | Select-Object -Unique
 

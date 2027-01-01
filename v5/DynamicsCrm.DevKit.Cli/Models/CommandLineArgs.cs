@@ -20,8 +20,8 @@ namespace DynamicsCrm.DevKit.Shared.Models
 
         [CommandOption("--version")]
         [Description("Version number")]
-        [DefaultValue("4.44.44.44")]
-        public string Version { get; set; } = "4.44.44.44";
+        [DefaultValue("4.56.78.90")]
+        public string Version { get; set; } = "4.56.78.90";
 
         [CommandOption("--command")]
         [Description("Others command")]

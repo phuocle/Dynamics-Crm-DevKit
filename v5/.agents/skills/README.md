@@ -43,7 +43,7 @@ all discover the skills here with no per-tool copies:
 duplicate them**. The scripts anchor all repo paths via `$PSScriptRoot`
 (four levels up to the `v5` root), so they run from any working directory.
 
-- `DevKit.ReleaseConfig.json` — version `4.44.44.44`, date placeholder
+- `DevKit.ReleaseConfig.json` — version `4.56.78.90`, date placeholder
   `xxxx.yy.zz HH.mm.ss`, `dateReplacement` list, annual release date.
 - Release: `Release-DynamicsCrm-DevKit.ps1`, `-CurrentDate`, `-2019`,
   `Release.DynamicsCrm.DevKit.Cli.ps1`.

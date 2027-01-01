@@ -4,15 +4,15 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<PlatformTarget>AnyCPU</PlatformTarget>
 		<IsPublishable>True</IsPublishable>
-		<AssemblyVersion>4.44.44.44</AssemblyVersion>
-		<FileVersion>4.44.44.44</FileVersion>
+		<AssemblyVersion>4.56.78.90</AssemblyVersion>
+		<FileVersion>4.56.78.90</FileVersion>
 		<GeneratePackageOnBuild>False</GeneratePackageOnBuild>
 		<RepositoryUrl>https://github.com/phuocle/Dynamics-Crm-DevKit</RepositoryUrl>
 		<Company>PhuocLe</Company>
 		<Product>DynamicsCrm.DevKit.Cli</Product>
 		<Copyright>Copyright © PhuocLe 2016 - 2036</Copyright>
 		<PackageProjectUrl>https://github.com/phuocle/Dynamics-Crm-DevKit</PackageProjectUrl>
-		<Version>4.44.44.44</Version>
+		<Version>4.56.78.90</Version>
 		<OutputType>Exe</OutputType>
 		<StartupObject>DynamicsCrm.DevKit.Cli.Program</StartupObject>
 		<BaseOutputPath>bin</BaseOutputPath>

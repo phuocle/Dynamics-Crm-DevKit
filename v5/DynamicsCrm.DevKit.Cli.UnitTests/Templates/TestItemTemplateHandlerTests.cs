@@ -172,7 +172,7 @@ namespace Dev.Contoso.Server
             Assert.IsTrue(File.Exists(fullPath));
 
             // Byte-faithful to the WIZARD OUTPUT, not the payload marker:
-            // the Test item file the current wizard (4.44.44.44) produces
+            // the Test item file the current wizard (4.56.78.90) produces
             // starts with a UTF-8 BOM, like the UiTest/ResourceString items.
             var bytes = File.ReadAllBytes(fullPath);
             Assert.AreEqual(0xEF, bytes[0]);

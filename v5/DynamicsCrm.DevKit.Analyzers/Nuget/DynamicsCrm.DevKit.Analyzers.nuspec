@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>DynamicsCrm.DevKit.Analyzers</id>
-    <version>4.44.44.44</version>
+    <version>4.56.78.90</version>
     <title>DynamicsCrm.DevKit.Analyzers</title>
     <authors>PhuocLe</authors>
     <license type="file">license\LICENSE.txt</license>
@@ -13,7 +13,7 @@
     <developmentDependency>true</developmentDependency>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <description>A collection of Roslyn-based code analyzers for Microsoft Dynamics 365 / Power Platform development. Provides 21 compile-time diagnostics (DEVKIT1001-DEVKIT1021) to help developers follow best practices and avoid common pitfalls when building plugins and custom workflows.</description>
-    <releaseNotes>Version 4.44.44.44:
+    <releaseNotes>Version 4.56.78.90:
 - 21 diagnostic rules covering plugin best practices
 - DEVKIT1001-DEVKIT1021 analyzers for common Dynamics 365 pitfalls
 - Support for filtering attributes, ColumnSet validation, image validation

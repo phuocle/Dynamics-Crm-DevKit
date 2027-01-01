@@ -13,7 +13,7 @@ namespace DynamicsCrm.DevKit.UnitTests.Lib
         [TestMethod]
         public void Const_StaticInitializers_AreBuilt()
         {
-            StringAssert.Contains(Const.VersionBuild, "4.44.44.44");
+            StringAssert.Contains(Const.VersionBuild, "4.56.78.90");
             StringAssert.Contains(Const.WindowTitle, "DynamicsCrm.DevKit");
             Assert.IsTrue(Const.WEB_RESOURCE_EXTENSIONS.Length > 0);
             CollectionAssert.Contains(Const.WEB_RESOURCE_EXTENSIONS, ".js");

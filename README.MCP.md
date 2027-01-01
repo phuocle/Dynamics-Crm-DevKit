@@ -7,7 +7,7 @@
 [![NuGet CLI](https://img.shields.io/nuget/v/DynamicsCrm.DevKit.Cli?label=DynamicsCrm.DevKit.Cli)](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/DynamicsCrm.DevKit.Cli)](https://www.nuget.org/packages/DynamicsCrm.DevKit.Cli)
 
-- **Version:** `4.44.44.44` · **Transport:** `stdio` (JSON-RPC over `stdout`, diagnostic logs on `stderr`)
+- **Version:** `4.56.78.90` · **Transport:** `stdio` (JSON-RPC over `stdout`, diagnostic logs on `stderr`)
 - **Surface:** **14** consolidated tools (`6` read-only, `8` mutating) · **4** `schema://` XML schema resources · **15** `docs://` on-demand instruction guides · **9** built-in prompt playbooks
 - **Quick Navigation:** [AI Agent Setup Protocol](#-ai-agent-discovery--automated-setup-protocol) · [2-Minute Quick Start](#-2-minute-quick-start-for-humans) · [Auth & Multi-Env `.env`](#-authentication--multi-environment-env) · [MCP Client Configs](#-mcp-client-configurations) · [14 Tools](#-14-consolidated-mcp-tools) · [9 Prompt Playbooks](#-9-built-in-prompt-playbooks) · [Resources & Guides](#-mcp-resources--on-demand-instruction-guides) · [Safety & Governance](#-safety-governance--recovery) · [Prompts to Try](#-copy-paste-prompts-to-try) · [Troubleshooting](#-troubleshooting)
 

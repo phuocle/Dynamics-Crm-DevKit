@@ -1,7 +1,7 @@
 ﻿; Shipped analyzer releases
 ; https://github.com/dotnet/roslyn-analyzers/blob/master/src/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
 
-## Release 4.44.44.44
+## Release 4.56.78.90
 
 ### New Rules
 Rule ID | Category | Severity | Notes

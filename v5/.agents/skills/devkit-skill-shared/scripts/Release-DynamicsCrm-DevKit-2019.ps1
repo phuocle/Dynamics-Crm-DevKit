@@ -14,7 +14,7 @@ param (
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = (Resolve-Path "$PSScriptRoot\..\..\..\..").Path
-$Version = "4.44.44.44"
+$Version = "4.56.78.90"
 $BuildDate = "31.12.2026 23.59.59"
 $PublishedRoot = Join-Path $ProjectRoot "Published"
 $PublishDir = Join-Path $PublishedRoot $Version
