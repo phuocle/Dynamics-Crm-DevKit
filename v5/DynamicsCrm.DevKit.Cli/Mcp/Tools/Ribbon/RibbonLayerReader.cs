@@ -458,57 +458,48 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             {
                 var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
 
-                var diffsQuery = new QueryExpression("ribbondiffs")
-                {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("diffid", "difftype", "rdx", "sequence"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                if (isApplicationRibbon)
-                    diffsQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
-                else
-                    diffsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
-                diffsQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-                // Dataverse rejects sorting by picklist 'difftype' (0x80040250); sort by sequence, diffid instead.
-                diffsQuery.AddOrder("sequence", OrderType.Ascending);
-                diffsQuery.AddOrder("diffid", OrderType.Ascending);
+                var (diffsOk, diffs) = TryQueryUnmanagedRibbonTable(
+                    orgService,
+                    ["ribbondiff", "ribbondiffs"],
+                    new ColumnSet("diffid", "difftype", "rdx", "sequence"),
+                    entityName,
+                    isApplicationRibbon);
 
-                var commandsQuery = new QueryExpression("ribboncommands")
-                {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("command", "commanddefinition"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                if (isApplicationRibbon)
-                    commandsQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
-                else
-                    commandsQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
-                commandsQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-                commandsQuery.AddOrder("command", OrderType.Ascending);
+                var (commandsOk, commands) = TryQueryUnmanagedRibbonTable(
+                    orgService,
+                    ["ribboncommand", "ribboncommands"],
+                    new ColumnSet("command", "commanddefinition"),
+                    entityName,
+                    isApplicationRibbon);
 
-                var rulesQuery = new QueryExpression("ribbonrules")
-                {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("ruleid", "ruletype", "ruledefinition"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                if (isApplicationRibbon)
-                    rulesQuery.Criteria.AddCondition("entity", ConditionOperator.Null);
-                else
-                    rulesQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
-                rulesQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
-                rulesQuery.AddOrder("ruleid", OrderType.Ascending);
+                var (rulesOk, rules) = TryQueryUnmanagedRibbonTable(
+                    orgService,
+                    ["ribbonrule", "ribbonrules"],
+                    new ColumnSet("ruleid", "ruletype", "ruledefinition"),
+                    entityName,
+                    isApplicationRibbon);
 
-                var diffs = RetrieveAll(orgService, diffsQuery);
-                var commands = RetrieveAll(orgService, commandsQuery);
-                var rules = RetrieveAll(orgService, rulesQuery);
+                if (!diffsOk || !commandsOk || !rulesOk)
+                    return (false, null);
 
                 if (diffs.Count == 0 && commands.Count == 0 && rules.Count == 0)
                     return (true, EmptyRibbonDiffXml);
 
+                diffs.Sort((a, b) =>
+                {
+                    var seqCmp = (a.GetAttributeValue<int?>("sequence") ?? 0).CompareTo(b.GetAttributeValue<int?>("sequence") ?? 0);
+                    if (seqCmp != 0) return seqCmp;
+                    return string.Compare(a.GetAttributeValue<string>("diffid"), b.GetAttributeValue<string>("diffid"), StringComparison.OrdinalIgnoreCase);
+                });
+                commands.Sort((a, b) =>
+                    string.Compare(a.GetAttributeValue<string>("command"), b.GetAttributeValue<string>("command"), StringComparison.OrdinalIgnoreCase));
+                rules.Sort((a, b) =>
+                    string.Compare(a.GetAttributeValue<string>("ruleid"), b.GetAttributeValue<string>("ruleid"), StringComparison.OrdinalIgnoreCase));
+
                 var customActions = new XElement("CustomActions");
                 var locLabels = new XElement("LocLabels");
                 var commandDefinitions = new XElement("CommandDefinitions");
+                var tabDisplayRules = new XElement("TabDisplayRules");
                 var displayRules = new XElement("DisplayRules");
                 var enableRules = new XElement("EnableRules");
 
@@ -544,7 +535,9 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     if (el == null) continue;
 
                     var ruleType = row.GetAttributeValue<OptionSetValue>("ruletype")?.Value ?? row.GetAttributeValue<int?>("ruletype") ?? -1;
-                    if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 0)
+                    if (string.Equals(el.Name.LocalName, "TabDisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 2)
+                        tabDisplayRules.Add(el);
+                    else if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 0)
                         displayRules.Add(el);
                     else
                         enableRules.Add(el);
@@ -555,7 +548,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     new XElement("Templates", new XElement("RibbonTemplates", new XAttribute("Id", "Mscrm.Templates"))),
                     commandDefinitions,
                     new XElement("RuleDefinitions",
-                        new XElement("TabDisplayRules"),
+                        tabDisplayRules,
                         displayRules,
                         enableRules),
                     locLabels);
@@ -567,6 +560,60 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 // Fall back to existing solution export / RetrieveEntityRibbon when tables are unavailable or unmocked.
                 return (false, null);
             }
+        }
+
+        private static (bool Succeeded, List<Entity> Rows) TryQueryUnmanagedRibbonTable(
+            IOrganizationService orgService,
+            string[] tableNames,
+            ColumnSet columns,
+            string entityName,
+            bool isApplicationRibbon)
+        {
+            var anySucceeded = false;
+            foreach (var tableName in tableNames)
+            {
+                try
+                {
+                    var query = new QueryExpression(tableName)
+                    {
+                        NoLock = true,
+                        ColumnSet = columns,
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                    };
+                    if (isApplicationRibbon)
+                        query.Criteria.AddCondition("entity", ConditionOperator.Null);
+                    else
+                        query.Criteria.AddCondition("entity", ConditionOperator.Equal, entityName);
+                    query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+
+                    var fetched = RetrieveAll(orgService, query);
+                    anySucceeded = true;
+                    if (fetched.Count > 0)
+                        return (true, fetched);
+
+                    if (isApplicationRibbon)
+                    {
+                        var emptyEntityQuery = new QueryExpression(tableName)
+                        {
+                            NoLock = true,
+                            ColumnSet = columns,
+                            PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                        };
+                        emptyEntityQuery.Criteria.AddCondition("entity", ConditionOperator.Equal, string.Empty);
+                        emptyEntityQuery.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, false);
+
+                        var emptyEntityFetched = RetrieveAll(orgService, emptyEntityQuery);
+                        if (emptyEntityFetched.Count > 0)
+                            return (true, emptyEntityFetched);
+                    }
+                }
+                catch
+                {
+                    // Try alternate logical name (singular vs plural).
+                }
+            }
+
+            return (anySucceeded, []);
         }
 
         internal static string? SelectPreferredTitle(XElement locLabelEl, int preferredLcid = 1033)
@@ -718,78 +765,87 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (orgService == null || string.IsNullOrWhiteSpace(entityName) || string.Equals(entityName, EntityToken, StringComparison.Ordinal))
                 return result;
 
-            try
+            var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
+            foreach (var tableName in new[] { "ribbondiff", "ribbondiffs" })
             {
-                var query = new QueryExpression("ribbondiffs")
+                try
                 {
-                    NoLock = true,
-                    ColumnSet = new ColumnSet("rdx", "solutionid"),
-                    PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
-                };
-                var isApplicationRibbon = RibbonXmlHelpers.IsApplicationRibbon(entityName);
-                if (isApplicationRibbon)
-                {
-                    query.Criteria.AddCondition("entity", ConditionOperator.Null);
-                }
-                else
-                {
-                    var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
-                    entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
-                    entityFilter.AddCondition("entity", ConditionOperator.Null);
-                }
-                query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, true);
-                query.Criteria.AddCondition("difftype", ConditionOperator.LessEqual, 1);
-                query.AddOrder("solutionid", OrderType.Ascending);
-
-                var controlSolutions = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
-                var solutionIds = new HashSet<Guid>();
-
-                foreach (var row in RetrieveAll(orgService, query))
-                {
-                    var solId = row.GetAttributeValue<Guid?>("solutionid")
-                        ?? row.GetAttributeValue<EntityReference>("solutionid")?.Id
-                        ?? Guid.Empty;
-                    if (solId == Guid.Empty) continue;
-
-                    var rdx = row.GetAttributeValue<string>("rdx");
-                    if (string.IsNullOrWhiteSpace(rdx) || !rdx.Contains('<')) continue;
-
-                    var el = TryParseElement(rdx);
-                    if (el == null) continue;
-
-                    var def = string.Equals(el.Name.LocalName, "CommandUIDefinition", StringComparison.OrdinalIgnoreCase)
-                        ? el
-                        : el.Descendants("CommandUIDefinition").FirstOrDefault();
-                    if (def == null) continue;
-
-                    foreach (var node in def.DescendantsAndSelf())
+                    var query = new QueryExpression(tableName)
                     {
-                        var id = (string?)node.Attribute("Id");
-                        if (string.IsNullOrWhiteSpace(id)) continue;
-
-                        AddControlSolution(controlSolutions, id!, solId);
-                        if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
-                            AddControlSolution(controlSolutions, id.Replace(EntityToken, entityName, StringComparison.Ordinal), solId);
-                        solutionIds.Add(solId);
+                        NoLock = true,
+                        ColumnSet = new ColumnSet("rdx", "solutionid"),
+                        PageInfo = new PagingInfo { PageNumber = 1, Count = 5000 }
+                    };
+                    if (isApplicationRibbon)
+                    {
+                        query.Criteria.AddCondition("entity", ConditionOperator.Null);
                     }
-                }
+                    else
+                    {
+                        var entityFilter = query.Criteria.AddFilter(LogicalOperator.Or);
+                        entityFilter.AddCondition("entity", ConditionOperator.Equal, entityName);
+                        entityFilter.AddCondition("entity", ConditionOperator.Null);
+                    }
+                    query.Criteria.AddCondition("ismanaged", ConditionOperator.Equal, true);
+                    query.Criteria.AddCondition("difftype", ConditionOperator.LessEqual, 1);
+                    query.AddOrder("solutionid", OrderType.Ascending);
 
-                if (solutionIds.Count == 0)
+                    var rows = RetrieveAll(orgService, query);
+                    if (rows.Count == 0)
+                        continue;
+
+                    var controlSolutions = new Dictionary<string, List<Guid>>(StringComparer.OrdinalIgnoreCase);
+                    var solutionIds = new HashSet<Guid>();
+
+                    foreach (var row in rows)
+                    {
+                        var solId = row.GetAttributeValue<Guid?>("solutionid")
+                            ?? row.GetAttributeValue<EntityReference>("solutionid")?.Id
+                            ?? Guid.Empty;
+                        if (solId == Guid.Empty) continue;
+
+                        var rdx = row.GetAttributeValue<string>("rdx");
+                        if (string.IsNullOrWhiteSpace(rdx) || !rdx.Contains('<')) continue;
+
+                        var el = TryParseElement(rdx);
+                        if (el == null) continue;
+
+                        var def = string.Equals(el.Name.LocalName, "CommandUIDefinition", StringComparison.OrdinalIgnoreCase)
+                            ? el
+                            : el.Descendants("CommandUIDefinition").FirstOrDefault();
+                        if (def == null) continue;
+
+                        foreach (var node in def.DescendantsAndSelf())
+                        {
+                            var id = (string?)node.Attribute("Id");
+                            if (string.IsNullOrWhiteSpace(id)) continue;
+
+                            AddControlSolution(controlSolutions, id!, solId);
+                            if (!isApplicationRibbon && id!.Contains(EntityToken, StringComparison.Ordinal))
+                                AddControlSolution(controlSolutions, id.Replace(EntityToken, entityName, StringComparison.Ordinal), solId);
+                            solutionIds.Add(solId);
+                        }
+                    }
+
+                    if (solutionIds.Count == 0)
+                        return result;
+
+                    var solutionNames = ResolveSolutionNames(orgService, solutionIds);
+                    foreach (var (controlId, solList) in controlSolutions)
+                    {
+                        var match = solList
+                            .Select(id => solutionNames.TryGetValue(id, out var name) ? name : null)
+                            .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name) && !string.Equals(name, SystemSolution, StringComparison.OrdinalIgnoreCase));
+                        if (!string.IsNullOrWhiteSpace(match))
+                            result[controlId] = match!;
+                    }
+
                     return result;
-
-                var solutionNames = ResolveSolutionNames(orgService, solutionIds);
-                foreach (var (controlId, solList) in controlSolutions)
-                {
-                    var match = solList
-                        .Select(id => solutionNames.TryGetValue(id, out var name) ? name : null)
-                        .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name) && !string.Equals(name, SystemSolution, StringComparison.OrdinalIgnoreCase));
-                    if (!string.IsNullOrWhiteSpace(match))
-                        result[controlId] = match!;
                 }
-            }
-            catch
-            {
-                // Best-effort enrichment only.
+                catch
+                {
+                    // Try alternate logical name / best-effort enrichment only.
+                }
             }
 
             return result;

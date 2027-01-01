@@ -1210,6 +1210,241 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
             Assert.AreEqual(0, doc.Descendants("EnableRule").Count());
         }
 
+        [TestMethod]
+        public async Task ApplicationRibbon_SingularDataverseTables_DetailAndUncustomiseButton_PreservesSiblingCustomizations()
+        {
+            using var fake = new FakeSdkClient();
+            byte[]? importedZip = null;
+
+            const string unionHelpCustomAction =
+                "<CustomAction Id=\"devkit.App.UnionHubHelp.HomepageGrid.CustomAction\" Location=\"Mscrm.HomepageGrid.{!EntityLogicalName}.MainTab.Actions.Controls._children\" Sequence=\"85\">" +
+                "<CommandUIDefinition><Button Id=\"devkit.App.UnionHubHelp.HomepageGrid.Button\" Command=\"devkit.App.UnionHubHelp.HomepageGrid.Command\" LabelText=\"$LocLabels:devkit.App.UnionHubHelp.HomepageGrid.Button.LabelText\" ToolTipTitle=\"$LocLabels:devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipTitle\" ToolTipDescription=\"$LocLabels:devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipDescription\" Sequence=\"85\" TemplateAlias=\"isv\" /></CommandUIDefinition></CustomAction>";
+            const string reportsCustomAction =
+                "<CustomAction Id=\"devkit.App.Reports.Form.CustomAction\" Location=\"Mscrm.Form.{!EntityLogicalName}.MainTab.ExportData.Controls._children\" Sequence=\"35\">" +
+                "<CommandUIDefinition><Button Id=\"devkit.App.Reports.Form.Button\" Command=\"devkit.App.Reports.Form.Command\" LabelText=\"$LocLabels:devkit.App.Reports.Form.Button.LabelText\" Sequence=\"35\" TemplateAlias=\"o1\" /></CommandUIDefinition></CustomAction>";
+
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe)
+                {
+                    // Simulate real Dataverse where plural names are EntitySetNames (invalid as QueryExpression logical names)
+                    if (qe.EntityName is "ribbondiffs" or "ribboncommands" or "ribbonrules")
+                        throw new InvalidOperationException($"The entity with a name = '{qe.EntityName}' was not found in the MetadataCache.");
+
+                    var isNullEntity = qe.Criteria.Conditions.Any(c => c.AttributeName == "entity" && c.Operator == ConditionOperator.Null);
+                    var isUnmanaged = qe.Criteria.Conditions.Any(c => c.AttributeName == "ismanaged" && Equals(c.Values[0], false));
+
+                    if (qe.EntityName == "ribbondiff" && isNullEntity && isUnmanaged)
+                    {
+                        Assert.AreEqual(0, qe.Orders.Count, "TryReadUnmanagedRibbonLayer must avoid server-side OrderBy on ribbondiff.");
+                        return new EntityCollection([
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.UnionHubHelp.HomepageGrid.CustomAction",
+                                ["difftype"] = new OptionSetValue(0),
+                                ["sequence"] = 85,
+                                ["rdx"] = unionHelpCustomAction
+                            },
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.UnionHubHelp.HomepageGrid.Button.LabelText",
+                                ["difftype"] = new OptionSetValue(3),
+                                ["rdx"] = "<LocLabel Id=\"devkit.App.UnionHubHelp.HomepageGrid.Button.LabelText\"><Titles><Title description=\"Union Hub Help\" languagecode=\"1033\" /></Titles></LocLabel>"
+                            },
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipTitle",
+                                ["difftype"] = new OptionSetValue(3),
+                                ["rdx"] = "<LocLabel Id=\"devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipTitle\"><Titles><Title description=\"Help\" languagecode=\"1033\" /></Titles></LocLabel>"
+                            },
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipDescription",
+                                ["difftype"] = new OptionSetValue(3),
+                                ["rdx"] = "<LocLabel Id=\"devkit.App.UnionHubHelp.HomepageGrid.Button.ToolTipDescription\"><Titles><Title description=\"Open help\" languagecode=\"1033\" /></Titles></LocLabel>"
+                            },
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.Reports.Form.CustomAction",
+                                ["difftype"] = new OptionSetValue(0),
+                                ["sequence"] = 35,
+                                ["rdx"] = reportsCustomAction
+                            },
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["diffid"] = "devkit.App.Reports.Form.Button.LabelText",
+                                ["difftype"] = new OptionSetValue(3),
+                                ["rdx"] = "<LocLabel Id=\"devkit.App.Reports.Form.Button.LabelText\"><Titles><Title description=\"Reports\" languagecode=\"1033\" /></Titles></LocLabel>"
+                            }
+                        ]);
+                    }
+
+                    if (qe.EntityName == "ribboncommand" && isNullEntity && isUnmanaged)
+                    {
+                        return new EntityCollection([
+                            new Entity("ribboncommand", Guid.NewGuid())
+                            {
+                                ["command"] = "devkit.App.UnionHubHelp.HomepageGrid.Command",
+                                ["commanddefinition"] = "<CommandDefinition Id=\"devkit.App.UnionHubHelp.HomepageGrid.Command\"><EnableRules><EnableRule Id=\"devkit.App.UnionHubHelp.HomepageGrid.EnableRule\" /></EnableRules><DisplayRules /><Actions><JavaScriptFunction FunctionName=\"Union.openHelp\" Library=\"$webresource:abiz_/lib/shared.js\" /></Actions></CommandDefinition>"
+                            },
+                            new Entity("ribboncommand", Guid.NewGuid())
+                            {
+                                ["command"] = "devkit.App.Reports.Form.Command",
+                                ["commanddefinition"] = "<CommandDefinition Id=\"devkit.App.Reports.Form.Command\"><EnableRules><EnableRule Id=\"devkit.App.Reports.Form.EnableRule\" /></EnableRules><DisplayRules /><Actions><JavaScriptFunction FunctionName=\"Union.openReports\" Library=\"$webresource:abiz_/lib/shared.js\" /></Actions></CommandDefinition>"
+                            }
+                        ]);
+                    }
+
+                    if (qe.EntityName == "ribbonrule" && isNullEntity && isUnmanaged)
+                    {
+                        return new EntityCollection([
+                            new Entity("ribbonrule", Guid.NewGuid())
+                            {
+                                ["ruleid"] = "devkit.App.UnionHubHelp.HomepageGrid.EnableRule",
+                                ["ruletype"] = new OptionSetValue(1),
+                                ["ruledefinition"] = "<EnableRule Id=\"devkit.App.UnionHubHelp.HomepageGrid.EnableRule\"><CustomRule FunctionName=\"Union.canShowHelp\" Library=\"$webresource:abiz_/lib/shared.js\" Default=\"false\" /></EnableRule>"
+                            },
+                            new Entity("ribbonrule", Guid.NewGuid())
+                            {
+                                ["ruleid"] = "devkit.App.Reports.Form.EnableRule",
+                                ["ruletype"] = new OptionSetValue(1),
+                                ["ruledefinition"] = "<EnableRule Id=\"devkit.App.Reports.Form.EnableRule\"><CustomRule FunctionName=\"Union.canShowReports\" Library=\"$webresource:abiz_/lib/shared.js\" Default=\"false\" /></EnableRule>"
+                            }
+                        ]);
+                    }
+                }
+
+                if (q is FetchExpression fe)
+                {
+                    if (fe.Query.Contains("systemuserroles", StringComparison.OrdinalIgnoreCase) || fe.Query.Contains("role", StringComparison.OrdinalIgnoreCase))
+                        return new EntityCollection([new Entity("role", Guid.NewGuid()) { ["name"] = "System Administrator" }]);
+                    if (fe.Query.Contains("entity name='organization'", StringComparison.OrdinalIgnoreCase))
+                        return new EntityCollection([new Entity("organization", Guid.NewGuid()) { ["languagecode"] = 1033 }]);
+                }
+
+                return new EntityCollection();
+            };
+
+            fake.OnExecute = req =>
+            {
+                if (req is WhoAmIRequest)
+                    return new WhoAmIResponse { Results = { ["UserId"] = Guid.NewGuid() } };
+                if (req is ImportSolutionRequest importReq)
+                {
+                    importedZip = importReq.CustomizationFile;
+                    return new ImportSolutionResponse();
+                }
+                if (req is RetrieveAllEntitiesRequest)
+                    return TestMetadata.PublishedCatalog();
+                if (req is RetrieveOrganizationInfoRequest)
+                    return new RetrieveOrganizationInfoResponse();
+                return new OrganizationResponse();
+            };
+
+            var bundle = new ConnectionBundle("default", fake.Client, false, null, fake.Client, fake.Client, new FakeConnInfo(), null, null);
+            var tool = new ManageCommandingTool(new SingleResolver(bundle));
+
+            // 1. detail returns ALL existing unmanaged ApplicationRibbon elements (not empty)
+            var detailRes = await tool.InvokeAsync(resource: "ribbon", action: "detail", entity_name: "applicationribbon");
+            var detailText = string.Join("\n", detailRes.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+            Assert.IsFalse(detailRes.IsError == true, detailText);
+            StringAssert.Contains(detailText, "2 CustomAction, 2 CommandDefinition, 4 EnableRule, 4 LocLabel");
+            var detailXml = detailRes.StructuredContent!.Value.GetProperty("ribbonDiffXml").GetString() ?? "";
+            StringAssert.Contains(detailXml, "devkit.App.UnionHubHelp.HomepageGrid.CustomAction");
+            StringAssert.Contains(detailXml, "devkit.App.Reports.Form.CustomAction");
+
+            // 2. update with uncustomise_button removes ONLY UnionHubHelp and preserves Reports
+            var updateRes = await tool.InvokeAsync(
+                resource: "ribbon",
+                action: "update",
+                entity_name: "applicationribbon",
+                payload: new JsonObject
+                {
+                    ["operations"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["action"] = "uncustomise_button",
+                            ["button_id"] = "devkit.App.UnionHubHelp.HomepageGrid.Button"
+                        }
+                    },
+                    ["publish"] = false
+                });
+
+            var updateText = string.Join("\n", updateRes.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+            Assert.IsFalse(updateRes.IsError == true, updateText);
+            StringAssert.Contains(updateText, "CustomAction=1, CommandDefinition=1, Rules=1, LocLabels=3");
+            Assert.IsNotNull(importedZip, "Expected ImportSolutionRequest to be invoked.");
+
+            // Verify backup captured the full pre-update RibbonDiffXml (not empty)
+            var backupPath = updateRes.StructuredContent!.Value.GetProperty("backupPath").GetString();
+            Assert.IsFalse(string.IsNullOrWhiteSpace(backupPath));
+            Assert.IsTrue(File.Exists(backupPath), $"Expected backup file at '{backupPath}'.");
+            var backupJson = await File.ReadAllTextAsync(backupPath!);
+            StringAssert.Contains(backupJson, "devkit.App.UnionHubHelp.HomepageGrid.CustomAction");
+            StringAssert.Contains(backupJson, "devkit.App.Reports.Form.CustomAction");
+
+            // Verify imported ZIP root RibbonDiffXml dropped ONLY UnionHubHelp and kept Reports
+            using var ms = new MemoryStream(importedZip);
+            using var archive = new ZipArchive(ms, ZipArchiveMode.Read);
+            using var custReader = new StreamReader(archive.GetEntry("customizations.xml")!.Open());
+            var custDoc = XDocument.Parse(custReader.ReadToEnd());
+            var rootRibbon = custDoc.Root!.Element("RibbonDiffXml");
+            Assert.IsNotNull(rootRibbon);
+            var rootRibbonXml = rootRibbon.ToString();
+            Assert.IsFalse(rootRibbonXml.Contains("UnionHubHelp", StringComparison.OrdinalIgnoreCase), "UnionHubHelp elements must be removed.");
+            StringAssert.Contains(rootRibbonXml, "devkit.App.Reports.Form.CustomAction");
+            StringAssert.Contains(rootRibbonXml, "devkit.App.Reports.Form.Command");
+            StringAssert.Contains(rootRibbonXml, "devkit.App.Reports.Form.EnableRule");
+            StringAssert.Contains(rootRibbonXml, "devkit.App.Reports.Form.Button.LabelText");
+        }
+
+        [TestMethod]
+        public void RibbonSolutionFetcher_WhenSolutionMissingAndLayerReadFails_ThrowsToBlockOverwrite()
+        {
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe && qe.EntityName is "ribbondiff" or "ribbondiffs" or "ribboncommand" or "ribboncommands" or "ribbonrule" or "ribbonrules")
+                    throw new InvalidOperationException("Transient Dataverse metadata failure");
+                return new EntityCollection();
+            };
+
+            var fetcher = new RibbonSolutionFetcher(fake.Client, new McpExecutionContext(false));
+            var ex = Assert.ThrowsExactly<InvalidOperationException>(() => fetcher.FetchExistingRibbonDiffXml("applicationribbon"));
+            StringAssert.Contains(ex.Message, "Update is blocked");
+        }
+
+        [TestMethod]
+        public void RibbonLayerReader_ApplicationRibbon_EmptyStringEntityFallback_ReadsUnmanagedLayer()
+        {
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieveMultiple = q =>
+            {
+                if (q is QueryExpression qe)
+                {
+                    var isEmptyEntity = qe.Criteria.Conditions.Any(c =>
+                        c.AttributeName == "entity" && c.Operator == ConditionOperator.Equal && Equals(c.Values[0], string.Empty));
+                    if (qe.EntityName == "ribbondiff" && isEmptyEntity)
+                    {
+                        return new EntityCollection([
+                            new Entity("ribbondiff", Guid.NewGuid())
+                            {
+                                ["difftype"] = new OptionSetValue(0),
+                                ["rdx"] = "<CustomAction Id=\"devkit.App.EmptyEntity.CustomAction\" Location=\"Mscrm.Form.{!EntityLogicalName}.MainTab.Save.Controls._children\" Sequence=\"85\" />"
+                            }
+                        ]);
+                    }
+                }
+                return new EntityCollection();
+            };
+
+            var (ok, xml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(fake.Client, "applicationribbon");
+            Assert.IsTrue(ok);
+            Assert.IsNotNull(xml);
+            StringAssert.Contains(xml, "devkit.App.EmptyEntity.CustomAction");
+        }
+
         private sealed class FakeConnInfo : IMcpConnectionInfo
         {
             public Uri ConnectedOrgUri => new("https://app-ribbon-test.example.invalid");

@@ -382,8 +382,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
                     return;
 
                 // Fall back to solution export only when direct ribbon tables are unavailable/unmocked.
-                var fetcher = new RibbonSolutionFetcher(_orgService, _context);
-                ribbonDiffXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+                try
+                {
+                    var fetcher = new RibbonSolutionFetcher(_orgService, _context);
+                    ribbonDiffXml = fetcher.FetchExistingRibbonDiffXml(entityName);
+                }
+                catch
+                {
+                    return;
+                }
             }
             if (string.IsNullOrWhiteSpace(ribbonDiffXml)) return;
 

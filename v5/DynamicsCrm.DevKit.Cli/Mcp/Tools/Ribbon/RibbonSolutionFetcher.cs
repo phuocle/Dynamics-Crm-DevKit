@@ -33,7 +33,13 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
             if (solutionId == null)
             {
                 var (layerReadOk, layerXml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(_orgService, entityName);
-                return layerReadOk && !string.IsNullOrWhiteSpace(layerXml)
+                if (!layerReadOk)
+                {
+                    throw new InvalidOperationException(
+                        $"Failed to read existing unmanaged ribbon layer for '{entityName}' (ribbondiff/ribboncommand/ribbonrule). " +
+                        "Update is blocked to prevent overwriting existing ribbon customizations with an empty RibbonDiffXml.");
+                }
+                return !string.IsNullOrWhiteSpace(layerXml)
                     ? layerXml
                     : RibbonXmlHelpers.GetEmptyRibbonDiffXml();
             }

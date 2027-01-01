@@ -1792,8 +1792,11 @@ public sealed class ManageRibbonFakeXrmEasySweepTests
                         return rows;
                     }
                 case QueryExpression qe when RibbonTablesThrow &&
-                    (string.Equals(qe.EntityName, "ribbondiffs", StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(qe.EntityName, "ribbondiff", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(qe.EntityName, "ribbondiffs", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(qe.EntityName, "ribboncommand", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(qe.EntityName, "ribboncommands", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(qe.EntityName, "ribbonrule", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(qe.EntityName, "ribbonrules", StringComparison.OrdinalIgnoreCase)):
                     throw new InvalidOperationException("ribbon layer tables unavailable");
                 case QueryExpression qe when string.Equals(qe.EntityName, "asyncoperation", StringComparison.OrdinalIgnoreCase):
