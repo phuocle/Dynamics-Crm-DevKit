@@ -61,6 +61,7 @@ public sealed class FormOperationsGapWave2CoverageTests
             new Entity("systemform", id) { ["name"] = "Account Form", ["formxml"] = "<form />" };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private static JsonElement Op(string json) => JsonSerializer.Deserialize<JsonElement>(json);

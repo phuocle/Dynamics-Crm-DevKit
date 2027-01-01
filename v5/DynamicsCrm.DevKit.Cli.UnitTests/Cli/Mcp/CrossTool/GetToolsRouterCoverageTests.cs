@@ -57,6 +57,7 @@ public sealed class GetToolsRouterCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private EntityCollection RetrieveMultipleHandler(QueryBase query)

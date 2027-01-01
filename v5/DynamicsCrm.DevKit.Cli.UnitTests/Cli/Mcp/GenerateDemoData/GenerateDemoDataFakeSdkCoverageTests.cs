@@ -55,6 +55,7 @@ public sealed class GenerateDemoDataFakeSdkCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private void SeedAccount()

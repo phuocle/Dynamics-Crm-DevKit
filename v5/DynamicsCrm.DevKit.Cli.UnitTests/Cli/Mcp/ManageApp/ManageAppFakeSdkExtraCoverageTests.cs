@@ -74,6 +74,7 @@ public sealed class ManageAppFakeSdkExtraCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

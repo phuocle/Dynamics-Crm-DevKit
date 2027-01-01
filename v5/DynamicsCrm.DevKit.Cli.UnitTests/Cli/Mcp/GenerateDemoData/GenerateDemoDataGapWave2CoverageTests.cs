@@ -60,6 +60,7 @@ public sealed class GenerateDemoDataGapWave2CoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private void SeedAccounts()

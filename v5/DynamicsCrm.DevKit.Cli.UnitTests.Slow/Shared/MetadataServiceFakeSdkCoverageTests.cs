@@ -26,6 +26,7 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Slow.Shared;
 /// language code, comment (d.ts) reading, and dialog forms.
 /// </summary>
 [TestClass]
+[DoNotParallelize]
 public sealed class MetadataServiceFakeSdkCoverageTests
 {
     private FakeSdkClient _fake = null!;
@@ -37,10 +38,20 @@ public sealed class MetadataServiceFakeSdkCoverageTests
     private List<Entity> _systemUsers = null!;
     private List<Entity> _organization = null!;
     private List<Entity> _dialogForms = null!;
+    private List<SystemForm> _savedFormXml = null!;
+    private List<EntityMetadata> _savedMetadata = null!;
+    private List<ProcessForm> _savedProcessForm = null!;
 
     [TestInitialize]
     public void Setup()
     {
+        _savedFormXml = XrmHelper.EntitiesFormXml;
+        _savedMetadata = XrmHelper.EntitiesMetadata;
+        _savedProcessForm = XrmHelper.EntitiesProcessForm;
+        XrmHelper.EntitiesFormXml = new List<SystemForm>();
+        XrmHelper.EntitiesMetadata = new List<EntityMetadata>();
+        XrmHelper.EntitiesProcessForm = new List<ProcessForm>();
+
         _fake = new FakeSdkClient();
         _sdkMessages = new List<Entity>();
         _sdkMessageRequests = new List<Entity>();
@@ -54,11 +65,13 @@ public sealed class MetadataServiceFakeSdkCoverageTests
         _service = new MetadataService(_fake.Client);
     }
 
+    [TestCleanup]
     public void Dispose()
     {
         _fake.Dispose();
-        XrmHelper.EntitiesFormXml = new List<SystemForm>();
-        XrmHelper.EntitiesMetadata = new List<EntityMetadata>();
+        XrmHelper.EntitiesFormXml = _savedFormXml;
+        XrmHelper.EntitiesMetadata = _savedMetadata;
+        XrmHelper.EntitiesProcessForm = _savedProcessForm;
     }
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

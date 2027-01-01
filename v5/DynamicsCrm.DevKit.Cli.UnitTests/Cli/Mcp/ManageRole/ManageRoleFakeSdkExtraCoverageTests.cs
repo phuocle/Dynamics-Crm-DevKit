@@ -55,6 +55,7 @@ public sealed class ManageRoleFakeSdkExtraCoverageTests
         _fake.OnExecute = ExecuteHandler;
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

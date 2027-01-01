@@ -51,6 +51,7 @@ public sealed class FormSubgridAndHeaderFieldExtraCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement;

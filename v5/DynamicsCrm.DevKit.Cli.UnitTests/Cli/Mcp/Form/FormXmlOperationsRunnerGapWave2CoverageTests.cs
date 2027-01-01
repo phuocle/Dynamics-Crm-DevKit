@@ -42,6 +42,7 @@ public sealed class FormXmlOperationsRunnerGapWave2CoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private static List<JsonElement> Ops(params string[] jsonOps) =>

@@ -32,6 +32,8 @@ public sealed class TaskGeneratorTaskFlowTests
     private string _work = null!;
     private string _originalCwd = null!;
     private List<EntityMetadata> _savedMetadata = null!;
+    private List<SystemForm> _savedFormXml = null!;
+    private List<ProcessForm> _savedProcessForm = null!;
 
     [TestInitialize]
     public void Setup()
@@ -42,7 +44,11 @@ public sealed class TaskGeneratorTaskFlowTests
         Directory.CreateDirectory(_work);
         Directory.SetCurrentDirectory(_work);
         _savedMetadata = XrmHelper.EntitiesMetadata;
+        _savedFormXml = XrmHelper.EntitiesFormXml;
+        _savedProcessForm = XrmHelper.EntitiesProcessForm;
         XrmHelper.EntitiesMetadata = new List<EntityMetadata>();
+        XrmHelper.EntitiesFormXml = new List<SystemForm>();
+        XrmHelper.EntitiesProcessForm = new List<ProcessForm>();
         XrmHelper.COUNT_ExecuteAsync = 0;
         XrmHelper.COUNT_RetrieveMultipleAsync = 0;
 
@@ -75,6 +81,8 @@ public sealed class TaskGeneratorTaskFlowTests
     {
         Directory.SetCurrentDirectory(_originalCwd);
         XrmHelper.EntitiesMetadata = _savedMetadata;
+        XrmHelper.EntitiesFormXml = _savedFormXml;
+        XrmHelper.EntitiesProcessForm = _savedProcessForm;
         _fake.Dispose();
         if (Directory.Exists(_work)) Directory.Delete(_work, true);
     }

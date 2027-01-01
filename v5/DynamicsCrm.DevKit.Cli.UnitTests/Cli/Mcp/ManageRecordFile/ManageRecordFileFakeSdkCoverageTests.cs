@@ -90,6 +90,7 @@ public sealed class ManageRecordFileFakeSdkCoverageTests
         _fake.OnUpdate = _ => { };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private static OrganizationResponse BuildResponse(Func<OrganizationResponse> factory) => factory();

@@ -52,6 +52,7 @@ public sealed class GetTablesAutoNumberTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private GetTablesTool NewTool() => new(new MetadataService(_fake.Client));

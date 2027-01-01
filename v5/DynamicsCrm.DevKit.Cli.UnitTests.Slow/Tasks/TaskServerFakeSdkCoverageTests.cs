@@ -63,6 +63,7 @@ public sealed class TaskServerFakeSdkCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose()
     {
         Directory.SetCurrentDirectory(_originalCwd);

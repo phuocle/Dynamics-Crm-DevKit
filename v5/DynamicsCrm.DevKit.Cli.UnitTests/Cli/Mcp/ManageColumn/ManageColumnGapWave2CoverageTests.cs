@@ -92,6 +92,7 @@ public sealed class ManageColumnGapWave2CoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose()
     {
         _fake.Dispose();

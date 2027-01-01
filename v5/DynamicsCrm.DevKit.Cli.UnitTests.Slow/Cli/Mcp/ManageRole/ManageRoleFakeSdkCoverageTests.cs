@@ -51,6 +51,7 @@ public sealed class ManageRoleFakeSdkCoverageTests
         _fake.OnUpdate = entity => _capturedRename = entity;
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

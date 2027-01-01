@@ -71,6 +71,7 @@ public sealed class GetAuditHistoryFakeSdkExtraCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private GetAuditHistoryTool NewTool() => new(_fake.Client);

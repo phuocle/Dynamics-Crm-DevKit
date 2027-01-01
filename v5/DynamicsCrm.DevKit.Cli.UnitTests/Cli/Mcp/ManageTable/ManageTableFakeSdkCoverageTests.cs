@@ -60,6 +60,7 @@ public sealed class ManageTableFakeSdkCoverageTests
                 : throw new InvalidOperationException($"Unexpected retrieve of '{entityName}'");
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

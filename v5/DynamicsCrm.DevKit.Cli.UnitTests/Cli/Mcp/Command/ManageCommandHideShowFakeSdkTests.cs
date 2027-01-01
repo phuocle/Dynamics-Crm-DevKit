@@ -99,6 +99,7 @@ public sealed class ManageCommandHideShowFakeSdkTests
         };
     }
 
+    [TestCleanup]
     public void Dispose()
     {
         _fake.Dispose();

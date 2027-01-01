@@ -37,6 +37,7 @@ public sealed class GetFlowsFakeSdkCoverageTests
         _fake.OnRetrieveMultiple = RetrieveMultipleHandler;
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private Entity MakeFlow(string name, string ownerName = "Jane Doe", bool active = true)

@@ -60,6 +60,7 @@ public sealed class UpsertRecordsFakeSdkMainPathTests
         _fake.OnRetrieveMultiple = RetrieveMultipleHandler;
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private string UniqueEntity(string prefix = "acct")

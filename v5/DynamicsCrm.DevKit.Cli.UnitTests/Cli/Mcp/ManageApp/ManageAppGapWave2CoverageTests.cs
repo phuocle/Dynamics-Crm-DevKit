@@ -77,6 +77,7 @@ public sealed class ManageAppGapWave2CoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private OrganizationResponse ExecuteHandler(OrganizationRequest request) => request switch

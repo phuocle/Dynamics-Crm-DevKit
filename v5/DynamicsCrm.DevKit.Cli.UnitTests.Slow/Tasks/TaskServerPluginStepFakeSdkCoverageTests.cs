@@ -74,6 +74,7 @@ public sealed class TaskServerPluginStepFakeSdkCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose()
     {
         XrmHelper.EntitiesMetadata = new List<EntityMetadata>();

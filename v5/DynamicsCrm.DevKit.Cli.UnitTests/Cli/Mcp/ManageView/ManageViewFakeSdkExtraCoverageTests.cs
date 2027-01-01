@@ -67,6 +67,7 @@ public sealed class ManageViewFakeSdkExtraCoverageTests
         };
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private ManageViewTool NewTool() =>

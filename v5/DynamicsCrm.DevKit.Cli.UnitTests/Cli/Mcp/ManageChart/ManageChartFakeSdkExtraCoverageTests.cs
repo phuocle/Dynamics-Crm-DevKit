@@ -62,6 +62,7 @@ public sealed class ManageChartFakeSdkExtraCoverageTests
         _fake.OnRetrieveMultiple = query => new EntityCollection();
     }
 
+    [TestCleanup]
     public void Dispose() => _fake.Dispose();
 
     private ManageChartTool NewTool(bool dryRun = false) =>
