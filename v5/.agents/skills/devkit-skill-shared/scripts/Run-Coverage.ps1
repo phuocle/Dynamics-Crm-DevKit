@@ -158,13 +158,15 @@ if ($selected.Key -contains "2019") {
 }
 
 $results = @()
+$cliCoverageFiles = [ordered]@{ "CLI Fast" = $null; "CLI Slow" = $null }
 
 foreach ($c in $selected) {
     $componentTimer = [System.Diagnostics.Stopwatch]::StartNew()
     $projects = @($c.Project)
     if ($c.AdditionalProjects) { $projects += $c.AdditionalProjects }
+    $projectNames = $projects -join " + "
 
-    Write-Header "$($c.Key): $($projects -join ' + ')"
+    Write-Header "$($c.Key): $projectNames"
 
     # Build all projects for this component
     $buildTimer = [System.Diagnostics.Stopwatch]::StartNew()
@@ -189,7 +191,7 @@ foreach ($c in $selected) {
     $buildTimer.Stop()
     Write-Host ("  Build elapsed: {0:N3} s" -f $buildTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
     if ($buildFailed) {
-        $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
+        $results += @{ Key = $c.Key; Project = $projectNames; TestPassed = $false; Report = $null }
         $componentTimer.Stop()
         Write-Host ("  Component elapsed (build and test/report stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
@@ -206,7 +208,13 @@ foreach ($c in $selected) {
         if (Test-Path $testResults) { Remove-Item $testResults -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $testResults | Out-Null
         $outCobertura = Join-Path $testResults "coverage.cobertura.xml"
-        $reportPatterns += "$testResults\**\coverage.cobertura.xml"
+        if ($c.Key -eq "Cli") {
+            $suite = if ($projName -eq $c.Project) { "CLI Fast" } else { "CLI Slow" }
+            $cliCoverageFiles[$suite] = $outCobertura
+            $reportPatterns += $outCobertura
+        } else {
+            $reportPatterns += "$testResults\**\coverage.cobertura.xml"
+        }
 
         Write-Host "Running tests for $projName..." -ForegroundColor $ColorInfo
         switch ($c.Mode) {
@@ -234,7 +242,7 @@ foreach ($c in $selected) {
 
     if (-not $testsPassed) {
         Write-Host "Tests failed for $($c.Key)!" -ForegroundColor $ColorError
-        $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $false; Report = $null }
+        $results += @{ Key = $c.Key; Project = $projectNames; TestPassed = $false; Report = $null }
         $componentTimer.Stop()
         Write-Host ("  Component elapsed (build and test stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
@@ -249,12 +257,12 @@ foreach ($c in $selected) {
         -targetdir:$reportDir `
         -reporttypes:"Html;HtmlSummary;Badges;XmlSummary" `
         -assemblyfilters:$c.Filter `
-        -title:"$($c.Project) Code Coverage" | Out-Null
+        -title:"$projectNames Code Coverage" | Out-Null
     $reportTimer.Stop()
     Write-Host ("  Report generation elapsed: {0:N3} s" -f $reportTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $reportDir "index.html"))) {
         Write-Host "ReportGenerator failed for $($c.Project)!" -ForegroundColor $ColorError
-        $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $true; Report = $null }
+        $results += @{ Key = $c.Key; Project = $projectNames; TestPassed = $true; Report = $null }
         $componentTimer.Stop()
         Write-Host ("  Component elapsed (build, test, and report stages reached): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
         continue
@@ -267,14 +275,57 @@ foreach ($c in $selected) {
         if ($content -ne $new) { Write-AtomicText -Path $_.FullName -Text $new }
     }
 
-    $results += @{ Key = $c.Key; Project = $c.Project; TestPassed = $true; Report = (Join-Path $reportDir "index.html") }
+    $results += @{ Key = $c.Key; Project = $projectNames; TestPassed = $true; Report = (Join-Path $reportDir "index.html") }
     $componentTimer.Stop()
     Write-Host ("  Component elapsed (build + test/coverage + report): {0:N3} s" -f $componentTimer.Elapsed.TotalSeconds) -ForegroundColor $ColorInfo
 }
 
+# CLI breakdown uses each suite's Cobertura file and the combined report.
+$cliCoverageTable = @()
+$cliCoverageUnavailable = $false
+$cliResult = $results | Where-Object { $_.Key -eq "Cli" }
+if ($cliResult) {
+    $cliComponent = $selected | Where-Object { $_.Key -eq "Cli" }
+    $cliCoverageFiles["Fast + Slow"] = @($cliCoverageFiles.Values)
+    $cliCoverageTable += "| CLI test suite | Line | Branch | Method |"
+    $cliCoverageTable += "|---|---:|---:|---:|"
+
+    foreach ($entry in $cliCoverageFiles.GetEnumerator()) {
+        $isCombined = $entry.Key -eq "Fast + Slow"
+        $inputFiles = @($entry.Value)
+        $availableFiles = @($inputFiles | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) })
+        $summaryXml = $null
+
+        if ($availableFiles.Count -gt 0 -and $availableFiles.Count -eq $inputFiles.Count -and
+            (-not $isCombined -or -not $cliCoverageUnavailable)) {
+            if ($isCombined -and $cliResult.Report) {
+                $summaryXml = Join-Path (Split-Path $cliResult.Report) "Summary.xml"
+            } else {
+                $summaryDir = Join-Path (Split-Path $availableFiles[0]) "CoverageSummary\$($entry.Key)"
+                $reports = $availableFiles -join ";"
+                reportgenerator "-reports:$reports" "-targetdir:$summaryDir" `
+                    "-reporttypes:XmlSummary" "-assemblyfilters:$($cliComponent.Filter)" | Out-Null
+                if ($LASTEXITCODE -eq 0) { $summaryXml = Join-Path $summaryDir "Summary.xml" }
+            }
+        }
+
+        $assembly = $null
+        if ($summaryXml -and (Test-Path -LiteralPath $summaryXml -PathType Leaf)) {
+            [xml]$summary = Get-Content -LiteralPath $summaryXml -Raw
+            $assembly = $summary.SelectSingleNode("//Assembly[@name='DynamicsCrm.DevKit.Cli']")
+        }
+        if ($assembly) {
+            $cliCoverageTable += "| $($entry.Key) | $($assembly.coverage)% | $($assembly.branchcoverage)% | $($assembly.methodcoverage)% |"
+        } else {
+            $cliCoverageTable += "| $($entry.Key) | N/A | N/A | N/A |"
+            $cliCoverageUnavailable = $true
+        }
+    }
+}
+
 # Summary (line / branch / method per measured assembly, from XmlSummary)
 Write-Header "Coverage Summary"
-$allPassed = $true
+$allPassed = -not $cliCoverageUnavailable
 foreach ($r in $results) {
     Write-Host $r.Key -ForegroundColor $ColorTitle
     if (-not $r.TestPassed) {
@@ -294,6 +345,11 @@ foreach ($r in $results) {
             $a.name, $a.coverage, $a.branchcoverage, $a.methodcoverage, $a.fullmethodcoverage) -ForegroundColor $ColorInfo
     }
     Write-Host "  Report: $($r.Report)" -ForegroundColor $ColorSuccess
+}
+
+if ($cliCoverageTable.Count -gt 0) {
+    Write-Header "CLI coverage by suite"
+    $cliCoverageTable | ForEach-Object { Write-Host $_ -ForegroundColor $ColorInfo }
 }
 
 # Generate Published/<version>/CoverageReport.md from Summary.xml data
@@ -336,6 +392,13 @@ foreach ($r in $results) {
             $first = $false
         }
     }
+}
+
+if ($cliCoverageTable.Count -gt 0) {
+    $mdLines += ""
+    $mdLines += "## CLI coverage by suite"
+    $mdLines += ""
+    $mdLines += $cliCoverageTable
 }
 
 # --- Details table ---
