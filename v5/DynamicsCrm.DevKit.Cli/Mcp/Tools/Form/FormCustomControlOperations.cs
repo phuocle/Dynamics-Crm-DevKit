@@ -67,11 +67,15 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             var input = FormCustomControlParameters.ReadObject(operation, "parameters");
             var nativeGrid = subgrid ? target.Element("parameters") ?? fallback?.Element("parameters") : null;
+            var relationshipName = ((string)target.Attribute("relationship"))?.Trim();
+            var targetEntity = !subgrid && !string.IsNullOrEmpty(relationshipName)
+                ? _parameters.ResolveRelationshipEntity(relationshipName)
+                : entityName;
             foreach (var factor in factors)
             {
                 var existing = byFactor.GetValueOrDefault(factor);
                 var sameControl = NamesMatch((string)existing?.Attribute("name"), name);
-                var parameters = _parameters.Build(component, input, sameControl ? existing.Element("parameters") : null, fieldName, nativeGrid);
+                var parameters = _parameters.Build(component, input, sameControl ? existing.Element("parameters") : null, fieldName, nativeGrid, targetEntity);
                 if (sameControl)
                 {
                     var current = existing.Element("parameters");
@@ -329,17 +333,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         {
             var id = ReadString(operation, "control_id");
             var field = ReadString(operation, "field");
-            if (id == null && field == null)
-                throw new InvalidOperationException("manage_custom_control requires 'control_id' or a field that occurs once on the form.");
+            var tab = ReadString(operation, "tab");
+            var section = ReadString(operation, "section");
+            var cellId = ReadString(operation, "cell_id");
+            if (id == null && field == null && cellId == null)
+                throw new InvalidOperationException("manage_custom_control requires 'control_id', 'cell_id', or a field that occurs once on the form.");
             var matches = LayoutControls(form).Where(control =>
                 (id == null || NamesMatch(id, (string)control.Attribute("id"))) &&
-                (field == null || NamesMatch(field, (string)control.Attribute("datafieldname")))).ToArray();
+                (field == null || NamesMatch(field, (string)control.Attribute("datafieldname"))) &&
+                (tab == null || MatchesElementNameOrLabel(control.Ancestors("tab").FirstOrDefault(), tab)) &&
+                (section == null || MatchesElementNameOrLabel(control.Ancestors("section").FirstOrDefault(), section)) &&
+                (cellId == null || MatchesCellId(control, cellId))).ToArray();
             if (matches.Length == 0)
-                throw new InvalidOperationException($"No form control matches control_id '{id}' and field '{field}'. Use manage_ui(resource='form') detail to inspect the FormXML.");
+            {
+                var scopeParts = new List<string>();
+                if (tab != null) scopeParts.Add($"tab '{tab}'");
+                if (section != null) scopeParts.Add($"section '{section}'");
+                if (cellId != null) scopeParts.Add($"cell_id '{cellId}'");
+                var scopeSuffix = scopeParts.Count > 0 ? $" in {string.Join(", ", scopeParts)}" : "";
+                throw new InvalidOperationException($"No form control matches control_id '{id}' and field '{field}'{scopeSuffix}. Use manage_ui(resource='form') detail to inspect the FormXML.");
+            }
             if (matches.Length > 1)
-                throw new InvalidOperationException("Multiple form instances match. Select a unique control_id. Matches: " +
-                    string.Join(", ", matches.Select(control => $"{control.Attribute("id")?.Value} in {Location(control)}")));
+                throw new InvalidOperationException(
+                    "Multiple form instances match. Select a unique control_id, or scope with 'tab', 'section', and/or 'cell_id'. Matches: " +
+                    string.Join(", ", matches.Select(control =>
+                    {
+                        var matchedCellId = (string)control.Parent?.Attribute("id");
+                        var cellSuffix = string.IsNullOrWhiteSpace(matchedCellId) ? "" : $" [cell_id={matchedCellId}]";
+                        return $"{control.Attribute("id")?.Value} in {Location(control)}{cellSuffix}";
+                    })));
             return matches[0];
+        }
+
+        private static bool MatchesElementNameOrLabel(XElement element, string value)
+        {
+            if (element == null)
+                return false;
+            if (NamesMatch(value, (string)element.Attribute("name")))
+                return true;
+            return element.Element("labels")?.Elements("label")
+                .Any(label => NamesMatch(value, (string)label.Attribute("description"))) == true;
+        }
+
+        private static bool MatchesCellId(XElement control, string cellId)
+        {
+            var actual = (string)control.Parent?.Attribute("id");
+            if (string.IsNullOrWhiteSpace(actual))
+                return false;
+            return SameGuid(cellId, actual) || NamesMatch(cellId, actual);
         }
 
         private static string Location(XElement node)

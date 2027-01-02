@@ -539,6 +539,20 @@ The first example binds a field PCF for Web and the second binds a dataset PCF f
 - Use `manage_action="update"` with the current `custom_control_name`, explicit `form_factors` and the parameters to patch. Existing parameters such as a PCF-specific view are preserved. For example, set `"parameters":{"onlyAdvancedFind":{"value":false}}` to patch the field example on Web.
 - Use `manage_action="bind"` with `"replace":true` and the new component name to replace a different PCF on a requested device. Pass any required mappings for the new component.
 - Use `manage_action="unbind"` with the target and device array to restore the default control on those devices. For example, `{"action":"manage_custom_control","manage_action":"unbind","control_id":"Contacts_Subgrid","form_factors":[2]}` removes only the Web binding. Omitting the device array removes all bindings when the target uses one PCF. If different devices use different PCFs, specify the devices.
+- **PCF on BPF stage steps (PCF-to-BPF)**: On a Business Process Flow backing entity Main Form (for example `abiz_document_approval_bpf`), stage step `<control>` elements reference columns on the stage's target entity via `relationship="..."` and `id="<relationship>:<field>"`. Pass `control_id="<relationship>:<field>"` with `manage_custom_control` (`bind`, `update`, or `unbind`); when the same column appears in multiple stages with the same `control_id`, scope with `tab`, `section`, and/or `cell_id`. The tool resolves the stage target entity from the form table's relationship metadata to validate `parameters.*.field` types and preserves `relationship`, `isrequired`, and `disabled` on `<control>`:
+
+```json
+{
+  "action": "manage_custom_control",
+  "manage_action": "bind",
+  "control_id": "bpf_abiz_document_abiz_document_approval_bpf:abiz_debug_context",
+  "custom_control_name": "abiz_Abiz.Controls.GridCellCustomizer",
+  "form_factors": [0, 1, 2],
+  "parameters": {
+    "value": { "field": "abiz_debug_context" }
+  }
+}
+```
 
 The usual backup, dry-run, publish, and undo flow applies to all three operations.
 

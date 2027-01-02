@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Helper;
 
 namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
@@ -106,9 +107,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             return normalized;
         }
 
-        public static HashSet<string> CollectFieldNames(List<JsonElement> ops)
+        public static HashSet<string> CollectFieldNames(List<JsonElement> ops) =>
+            CollectFieldNames(ops, formDoc: null, out _);
+
+        public static HashSet<string> CollectFieldNames(List<JsonElement> ops, XDocument formDoc,
+            out HashSet<string> relatedUpdateRelationships)
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            relatedUpdateRelationships = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var op in ops)
             {
                 var action = FormXmlHelpers.GetStringProp(op, "action")?.ToLowerInvariant() ?? "";
@@ -116,7 +122,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 if (string.Equals(action, "manage_event", StringComparison.OrdinalIgnoreCase))
                     CollectFieldTarget(op, names);
                 if (string.Equals(action, "manage_fields", StringComparison.OrdinalIgnoreCase))
+                {
                     CollectPositionFieldReference(op, names);
+                    var manageAction = FormXmlHelpers.GetStringProp(op, "manage_action")?.Trim().ToLowerInvariant() ?? "";
+                    if (manageAction is "update" or "rename" && formDoc != null)
+                    {
+                        var relatedControls = GetRelatedControlsInUpdateScope(formDoc, op);
+                        if (relatedControls.Count > 0)
+                        {
+                            var relatedDataFields = new HashSet<string>(
+                                relatedControls.Select(c => (string)c.Attribute("datafieldname")).Where(f => !string.IsNullOrWhiteSpace(f)),
+                                StringComparer.OrdinalIgnoreCase);
+                            foreach (var rel in relatedControls.Select(c => ((string)c.Attribute("relationship"))?.Trim()).Where(r => !string.IsNullOrWhiteSpace(r)))
+                                relatedUpdateRelationships.Add(rel);
+
+                            var opFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            CollectFieldsFromArray(op, "fields", opFields);
+                            foreach (var field in opFields)
+                            {
+                                if (!relatedDataFields.Contains(field))
+                                    names.Add(field);
+                            }
+                            continue;
+                        }
+                    }
+                }
                 if (action == "add_header_fields")
                 {
                     CollectFieldsFromArray(op, "fields", names);
@@ -131,6 +161,40 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 }
             }
             return names;
+        }
+
+        private static List<XElement> GetRelatedControlsInUpdateScope(XDocument formDoc, JsonElement op)
+        {
+            var tabName = FormXmlHelpers.GetStringProp(op, "tab");
+            var sectionName = FormXmlHelpers.GetStringProp(op, "section");
+            var tabsElement = formDoc.Root?.Element("tabs");
+
+            XElement scopeElement = null;
+            if (!string.IsNullOrWhiteSpace(tabName))
+            {
+                var tabElement = FormXmlHelpers.FindTab(formDoc, tabName);
+                if (tabElement != null)
+                    scopeElement = !string.IsNullOrWhiteSpace(sectionName)
+                        ? FormXmlHelpers.FindSection(tabElement, sectionName)
+                        : tabElement;
+            }
+            else if (!string.IsNullOrWhiteSpace(sectionName))
+            {
+                if (tabsElement != null)
+                    scopeElement = FormXmlHelpers.FindSection(tabsElement, sectionName);
+            }
+            else
+            {
+                scopeElement = tabsElement;
+            }
+
+            if (scopeElement == null)
+                return new List<XElement>();
+
+            return scopeElement.Descendants("control")
+                .Where(c => !string.IsNullOrWhiteSpace((string)c.Attribute("relationship")) &&
+                            !string.IsNullOrWhiteSpace((string)c.Attribute("datafieldname")))
+                .ToList();
         }
 
         public static (string fieldName, string label, bool disabled, bool visible,

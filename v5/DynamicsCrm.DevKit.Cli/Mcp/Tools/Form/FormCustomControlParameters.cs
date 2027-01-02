@@ -1,4 +1,5 @@
 using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using System;
 using System.Collections.Generic;
@@ -15,12 +16,50 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         private static readonly string[] GridSourceParameters =
             ["ViewId", "columnsDefaultView", "IsUserView", "RelationshipName", "TargetEntityType", "EnableViewPicker", "FilteredViewIds"];
         private readonly Dictionary<string, Dictionary<string, AttributeMetadata>> _entityFields = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, string> _relationshipEntities;
+
+        public string ResolveRelationshipEntity(string relationshipName)
+        {
+            if (string.IsNullOrWhiteSpace(relationshipName))
+                return entityName;
+
+            if (_relationshipEntities == null)
+            {
+                _relationshipEntities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var response = (RetrieveEntityResponse)orgService.Execute(new RetrieveEntityRequest
+                {
+                    LogicalName = entityName,
+                    EntityFilters = EntityFilters.Relationships,
+                    RetrieveAsIfPublished = true
+                });
+                var metadata = response.EntityMetadata;
+                foreach (var relationship in metadata?.ManyToOneRelationships ?? [])
+                {
+                    if (!string.IsNullOrWhiteSpace(relationship.SchemaName) &&
+                        !string.IsNullOrWhiteSpace(relationship.ReferencedEntity))
+                        _relationshipEntities.TryAdd(relationship.SchemaName, relationship.ReferencedEntity);
+                }
+                foreach (var relationship in metadata?.OneToManyRelationships ?? [])
+                {
+                    if (!string.IsNullOrWhiteSpace(relationship.SchemaName) &&
+                        !string.IsNullOrWhiteSpace(relationship.ReferencingEntity))
+                        _relationshipEntities.TryAdd(relationship.SchemaName, relationship.ReferencingEntity);
+                }
+            }
+
+            var key = relationshipName.Trim();
+            if (_relationshipEntities.TryGetValue(key, out var targetEntity))
+                return targetEntity;
+
+            throw new InvalidOperationException($"Relationship '{key}' was not found on table '{entityName}'.");
+        }
 
         public XElement Build(CustomControlDefinition component, Dictionary<string, JsonElement> input,
-            XElement existing, string fieldName, XElement nativeGrid)
+            XElement existing, string fieldName, XElement nativeGrid, string targetEntity = null)
         {
+            var fieldEntity = string.IsNullOrWhiteSpace(targetEntity) ? entityName : targetEntity;
             var parameters = existing == null ? new XElement("parameters") : new XElement(existing);
-            var inferredField = InferField(component, input, existing, fieldName);
+            var inferredField = InferField(component, input, existing, fieldName, fieldEntity);
             if (inferredField != null)
                 parameters.Add(new XElement(inferredField.Name, fieldName));
 
@@ -28,7 +67,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
             {
                 var property = component.Properties.FirstOrDefault(property => property.Name == pair.Key);
                 if (property != null)
-                    SetParameter(parameters, BuildScalar(property, pair.Value, entityName));
+                    SetParameter(parameters, BuildScalar(property, pair.Value, fieldEntity));
                 else if (component.Datasets.FirstOrDefault()?.Name != pair.Key)
                     throw new InvalidOperationException($"PCF '{component.Name}' has no configurable parameter '{pair.Key}'.");
             }
@@ -42,7 +81,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
 
             if (fieldName != null)
             {
-                var targetType = GetFieldType(entityName, fieldName);
+                var targetType = GetFieldType(fieldEntity, fieldName);
                 if (!component.Properties.Any(property => property.Usage == "bound" && property.Accepts(targetType) &&
                         parameters.Element(property.Name) is { } bound && (bool?)bound.Attribute("static") != true &&
                         string.Equals(bound.Value, fieldName, StringComparison.OrdinalIgnoreCase)))
@@ -57,12 +96,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
         }
 
         private CustomControlProperty InferField(CustomControlDefinition component, Dictionary<string, JsonElement> input,
-            XElement existing, string fieldName)
+            XElement existing, string fieldName, string table)
         {
             if (fieldName == null || existing?.HasElements == true || input.Count != 0)
                 return null;
 
-            var type = GetFieldType(entityName, fieldName);
+            var type = GetFieldType(table, fieldName);
             var candidates = component.Properties
                 .Where(property => property.Usage == "bound" && property.Accepts(type)).ToArray();
             if (candidates.Length != 1)

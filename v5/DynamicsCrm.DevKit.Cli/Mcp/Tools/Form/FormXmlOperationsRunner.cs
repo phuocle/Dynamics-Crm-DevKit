@@ -47,8 +47,20 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                 RejectDeprecatedFooterOperation(op, preAction, preManageAction);
             }
 
+            // Parse FormXML early when valid so BPF/related-entity manage_fields(update) controls can be recognized.
+            XDocument formDoc = null;
+            Exception parseError = null;
+            try
+            {
+                formDoc = XDocument.Parse(currentFormXml);
+            }
+            catch (Exception ex)
+            {
+                parseError = ex;
+            }
+
             // 1. Collect field names referenced by ops + load metadata + validate
-            var referencedFields = FormFieldMetadata.CollectFieldNames(ops);
+            var referencedFields = FormFieldMetadata.CollectFieldNames(ops, formDoc, out var relatedUpdateRelationships);
 
             var attrMap = new Dictionary<string, AttributeMetadata>(StringComparer.OrdinalIgnoreCase);
             if (referencedFields.Count > 0)
@@ -64,22 +76,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Form
                         $"Failed to retrieve metadata for entity '{entityName}': {ex.Message}", ex);
                 }
 
+                if (relatedUpdateRelationships.Count > 0 && referencedFields.Any(f => !attrMap.ContainsKey(f)))
+                {
+                    var relResolver = new FormCustomControlParameters(_orgService, entityName);
+                    var loadedRelatedEntities = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entityName };
+                    foreach (var relName in relatedUpdateRelationships)
+                    {
+                        var relatedEntity = relResolver.ResolveRelationshipEntity(relName);
+                        if (!loadedRelatedEntities.Add(relatedEntity))
+                            continue;
+                        foreach (var kv in fieldMeta.LoadEntityAttributeMap(relatedEntity))
+                            attrMap.TryAdd(kv.Key, kv.Value);
+                    }
+                }
+
                 var fieldNameMap = FormFieldMetadata.ResolveFieldReferences(entityName, referencedFields, attrMap);
                 ops = FormFieldMetadata.NormalizeFieldReferences(ops, fieldNameMap);
-                referencedFields = FormFieldMetadata.CollectFieldNames(ops);
+                referencedFields = FormFieldMetadata.CollectFieldNames(ops, formDoc, out _);
                 FormFieldMetadata.ValidateFieldsExist(entityName, referencedFields, attrMap);
             }
 
-            // 2. Parse FormXML
-            XDocument formDoc;
-            try
-            {
-                formDoc = XDocument.Parse(currentFormXml);
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException($"Failed to parse current FormXML: {ex.Message}", ex);
-            }
+            // 2. Ensure FormXML parsed cleanly
+            if (parseError != null)
+                throw new InvalidOperationException($"Failed to parse current FormXML: {parseError.Message}", parseError);
 
             // 3. Init operation helpers
             var builder  = new FormXmlBuilder(_orgService);
