@@ -288,19 +288,26 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
             var xaml = payload.GetNullableString("xaml");
             var clientData = payload.GetNullableString("clientdata");
+            var uniqueName = payload.GetNullableString("uniquename")?.Trim().ToLowerInvariant();
             var expectedVersion = payload.GetNullableString("expected_version");
+            var activateParam = payload.GetNullableBool("activate");
             var hasDescription = payload.HasKey("description");
             var description = hasDescription ? payload.GetNullableString("description") : null;
 
             if (string.IsNullOrWhiteSpace(xaml) &&
                 string.IsNullOrWhiteSpace(clientData) &&
+                string.IsNullOrWhiteSpace(uniqueName) &&
                 string.IsNullOrWhiteSpace(name) &&
                 !hasDescription)
                 return McpToolResults.Error(
-                    "bpf 'update_definition' requires at least one field to update (payload.xaml, payload.clientdata, name, or payload.description).");
+                    "bpf 'update_definition' requires at least one field to update (payload.xaml, payload.clientdata, payload.uniquename, name, or payload.description).");
 
             if (!string.IsNullOrWhiteSpace(xaml) && !TryValidateXamlXml(xaml, out var xamlError))
                 return McpToolResults.Error(xamlError!);
+
+            if (!string.IsNullOrWhiteSpace(uniqueName) && !UniqueNamePattern.IsMatch(uniqueName))
+                return McpToolResults.Error(
+                    "payload.uniquename must include a lowercase publisher prefix (e.g. 'con_salesbpf').");
 
             var orgService = conn.OrgService;
             Entity existing;
@@ -321,9 +328,12 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 return McpToolResults.Error($"BPF '{workflowId:D}' is managed and cannot be updated directly.");
 
             var stateCode = existing.GetAttributeValue<OptionSetValue>("statecode")?.Value;
-            if (stateCode != DraftState)
+            if (stateCode is not (DraftState or ActivatedState))
                 return McpToolResults.Error(
-                    $"BPF '{workflowId:D}' is not in Draft state (statecode={stateCode?.ToString() ?? "null"}). Deactivate it before calling 'update_definition'.");
+                    $"BPF '{workflowId:D}' is in unsupported state (statecode={stateCode?.ToString() ?? "null"}). Expected Draft (0) or Active (1).");
+
+            var wasActive = stateCode == ActivatedState;
+            var shouldActivate = activateParam ?? wasActive;
 
             var currentVersion = !string.IsNullOrWhiteSpace(existing.RowVersion)
                 ? existing.RowVersion
@@ -343,6 +353,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 target["name"] = name.Trim();
                 updatedFields.Add("name");
             }
+            if (!string.IsNullOrWhiteSpace(uniqueName))
+            {
+                target["uniquename"] = uniqueName;
+                updatedFields.Add("uniquename");
+            }
             if (hasDescription)
             {
                 target["description"] = description ?? "";
@@ -361,13 +376,51 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
             {
+                var drySummary = wasActive
+                    ? shouldActivate
+                        ? $"Would DEACTIVATE, UPDATE, and REACTIVATE BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)})."
+                        : $"Would DEACTIVATE and UPDATE BPF '{workflowId:D}' leaving it in Draft (fields: {string.Join(", ", updatedFields)})."
+                    : shouldActivate
+                        ? $"Would UPDATE and ACTIVATE Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)})."
+                        : $"Would UPDATE Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).";
                 return McpToolResults.DryRun(
-                    $"Would UPDATE Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
-                    new { resource = "bpf", action = "update_definition", status = "not_executed", id = workflowId, updatedFields });
+                    drySummary,
+                    new
+                    {
+                        resource = "bpf",
+                        action = "update_definition",
+                        status = "not_executed",
+                        id = workflowId,
+                        updatedFields,
+                        wasActive,
+                        willReactivate = shouldActivate,
+                        targetState = shouldActivate ? "active" : "draft"
+                    });
+            }
+
+            if (wasActive)
+            {
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    DataverseMutationExecutor.Execute(
+                        conn.Context,
+                        orgService,
+                        new SetStateRequest
+                        {
+                            EntityMoniker = new EntityReference("workflow", workflowId),
+                            State = new OptionSetValue(DraftState),
+                            Status = new OptionSetValue(DraftStatus)
+                        });
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return McpToolResults.Error($"Failed to deactivate Active BPF '{workflowId:D}' before updating definition: {ex.Message}");
+                }
             }
 
             var updateRequest = new UpdateRequest { Target = target };
-            if (!string.IsNullOrWhiteSpace(currentVersion))
+            if (!wasActive && !string.IsNullOrWhiteSpace(currentVersion))
             {
                 target.RowVersion = currentVersion;
                 updateRequest.ConcurrencyBehavior = ConcurrencyBehavior.IfRowVersionMatches;
@@ -380,7 +433,10 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return McpToolResults.Error($"Failed to update Draft BPF '{workflowId:D}': {ex.Message}");
+                var draftNotice = wasActive
+                    ? " The BPF was auto-deactivated and is currently left in Draft state."
+                    : "";
+                return McpToolResults.Error($"Failed to update BPF '{workflowId:D}': {ex.Message}{draftNotice}");
             }
 
             SolutionComponentCreateResult? solutionResult = null;
@@ -392,15 +448,54 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         conn.Context, orgService, workflowId, WorkflowComponentType, solRes.UniqueName);
             }
 
+            var reactivated = false;
+            if (shouldActivate)
+            {
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    DataverseMutationExecutor.Execute(
+                        conn.Context,
+                        orgService,
+                        new SetStateRequest
+                        {
+                            EntityMoniker = new EntityReference("workflow", workflowId),
+                            State = new OptionSetValue(ActivatedState),
+                            Status = new OptionSetValue(ActivatedStatus)
+                        });
+                    reactivated = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    var draftNotice = wasActive
+                        ? " The BPF was auto-deactivated and updated, but reactivation failed; it is currently left in Draft state."
+                        : " The BPF definition was updated, but activation failed; it is currently left in Draft state.";
+                    return McpToolResults.Error($"Failed to activate BPF '{workflowId:D}': {ex.Message}{draftNotice}");
+                }
+            }
+
+            var currentState = reactivated ? "active" : "draft";
+            var status = reactivated ? "updated_active" : "updated_draft";
+            var summary = (wasActive, reactivated) switch
+            {
+                (true, true) => $"Updated and reactivated BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
+                (false, true) => $"Updated and activated BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
+                (true, false) => $"Deactivated and updated BPF '{workflowId:D}' (left in Draft; fields: {string.Join(", ", updatedFields)}).",
+                (false, false) => $"Updated Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)})."
+            };
+
             return McpToolResults.Success(
-                $"Updated Draft BPF '{workflowId:D}' (fields: {string.Join(", ", updatedFields)}).",
+                summary,
                 new
                 {
                     resource = "bpf",
                     action = "update_definition",
-                    status = "updated_draft",
+                    status,
                     id = workflowId,
                     updatedFields,
+                    wasActive,
+                    reactivated,
+                    currentState,
                     solutionUniqueName = solutionResult?.SolutionUniqueName,
                     addedToSolution = solutionResult?.IsAddToSolution,
                     env = conn.EnvFolderName

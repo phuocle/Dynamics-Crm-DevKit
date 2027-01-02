@@ -168,10 +168,180 @@ public sealed class BpfAuthoringOperationsTests
         Assert.AreEqual("42", capturedUpdate.Target.RowVersion);
         Assert.AreEqual("Updated BPF", capturedUpdate.Target.GetAttributeValue<string>("name"));
         Assert.AreEqual("{\"updated\":true}", capturedUpdate.Target.GetAttributeValue<string>("clientdata"));
+
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual("updated_draft", data.GetProperty("status").GetString());
+        Assert.IsFalse(data.GetProperty("wasActive").GetBoolean());
+        Assert.IsFalse(data.GetProperty("reactivated").GetBoolean());
+        Assert.AreEqual("draft", data.GetProperty("currentState").GetString());
     }
 
     [TestMethod]
-    public async Task UpdateDefinition_ActiveOrManagedBpf_ReturnsErrorWithZeroWrites()
+    public async Task UpdateDefinition_ActiveBpf_DefaultActivate_AutoDeactivatesUpdatesAndReactivates()
+    {
+        var bpfId = Guid.NewGuid();
+        var calls = new List<string>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
+        {
+            RowVersion = "10",
+            ["category"] = new OptionSetValue(4),
+            ["ismanaged"] = false,
+            ["statecode"] = new OptionSetValue(1),
+            ["statuscode"] = new OptionSetValue(2)
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is SetStateRequest setState)
+            {
+                calls.Add($"setstate:{setState.State.Value}:{setState.Status.Value}");
+                return new SetStateResponse();
+            }
+            if (req is UpdateRequest)
+            {
+                calls.Add("update");
+                return new UpdateResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        using var conn = CreateBundle(fake);
+        var payload = McpPayload.From(new JsonObject { ["xaml"] = SampleBpfXaml });
+        var result = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        CollectionAssert.AreEqual(new[] { "setstate:0:1", "update", "setstate:1:2" }, calls);
+
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual("updated_active", data.GetProperty("status").GetString());
+        Assert.IsTrue(data.GetProperty("wasActive").GetBoolean());
+        Assert.IsTrue(data.GetProperty("reactivated").GetBoolean());
+        Assert.AreEqual("active", data.GetProperty("currentState").GetString());
+    }
+
+    [TestMethod]
+    public async Task UpdateDefinition_ActiveBpf_ActivateFalse_AutoDeactivatesUpdatesAndStaysDraft()
+    {
+        var bpfId = Guid.NewGuid();
+        var calls = new List<string>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
+        {
+            ["category"] = new OptionSetValue(4),
+            ["ismanaged"] = false,
+            ["statecode"] = new OptionSetValue(1),
+            ["statuscode"] = new OptionSetValue(2)
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is SetStateRequest setState)
+            {
+                calls.Add($"setstate:{setState.State.Value}:{setState.Status.Value}");
+                return new SetStateResponse();
+            }
+            if (req is UpdateRequest)
+            {
+                calls.Add("update");
+                return new UpdateResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        using var conn = CreateBundle(fake);
+        var payload = McpPayload.From(new JsonObject { ["xaml"] = SampleBpfXaml, ["activate"] = false });
+        var result = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        CollectionAssert.AreEqual(new[] { "setstate:0:1", "update" }, calls);
+
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual("updated_draft", data.GetProperty("status").GetString());
+        Assert.IsTrue(data.GetProperty("wasActive").GetBoolean());
+        Assert.IsFalse(data.GetProperty("reactivated").GetBoolean());
+        Assert.AreEqual("draft", data.GetProperty("currentState").GetString());
+    }
+
+    [TestMethod]
+    public async Task UpdateDefinition_DraftBpf_ActivateTrue_UpdatesAndActivates()
+    {
+        var bpfId = Guid.NewGuid();
+        var calls = new List<string>();
+
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
+        {
+            ["category"] = new OptionSetValue(4),
+            ["ismanaged"] = false,
+            ["statecode"] = new OptionSetValue(0),
+            ["statuscode"] = new OptionSetValue(1)
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is SetStateRequest setState)
+            {
+                calls.Add($"setstate:{setState.State.Value}:{setState.Status.Value}");
+                return new SetStateResponse();
+            }
+            if (req is UpdateRequest)
+            {
+                calls.Add("update");
+                return new UpdateResponse();
+            }
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        using var conn = CreateBundle(fake);
+        var payload = McpPayload.From(new JsonObject { ["xaml"] = SampleBpfXaml, ["activate"] = true });
+        var result = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+
+        Assert.IsFalse(result.IsError == true, result.StructuredContent?.GetRawText());
+        CollectionAssert.AreEqual(new[] { "update", "setstate:1:2" }, calls);
+
+        var data = result.StructuredContent!.Value;
+        Assert.AreEqual("updated_active", data.GetProperty("status").GetString());
+        Assert.IsFalse(data.GetProperty("wasActive").GetBoolean());
+        Assert.IsTrue(data.GetProperty("reactivated").GetBoolean());
+        Assert.AreEqual("active", data.GetProperty("currentState").GetString());
+    }
+
+    [TestMethod]
+    public async Task UpdateDefinition_ActiveBpf_FailureAfterAutoDeactivate_ReportsDraftStateInError()
+    {
+        var bpfId = Guid.NewGuid();
+        using var fake = new FakeSdkClient();
+        fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
+        {
+            ["category"] = new OptionSetValue(4),
+            ["ismanaged"] = false,
+            ["statecode"] = new OptionSetValue(1),
+            ["statuscode"] = new OptionSetValue(2)
+        };
+        fake.OnExecute = req =>
+        {
+            if (req is SetStateRequest setState && setState.State.Value == 0)
+                return new SetStateResponse();
+            if (req is UpdateRequest)
+                throw new InvalidOperationException("Simulated XAML failure");
+            throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
+        };
+
+        using var conn = CreateBundle(fake);
+        var payload = McpPayload.From(new JsonObject { ["xaml"] = SampleBpfXaml });
+        var result = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+
+        Assert.IsTrue(result.IsError == true);
+        var text = string.Join("\n", result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+        StringAssert.Contains(text, "Draft state");
+    }
+
+    [TestMethod]
+    public async Task UpdateDefinition_ManagedBpf_ReturnsErrorWithZeroWrites()
     {
         var bpfId = Guid.NewGuid();
         var writes = 0;
@@ -179,8 +349,8 @@ public sealed class BpfAuthoringOperationsTests
         fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
         {
             ["category"] = new OptionSetValue(4),
-            ["ismanaged"] = false,
-            ["statecode"] = new OptionSetValue(1) // Active!
+            ["ismanaged"] = true,
+            ["statecode"] = new OptionSetValue(1)
         };
         fake.OnExecute = _ => { writes++; return new UpdateResponse(); };
 
