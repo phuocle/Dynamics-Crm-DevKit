@@ -48,6 +48,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
         public static readonly string[] DefinitionPayloadKeys =
         [
+            "definition",
+            "definition_json",
             "xaml",
             "clientdata",
             "uniquename",
@@ -117,17 +119,24 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (string.IsNullOrWhiteSpace(entityName))
                 return McpToolResults.Error("entity_name is required for bpf 'create_definition'.");
 
+            var definitionJson = BpfGraphOperations.ExtractDefinitionJson(payload);
+            var hasDefinition = !string.IsNullOrWhiteSpace(definitionJson);
             var xaml = payload.GetNullableString("xaml");
             var clientData = payload.GetNullableString("clientdata");
+            var hasRaw = !string.IsNullOrWhiteSpace(xaml) || !string.IsNullOrWhiteSpace(clientData);
             var uniqueName = payload.GetNullableString("uniquename")?.Trim().ToLowerInvariant();
             var description = payload.GetNullableString("description");
             var preserveIdRaw = payload.GetNullableString("preserve_id");
             var activate = payload.GetNullableBool("activate") ?? false;
 
-            if (string.IsNullOrWhiteSpace(xaml))
-                return McpToolResults.Error("payload.xaml is required for bpf 'create_definition'.");
+            if (hasDefinition && hasRaw)
+                return McpToolResults.Error(
+                    "Cannot combine payload.definition / payload.definition_json with raw payload.xaml or payload.clientdata. Provide either a structured definition or raw xaml/clientdata.");
 
-            if (!TryValidateXamlXml(xaml, out var xamlError))
+            if (!hasDefinition && string.IsNullOrWhiteSpace(xaml))
+                return McpToolResults.Error("payload.definition (or payload.definition_json) or payload.xaml is required for bpf 'create_definition'.");
+
+            if (!hasDefinition && !TryValidateXamlXml(xaml!, out var xamlError))
                 return McpToolResults.Error(xamlError!);
 
             if (string.IsNullOrWhiteSpace(uniqueName) || !UniqueNamePattern.IsMatch(uniqueName))
@@ -162,6 +171,25 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             var primaryEntity = entityName.Trim().ToLowerInvariant();
             var trimmedName = name.Trim();
 
+            int? stageCount = null;
+            int? stepCount = null;
+            if (hasDefinition)
+            {
+                var compiled = BpfDefinitionCompiler.Compile(
+                    orgService,
+                    definitionJson!,
+                    primaryEntity,
+                    workflowTitle: trimmedName,
+                    workflowEntityId: preserveId,
+                    workflowDescription: description);
+                if (!compiled.IsSuccess)
+                    return McpToolResults.Error(compiled.Error!);
+                xaml = compiled.Xaml;
+                clientData = compiled.ClientData;
+                stageCount = compiled.StageCount;
+                stepCount = compiled.StepCount;
+            }
+
             if (conn.Options.DryRun || conn.Context.MutationsBlocked)
             {
                 return McpToolResults.DryRun(
@@ -174,6 +202,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         name = trimmedName,
                         uniqueName,
                         entityName = primaryEntity,
+                        stageCount,
+                        stepCount,
                         activate,
                         preserveId,
                         solutionUniqueName,
@@ -193,7 +223,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                 ["primaryentity"] = primaryEntity,
                 ["mode"] = new OptionSetValue(0),
                 ["scope"] = new OptionSetValue(4),
-                ["xaml"] = xaml.Trim()
+                ["xaml"] = xaml!.Trim()
             };
             if (!string.IsNullOrWhiteSpace(clientData))
                 entity["clientdata"] = clientData.Trim();
@@ -261,6 +291,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     name = trimmedName,
                     uniqueName,
                     entityName = primaryEntity,
+                    stageCount,
+                    stepCount,
                     activated,
                     activationWarning,
                     guidPreserved = guidDecision?.Preserve,
@@ -286,23 +318,31 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             if (!Guid.TryParse(id?.Trim(), out var workflowId) || workflowId == Guid.Empty)
                 return McpToolResults.Error("id must be a non-empty BPF workflow GUID for 'update_definition'.");
 
+            var definitionJson = BpfGraphOperations.ExtractDefinitionJson(payload);
+            var hasDefinition = !string.IsNullOrWhiteSpace(definitionJson);
             var xaml = payload.GetNullableString("xaml");
             var clientData = payload.GetNullableString("clientdata");
+            var hasRaw = !string.IsNullOrWhiteSpace(xaml) || !string.IsNullOrWhiteSpace(clientData);
             var uniqueName = payload.GetNullableString("uniquename")?.Trim().ToLowerInvariant();
             var expectedVersion = payload.GetNullableString("expected_version");
             var activateParam = payload.GetNullableBool("activate");
             var hasDescription = payload.HasKey("description");
             var description = hasDescription ? payload.GetNullableString("description") : null;
 
-            if (string.IsNullOrWhiteSpace(xaml) &&
+            if (hasDefinition && hasRaw)
+                return McpToolResults.Error(
+                    "Cannot combine payload.definition / payload.definition_json with raw payload.xaml or payload.clientdata. Provide either a structured definition or raw xaml/clientdata.");
+
+            if (!hasDefinition &&
+                string.IsNullOrWhiteSpace(xaml) &&
                 string.IsNullOrWhiteSpace(clientData) &&
                 string.IsNullOrWhiteSpace(uniqueName) &&
                 string.IsNullOrWhiteSpace(name) &&
                 !hasDescription)
                 return McpToolResults.Error(
-                    "bpf 'update_definition' requires at least one field to update (payload.xaml, payload.clientdata, payload.uniquename, name, or payload.description).");
+                    "bpf 'update_definition' requires at least one field to update (payload.definition, payload.definition_json, payload.xaml, payload.clientdata, payload.uniquename, name, or payload.description).");
 
-            if (!string.IsNullOrWhiteSpace(xaml) && !TryValidateXamlXml(xaml, out var xamlError))
+            if (!hasDefinition && !string.IsNullOrWhiteSpace(xaml) && !TryValidateXamlXml(xaml, out var xamlError))
                 return McpToolResults.Error(xamlError!);
 
             if (!string.IsNullOrWhiteSpace(uniqueName) && !UniqueNamePattern.IsMatch(uniqueName))
@@ -344,6 +384,28 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             {
                 return McpToolResults.Error(
                     $"Version mismatch on BPF '{workflowId:D}': expected '{expectedVersion.Trim()}', actual '{currentVersion ?? "unknown"}'.");
+            }
+
+            int? stageCount = null;
+            int? stepCount = null;
+            if (hasDefinition)
+            {
+                var fallbackEntity = existing.GetAttributeValue<string>("primaryentity") ?? entityName;
+                var compiled = BpfDefinitionCompiler.Compile(
+                    orgService,
+                    definitionJson!,
+                    fallbackEntity,
+                    existing.GetAttributeValue<string>("xaml"),
+                    existing.GetAttributeValue<string>("clientdata"),
+                    workflowTitle: !string.IsNullOrWhiteSpace(name) ? name.Trim() : existing.GetAttributeValue<string>("name"),
+                    workflowEntityId: workflowId,
+                    workflowDescription: hasDescription ? description : existing.GetAttributeValue<string>("description"));
+                if (!compiled.IsSuccess)
+                    return McpToolResults.Error(compiled.Error!);
+                xaml = compiled.Xaml;
+                clientData = compiled.ClientData;
+                stageCount = compiled.StageCount;
+                stepCount = compiled.StepCount;
             }
 
             var updatedFields = new List<string>();
@@ -392,6 +454,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         status = "not_executed",
                         id = workflowId,
                         updatedFields,
+                        stageCount,
+                        stepCount,
                         wasActive,
                         willReactivate = shouldActivate,
                         targetState = shouldActivate ? "active" : "draft"
@@ -433,10 +497,29 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                var draftNotice = wasActive
-                    ? " The BPF was auto-deactivated and is currently left in Draft state."
-                    : "";
-                return McpToolResults.Error($"Failed to update BPF '{workflowId:D}': {ex.Message}{draftNotice}");
+                if (wasActive)
+                {
+                    try
+                    {
+                        DataverseMutationExecutor.Execute(
+                            conn.Context,
+                            orgService,
+                            new SetStateRequest
+                            {
+                                EntityMoniker = new EntityReference("workflow", workflowId),
+                                State = new OptionSetValue(ActivatedState),
+                                Status = new OptionSetValue(ActivatedStatus)
+                            });
+                        return McpToolResults.Error(
+                            $"Failed to update BPF '{workflowId:D}': {ex.Message} The BPF was automatically reactivated back to Active state.");
+                    }
+                    catch (Exception rollbackEx) when (rollbackEx is not OperationCanceledException)
+                    {
+                        return McpToolResults.Error(
+                            $"Failed to update BPF '{workflowId:D}': {ex.Message} Automatic rollback reactivation also failed ({rollbackEx.Message}); the BPF is currently left in Draft state.");
+                    }
+                }
+                return McpToolResults.Error($"Failed to update BPF '{workflowId:D}': {ex.Message}");
             }
 
             SolutionComponentCreateResult? solutionResult = null;
@@ -493,6 +576,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     status,
                     id = workflowId,
                     updatedFields,
+                    stageCount,
+                    stepCount,
                     wasActive,
                     reactivated,
                     currentState,

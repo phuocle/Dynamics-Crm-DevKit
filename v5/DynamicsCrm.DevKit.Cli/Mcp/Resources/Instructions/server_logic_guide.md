@@ -267,8 +267,8 @@ NotSpecified(0), Paused(1), Running(2), Waiting(3), Succeeded(4), Skipped(5), Su
 | Action | Mode | Allowed `payload` keys | Notes |
 |---|---|---|---|
 | `validate` | Read-only (0 writes) | `definition`, `definition_json`, `check_active_instances` *(default `true`)* | Pass **either** top-level `id` (existing BPF `workflowid`) **or** `payload.definition` / `payload.definition_json` (mutually exclusive). **`payload.xaml` is rejected by runtime.** Checks unreachable stages, cycles, dangling branches, missing primary entity, and active instance impact. |
-| `create_definition` | Mutating (SDK-native) | `xaml` *(required)*, `uniquename` *(required)*, `clientdata`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `name` and `entity_name` (and optional `solution_name`); returns `addedToSolution` and `solutionWarning`. |
-| `update_definition` | Mutating (SDK-native) | `xaml`, `clientdata`, `uniquename`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `id` (BPF `workflowid`) and at least one updated field. Auto-deactivates an Active BPF before updating and auto-reactivates it afterward unless `payload.activate` is `false`. On a Draft BPF, `payload.activate=true` activates it after updating (default stays Draft). Returns `wasActive`, `reactivated`, and `currentState` (`"active"` \| `"draft"`). Standalone `activate` and `deactivate` actions remain unchanged. |
+| `create_definition` | Mutating (SDK-native) | `definition` / `definition_json` **or** `xaml` *(mutually exclusive)*, `uniquename` *(required)*, `clientdata`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `name` and `entity_name` (and optional `solution_name`). Prefer compact `payload.definition` to deterministically generate synchronized `xaml` + `clientdata` with metadata-resolved `ClassId`s. Returns compact summary (`stageCount`, `stepCount`, `addedToSolution`, `solutionWarning`). |
+| `update_definition` | Mutating (SDK-native) | `definition` / `definition_json` **or** `xaml`/`clientdata` *(mutually exclusive)*, `uniquename`, `description`, `preserve_id`, `activate`, `expected_version` | Requires top-level `id` (BPF `workflowid`) and at least one updated field. With `payload.definition`, preserves existing `x:Class`, `StageId`s, and `ProcessStepId`s (protecting active instances and BPF form PCF bindings). Auto-deactivates an Active BPF before updating and auto-reactivates it afterward unless `payload.activate` is `false`. On a Draft BPF, `payload.activate=true` activates it after updating (default stays Draft). Returns compact summary (`wasActive`, `reactivated`, `currentState`, `stageCount`, `stepCount`). Standalone `activate` and `deactivate` actions remain unchanged. |
 | `assign_roles` / `revoke_roles` | Mutating | `backing_entity`, `role_ids`, `role_names`, `depth` (`User\|BusinessUnit\|Parent:ChildBU\|Organization`) | Requires top-level `id` (BPF `workflowid`). |
 
 Direct `clientdata` stage JSON mutation (`create`/`update`/`create_stage`/`update_stage`/`delete_stage`/`patch_clientdata`) and `undo` from JSON snapshot remain blocked due to Dataverse backing-entity/instance lifecycle limits.
@@ -317,6 +317,38 @@ Direct `clientdata` stage JSON mutation (`create`/`update`/`create_stage`/`updat
     ]
   },
   "check_active_instances": false
+}
+```
+
+### Runnable `update_definition` Example (Compact `payload.definition`)
+
+Pass `payload.definition` (object or `definition_json` string) instead of raw `xaml`/`clientdata`. The server validates all entities, attributes, and graph edges, resolves OOB `ClassId`s from metadata, preserves existing `x:Class`, `StageId`s, and `ProcessStepId`s, generates synchronized `xaml` + `clientdata`, and auto-deactivates/reactivates Active BPFs in one call:
+
+```json
+{
+  "definition": {
+    "primary_entity": "abiz_document",
+    "stages": [
+      {
+        "stage_name": "Draft",
+        "stage_category": "Qualify",
+        "primary_entity": "abiz_document",
+        "order": 1,
+        "steps": [
+          { "attributeName": "abiz_name", "displayName": "Document Name", "isRequired": true }
+        ]
+      },
+      {
+        "stage_name": "Posted",
+        "stage_category": "Close",
+        "primary_entity": "abiz_document",
+        "order": 2,
+        "steps": [
+          { "attributeName": "abiz_debug_context", "displayName": "Debug Context", "isRequired": false }
+        ]
+      }
+    ]
+  }
 }
 ```
 

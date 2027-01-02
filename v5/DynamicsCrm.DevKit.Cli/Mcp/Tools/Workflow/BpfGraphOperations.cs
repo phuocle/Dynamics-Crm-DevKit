@@ -412,6 +412,19 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
         private static CallToolResult ValidateDefinitionJson(string definitionJson, string? fallbackEntityName)
         {
+            var (graphInput, parseError) = ParseDefinitionJson(definitionJson, fallbackEntityName);
+            if (parseError != null || graphInput == null)
+            {
+                return McpToolResults.Error(
+                    parseError ?? "Invalid BPF definition JSON.",
+                    "Pass a valid JSON object containing primary_entity (or primaryEntity) and stages[].");
+            }
+
+            return BuildValidationResult(graphInput, new List<BpfValidationIssue>());
+        }
+
+        internal static (BpfGraphInput? Graph, string? Error) ParseDefinitionJson(string definitionJson, string? fallbackEntityName)
+        {
             JsonDocument doc;
             try
             {
@@ -419,20 +432,14 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
             catch (JsonException ex)
             {
-                return McpToolResults.Error(
-                    $"Invalid BPF definition JSON: {ex.Message}",
-                    "Pass a valid JSON object containing primary_entity (or primaryEntity) and stages[].");
+                return (null, $"Invalid BPF definition JSON: {ex.Message}");
             }
 
             using (doc)
             {
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object)
-                {
-                    return McpToolResults.Error(
-                        "BPF definition must be a JSON object.",
-                        "Pass a JSON object with primary_entity and stages[] (or a Dataverse workflow.clientdata JSON object).");
-                }
+                    return (null, "BPF definition must be a JSON object.");
 
                 BpfGraphInput graphInput;
                 if (IsDataverseClientDataTree(root))
@@ -454,8 +461,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                     graphInput = ParseDefinitionGraphObject(root, fallbackEntityName);
                 }
 
-                return BuildValidationResult(graphInput, new List<BpfValidationIssue>());
+                return (graphInput, null);
             }
+        }
+
+        internal static List<string> ValidateGraphErrors(BpfGraphInput input)
+        {
+            var result = BuildValidationResult(input, new List<BpfValidationIssue>());
+            var errors = new List<string>();
+            if (result.StructuredContent.HasValue &&
+                result.StructuredContent.Value.TryGetProperty("issues", out var issuesEl) &&
+                issuesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var issue in issuesEl.EnumerateArray())
+                {
+                    var severity = issue.TryGetProperty("severity", out var sev) ? sev.GetString() : null;
+                    if (string.Equals(severity, "error", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var msg = issue.TryGetProperty("message", out var m) ? m.GetString() : null;
+                        if (!string.IsNullOrWhiteSpace(msg))
+                            errors.Add(msg);
+                    }
+                }
+            }
+            return errors;
         }
 
         private static CallToolResult BuildValidationResult(BpfGraphInput input, List<BpfValidationIssue> initialIssues)
@@ -1125,7 +1154,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             }
 
             // StepStep: often wraps one or more ControlStep items in steps.list
-            var parentStepId = GetStringProp(element, "stepId", "step_id", "id");
+            var parentStepId = GetStringProp(element, "stepStepId", "stepId", "step_id", "id");
             var parentDisplay = GetStringProp(element, "description", "displayName", "display_name", "name");
             var parentRequired = GetBoolProp(element, "isProcessRequired", "isRequired", "is_required", "required");
 
@@ -1610,6 +1639,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
                         StageName = GetStringProp(sEl, "stage_name", "stageName", "name"),
                         StageCategory = GetStringProp(sEl, "stage_category", "stageCategory", "category"),
                         PrimaryEntity = GetStringProp(sEl, "primary_entity", "primaryEntity", "entity", "entity_name", "entityName"),
+                        RelationshipName = GetStringProp(sEl, "relationship_name", "relationshipName"),
+                        RelationshipAttributeName = GetStringProp(sEl, "relationship_attribute", "relationshipAttribute", "lookup_attribute", "lookupAttribute"),
                         NextStageId = GetStringProp(sEl, "next_stage_id", "nextStageId"),
                         Order = GetNullableIntProp(sEl, "order", "sequence"),
                         Steps = new List<BpfStageStepEntry>(),
@@ -1652,10 +1683,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
 
         private static BpfStageStepEntry ParseSimpleStepObject(JsonElement el) => new()
         {
-            StepId = GetStringProp(el, "step_id", "stepId", "id"),
+            StepId = GetStringProp(el, "step_id", "stepId", "process_step_id", "processStepId", "id"),
             AttributeName = GetStringProp(el, "attribute_name", "attributeName", "dataFieldName", "field"),
             DisplayName = GetStringProp(el, "display_name", "displayName", "controlDisplayName", "name", "label"),
             IsRequired = GetBoolProp(el, "is_required", "isRequired", "isProcessRequired", "required"),
+            IsHidden = GetBoolProp(el, "is_hidden", "isHidden", "hidden"),
             ControlId = GetStringProp(el, "control_id", "controlId")
         };
 
@@ -1672,7 +1704,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
         // JSON helpers
         // ─────────────────────────────────────────────────────────────────────
 
-        private static string? ExtractDefinitionJson(McpPayload payload)
+        internal static string? ExtractDefinitionJson(McpPayload payload)
         {
             if (payload.HasKey("definition"))
             {
@@ -1836,6 +1868,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Workflow
             public string? StageName { get; set; }
             public string? StageCategory { get; set; }
             public string? PrimaryEntity { get; set; }
+            public string? RelationshipName { get; set; }
+            public string? RelationshipAttributeName { get; set; }
             public string? NextStageId { get; set; }
             public int? Order { get; set; }
             public List<BpfStageStepEntry> Steps { get; set; } = new();

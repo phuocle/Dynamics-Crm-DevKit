@@ -310,9 +310,11 @@ public sealed class BpfAuthoringOperationsTests
     }
 
     [TestMethod]
-    public async Task UpdateDefinition_ActiveBpf_FailureAfterAutoDeactivate_ReportsDraftStateInError()
+    public async Task UpdateDefinition_ActiveBpf_FailureAfterAutoDeactivate_RollsBackOrReportsDraftState()
     {
         var bpfId = Guid.NewGuid();
+        var setStateCalls = new List<int>();
+        var failRollback = false;
         using var fake = new FakeSdkClient();
         fake.OnRetrieve = (_, id, _) => new Entity("workflow", id)
         {
@@ -323,8 +325,13 @@ public sealed class BpfAuthoringOperationsTests
         };
         fake.OnExecute = req =>
         {
-            if (req is SetStateRequest setState && setState.State.Value == 0)
+            if (req is SetStateRequest setState)
+            {
+                setStateCalls.Add(setState.State.Value);
+                if (setState.State.Value == 1 && failRollback)
+                    throw new InvalidOperationException("Rollback failed");
                 return new SetStateResponse();
+            }
             if (req is UpdateRequest)
                 throw new InvalidOperationException("Simulated XAML failure");
             throw new InvalidOperationException($"Unexpected: {req.GetType().Name}");
@@ -332,12 +339,22 @@ public sealed class BpfAuthoringOperationsTests
 
         using var conn = CreateBundle(fake);
         var payload = McpPayload.From(new JsonObject { ["xaml"] = SampleBpfXaml });
-        var result = await BpfAuthoringOperations.RunAsync(
-            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
 
-        Assert.IsTrue(result.IsError == true);
-        var text = string.Join("\n", result.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
-        StringAssert.Contains(text, "Draft state");
+        // 1. Update fails -> auto rollback reactivates BPF back to Active
+        var rollbackOk = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+        Assert.IsTrue(rollbackOk.IsError == true);
+        CollectionAssert.AreEqual(new[] { 0, 1 }, setStateCalls);
+        var rollbackOkText = string.Join("\n", rollbackOk.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+        StringAssert.Contains(rollbackOkText, "automatically reactivated back to Active state");
+
+        // 2. Update fails AND rollback fails -> clearly reports Draft state
+        failRollback = true;
+        var rollbackFailed = await BpfAuthoringOperations.RunAsync(
+            conn, "update_definition", bpfId.ToString("D"), null, null, null, payload, CancellationToken.None);
+        Assert.IsTrue(rollbackFailed.IsError == true);
+        var rollbackFailedText = string.Join("\n", rollbackFailed.Content.OfType<ModelContextProtocol.Protocol.TextContentBlock>().Select(b => b.Text));
+        StringAssert.Contains(rollbackFailedText, "Draft state");
     }
 
     [TestMethod]
