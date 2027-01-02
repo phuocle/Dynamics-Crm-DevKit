@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solution Diff App MVP · Bản review cho aP</title>
+<style>
+  :root {
+    color-scheme: light;
+    --indigo: #243f91;
+    --ink: #16233b;
+    --muted: #475774;
+    --page: #edf1f7;
+    --line: #ccd6e7;
+    --tint: #f1f5ff;
+    --paper: #fff;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+  a { color: #234995; text-underline-offset: .2em; }
+  main { max-width: 68rem; margin: 2rem auto; padding: clamp(1.25rem, 4vw, 3.5rem); background: var(--paper); border: 1px solid var(--line); }
+  header { border-top: .4rem solid var(--indigo); padding-top: 1.15rem; padding-bottom: 1.4rem; border-bottom: 1px solid var(--line); }
+  .context { font-weight: 650; color: var(--indigo); margin: 0 0 .5rem; }
+  h1 { margin: 0 0 .65rem; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.1; letter-spacing: -.04em; }
+  h2 { margin: 0 0 .7rem; font-size: 1.43rem; line-height: 1.22; }
+  h3 { margin: 0 0 .32rem; font-size: 1.02rem; }
+  p { margin: 0 0 .75rem; }
+  header p:last-child, section p:last-child, li p:last-child { margin-bottom: 0; }
+  .lead { font-size: 1.13rem; max-width: 53rem; color: var(--muted); }
+  section { margin-top: 1.9rem; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
+  .flow { list-style: none; display: grid; grid-template-columns: 1fr 1fr 1fr; margin: .9rem 0; padding: 0; border: 1px solid var(--line); }
+  .flow li { min-width: 0; padding: .88rem 1rem; background: var(--tint); }
+  .flow li + li { border-left: 1px solid var(--line); }
+  .flow code { color: var(--indigo); }
+  .flow p { color: var(--muted); font-size: .93rem; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+  .cols section { padding-top: 1rem; border-top: 1px solid var(--line); }
+  ul, ol { padding-left: 1.24rem; margin: .45rem 0 0; }
+  li + li { margin-top: .45rem; }
+  .flow li { margin-top: 0; }
+  .note { background: var(--tint); border-left: .25rem solid var(--indigo); padding: 1rem 1.15rem; }
+  .checks { margin-top: .8rem; }
+  footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .95rem; }
+  @media (max-width: 44rem) {
+    main { margin: 0; border: 0; }
+    .cols, .flow { grid-template-columns: 1fr; }
+    .cols { gap: 0; }
+    .flow li + li { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  @media print {
+    body { background: white; }
+    main { margin: 0; max-width: none; padding: 0; border: 0; }
+    header, .flow, .note { break-inside: avoid; }
+    h2 { break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="context">DevKit MCP · Bản review cho aP</p>
+    <h1>Solution Diff App MVP</h1>
+    <p class="lead">Mở panel chỉ đọc để review một solution giữa hai môi trường. Dùng lại kết quả diff hiện có, giữ text và JSON cho mọi client. Thử trên VS Code Copilot trước, rồi Codex desktop.</p>
+  </header>
+
+  <section aria-labelledby="flow">
+    <h2 id="flow">Một lần gọi, hai cách xem kết quả</h2>
+    <ol class="flow">
+      <li><h3>Chọn solution và môi trường</h3><p><code>show_solution_diff</code> nhận tên solution, môi trường đích và nguồn tùy chọn.</p></li>
+      <li><h3>Chạy diff hiện có</h3><p>Tái sử dụng <code>env_diff</code> với <code>scope="solution"</code>. Policy kết nối và giới hạn kết quả đến từ DevKit.</p></li>
+      <li><h3>Review theo khả năng của client</h3><p>Host có MCP Apps mở panel từ resource HTML. Kết quả tool vẫn có text và JSON.</p></li>
+    </ol>
+    <p>Tool mới có descriptor riêng để các thao tác <code>inspect_metadata</code> khác tiếp tục sử dụng giao diện hiện tại. Catalog tăng từ <strong>14 lên 15 tool</strong> và giữ các tên đang dùng.</p>
+  </section>
+
+  <div class="cols">
+    <section aria-labelledby="panel">
+      <h2 id="panel">Panel hiển thị gì?</h2>
+      <ul>
+        <li>Tên solution và chiều so sánh, ví dụ <strong>Dev → UAT</strong>.</li>
+        <li>Version, managed status và số component của mỗi môi trường.</li>
+        <li>Component chỉ có ở một bên. Tìm theo ID, lọc theo component type ngay tại panel.</li>
+        <li>Active Layer đã phát hiện nếu yêu cầu, cảnh báo và trạng thái thiếu solution hoặc gặp lỗi.</li>
+      </ul>
+    </section>
+    <section aria-labelledby="limits">
+      <h2 id="limits">Phạm vi cần review</h2>
+      <ul>
+        <li>Chỉ đọc Dataverse. Thao tác tìm và lọc dùng dữ liệu đã tải.</li>
+        <li>Diff theo membership của component. Hai danh sách rỗng chỉ xác nhận membership trong phạm vi kiểm tra.</li>
+        <li>Nếu dữ liệu lớn, hiện số đang xem, tổng thật và vị trí file báo cáo có sẵn.</li>
+        <li>Diff nội dung, snapshot, tải trang mới và thao tác deploy dành cho lượt sau.</li>
+      </ul>
+    </section>
+  </div>
+
+  <section aria-labelledby="tests">
+    <h2 id="tests">Hai host mục tiêu</h2>
+    <ol class="checks">
+      <li><strong>VS Code Copilot.</strong> Mở panel inline trên chat mới, kiểm tra dữ liệu thật sự render và bộ lọc cập nhật bảng.</li>
+      <li><strong>Codex desktop.</strong> Dùng cùng artifact, cùng fixture và cùng đầu vào để kiểm tra lại cách hiển thị.</li>
+    </ol>
+    <p>Chạy trên cả hai host với dữ liệu có chênh lệch, thiếu một phía, kết quả rỗng, lỗi và kết quả bị rút gọn. Dùng fixture tổng hợp để kiểm tra panel mà không cần kết nối Dataverse. Kiểm tra thêm một client đọc text/JSON để xác nhận fallback.</p>
+  </section>
+
+  <section class="note" aria-labelledby="acceptance">
+    <h2 id="acceptance">Điều kiện chốt MVP</h2>
+    <p>Cả hai host render được panel, số liệu khớp JSON và bộ lọc chạy tại chỗ. Text/JSON vẫn dùng được trong client không có UI. Bản nghiệm thu kèm phiên bản hai host, ảnh panel và log MCP đã lược dữ liệu nhạy cảm. Khi host chỉ hiện text, ghi rõ phiên bản và giữ panel ở trạng thái thử nghiệm.</p>
+  </section>
+
+  <footer>
+    <p><a href="Solution-Diff-App-MVP-Implementation.md">Checklist triển khai từng bước cho AI</a></p>
+    <p><a href="../../DynamicsCrm.DevKit.Cli/Mcp/Tools/Metadata/CrossEnvDiffTool.cs">Engine diff hiện có</a> · <a href="https://modelcontextprotocol.io/extensions/apps/overview">Tổng quan MCP Apps</a></p>
+  </footer>
+</main>
+</body>
+</html>
