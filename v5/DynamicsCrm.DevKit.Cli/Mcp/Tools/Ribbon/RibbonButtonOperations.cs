@@ -773,13 +773,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 }
                 foreach (var drId in candidateDisplayRules.Where(id => !stillUsedDisplayRules.Contains(id)))
                 {
-                    var toRemove = ruleDefsEl.Element("DisplayRules")?.Elements("DisplayRule")
+                    var toRemove = (ruleDefsEl.Element("DisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>())
+                        .Concat(ruleDefsEl.Element("TabDisplayRules")?.Elements("DisplayRule") ?? Enumerable.Empty<XElement>())
                         .Where(e => string.Equals((string)e.Attribute("Id"), drId, StringComparison.OrdinalIgnoreCase))
                         .ToList();
-                    if (toRemove != null)
-                    {
-                        foreach (var r in toRemove) { r.Remove(); removedRulesCount++; }
-                    }
+                    foreach (var r in toRemove) { r.Remove(); removedRulesCount++; }
                 }
             }
 

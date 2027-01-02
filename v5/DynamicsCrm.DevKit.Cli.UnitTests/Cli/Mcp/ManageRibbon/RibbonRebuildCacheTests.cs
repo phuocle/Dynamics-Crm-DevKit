@@ -220,6 +220,46 @@ public sealed class RibbonRebuildCacheTests
         Assert.AreEqual(0, env.MutationSequence.Count);
     }
 
+    [TestMethod]
+    public async Task RebuildCache_MisplacedDisplayRuleInTabDisplayRules_NormalizesAndPassesXsdValidation()
+    {
+        const string legacyMisplacedXml = """
+            <RibbonDiffXml>
+              <CustomActions />
+              <Templates>
+                <RibbonTemplates Id="Mscrm.Templates" />
+              </Templates>
+              <CommandDefinitions />
+              <RuleDefinitions>
+                <TabDisplayRules>
+                  <DisplayRule Id="devkit.account.UnionActions.Form.StructuredDisplayRule">
+                    <FormStateRule State="Create" InvertResult="true" />
+                  </DisplayRule>
+                </TabDisplayRules>
+                <DisplayRules />
+                <EnableRules />
+              </RuleDefinitions>
+              <LocLabels />
+            </RibbonDiffXml>
+            """;
+
+        using var env = new RebuildTestEnv(legacyMisplacedXml);
+        var result = await env.Tool.InvokeAsync(resource: "ribbon", action: "rebuild_cache", entity_name: "account");
+
+        Assert.IsFalse(result.IsError == true, Raw(result));
+        Assert.AreEqual(2, env.ImportedRibbonXmls.Count);
+
+        foreach (var importedXml in env.ImportedRibbonXmls)
+        {
+            var doc = XDocument.Parse(importedXml);
+            var ruleDefs = doc.Root!.Element("RuleDefinitions")!;
+            Assert.AreEqual(0, ruleDefs.Element("TabDisplayRules")!.Elements("DisplayRule").Count());
+            Assert.AreEqual(1, ruleDefs.Element("DisplayRules")!.Elements("DisplayRule").Count());
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(importedXml);
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        }
+    }
+
     private static string Raw(ModelContextProtocol.Protocol.CallToolResult r) => r.StructuredContent?.GetRawText() ?? "";
 
     private static JsonElement Data(ModelContextProtocol.Protocol.CallToolResult r)

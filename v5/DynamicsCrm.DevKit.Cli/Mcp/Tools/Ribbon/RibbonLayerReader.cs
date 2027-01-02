@@ -199,6 +199,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 var customActions = new XElement("CustomActions");
                 var locLabels = new XElement("LocLabels");
                 var commandDefinitions = new XElement("CommandDefinitions");
+                var tabDisplayRules = new XElement("TabDisplayRules");
                 var displayRules = new XElement("DisplayRules");
                 var enableRules = new XElement("EnableRules");
 
@@ -245,14 +246,11 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     var el = TryParseElement(ruleDef);
                     if (el == null) continue;
                     var ruleType = row.GetAttributeValue<OptionSetValue>("ruletype")?.Value ?? row.GetAttributeValue<int?>("ruletype") ?? -1;
-                    if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 0)
-                        displayRules.Add(el);
-                    else
-                        enableRules.Add(el);
+                    AddRuleToBucket(el, ruleType, tabDisplayRules, displayRules, enableRules);
                 }
 
                 var cmdCount = commandDefinitions.Elements().Count();
-                var ruleCount = displayRules.Elements().Count() + enableRules.Elements().Count();
+                var ruleCount = tabDisplayRules.Elements().Count() + displayRules.Elements().Count() + enableRules.Elements().Count();
                 var labelCount = locLabels.Elements().Count();
 
                 // Only emit entities that have actual custom RibbonDiffXml content
@@ -263,7 +261,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     customActions,
                     new XElement("Templates", new XElement("RibbonTemplates", new XAttribute("Id", "Mscrm.Templates"))),
                     commandDefinitions,
-                    new XElement("RuleDefinitions", new XElement("TabDisplayRules"), displayRules, enableRules),
+                    new XElement("RuleDefinitions", tabDisplayRules, displayRules, enableRules),
                     locLabels);
 
                 var jsLibs = root.Descendants()
@@ -535,12 +533,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                     if (el == null) continue;
 
                     var ruleType = row.GetAttributeValue<OptionSetValue>("ruletype")?.Value ?? row.GetAttributeValue<int?>("ruletype") ?? -1;
-                    if (string.Equals(el.Name.LocalName, "TabDisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 2)
-                        tabDisplayRules.Add(el);
-                    else if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase) || ruleType == 0)
-                        displayRules.Add(el);
-                    else
-                        enableRules.Add(el);
+                    AddRuleToBucket(el, ruleType, tabDisplayRules, displayRules, enableRules);
                 }
 
                 var root = new XElement("RibbonDiffXml",
@@ -560,6 +553,30 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 // Fall back to existing solution export / RetrieveEntityRibbon when tables are unavailable or unmocked.
                 return (false, null);
             }
+        }
+
+        private static void AddRuleToBucket(
+            XElement el,
+            int ruleType,
+            XElement tabDisplayRules,
+            XElement displayRules,
+            XElement enableRules)
+        {
+            // Element name is authoritative: Dataverse ribbonrule stores ruletype=2 for DisplayRule,
+            // ruletype=1 for EnableRule, and ruletype=3 for TabDisplayRule, so checking ruletype==2 before
+            // the element name previously routed <DisplayRule> into <TabDisplayRules>.
+            if (string.Equals(el.Name.LocalName, "TabDisplayRule", StringComparison.OrdinalIgnoreCase))
+                tabDisplayRules.Add(el);
+            else if (string.Equals(el.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase))
+                displayRules.Add(el);
+            else if (string.Equals(el.Name.LocalName, "EnableRule", StringComparison.OrdinalIgnoreCase))
+                enableRules.Add(el);
+            else if (ruleType == 3)
+                tabDisplayRules.Add(el);
+            else if (ruleType == 2 || ruleType == 0)
+                displayRules.Add(el);
+            else
+                enableRules.Add(el);
         }
 
         private static (bool Succeeded, List<Entity> Rows) TryQueryUnmanagedRibbonTable(

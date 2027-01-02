@@ -1,6 +1,9 @@
 #nullable enable
 using DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon;
+using DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.Infrastructure;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -464,6 +467,169 @@ namespace DynamicsCrm.DevKit.Cli.UnitTests.Cli.Mcp.ManageRibbon
             """));
             Assert.IsNotNull(err2);
             StringAssert.Contains(err2, "Unknown platform_enable_rules");
+        }
+
+        [TestMethod]
+        public void UncustomiseButton_RemovesMisplacedDisplayRuleFromTabDisplayRules_AndPassesXsdValidation()
+        {
+            var ops = new RibbonButtonOperations(new FakeValidation(), 1033);
+            var doc = XDocument.Parse("""
+                <RibbonDiffXml>
+                  <CustomActions>
+                    <CustomAction Id="devkit.contact.UnionActions.Form.CustomAction" Location="Mscrm.Form.contact.MainTab.Save.Controls._children" Sequence="85">
+                      <CommandUIDefinition>
+                        <FlyoutAnchor Id="devkit.contact.UnionActions.Form.FlyoutAnchor" Command="devkit.contact.UnionActions.Form.Command" LabelText="$LocLabels:devkit.contact.UnionActions.Form.FlyoutAnchor.LabelText" Sequence="85" TemplateAlias="isv" />
+                      </CommandUIDefinition>
+                    </CustomAction>
+                  </CustomActions>
+                  <Templates>
+                    <RibbonTemplates Id="Mscrm.Templates" />
+                  </Templates>
+                  <CommandDefinitions>
+                    <CommandDefinition Id="devkit.contact.UnionActions.Form.Command">
+                      <EnableRules />
+                      <DisplayRules>
+                        <DisplayRule Id="devkit.contact.UnionActions.Form.StructuredDisplayRule" />
+                      </DisplayRules>
+                      <Actions />
+                    </CommandDefinition>
+                  </CommandDefinitions>
+                  <RuleDefinitions>
+                    <TabDisplayRules>
+                      <DisplayRule Id="devkit.contact.UnionActions.Form.StructuredDisplayRule">
+                        <FormStateRule State="Create" InvertResult="true" />
+                      </DisplayRule>
+                    </TabDisplayRules>
+                    <DisplayRules />
+                    <EnableRules />
+                  </RuleDefinitions>
+                  <LocLabels>
+                    <LocLabel Id="devkit.contact.UnionActions.Form.FlyoutAnchor.LabelText">
+                      <Titles>
+                        <Title description="Union Actions" languagecode="1033" />
+                      </Titles>
+                    </LocLabel>
+                  </LocLabels>
+                </RibbonDiffXml>
+                """);
+
+            var (error, hint, summary) = ops.ExecuteUncustomiseButton(doc, "contact", ParseOp("""
+            {
+              "action": "uncustomise_button",
+              "button_id": "devkit.contact.UnionActions.Form.FlyoutAnchor"
+            }
+            """));
+            Assert.IsNull(error, hint);
+            StringAssert.Contains(summary, "CustomAction=1");
+            StringAssert.Contains(summary, "CommandDefinition=1");
+            StringAssert.Contains(summary, "Rules=1");
+
+            Assert.AreEqual(0, doc.Root!.Element("RuleDefinitions")!.Element("TabDisplayRules")!.Elements("DisplayRule").Count());
+            Assert.AreEqual(0, doc.Root!.Element("RuleDefinitions")!.Element("DisplayRules")!.Elements("DisplayRule").Count());
+
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(doc.ToString(SaveOptions.None));
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        }
+
+        [TestMethod]
+        public void NormalizeRuleDefinitions_MovesMisplacedDisplayRuleFromTabDisplayRulesToDisplayRules_DeduplicatingById()
+        {
+            var doc = XDocument.Parse("""
+                <RibbonDiffXml>
+                  <CustomActions />
+                  <Templates>
+                    <RibbonTemplates Id="Mscrm.Templates" />
+                  </Templates>
+                  <CommandDefinitions />
+                  <RuleDefinitions>
+                    <TabDisplayRules>
+                      <TabDisplayRule TabCommand="Mscrm.CustomTab">
+                        <EntityRule EntityName="contact" />
+                      </TabDisplayRule>
+                      <DisplayRule Id="devkit.contact.UnionActions.Form.StructuredDisplayRule">
+                        <FormStateRule State="Create" InvertResult="true" />
+                      </DisplayRule>
+                      <DisplayRule Id="devkit.contact.Existing.DisplayRule">
+                        <FormStateRule State="Existing" />
+                      </DisplayRule>
+                    </TabDisplayRules>
+                    <DisplayRules>
+                      <DisplayRule Id="devkit.contact.Existing.DisplayRule">
+                        <FormStateRule State="Existing" />
+                      </DisplayRule>
+                    </DisplayRules>
+                    <EnableRules />
+                  </RuleDefinitions>
+                  <LocLabels />
+                </RibbonDiffXml>
+                """);
+
+            RibbonXmlHelpers.NormalizeRuleDefinitions(doc);
+
+            var ruleDefs = doc.Root!.Element("RuleDefinitions")!;
+            var tabDisplayRules = ruleDefs.Element("TabDisplayRules")!;
+            var displayRules = ruleDefs.Element("DisplayRules")!;
+
+            Assert.AreEqual(1, tabDisplayRules.Elements("TabDisplayRule").Count());
+            Assert.AreEqual(0, tabDisplayRules.Elements("DisplayRule").Count());
+            Assert.AreEqual(2, displayRules.Elements("DisplayRule").Count());
+            Assert.IsTrue(displayRules.Elements("DisplayRule").Any(e => (string?)e.Attribute("Id") == "devkit.contact.UnionActions.Form.StructuredDisplayRule"));
+
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(doc.ToString(SaveOptions.None));
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
+        }
+
+        [TestMethod]
+        public void RibbonLayerReader_TryReadUnmanagedRibbonLayer_RoutesDisplayRuleWithRuleType2ToDisplayRules()
+        {
+            using var fake = new FakeSdkClient();
+            fake.OnRetrieveMultiple = query =>
+            {
+                if (query is QueryExpression qe)
+                {
+                    if (qe.EntityName is "ribbondiff" or "ribboncommand")
+                        return new EntityCollection();
+                    if (qe.EntityName == "ribbonrule")
+                    {
+                        var displayRule = new Entity("ribbonrule", Guid.NewGuid())
+                        {
+                            ["ruleid"] = "devkit.contact.UnionActions.Form.StructuredDisplayRule",
+                            ["ruletype"] = new OptionSetValue(2),
+                            ["ruledefinition"] = """<DisplayRule Id="devkit.contact.UnionActions.Form.StructuredDisplayRule"><FormStateRule State="Create" InvertResult="true" /></DisplayRule>"""
+                        };
+                        var enableRule = new Entity("ribbonrule", Guid.NewGuid())
+                        {
+                            ["ruleid"] = "devkit.contact.UnionActions.Form.EnableRule",
+                            ["ruletype"] = new OptionSetValue(1),
+                            ["ruledefinition"] = """<EnableRule Id="devkit.contact.UnionActions.Form.EnableRule"><FormStateRule State="Existing" /></EnableRule>"""
+                        };
+                        var tabDisplayRule = new Entity("ribbonrule", Guid.NewGuid())
+                        {
+                            ["ruleid"] = "Mscrm.CustomTab",
+                            ["ruletype"] = new OptionSetValue(3),
+                            ["ruledefinition"] = """<TabDisplayRule TabCommand="Mscrm.CustomTab"><EntityRule EntityName="contact" /></TabDisplayRule>"""
+                        };
+                        return new EntityCollection(new List<Entity> { displayRule, enableRule, tabDisplayRule });
+                    }
+                }
+                return new EntityCollection();
+            };
+
+            var (succeeded, xml) = RibbonLayerReader.TryReadUnmanagedRibbonLayer(fake.Client, "contact");
+            Assert.IsTrue(succeeded);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(xml));
+
+            var doc = XDocument.Parse(xml!);
+            var ruleDefs = doc.Root!.Element("RuleDefinitions")!;
+            Assert.AreEqual(0, ruleDefs.Element("TabDisplayRules")!.Elements("DisplayRule").Count());
+            Assert.AreEqual(1, ruleDefs.Element("TabDisplayRules")!.Elements("TabDisplayRule").Count());
+            Assert.AreEqual(1, ruleDefs.Element("DisplayRules")!.Elements("DisplayRule").Count());
+            Assert.AreEqual("devkit.contact.UnionActions.Form.StructuredDisplayRule",
+                (string?)ruleDefs.Element("DisplayRules")!.Elements("DisplayRule").Single().Attribute("Id"));
+            Assert.AreEqual(1, ruleDefs.Element("EnableRules")!.Elements("EnableRule").Count());
+
+            var (xsdErrors, _) = RibbonValidation.ValidateRibbonXml(xml!);
+            Assert.AreEqual(0, xsdErrors.Count, string.Join("\n", xsdErrors));
         }
     }
 }

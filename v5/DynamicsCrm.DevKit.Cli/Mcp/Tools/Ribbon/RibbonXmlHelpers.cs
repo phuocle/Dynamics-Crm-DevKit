@@ -316,6 +316,8 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
 
             EnsureRibbonDiffShape(targetDoc.Root);
             EnsureRibbonDiffShape(existingDoc.Root);
+            NormalizeRuleDefinitions(targetDoc.Root);
+            NormalizeRuleDefinitions(existingDoc.Root);
 
             PreserveMissingChildren(
                 targetDoc.Root.Element("CustomActions"),
@@ -357,6 +359,89 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools.Ribbon
                 targetDoc.Root.Element("LocLabels"),
                 existingDoc.Root.Element("LocLabels"),
                 "LocLabel");
+        }
+
+        internal static void NormalizeRuleDefinitions(XDocument ribbonDoc) =>
+            NormalizeRuleDefinitions(ribbonDoc?.Root);
+
+        internal static void NormalizeRuleDefinitions(XElement root)
+        {
+            var ruleDefs = root?.Element("RuleDefinitions");
+            if (ruleDefs == null) return;
+
+            var tabDisplayRules = ruleDefs.Element("TabDisplayRules");
+            var displayRules = ruleDefs.Element("DisplayRules");
+
+            var misplacedDisplayRules = tabDisplayRules?.Elements()
+                .Where(e => string.Equals(e.Name.LocalName, "DisplayRule", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (misplacedDisplayRules != null && misplacedDisplayRules.Count > 0)
+            {
+                displayRules ??= EnsureRuleDefinitionsSection(ruleDefs, "DisplayRules");
+                var existingDisplayIds = new HashSet<string>(
+                    displayRules.Elements("DisplayRule")
+                        .Select(e => e.Attribute("Id")?.Value)
+                        .Where(id => !string.IsNullOrWhiteSpace(id)),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var dr in misplacedDisplayRules)
+                {
+                    dr.Remove();
+                    var id = dr.Attribute("Id")?.Value;
+                    if (string.IsNullOrWhiteSpace(id) || existingDisplayIds.Add(id))
+                        displayRules.Add(dr);
+                }
+            }
+
+            var misplacedEnableRules = new List<XElement>();
+            if (tabDisplayRules != null)
+                misplacedEnableRules.AddRange(tabDisplayRules.Elements()
+                    .Where(e => string.Equals(e.Name.LocalName, "EnableRule", StringComparison.OrdinalIgnoreCase)));
+            if (displayRules != null)
+                misplacedEnableRules.AddRange(displayRules.Elements()
+                    .Where(e => string.Equals(e.Name.LocalName, "EnableRule", StringComparison.OrdinalIgnoreCase)));
+
+            if (misplacedEnableRules.Count > 0)
+            {
+                var enableRules = ruleDefs.Element("EnableRules") ?? EnsureRuleDefinitionsSection(ruleDefs, "EnableRules");
+                var existingEnableIds = new HashSet<string>(
+                    enableRules.Elements("EnableRule")
+                        .Select(e => e.Attribute("Id")?.Value)
+                        .Where(id => !string.IsNullOrWhiteSpace(id)),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var er in misplacedEnableRules)
+                {
+                    er.Remove();
+                    var id = er.Attribute("Id")?.Value;
+                    if (string.IsNullOrWhiteSpace(id) || existingEnableIds.Add(id))
+                        enableRules.Add(er);
+                }
+            }
+        }
+
+        private static XElement EnsureRuleDefinitionsSection(XElement ruleDefs, string sectionName)
+        {
+            var existing = ruleDefs.Element(sectionName);
+            if (existing != null) return existing;
+
+            var created = new XElement(sectionName);
+            if (sectionName == "DisplayRules")
+            {
+                var tabDisplayRules = ruleDefs.Element("TabDisplayRules");
+                var enableRules = ruleDefs.Element("EnableRules");
+                if (tabDisplayRules != null)
+                    tabDisplayRules.AddAfterSelf(created);
+                else if (enableRules != null)
+                    enableRules.AddBeforeSelf(created);
+                else
+                    ruleDefs.Add(created);
+            }
+            else
+            {
+                ruleDefs.Add(created);
+            }
+            return created;
         }
 
         private static void EnsureRibbonDiffShape(XElement root)

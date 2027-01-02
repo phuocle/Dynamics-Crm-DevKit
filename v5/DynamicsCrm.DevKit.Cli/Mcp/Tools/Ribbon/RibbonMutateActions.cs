@@ -137,6 +137,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             // Step 4: Parse existing XML
             reporter.Report(3, 6, $"Applying {ops.Count} ribbon operation(s) and validating XSD for '{entityName}'...", force: true);
             var ribbonDoc = XDocument.Parse(existingXml);
+            RibbonXmlHelpers.NormalizeRuleDefinitions(ribbonDoc);
             var existingLegacyOrKeys = RibbonValidation.CollectLegacySingleBranchOrRuleKeys(ribbonDoc);
             var existingLegacySnapshots = RibbonValidation.SnapshotRuleElementsByKey(ribbonDoc, existingLegacyOrKeys);
 
@@ -571,6 +572,7 @@ namespace DynamicsCrm.DevKit.Cli.Mcp.Tools
             var document = XDocument.Parse(ribbonDiffXml);
             if (document.Root?.Name != "RibbonDiffXml")
                 throw new InvalidOperationException("Ribbon XML must have a RibbonDiffXml root element.");
+            RibbonXmlHelpers.NormalizeRuleDefinitions(document);
             return document;
         }
 
